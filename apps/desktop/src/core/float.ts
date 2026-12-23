@@ -17,6 +17,8 @@ function draw(image: CanvasImageSource, width: number, height: number): void {
   ctx.drawImage(image, 0, 0, w, h);
 }
 
+document.documentElement.toggleAttribute("data-own-corner", api.ownCorner);
+
 const seenNow = (): boolean => !document.hidden && !document.documentElement.hasAttribute("data-moss-paused");
 let view: RemoteView | undefined;
 function saySeen(): void {

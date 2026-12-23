@@ -5,6 +5,8 @@ import type { FromFloatPage, ToFloatPage } from "./main/float/controller";
 export type FloatSaid = FromFloatPage | { op: "hand"; phase: "down" | "move" | "up"; how?: "move" | "size" };
 
 export interface FloatBridge {
+  /** Windows draws the window's corner itself; elsewhere the page does. */
+  ownCorner: boolean;
   say(m: FloatSaid): void;
   onMessage(fn: (m: ToFloatPage) => void): void;
   /** The screen this window was opened for, and no other. */

@@ -37,10 +37,15 @@ async function photograph(name: string): Promise<void> {
 async function main(): Promise<void> {
   await app.whenReady();
   protocol.handle("moss-core", (r) => net.fetch(pathToFileURL(join(built, "renderer", "core", new URL(r.url).pathname.slice(1))).toString()));
-  const page = new BrowserWindow({ width: 1200, height: 800, show: false, webPreferences: { offscreen: true } });
+  const page = new BrowserWindow({ width: 1200, height: 800, show: false, frame: false, webPreferences: { offscreen: true } });
+  // What it paints is the picture, as the pages' own program sends it; its size is the screen's to limit.
+  let painted: Electron.NativeImage | undefined;
+  page.webContents.on("paint", (_e, _dirty, image) => { painted = image; });
   await page.loadURL(html(`<header style="padding:20px 32px;border-bottom:1px solid #ddd;font-weight:600">Lantern Shop</header><main style="padding:32px;display:grid;grid-template-columns:repeat(3,1fr);gap:24px">${["#f2b8a0", "#a9c7a2", "#d8c48f", "#b9b3d9", "#e3a8bd", "#9fc6d6"].map((c, i) => `<div><div style="height:220px;border-radius:12px;background:${c}"></div><p>Lantern ${i + 1}</p></div>`).join("")}</main>`, "background:#fff;color:#222"));
-  await sleep(800);
-  const jpeg = (await page.webContents.capturePage()).toJPEG(80).toString("base64");
+  await sleep(1_500);
+  if (painted === undefined || painted.isEmpty()) throw new Error("the page to show was never painted");
+  const size = painted.getSize(), jpeg = painted.toJPEG(80).toString("base64");
+  say(`the page's picture is ${size.width}x${size.height}`);
   page.destroy();
 
   const other = new BrowserWindow({ width: 1000, height: 640, title: "Another app", backgroundColor: "#e9e4da" });
@@ -63,11 +68,11 @@ async function main(): Promise<void> {
       if (method === "browser.view.close") { closed.push((params as { stream: string }).stream); return { ok: true }; }
       const stream = `v_${opened.length + 1}`;
       opened.push(stream);
-      setTimeout(() => p.frame({ stream, format: "jpeg", width: 1200, height: 800, data: jpeg }), 100);
+      setTimeout(() => p.frame({ stream, format: "jpeg", ...size, data: jpeg }), 100);
       return { stream };
     },
     screens: { watch: async () => ({ ok: false, why: "none" }), stop: async () => {} },
-    tab: () => ({ title: "Lantern Shop", viewport: { width: 1200, height: 800 } }),
+    tab: () => ({ title: "Lantern Shop", viewport: size }),
     waits: () => waits, back: (_f, to) => void back.push(to), told: (_n, problem) => { if (problem !== undefined) problems.push(problem); },
   });
   const f = { session: "s_1", of: { kind: "page" as const, tab: "t_1" } };
@@ -79,7 +84,7 @@ async function main(): Promise<void> {
   check("it is shown", w.isVisible());
   check("it stays above the others", w.isAlwaysOnTop());
   check("it didn't take the keyboard", !w.isFocused() && other.isFocused() === hadFocus);
-  check("it is whole on the display, in the page's shape", b.x >= work.x && b.y >= work.y && b.x + b.width <= work.x + work.width && b.y + b.height <= work.y + work.height && Math.abs(b.width / b.height - 1.5) < 0.03);
+  check("it is whole on the display, in the picture's shape", b.x >= work.x && b.y >= work.y && b.x + b.width <= work.x + work.width && b.y + b.height <= work.y + work.height && Math.abs(b.width / b.height - size.width / size.height) < 0.03);
   const drawn = () => w.webContents.executeJavaScript(`(() => { const c = document.getElementById("picture"); return [c.width, c.height, [...c.getContext("2d").getImageData(c.width >> 1, 4, 1, 1).data].join(",")].join(" "); })()`) as Promise<string>;
   const canvas = await drawn();
   check(`the picture is drawn (${canvas})`, canvas.endsWith("255,255,255,255") && Number(canvas.split(" ")[0]) >= b.width - 2);

@@ -1,11 +1,12 @@
-/* The floating picture: the corner and the rim of the menus, the picture to its edges, and three small signs over it. The system draws the
-   window's own corner and shadow; Linux's X11 has neither, so there the page does. */
+/* The floating picture: the corner and the rim of the menus, the picture to its edges, and three small signs over it. The page draws
+   its corner, but on Windows, whose own corner and rim the window has. */
 :root { color-scheme: light dark; --rim: rgb(0 0 0 / 14%); --ground: #f4f4f4; --mark: rgb(28 28 28 / 62%); --on-mark: #fff; --amber: #d98a00; }
 @media (prefers-color-scheme: dark) { :root { --rim: rgb(255 255 255 / 18%); --ground: #1c1c1c; --amber: #f0b13c; } }
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; }
-#float { position: fixed; inset: 0; overflow: hidden; border-radius: 12px; background: var(--ground); }
-#float::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--rim); border-radius: inherit; pointer-events: none; }
+#float { position: fixed; inset: 0; overflow: hidden; background: var(--ground); }
+[data-own-corner] #float { border-radius: 12px; }
+[data-own-corner] #float::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--rim); border-radius: inherit; pointer-events: none; }
 #picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 button { position: absolute; padding: 0; border: 0; background: none; cursor: default; }
 #back { inset: 0; }

@@ -55,6 +55,7 @@ if (isRoot && location.pathname === "/menu.html") {
   const paused = (on: unknown): void => { document.documentElement?.toggleAttribute("data-moss-paused", on === true); document.dispatchEvent(new Event("moss:visibilitychange")); };
   ipcRenderer.on("moss:window-paused", (_event, on: unknown) => paused(on));
   const bridge: import("../float").FloatBridge = {
+    ownCorner: process.platform !== "win32",
     say: (m) => ipcRenderer.send("moss:float", m),
     onMessage: (fn) => { ipcRenderer.on("moss:float", (_event, m) => fn(m)); },
     watch: () => ipcRenderer.invoke("moss:float-watch"),

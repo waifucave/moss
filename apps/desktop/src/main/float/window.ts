@@ -24,7 +24,7 @@ export interface FloatWindowDeps {
 let area = FIRST_AREA;
 
 export function electronFloatWindow(_f: Floating, name: string, hooks: FloatHooks, deps: FloatWindowDeps): FloatWindow {
-  const mac = process.platform === "darwin", linux = process.platform === "linux";
+  const mac = process.platform === "darwin", windows = process.platform === "win32";
   let aspect = 16 / 10;
   let shown = false;
   const win = new BrowserWindow({
@@ -33,8 +33,9 @@ export function electronFloatWindow(_f: Floating, name: string, hooks: FloatHook
     show: false, paintWhenInitiallyHidden: true, frame: false, focusable: false, alwaysOnTop: true, skipTaskbar: true,
     minimizable: false, maximizable: false, fullscreenable: false, resizable: false, roundedCorners: true, hasShadow: true, acceptFirstMouse: true,
     ...(mac ? { type: "panel" as const } : {}),
-    // X11 has no rounded corner of its own: the page draws it.
-    ...(linux ? { transparent: true, backgroundColor: "#00000000" } : {}),
+    // The page draws the menus' corner and rim, and the Mac makes its shadow from that shape. Windows gives a window its own corner and
+    // shadow only while it isn't transparent; X11 has no shadow for it.
+    ...(windows ? {} : { transparent: true, backgroundColor: "#00000000" }),
     webPreferences: deps.webPreferences,
   });
   deps.watch(win);
@@ -54,7 +55,7 @@ export function electronFloatWindow(_f: Floating, name: string, hooks: FloatHook
     if (m.phase === "down") return hand.down(m.how ?? "move", cursor, win.getBounds());
     if (m.phase === "move") {
       const to = hand.move(cursor, { aspect, work: work() });
-      if (to !== undefined) win.setBounds(to);
+      if (to !== undefined) { const was = win.getBounds(); win.setBounds(to); if (mac && was.width !== to.width) win.invalidateShadow(); }
       return;
     }
     const end = hand.up();
@@ -77,9 +78,8 @@ export function electronFloatWindow(_f: Floating, name: string, hooks: FloatHook
       const w = work();
       const to = sizeFor(aspect, area, w);
       win.setBounds(shown ? resizedAt(win.getBounds(), to, w) : within(firstPlace(to, w), w));
-      if (shown) return;
-      shown = true;
-      if (!deps.headless) win.showInactive();
+      if (!shown) { shown = true; if (!deps.headless) win.showInactive(); }
+      if (mac) win.invalidateShadow();
     },
     destroy() { if (!win.isDestroyed()) win.destroy(); },
   };
