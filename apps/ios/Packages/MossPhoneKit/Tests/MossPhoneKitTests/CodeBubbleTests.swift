@@ -26,9 +26,9 @@ final class CodeBubbleTests: XCTestCase {
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
             func light(_ color: UIColor) -> CGFloat {
-                var c: [CGFloat] = [0, 0, 0], a: CGFloat = 0
-                color.resolvedColor(with: traits).getRed(&c[0], green: &c[1], blue: &c[2], alpha: &a)
-                let l = c.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                color.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+                let l = [r, g, b].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
                 return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] + 0.05
             }
             let ground = light(UIColor(Theme.botBubble))
