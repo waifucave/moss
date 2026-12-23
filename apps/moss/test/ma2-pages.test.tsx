@@ -361,7 +361,7 @@ describe("Settings", () => {
     expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
       .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools", "OpenSky"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-item=devphone000000000001]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -1086,16 +1086,11 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("granting one bot settings and saved secret use edits only that bot", async () => {
-    const { e, engine } = await setup();
+  test("no bot but MOSS changes settings: a bot's page has no switch that would let it", async () => {
+    const { engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
     await botTab(r, "instructions");
-    const toggle = r.getByRole("switch", { name: "Manage settings and use saved secrets" }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    await act(async () => { fireEvent.click(toggle); });
-    await until(() => toggle.checked);
-    expect(callsOf(e, "bot.edit")).toEqual([{ id: "juniper", patch: { manageSettings: true } }]);
-    expect(e.bots.get("kite")?.manageSettings).toBeUndefined();
+    expect(r.queryByRole("switch", { name: /settings|secret/i })).toBeNull();
     r.unmount();
   });
 
@@ -1440,6 +1435,7 @@ describe("a bot's own settings panel", () => {
       ["levels/Laptop", { section: "levels", item: "Laptop" }],
       ["level", { section: "levels" }],
       ["relay", { section: "devices" }],
+      ["opensky/opensky:foreground", { section: "opensky", item: "opensky:foreground" }],
       ["screen", { section: "devices" }],
       ["pairing", { section: "devices" }],
       ["archived", { section: "archived" }],

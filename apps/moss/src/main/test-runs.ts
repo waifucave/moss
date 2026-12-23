@@ -9,7 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -197,7 +197,9 @@ export interface Scene {
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
-  cards?: "three" | "long";
+  cards?: Exclude<CardSet, "default">;
+  /** Page script run in the showing card's own page (its "More options" opened), before the picture. */
+  card?: string;
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -590,6 +592,13 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
+  // The card a bot raises to start a coding agent, in the engine's words and as an older engine sent it, and a card of unknown things.
+  { name: "approval-start-old", cards: "start-old", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-start", cards: "start", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
+  // A change another bot wanted, on MOSS's own card and on the engine's for a plugin: who wanted it is seen with nothing opened.
+  { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-wanted-plugin", cards: "wanted-plugin", go: { bot: "juniper", panel: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
   { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
@@ -683,6 +692,12 @@ export const SCENES: readonly Scene[] = [
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
+  // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
+  { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
+  { name: "app-access-mouse", cards: "app", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "app-access-list", cards: "app", go: { page: "settings", section: "opensky", strip: false } },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
   // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
@@ -734,6 +749,29 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
+  // Another environment's screen in the side panel: what + offers, the environments, one with two displays, the screen in the panel and
+  // in control of it, with another bot open, and as large as the window. Opening one is the person's press.
+  if (only?.startsWith("environment-screen")) {
+    const go = { bot: "juniper", panel: true, strip: false };
+    const steps = (body: string) => `(async () => {
+      const find = async (selector) => { for (let i = 0; i < 60; i++) { const e = document.querySelector(selector); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("nothing at " + selector); };
+      ${body}
+    })()`;
+    const close = `const tab = document.querySelector('[data-panel-tab="environment-screen"] [role=tab]'); if (tab) { tab.click(); await new Promise((r) => setTimeout(r, 200)); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 300)); }`;
+    const list = `${close} (await find(".cl-panel-tabs__new")).click(); (await find('[data-panel-option="environment-screen"]')).click(); await find('[data-computer="Laptop"]');`;
+    const laptop = '[data-computer="Laptop"]';
+    const live = `await find("[data-screen-view][data-phase=live]"); await new Promise((r) => setTimeout(r, 1500));`;
+    const control = `${live} (await find("[data-screen-take]")).click(); await find("[data-screen-control]");`;
+    return [
+      { name: "environment-screen-new-tab", go, run: steps(`${close} (await find(".cl-panel-tabs__new")).click(); await find('[data-panel-option="environment-screen"]');`) },
+      { name: "environment-screen-list", go, run: steps(list) },
+      { name: "environment-screen-two-displays", go, run: steps(list), press: '[data-computer="Mini"]', after: steps(`if ((await find("[data-screen-displays]")).querySelectorAll("[data-display]").length !== 2) throw new Error("not its two displays");`) },
+      { name: "environment-screen-panel", go, run: steps(list), press: laptop, after: steps(live) },
+      { name: "environment-screen-control", go, run: steps(list), press: laptop, after: steps(control) },
+      { name: "environment-screen-other-bot", go, run: steps(list), press: laptop, after: steps(`${live} const drawn = document.querySelector("[data-screen-view] canvas"); (await find('[data-bot-row="maple"]')).click(); await new Promise((r) => setTimeout(r, 800)); if (document.querySelector("[data-screen-view][data-phase=live] canvas") !== drawn) throw new Error("the screen did not stay with another bot");`) },
+      { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('button[aria-label="Fill the window with the panel"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".bot-tabs[data-full]")) throw new Error("the panel did not fill the window");`) },
+    ];
+  }
   if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"]] as const).map(([part, bot]) => ({
     name: "bot-blocks-" + part, go: { bot, panel: false, strip: false },
     run: `(async () => {
@@ -860,7 +898,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
-    if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    if (scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
       const t = document.querySelector("[data-composer] textarea");
@@ -1058,6 +1096,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
+          if (scene.card !== undefined) {
+            const pages = win.webContents.mainFrame.framesInSubtree.filter((f) => !f.detached && f.url.startsWith("moss-sealed://card/"));
+            for (const f of pages) await f.executeJavaScript(scene.card).catch(() => undefined);
+            if (pages.length === 0) { scriptFailed = true; console.error("A card scene found no card page"); }
+            await sleep(800);
+          }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }

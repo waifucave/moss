@@ -13,6 +13,7 @@ export {
 } from "./platform/login";
 // An uninstaller's hand-over to the app that stays (`autostart refresh --leaving`) and the host's end with the engine (`autostart stop`).
 export { endHostTask, existsOutside, loginRefresh } from "./platform/login";
+export { FileHeld, heldWait, type HeldWait } from "./platform/rename-retry";
 export { printAndOpenUrl, openerArgv, type OpenUrlDeps } from "./platform/open-url";
 export {
   DaemonPair, appRestartPlan, resolveAppLauncher, appStarter, startDaemonPairSide, PAIR_DEFAULTS,

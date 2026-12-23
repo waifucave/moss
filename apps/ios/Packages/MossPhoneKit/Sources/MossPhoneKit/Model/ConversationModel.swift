@@ -298,6 +298,7 @@ public final class ConversationModel {
     public func send() async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
+        let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
@@ -305,6 +306,8 @@ public final class ConversationModel {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
+            // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
+            else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil
@@ -453,8 +456,6 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
-        // Questions that read the same would share one answer: never answered here.
-        guard q.answerableHere else { errorText = "Answer on another environment. Two questions read the same."; return false }
         do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
         catch { await failedOn(q); return false }
     }

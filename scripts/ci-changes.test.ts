@@ -236,7 +236,7 @@ describe("ci-changes", () => {
 
   test("every CI step that runs the link tests requires the sidecar, so a missing build fails instead of skipping", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { steps?: Array<{ run?: string; env?: Record<string, string> }> }> }).jobs;
-    const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b/.test(s.run ?? ""));
+    const steps = Object.values(jobs).flatMap((j) => j.steps ?? []).filter((s) => /bun test\b.*\bsrc\/links\b|scripts\/ci\/link-tests\.ts/.test(s.run ?? ""));
     // The macOS job's, the Linux link job's and its Windows twin's (the same steps by YAML anchor), and the transfer speed job's three (fast on Linux and macOS, fast on Windows, shaped on Linux).
     expect(steps.length).toBe(6);
     for (const s of steps) expect(s.env?.MOSS_LINK_REQUIRE_BINARY).toBe("1");
@@ -405,8 +405,8 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Sixteen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(16);
+    // Seventeen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(17);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -507,7 +507,8 @@ describe("CI for the lanes", () => {
   test("the macOS job's legs deal the core's tests in thirds and between them run every part the one job ran", () => {
     const legs = (ci.jobs.macos as unknown as { strategy: { matrix: { include: Array<{ shard: number; parts: string }> } } }).strategy.matrix.include;
     expect(legs.map((l) => l.shard)).toEqual([1, 2, 3]);
-    expect(legs.flatMap((l) => l.parts.split(" ").filter(Boolean)).sort()).toEqual(["cli", "link", "scripts", "verify"]);
+    // (the link tests on two legs, each its own part of them: scripts/ci/link-tests.test.ts)
+    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "link"]);
     const run = JSON.stringify(ci.jobs.macos);
     expect(run).toContain("--darwin --shard ${{ matrix.shard }}/3");
   });
@@ -651,7 +652,7 @@ describe("the path-to-area map", () => {
     // the harness's stub, which the `core` area names itself: ci-changes.ts.)
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
-      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
+      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
     };
     const missing: string[] = [];
     for (const [name, p] of pkgs) {

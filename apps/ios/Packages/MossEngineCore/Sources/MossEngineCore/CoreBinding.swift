@@ -195,9 +195,10 @@ enum Records {
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }
-            return .message(ChatMessage(id: i.id, role: .question, text: first.question, at: i.at,
+            // (Only drawn, never sent back: a hidden character reads as its escape. The answer's own key stays as it came, `question(_:)`.)
+            return .message(ChatMessage(id: i.id, role: .question, text: Sealed.visible(first.question), at: i.at,
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
-                                            AskedQuestion.Part(header: $0.header, text: $0.question, options: $0.options.map(\.label))
+                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label))
                                         })))
         case .questionResolved(let callId, _, _, _, _, let end):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
@@ -325,27 +326,12 @@ enum Records {
                                     files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
                                     modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
     }
-    /// A card as the screens draw it, typed by the core (every string already through its visible-text rule), or nil
-    /// when the core couldn't read all of it: the screen then draws "answer this one on your computer".
+    /// A card as the screens draw it, read from its JSON exactly as the core checked it (`CardView.card_json`), every string through
+    /// the core's visible-text rule: a field of any shape, an answer of any kind (`Card.read`). Whose it is, as the core read it.
     static func card(_ v: MossPhoneCore.CardView) -> MossPhoneKit.Card? {
-        let c = v.content()
-        guard c.unreadable.isEmpty else { return nil }
-        var fields: [String: MossPhoneKit.SealedValue] = [:]
-        for f in c.fields {
-            switch f.value {
-            case .text(let t): fields[f.name] = .text(t)
-            case .code(let s, let l): fields[f.name] = .code(s, language: l)
-            case .items(let items): fields[f.name] = .list(items)
-            case .rows(let rows): fields[f.name] = .rows(rows.map { .init(label: $0.label, value: $0.value) })
-            }
-        }
-        let options = c.options.compactMap { o in
-            MossPhoneKit.CardOption.Kind(rawValue: o.kind).map { MossPhoneKit.CardOption(id: o.id, kind: $0, label: o.label, rememberAlways: o.rememberAlways) }
-        }
-        guard options.count == c.options.count else { return nil }
-        return MossPhoneKit.Card(id: v.id(), kind: c.kind, computer: c.computer, session: v.session(), bot: v.bot(), origin: c.origin,
-                                 issuedAt: c.issuedAt, expiresAt: c.expiresAt ?? Int64.max, hash: v.hash(), fields: fields, options: options,
-                                 children: c.children.isEmpty ? nil : c.children.map { .init(id: $0.id, label: $0.label, checked: $0.checked) })
+        guard var card = MossPhoneKit.Card.read(json: v.cardJson(), hash: v.hash(), clean: { visibleText(text: $0, name: false) }) else { return nil }
+        card.bot = v.bot(); card.session = v.session()
+        return card
     }
     static func question(_ q: MossPhoneCore.AskQuestion) -> MossPhoneKit.AskQuestion? {
         // Every question of the call, as the desktop's card draws them: they are answered together.

@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
@@ -68,8 +68,8 @@ export function leaseOf(raw: unknown): LeaseNow | undefined {
   return l;
 }
 
-/** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser"] as const;
+/** The areas whose events MOSS follows (of `sessions`, the routines' list alone: `routines_changed`). */
+export const MOSS_EVENT_AREAS = ["bots", "sessions", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "computers", "app", "browser"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -404,7 +404,7 @@ export class MossEngine {
   private orderSends = 0;
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -481,6 +481,7 @@ export class MossEngine {
   private devicesRev = 0;
   /** Counts the changes to any environment's settings (here, on another device, or by a bot): an open Settings reads them again. */
   private settingsRev = 0;
+  private routinesRev = 0;
   private readonly deviceRows = new Map<string, string>();
   private connectedOnce = false;
 
@@ -549,13 +550,13 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -1009,11 +1010,15 @@ export class MossEngine {
     if (set.size > 512) set.delete(set.values().next().value!);
   }
 
+  /** The icons of the apps cards ask about, from the environment whose card it is (`settings.icon`). */
+  readonly appIcons = new AccessIcons(async (computer, id) => (await this.ask<{ png?: unknown }>("settings.icon", { computer, id }))?.png);
+
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown };
+    this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);
@@ -1084,6 +1089,9 @@ export class MossEngine {
         this.settingsRev++;
         if (Array.isArray(e.ids) && !e.ids.includes("computers.mode") && !e.ids.includes("computer.level")) break;
         this.devicesRev++;
+        break;
+      case "routines_changed":
+        this.routinesRev++;
         break;
       case "tool_settings_changed":
       case "ui_settings_changed":
@@ -1710,7 +1718,7 @@ export class MossEngine {
     const b = r?.bots.find((x) => x.id === id) ?? (this.records.get(id) as BotRecordView | undefined);
     if (b === undefined || (r !== undefined && !this.records.has(id) && this.removedBots.has(id))) return { waiting: true };
     const isDefault = b.madeBy?.kind === "default" || (b.madeBy?.kind === "move" && b.madeBy.plugin === "alpha");
-    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, manageSettings: isDefault || b.manageSettings === true, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
+    return { id: b.id, name: textOf(b.name), ...(toolType ? { toolType: toolType.entry } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), isDefault, ...(b.visualAnswers !== undefined ? { visualAnswers: b.visualAnswers } : {}), ...(b.face !== undefined ? { face: b.face } : {}), instructionsBytes: b.instructionsBytes };
   }
 
   async botInstructions(id: string): Promise<{ text: string } | { waiting: true }> {
@@ -2036,12 +2044,12 @@ export class MossEngine {
 
   /** MOSS Screen's two macOS grants, read (the engine's `screen.permissions`: never a prompt). An engine without the call is "waiting". */
   async screenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
-    return this.screenCall("screen.permissions");
+    return this.screenCall("screen.permissions", { fresh: true });
   }
 
   /** The person's press on Allow…: the engine asks macOS for the two grants (`screen.ask`). */
   async askScreenGrants(): Promise<ScreenGrantsRow | { waiting: true }> {
-    return this.screenCall("screen.ask");
+    return this.screenCall("screen.ask", {});
   }
 
   /** "Use moss in the terminal": where it stands (the engine reads the shell startup file, or the user's Path). An engine without the call is "waiting". */
@@ -2060,10 +2068,10 @@ export class MossEngine {
     try { return await client.request<CliPathRow>(method, params, 30_000); } catch { return { waiting: true }; }
   }
 
-  private async screenCall(method: string): Promise<ScreenGrantsRow | { waiting: true }> {
+  private async screenCall(method: string, params: Record<string, unknown>): Promise<ScreenGrantsRow | { waiting: true }> {
     const client = this.client;
     if (client === undefined) return { waiting: true };
-    try { return await client.request<ScreenGrantsRow>(method, {}, 10_000); } catch { return { waiting: true }; }
+    try { return await client.request<ScreenGrantsRow>(method, params, 10_000); } catch { return { waiting: true }; }
   }
 
   /** One call of the sandbox's two methods: an engine without them (or none connected) is "waiting", and no piece of the window changes with it. */

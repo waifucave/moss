@@ -8,6 +8,7 @@
  *
  *  Pure: the tests drive all of it under Bun. */
 
+import { isProse, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 
 /** The most lines of a diff side, a command or a file's start one preview shows before it says the rest is hidden. */
@@ -31,6 +32,8 @@ export interface CardSummary {
    *  in that string would otherwise let a harmless-looking name stand for another file. */
   who: string;
   verb: string;
+  /** The engine's own sentence of what is asked (`Card.say`), drawn as it is in place of "<who> wants to <verb>". */
+  ask?: string;
   /** The resolved path, under the home as `~/...`, middle-shortened only where it must be (the first folders after `~`
    *  and the file name always stay). With several paths, the first. */
   target?: string;
@@ -74,6 +77,14 @@ function head(text: string): { lines: string[]; hidden: number; cut: boolean } {
     cut ||= c.cut;
   }
   return { lines, hidden: Math.max(0, all.length - PREVIEW_LINES), cut };
+}
+
+/** Words as a preview shows them: they wrap, so a paragraph is one line however long, and only a long text is cut. */
+export const PREVIEW_WORDS = 700;
+function prose(text: string): { lines: string[]; hidden: number; cut: boolean } {
+  const cut = text.length > PREVIEW_WORDS;
+  const all = (cut ? text.slice(0, PREVIEW_WORDS) : text).replace(/\r\n/g, "\n").split("\n");
+  return { lines: all, hidden: 0, cut };
 }
 
 function asRecord(raw: string | undefined): Record<string, unknown> | undefined {
@@ -167,9 +178,11 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
 
-/** The sentence for the "always" a card offers; none where the card offers none or carries no stored rule. */
-export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): string | undefined {
+/** The one line for the "always" a card offers; none where the card offers none or carries no stored rule. */
+export function alwaysSentence(card: { say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): string | undefined {
   if (card.options?.some((o) => o.remember === "always") !== true) return undefined;
+  // The engine says it in one plain line, from the very rule it would store; an older engine's card is worded here.
+  if (card.say?.always !== undefined) return card.say.always;
   const rule = ruleOf(card);
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
@@ -221,7 +234,7 @@ export const HELD_RERUN_NOTE = "The bot isn't waiting: allowing sends it a messa
 const rowOf = (v: SealedValue | undefined, label: string): string | undefined => (v?.type === "rows" ? v.rows.find((r) => r.label === label)?.value : undefined);
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
-export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
+export function summarize(card: { kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
   // same; it is the agent that asks, the session's own or a bot's.
   const agentCard = card.kind === "agent-permission";
@@ -330,8 +343,16 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
 
   // Any other tool: its name, and its input as a few rows. A built-in's name is the core's own text; another tool's is
   // a model's or a plugin's, which the core put in a code field.
-  const out: CardSummary = { ...base, verb: `use ${what}`, shortened: false };
-  if (input !== undefined) {
+  const out: CardSummary = { ...base, verb: `use ${what}`, ...(card.say === undefined ? {} : { ask: card.say.ask }), shortened: false };
+  // The engine's sentence stands for the tool's name; what the card adds to it in words of MOSS's own is said after it.
+  if (card.say !== undefined && f.what?.type === "text" && /\s/.test(what)) out.note = what;
+  const words = f.detail !== undefined && isProse(f.detail) ? textOf(f.detail) : undefined;
+  if (words !== undefined || (command !== undefined && card.say !== undefined)) {
+    // What an agent is asked to do reads as text, whole up to the preview's lines; a command as a command.
+    const h = words !== undefined ? prose(words) : head(command!);
+    out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: words === undefined };
+    out.shortened = h.hidden > 0 || h.cut;
+  } else if (input !== undefined) {
     const entries = Object.entries(input);
     const rows = entries.slice(0, PREVIEW_ROWS).map(([k, v]) => {
       const text = typeof v === "string" ? v : JSON.stringify(v) ?? "";

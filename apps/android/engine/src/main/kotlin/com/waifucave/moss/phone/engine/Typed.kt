@@ -136,10 +136,12 @@ object Typed {
             is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
-                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, p.question, p.options.map { it.label }) }
+                // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
+                val shown = com.waifucave.moss.phone.ui.Sealed::visible
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }) }
                 ChatMessage(
-                    i.id, MessageRole.question, q.question, i.at,
-                    question = AskedQuestion(k.question.callId, q.header, q.question, q.options.map { it.label }, parts = parts),
+                    i.id, MessageRole.question, shown(q.question), i.at,
+                    question = AskedQuestion(k.question.callId, q.header, shown(q.question), q.options.map { it.label }, parts = parts),
                 )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,

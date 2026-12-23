@@ -1,6 +1,7 @@
 //! `moss-screen` for Linux on X11 and Wayland: the helper the engine starts for screen viewing. The wire, the pacer, the stills planner
 //! and the key maps come from `moss-screen-core`; this crate holds what touches the system (the X server, libopenh264, libva).
 
+pub mod clipboard;
 pub mod convert;
 pub mod encoder;
 pub mod helper;
