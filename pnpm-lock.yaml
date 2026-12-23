@@ -277,17 +277,17 @@ importers:
   packages/core:
     dependencies:
       '@waifucave/clover-agent-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-agent-sdk':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk
@@ -302,8 +302,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@waifucave/clover-provider-conformance':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-service-shared':
         specifier: workspace:*
         version: link:../../services/shared
@@ -829,11 +829,11 @@ importers:
   plugins/moss/plugins/fish-audio:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -934,11 +934,11 @@ importers:
   plugins/moss/plugins/model-azure-openai:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -950,11 +950,11 @@ importers:
   plugins/moss/plugins/model-bedrock:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -966,11 +966,11 @@ importers:
   plugins/moss/plugins/model-codex-oauth:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -982,11 +982,11 @@ importers:
   plugins/moss/plugins/model-google:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../../../packages/plugin-sdk
@@ -1001,8 +1001,8 @@ importers:
   plugins/moss/plugins/model-openai:
     dependencies:
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../../../packages/plugin-sdk
@@ -1017,8 +1017,8 @@ importers:
   plugins/moss/plugins/model-openrouter:
     dependencies:
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../../../packages/plugin-sdk
@@ -1033,11 +1033,11 @@ importers:
   plugins/moss/plugins/model-vertex:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -1049,8 +1049,8 @@ importers:
   plugins/moss/plugins/model-xai:
     dependencies:
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../../../packages/plugin-sdk
@@ -1065,11 +1065,11 @@ importers:
   plugins/moss/plugins/model-xai-oauth:
     dependencies:
       '@waifucave/clover-provider-catalog':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
       '@waifucave/clover-provider-runtime':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -1529,8 +1529,8 @@ importers:
   plugins/moss/plugins/sign-in:
     dependencies:
       '@waifucave/clover-web':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -1686,8 +1686,8 @@ importers:
   plugins/moss/plugins/web:
     dependencies:
       '@waifucave/clover-web':
-        specifier: 0.0.132
-        version: 0.0.132
+        specifier: 0.0.135
+        version: 0.0.135
     devDependencies:
       '@types/bun':
         specifier: 1.4.4
@@ -3175,34 +3175,34 @@ packages:
   '@vitest/utils@4.1.12':
     resolution: {integrity: sha512-Q3awXrwOfEV+qc3WmO5ONyE0yO7Q1gQ9/oyHxGLZ/pl7N3NO/ZztqQwKLuwMkV+CA1JYSIeO3gkHnRDIo4AVaA==}
 
-  '@waifucave/clover-agent-runtime@0.0.132':
-    resolution: {integrity: sha512-qeuZCs6hoFyeVODK7yVM3Vq/QrgiV052GGpBEyFyqAuO5Wr0GhVT6Sdl9URH/SrWw53DwJ413vF/aZUOsJullw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-runtime/0.0.132/c99e162eca0e9fd1ecea5ee50348bf2eeb1b3139}
+  '@waifucave/clover-agent-runtime@0.0.135':
+    resolution: {integrity: sha512-ywGSS4A+D95wc1/kW2bRUD0m4OTmcyUVT3IyGwRyl+xek7Zha+fi10Dm06QcRyHdCnhdJk153E1T4JNoicbQgw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-runtime/0.0.135/9133fbbec610cc6dcc3b65eca96857494e660888}
     engines: {bun: '>=1.3'}
 
-  '@waifucave/clover-agent-sdk-darwin-arm64@0.0.132':
-    resolution: {integrity: sha512-b3hZQNGOJX34lbrCy+w+JXFA9yNQW19Hms4CWm8FrI6lQ7XAfuyGIwBatFd2fewvGyVsw17gNjD//Md/sWlyKg==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk-darwin-arm64/0.0.132/e66b0dda5788ee0855f7af5f21a7e48c4e491112}
+  '@waifucave/clover-agent-sdk-darwin-arm64@0.0.135':
+    resolution: {integrity: sha512-CK6XLLjIR5EGZfast5e0oqy10BTPPznBwRHsF6phn4dMNwXGOGHisWB0CkbWK2j6GUsKBlKZpwPjjDSguTfbkw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk-darwin-arm64/0.0.135/b7bc0d4242bc212a96702012d805d62357dd432a}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
 
-  '@waifucave/clover-agent-sdk@0.0.132':
-    resolution: {integrity: sha512-/sHlFqnx0xBnYrnPPcACybj+31keH9TOw14qZ0a3u1BA4wKvDCxdyv1vpyXc9ly3zLH99NZwfSjqxlPm2cwYLw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk/0.0.132/7ad18cc52e6534a84e363a13b68eee8500fdcbbe}
+  '@waifucave/clover-agent-sdk@0.0.135':
+    resolution: {integrity: sha512-+2Dvzg9qMRmVA27Ky53sxk+J6LqNJTyRg4+dwmGJy4mAHS0o+4tcPG6ZqpEoYFdSH/NfOzROKUvfJFCuIjAVkA==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-agent-sdk/0.0.135/339c4d7aeb5856a78ce56d6711a1d8111f9ebb61}
     engines: {node: '>=18'}
 
-  '@waifucave/clover-provider-catalog@0.0.132':
-    resolution: {integrity: sha512-YFT0CnPB6r2akf2d1z6og1z16LPg0J6Sskct02u4lpogfrRQC/RtEGAbe+lH3xzdClyvCr8p5B+Ueirow5b8Pg==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-catalog/0.0.132/011fe0bc40f48d748c27bc002a78ea343a00d070}
+  '@waifucave/clover-provider-catalog@0.0.135':
+    resolution: {integrity: sha512-euH3FK04rWXy1ZLofnCDbApf1X+g9DpvrH8WfVuZ/8KRYQomjT6Hn3/VNNNBXpyrniyDBGQiDpkdTUUHzHlTaQ==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-catalog/0.0.135/aaaeee8ea4c00f9722f0109654b401c9479e6379}
     engines: {node: '>=18'}
 
-  '@waifucave/clover-provider-conformance@0.0.132':
-    resolution: {integrity: sha512-Q1W7xnZj+y5Hq+wzEquOWUsIDMm0i0pnFlepgiFVsSehADwu7Qb2NU5WQpJu9Q35fdqrZP6veu/Xsq1VfUJSFw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-conformance/0.0.132/2191abaffcee619cef96b799c3d5befdb3737abd}
+  '@waifucave/clover-provider-conformance@0.0.135':
+    resolution: {integrity: sha512-uQWJF111AWqVax2VJfVNlkuwblTyMznslEeBzvqeVrI8LNS/nHW4/nvPwTBL317odq7QowFcH3afzSp+Zm77kg==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-conformance/0.0.135/1a0020b2fd9f4fc8af2fc11fe2a9430f79de51cb}
     engines: {bun: '>=1.2'}
 
-  '@waifucave/clover-provider-runtime@0.0.132':
-    resolution: {integrity: sha512-fX7Hxwjz2KjrlQFbBktOzMYM3XtFhasD9Q6IP9DNL9iLG4RHMiUK0CLkF1trF6gaQjfSMgDOhut7UxZyf2je4Q==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-runtime/0.0.132/50e414029704cba329e1cb7f91f35dee7636ab5f}
+  '@waifucave/clover-provider-runtime@0.0.135':
+    resolution: {integrity: sha512-rcKgfWgVHWeWmG99j36pF2iGC6JEBwQiveY2KuXS0BNOSDOKN6k6FPZ0jK4pCiuScptRWN3dOdYf7cjETVZmWA==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-provider-runtime/0.0.135/5ef13da744cb3171f5fd3e34e331864922704fea}
     engines: {node: '>=18'}
 
-  '@waifucave/clover-web@0.0.132':
-    resolution: {integrity: sha512-J7TmpSTql+HS95jIAFOLt05YXZ21zOT7JITO+np8X/JalKKpslSNE5wS9GrMytSudWdmckjcQ+yI5+aJrRH0hw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-web/0.0.132/756d70d9d3f6fb91d0da16fa3d5fa1f0115d1df4}
+  '@waifucave/clover-web@0.0.135':
+    resolution: {integrity: sha512-TXb8nrQ/gp+S5gvS9xtLq4VGHjf0eURWjdc5XEkaQ33l3AVxflDd+Lbg5GB9L+KBE8vtk+hlAhYENesapH7inw==, tarball: https://npm.pkg.github.com/download/@waifucave/clover-web/0.0.135/1aa7a34320c9cc648ec4dc968e8d242bacaaeaff}
     engines: {bun: '>=1.3', node: '>=20'}
 
   '@waifucave/mochi2d@0.13.0':
@@ -6062,37 +6062,37 @@ snapshots:
       convert-source-map: 2.0.0
       tinyrainbow: 3.2.0
 
-  '@waifucave/clover-agent-runtime@0.0.132':
+  '@waifucave/clover-agent-runtime@0.0.135':
     dependencies:
       '@modelcontextprotocol/client': 2.3.1
-      '@waifucave/clover-agent-sdk': 0.0.132
-      '@waifucave/clover-provider-catalog': 0.0.132
-      '@waifucave/clover-provider-runtime': 0.0.132
-      '@waifucave/clover-web': 0.0.132
+      '@waifucave/clover-agent-sdk': 0.0.135
+      '@waifucave/clover-provider-catalog': 0.0.135
+      '@waifucave/clover-provider-runtime': 0.0.135
+      '@waifucave/clover-web': 0.0.135
       ajv: 8.20.0
       ignore: 7.0.5
 
-  '@waifucave/clover-agent-sdk-darwin-arm64@0.0.132':
+  '@waifucave/clover-agent-sdk-darwin-arm64@0.0.135':
     optional: true
 
-  '@waifucave/clover-agent-sdk@0.0.132':
+  '@waifucave/clover-agent-sdk@0.0.135':
     dependencies:
-      '@waifucave/clover-provider-catalog': 0.0.132
+      '@waifucave/clover-provider-catalog': 0.0.135
     optionalDependencies:
-      '@waifucave/clover-agent-sdk-darwin-arm64': 0.0.132
+      '@waifucave/clover-agent-sdk-darwin-arm64': 0.0.135
 
-  '@waifucave/clover-provider-catalog@0.0.132': {}
+  '@waifucave/clover-provider-catalog@0.0.135': {}
 
-  '@waifucave/clover-provider-conformance@0.0.132':
+  '@waifucave/clover-provider-conformance@0.0.135':
     dependencies:
-      '@waifucave/clover-provider-catalog': 0.0.132
-      '@waifucave/clover-provider-runtime': 0.0.132
+      '@waifucave/clover-provider-catalog': 0.0.135
+      '@waifucave/clover-provider-runtime': 0.0.135
 
-  '@waifucave/clover-provider-runtime@0.0.132':
+  '@waifucave/clover-provider-runtime@0.0.135':
     dependencies:
-      '@waifucave/clover-provider-catalog': 0.0.132
+      '@waifucave/clover-provider-catalog': 0.0.135
 
-  '@waifucave/clover-web@0.0.132': {}
+  '@waifucave/clover-web@0.0.135': {}
 
   '@waifucave/mochi2d@0.13.0(pixi.js@8.22.0)(playwright@1.64.1)':
     dependencies:
