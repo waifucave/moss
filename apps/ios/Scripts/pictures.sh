@@ -124,16 +124,16 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 
 # How long a frame takes when a message comes into a conversation of so many, and what the time went into: the app counts its own frames
 # (`-frameTimes`) with nothing attached to it, while its main thread is sampled. Only when PICTURES_ONLY names it ("moss-message-frames").
-message_frames() { # messages
+message_frames() { # messages, args...
   local stacks="$DD/stacks-$1.txt" times pid
   times="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)/tmp/moss-frame-times"
   xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
   rm -f "$times"
-  pid="$(xcrun simctl launch "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes | sed -nE 's/^.*: ([0-9]+)$/\1/p')"
+  pid="$(xcrun simctl launch "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes "${@:2}" | sed -nE 's/^.*: ([0-9]+)$/\1/p')"
   sleep 14
   [ -n "$pid" ] && sample "$pid" 12 1 -mayDie -file "$stacks" >/dev/null 2>&1
   sleep 14
-  echo "IW FRAMES $1 messages: $(cat "$times" 2>/dev/null)"
+  echo "IW FRAMES $* messages: $(cat "$times" 2>/dev/null)"
   xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
   [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; return; }
   python3 -I - "$stacks" "$1" <<'PY'
@@ -154,7 +154,7 @@ for line in top: print(f"IW LEAF {sys.argv[2]} {line.strip()[:170]}")
 PY
 }
 if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-frames | grep -Eq "$PICTURES_ONLY"; then
-  for N in 20 240 1000; do message_frames "$N"; done
+  for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -farRows; done
 fi
 
 picture_failure=0

@@ -80,6 +80,14 @@ final class BlockSight {
         }
     }
     struct Measured: Equatable { let version: Int; let height: CGFloat }
+    /// Off until it is proven on long conversations; a Debug build launched with `-farRows` has it.
+    static let isOn: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-farRows")
+        #else
+        false
+        #endif
+    }()
 
     private(set) var far: Set<String> = []
     @ObservationIgnored private var order: [String] = []

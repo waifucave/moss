@@ -146,7 +146,7 @@ public struct ConversationScreen: View {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
-                        BlockPlace(block: block, sight: topBot == nil ? nil : sight) {
+                        BlockPlace(block: block, sight: topBot == nil || !BlockSight.isOn ? nil : sight) {
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
                                          seenID: seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil,
