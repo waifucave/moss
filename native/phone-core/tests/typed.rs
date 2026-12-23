@@ -447,6 +447,18 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
 }
 
 #[test]
+fn an_open_question_says_whether_it_can_be_skipped() {
+    let open = |more: Value| {
+        let mut q = json!({ "callId": "q1", "seq": 3, "askedAt": 5, "questions": [{ "question": "Which wood?", "options": [], "multiSelect": false }] });
+        q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::open_questions(&json!({ "open": [q] })).unwrap()[0].can_skip
+    };
+    assert!(open(json!({ "canSkip": true })));
+    // An older engine doesn't say.
+    assert!(!open(json!({})));
+}
+
+#[test]
 fn malformed_membership_leaves_the_session_readable() {
     for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),
         json!({"id":"s1","name":"a".repeat(121)}), json!({"id":"s1","name":"a\u{202e}b"}), Value::Null] {
