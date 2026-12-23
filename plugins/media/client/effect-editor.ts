@@ -103,6 +103,9 @@ export class EffectEditor implements EditorLike {
   /** What the last start said about the editor's own session (`restored`), for MediaStatus. */
   restored?: boolean;
   readonly #change = new Set<() => void>();
+  readonly #ownSave = new Set<() => void>();
+  /** The undo list at the last report: a project that turns clean with the same list was saved by the editor itself (it says so by no event). */
+  #seen?: string;
   readonly #hooks: PageHooks;
   readonly #win: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -142,6 +145,11 @@ export class EffectEditor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  onOwnSave(fn: () => void): () => void {
+    this.#ownSave.add(fn);
+    return () => this.#ownSave.delete(fn);
   }
 
   attach(el: HTMLElement): void {
@@ -325,11 +333,16 @@ export class EffectEditor implements EditorLike {
 
   async #readDirty(): Promise<void> {
     try {
-      const now = this.#isDirty(await this.#summary());
+      const s = await this.#summary();
+      const now = this.#isDirty(s);
+      const undo = JSON.stringify(s.undo);
+      const own = !s.dirty && this.dirty && this.#seen === undo;
+      this.#seen = undo;
       if (now !== this.dirty) {
         this.dirty = now;
         this.#tell();
       }
+      if (own) for (const fn of [...this.#ownSave]) fn();
     } catch {
       // Not ready, or not answering: the last report stands.
     }
@@ -364,6 +377,8 @@ export class EffectEditor implements EditorLike {
         return this.#ask((a) => a.screenshot({}), E_CALL_MS, "screenshot");
       case "execute": {
         const answer = await this.execute(String(args[0]), args[1] ?? {});
+        // A bot's command: what it had the editor save is no save of the person's either.
+        this.#seen = undefined;
         void this.refresh();
         return answer;
       }
@@ -506,6 +521,8 @@ export class EffectEditor implements EditorLike {
       if (b !== undefined && b.length > 0) bytes = b;
       else await sleep(this.o.pollMs ?? 50);
     }
+    // What the panel had it store is no save of the person's.
+    this.#seen = undefined;
     if (bytes === undefined) throw new Error(`${this.app.title} gave no file at ${at}`);
     return bytes;
   }

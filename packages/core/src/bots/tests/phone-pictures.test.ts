@@ -11,6 +11,8 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
 import type { StageLimits } from "../staged-files";
 import { boot, removeTemps, tempDir } from "./fixtures";
+import type { SessionsMethodsDeps } from "../rpc";
+import type { BotRelay } from "../service";
 
 const oldTmp = process.env.MOSS_TMPDIR;
 afterEach(() => {
@@ -34,7 +36,7 @@ const png = (size: number): Uint8Array => {
   return out;
 };
 
-async function setup(o: { limits?: Partial<StageLimits> } = {}) {
+async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; pictureThere?: SessionsMethodsDeps["pictureThere"] } = {}) {
   const clock = new FakeClock();
   const userHome = tempDir();
   // A picture is staged in the session's own temp folder: this test's is inside its own temp home.
@@ -43,8 +45,8 @@ async function setup(o: { limits?: Partial<StageLimits> } = {}) {
   const home = join(userHome, ".moss");
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
-  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio" });
-  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
+  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...(o.relay === undefined ? {} : { relay: o.relay }) });
+  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.pictureThere === undefined ? {} : { pictureThere: o.pictureThere }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
   /** Every request a call makes, measured as the phone link would carry it. */
   const frames: number[] = [];
   const call = (method: string, params: unknown, caller: Caller = phone.caller()) => {
@@ -66,6 +68,33 @@ async function setup(o: { limits?: Partial<StageLimits> } = {}) {
 type S = Awaited<ReturnType<typeof setup>>;
 const fail = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => e.message);
 const sentInput = (s: S, id: string) => (s.b.host.history(id, { afterSeq: -1, limit: 200 }).filter((r) => r.type === "input" && r.input.from === "user").at(-1) as { input: { images?: { n: number; path: string }[] } } | undefined)?.input;
+
+describe("a picture for a session another environment keeps", () => {
+  test("from the desktop and from a phone it is staged there, the message names it there, and nothing of it stays here", async () => {
+    const there: { computer: string; id: string; mediaType: string; bytes: number }[] = [];
+    const sent: { computer: string; id: string; images?: unknown }[] = [];
+    const s = await setup({
+      pictureThere: async (computer, p) => { there.push({ computer, id: p.id, mediaType: p.mediaType, bytes: Buffer.from(p.dataBase64, "base64").length }); return `/laptop/received/${p.id}/images/image_${there.length}.jpg`; },
+      relay: { sendUserToSession: async (computer: string, id: string, p: { message: { images?: unknown } }) => { sent.push({ computer, id, images: p.message.images }); return { seq: 7 }; } } as never,
+    });
+    // As the sessions' sync brings one (a moved session is such a copy too).
+    s.b.host.ingest({ id: "c_there0001", kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: "c_there0001", ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+    expect(s.b.host.runsElsewhere("c_there0001")).toBe(true);
+    const big = jpeg(STAGE_FILE_CHUNK_BYTES + 100);
+    const desk = await s.call("session.stageImage", { id: "c_there0001", mediaType: "image/jpeg", dataBase64: b64(jpeg(200)) }, DESKTOP);
+    const phone = await s.picture("c_there0001", "image/jpeg", big);
+    expect([desk.path, phone.path]).toEqual(["/laptop/received/c_there0001/images/image_1.jpg", "/laptop/received/c_there0001/images/image_2.jpg"]);
+    expect(there).toEqual([{ computer: "Laptop", id: "c_there0001", mediaType: "image/jpeg", bytes: 200 }, { computer: "Laptop", id: "c_there0001", mediaType: "image/jpeg", bytes: big.length }]);
+    for (const [path, caller, id] of [[desk.path, DESKTOP, "m1"], [phone.path, s.phone.caller(), "m2"]] as const) {
+      expect(await s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: id, images: [{ n: 1, path }] } }, caller)).toEqual({ seq: 7 });
+    }
+    expect(sent).toEqual([desk.path, phone.path].map((path) => ({ computer: "Laptop", id: "c_there0001", images: [{ n: 1, path }] })));
+    const kept = join(`${s.home}-received`, "c_there0001", "images");
+    expect(existsSync(kept) ? readdirSync(kept) : []).toEqual([]);
+    // A phone still names only what it staged itself.
+    expect(await fail(s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: "m3", images: [{ n: 1, path: "/laptop/other.jpg" }] } }))).toContain("isn't an image this device staged");
+  });
+});
 
 describe("a picture from a paired phone", () => {
   test("a 4 MiB picture crosses the phone's link in frames under its 1 MiB limit, is staged whole, and is named by the next send; the same picture in one request could not cross", async () => {

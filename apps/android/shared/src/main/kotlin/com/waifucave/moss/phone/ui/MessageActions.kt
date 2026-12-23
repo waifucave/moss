@@ -102,9 +102,12 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                     if (-d.x > abs(d.y) * 1.5f && change.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) change.consume()
                 } ?: return@awaitEachGesture
                 var ticked = false
+                // How far the finger went decides, from where it went down; the bubble goes with it from where it is.
+                var gone = 0f
                 fun move(x: Float) {
-                    offset = (x - down.position.x).coerceIn(-threshold * 1.3f, 0f)
-                    if (!ticked && offset <= -threshold) {
+                    gone = x - down.position.x
+                    offset = (x - drag.position.x).coerceIn(-threshold * 1.3f, 0f)
+                    if (!ticked && gone <= -threshold) {
                         ticked = true
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     }
@@ -112,7 +115,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
                 try {
                     move(drag.position.x)
                     val ended = horizontalDrag(drag.id) { change -> move(change.position.x); change.consume() }
-                    if (ended && offset <= -threshold) startReply(message)
+                    if (ended && gone <= -threshold) startReply(message)
                 } finally { offset = 0f }
             }
         }) {

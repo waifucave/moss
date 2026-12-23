@@ -95,6 +95,25 @@ describe("a project with its clip beside it", () => {
     expect(w.ctl.view.dirty).toBe(false);
   });
 
+  test("the editor's own Save, chosen in the editor, becomes the panel's: the file is written; a bot's stays in the page", async () => {
+    const path = "home/S/work/Edit.fcproj";
+    const w = await world(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 1 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    const before = w.fs.store.get(path)!;
+    await w.tool("MediaExecute", { command: "file.save", params: {} });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(w.fs.store.get(path)).toEqual(before);
+    expect(w.ctl.view.dirty).toBe(true);
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 2 } });
+    for (let i = 0; i < 100 && !w.editor.dirty; i++) await w.editor.refresh();
+    await w.editor.execute("file.save", {});
+    for (let i = 0; i < 200 && w.ctl.view.dirty; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(w.ctl.view.dirty).toBe(false);
+    expect(clipsIn(w.fs.store.get(path)!)).toBe(3);
+  });
+
   test("a Save as reads as saved, though the editor calls the project it copied changed; the next edit is unsaved", async () => {
     const w = await world(files());
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });

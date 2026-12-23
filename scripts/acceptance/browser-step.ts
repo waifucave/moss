@@ -349,7 +349,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     let placed = await ownRow();
     for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
     if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
-    if (readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8") !== "first line\nsecond line\n") fail("the worktree isn't the last commit's files");
+    // The last commit's text, with the line ends the person's own git writes there (Git for Windows: \r\n), and nothing in it read as changed.
+    const ownNotes = readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8");
+    if (ownNotes.replaceAll("\r\n", "\n") !== "first line\nsecond line\n") fail(`the worktree isn't the last commit's files: notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))}`);
+    const ownChanges = (await ctx.rpc.request<{ files: { path: string; added: number; removed: number }[] }>("session.diff", { id: own })).files;
+    if (ownChanges.length > 0) fail(`a worktree nobody touched reads as changed: ${JSON.stringify(ownChanges.map((f) => [f.path, f.added, f.removed])).slice(0, 300)} (notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))})`);
     await ctx.rpc.request("session.stop", { id: own });
     lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     const coding = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work` }, 60_000)).session;
