@@ -1766,16 +1766,13 @@ async function questionRow(s: UnitState): Promise<string> {
       return s.x.fail(`${s.x.why(err)}: after the page was opened again the waiting question isn't drawn`);
     });
 
-  /** The person's answer alone in a bubble of their own, its question named small above it. */
-  const answerDrawn = (question: string, answer: string): string => `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent === ${JSON.stringify(answer)} && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(question)}))`;
-
   // 3. A press on an option, then on Send answer, answers it LATER: it reaches her as the person's own message and starts a turn.
   const asked0 = s.x.fake.requests.length;
   await s.w.click(".messages [data-kind=question][data-state=pending] .cl-conv-question__option", "Use opus");
   await s.w.waitFor("Send answer enabled once an option is chosen", `(() => { const b = document.querySelector(${JSON.stringify(`${pendingSel} .cl-conv-question__send`)}); return b && !b.disabled ? 'ready' : null; })()`, 10_000);
   await s.w.click(`${pendingSel} .cl-conv-question__send`);
   await s.x.until("the model's next request carries the person's answer as their message", 120_000, () => s.x.fake.requests.slice(asked0).find((r) => r.lastUserText.includes('My answer to your question') && r.lastUserText.includes("Use opus")));
-  await s.w.waitFor("the answer drawn alone as the person's own bubble, its question named small above it", `${answerDrawn(t, "Use opus")} ? 'drawn' : null`, 60_000)
+  await s.w.waitFor("the answer alone drawn as the person's own bubble, its question small above it", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Use opus' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(t)})) ? 'drawn' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const answered = await s.w.eval<{ state: string; text: string; controls: number; n: number }>(`(() => { const all = [...document.querySelectorAll('.messages [data-kind=question]')].filter((q) => q.textContent.includes(${JSON.stringify(t)})); const q = all[0]; return { n: all.length, state: q?.getAttribute('data-state') ?? '', text: q?.querySelector('dd')?.textContent ?? '', controls: q ? q.querySelectorAll('button, input').length : -1 }; })()`);
@@ -1791,10 +1788,10 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
-  await s.w.waitFor("the second question skipped", `${answerDrawn(u, "Skipped")} ? 'skipped' : null`, 60_000)
+  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) ? 'skipped' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.x.until("the model's next request carries the skip as the person's message", 120_000, () => s.x.fake.requests.slice(skipped0).find((r) => r.lastUserText.includes("I skipped your question")));
-  await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `${answerDrawn(u, "Skipped")} && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
+  await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
   const second = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(u)).map((e) => String(e.callId));
   const gone = (await events()).filter((e) => e.type === "question_resolved" && second.includes(String(e.callId)));
   if (second.length !== 1 || gone.length !== 1 || gone[0]!.by !== "user" || gone[0]!.skipped !== true) s.x.fail(`the second question's resolution is ${JSON.stringify(gone)}, not one skip (by user, skipped)`);
