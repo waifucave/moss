@@ -875,12 +875,12 @@ describe("the UI API in a layer", () => {
     try {
       const watcher = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-watcher") }));
       await tick();
-      held.api!.browser!.watch(() => undefined);
+      held.api!.browser!.watch!(() => undefined);
       await tick();
       const panel = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-panel") }));
       await tick();
-      held.api!.browser!.watch(() => undefined);
-      held.api!.browser!.watch(() => undefined);
+      held.api!.browser!.watch!(() => undefined);
+      held.api!.browser!.watch!(() => undefined);
       await tick();
       expect(via).toEqual(["m-watcher", "m-panel"]);
       watcher.unmount();
