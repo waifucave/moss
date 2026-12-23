@@ -129,7 +129,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(100%, 272px);
+  width: min(100%, 300px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -166,7 +166,7 @@
 }
 
 .cl-panel-options__title {
-  min-width: 0;
+  flex: none;
 }
 
 .cl-panel-options__note {
@@ -186,6 +186,7 @@
 }
 
 .cl-panel-options__keys {
+  flex: none;
   margin-left: auto;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
