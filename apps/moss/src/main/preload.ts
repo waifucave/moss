@@ -173,6 +173,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     screenGrants: () => ipcRenderer.invoke("moss:screen-grants"),
     askScreenGrants: () => ipcRenderer.invoke("moss:screen-ask"),
     cliPath: () => ipcRenderer.invoke("moss:cli-path"),
+    version: () => ipcRenderer.invoke("moss:version"),
     setCliPath: (on) => ipcRenderer.invoke("moss:cli-path-set", { on }),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),

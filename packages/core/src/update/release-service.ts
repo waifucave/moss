@@ -39,7 +39,7 @@ export interface ReleaseEventBody {
 
 export interface ReleaseServiceDeps {
   readonly home: ReleaseHome;
-  readonly engine: { release: string; build?: string; path: string };
+  readonly engine: { release: string; build?: string; path: string; builtAt?: number; mark?: string };
   readonly gate: UpdateGate;
   /** The background host (HS's supervisor): stopped before the swap, started again if the swap fails. */
   readonly host: { stop(reason: HostExitReason): void; boot?(): Promise<unknown> };
@@ -83,7 +83,7 @@ export class ReleaseService {
 
   get state(): ReleaseState { return this.#state; }
 
-  status(): { engine: { release: string; build?: string; path: string }; apps: AppInstallRecord[]; state: ReleaseState; incoming?: string } {
+  status(): { engine: ReleaseServiceDeps["engine"]; apps: AppInstallRecord[]; state: ReleaseState; incoming?: string } {
     return {
       engine: { ...this.d.engine },
       apps: this.d.home.apps().slice(0, 3),

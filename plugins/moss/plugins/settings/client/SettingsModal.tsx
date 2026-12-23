@@ -16,6 +16,7 @@ import { qrEncode, qrPath } from "./qr";
 import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
+import { VersionRow } from "./VersionRow";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
@@ -688,6 +689,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <VersionRow call={props.versionCall} />
           <OpenSourceRow {...(props.onOpenLink !== undefined ? { onOpenLink: props.onOpenLink } : {})} />
         </>
       );

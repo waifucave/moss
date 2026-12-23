@@ -611,6 +611,8 @@ export interface MossBridge {
   /** "Use moss in the terminal" (a Settings row): where it stands, and the person's press on the switch (the engine adds or removes its one line). */
   cliPath(): Promise<CliPathRow | { waiting: true }>;
   setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }>;
+  /** Which MOSS this is (Settings' version line): the engine's `release.status`. */
+  version?(): Promise<unknown>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

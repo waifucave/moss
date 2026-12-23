@@ -146,6 +146,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const sandboxCall = useMemo(() => (m: string): Promise<unknown> => (m === "sandbox.setup" ? bridge().setUpSandbox() : bridge().sandbox()).then(fail), []);
   // "Use moss in the terminal": MOSS's own call (main lets the switch through only right after the person's press).
   const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
+  const versionCall = useMemo(() => (): Promise<unknown> => Promise.resolve(bridge().version?.()), []);
   // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
   // The initial read can land after the person's first pick. Never undo that newer choice.
@@ -264,6 +265,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}
+      versionCall={versionCall}
       keys={keys}
       onKeySave={async (id, key) => {
         const r = byId(id);

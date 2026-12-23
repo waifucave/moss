@@ -97,7 +97,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
-    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on),
+    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on), version: () => engine.version(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
   };
   const used: string[] = [];
@@ -513,6 +513,10 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [], section: "account" }));
     await until(() => r.container.querySelector("[data-terminal-switch]") !== null);
     expect(r.container.querySelectorAll("[data-terminal]")).toHaveLength(1);
+    // Which MOSS this is, as the engine says it.
+    await until(() => r.container.querySelector("[data-version]") !== null);
+    expect(r.container.querySelector("[data-version]")?.textContent).toBe("0.124.0");
+    expect(r.container.querySelector("[data-version-built]")?.textContent).toContain("lane/x · abc1234");
     expect(callsOf(e, "cli.path.get").length).toBeGreaterThanOrEqual(1);
     expect(callsOf(e, "cli.path.set")).toHaveLength(0);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-terminal-switch]")!); });
