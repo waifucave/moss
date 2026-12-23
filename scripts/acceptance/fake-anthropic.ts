@@ -423,7 +423,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const titleText = record.lastUserText.startsWith("USER MESSAGE:") ? o.titleFor?.(record.lastUserText) : undefined;
       if (said.includes("ACCEPTANCE-STREAM") && result === undefined && titleText === undefined) {
         record.answered = "stream";
-        return streamTurn(req.signal, id, model, record.stream);
+        return streamTurn(req.signal, id, model, record.stream, counted(raw, body));
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
@@ -759,8 +759,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
 
 /** A long reply streamed slowly (ACCEPTANCE-STREAM): about 300 words in paragraphs, two words a delta, 40 ms apart. */
 const STREAM_WORDS = Array.from({ length: 300 }, (_, i) => (i > 0 && i % 60 === 0 ? `\n\nword${i}` : `word${i}`));
-function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean): Response {
-  const usage = { input_tokens: 10, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number): Response {
+  const usage = { input_tokens: tokens, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const whole = `${STREAM_WORDS.join(" ")} ACCEPTANCE-STREAM-DONE`;
   if (!stream) return Response.json({ id, type: "message", role: "assistant", model, content: [{ type: "text", text: whole }], stop_reason: "end_turn", stop_sequence: null, usage });
   const enc = new TextEncoder();

@@ -179,6 +179,7 @@ import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
+import { CONTEXT_CARD_STEP, contextCardStep } from "./context-card-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
@@ -7253,6 +7254,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [SESSION_FILES_STEP, () => sessionFilesStep(ctx)],
     // The answers of its permission card: the note, the key and the menu.
     [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
+    // Its context card: the numbers, the size and Compact session.
+    [CONTEXT_CARD_STEP, () => contextCardStep(ctx)],
   ] as const;
 }
 
