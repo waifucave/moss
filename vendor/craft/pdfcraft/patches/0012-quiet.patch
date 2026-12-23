@@ -553,6 +553,19 @@ index f7235aa..6866661 100644
  #[cfg(not(target_arch = "wasm32"))]
  mod script_dialog;
  mod state;
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index 45b2f02..32cedc9 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -486,7 +486,7 @@ impl PdfCraftApp {
+                     for tool in section.items.iter().filter(|t| t.availability == Availability::Ready) {
+                         let actions: &[&'static str] = if tool.actions.is_empty() { std::slice::from_ref(&tool.command) } else { tool.actions };
+                         for &id in actions {
+-                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) {
++                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) || crate::quiet::left_out(id) {
+                                 continue;
+                             }
+                             seen.push(id);
 diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
 index 38e252c..fadde26 100644
 --- a/crates/ui-egui/src/moss.rs
@@ -719,7 +732,7 @@ index cd429c1..ad4a896 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..6b04958
+index 0000000..51d2fa2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1237 @@
@@ -1725,7 +1738,7 @@ index 0000000..6b04958
 +    ui.spacing_mut().item_spacing.y = 0.0;
 +    let mut run = None;
 +    for (i, s) in g.sections.iter().enumerate() {
-+        let ready: Vec<_> = s.items.iter().filter(|t| t.availability == Availability::Ready).collect();
++        let ready: Vec<_> = s.items.iter().filter(|t| t.availability == Availability::Ready && !left_out(t.command)).collect();
 +        if ready.is_empty() {
 +            continue;
 +        }
