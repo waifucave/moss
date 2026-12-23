@@ -3024,6 +3024,96 @@
         "additionalProperties": false
       }
     },
+    "session.folderOpen": {
+      "doc": "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.outputOpen": {
+      "doc": "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "reveal"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "output",
+          "action"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.context": {
       "doc": "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known.",
       "owner": "D",
@@ -3104,7 +3194,7 @@
       }
     },
     "session.connectors": {
-      "doc": "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in: counts only.",
+      "doc": "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -3143,6 +3233,50 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "items": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "en"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                },
+                "needSignIn": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "plugin",
+                "name",
+                "needSignIn"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

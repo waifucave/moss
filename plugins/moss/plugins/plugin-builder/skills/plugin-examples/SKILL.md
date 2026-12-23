@@ -1,6 +1,6 @@
 ---
 name: plugin-examples
-description: Minimal working MOSS plugins to copy - a tool, a settings section, a status-bar entry, a whole app (sidebar button plus its own page), an app whose tools let a bot drive its open page, a theme, a bot, a bot with its own tab and parts beside it, a model provider, a trigger, a data point other plugins fill, a UI spot of your own that another plugin fills, and a page that fits the space it gets. Each one is checked by MOSS's validator and loaded through the registry in its tests.
+description: Minimal working MOSS plugins to copy - a tool, a settings section, a status-bar entry, a whole app (sidebar button plus its own page), an app whose tools let a bot drive its open page, a theme, a bot, a bot with its own tab and parts beside it, a model provider, a trigger, a data point other plugins fill, a UI spot of your own that another plugin fills, a page that fits the space it gets, and a listener that writes down what the user says. Each one is checked by MOSS's validator and loaded through the registry in its tests.
 ---
 
 # Minimal working plugins
@@ -1207,3 +1207,81 @@ export function WeatherTile({ props }: { props: { compact?: boolean } }) {
 }
 ```
 
+### Example: A listener that writes down what you say (`ex-listener`)
+
+An entry in MOSS Voice's point, with your own speech service behind it (`api.example.com` stands for it). MOSS Voice keeps
+the microphone; your plugin gets the sound and answers with words. The user picks it in Settings, Voice: until then it
+gets nothing. `about` is the sentence shown beside that choice, so say there what it costs and where the sound goes.
+
+`live` is optional: leave it out and the words come at each pause, from `listen`. With it they show while the user
+speaks. It is called with each new piece in turn and answers all the words of that `take` so far; `end` is the last call,
+`drop` says the take was thrown away. Whenever it throws, `listen` gets the whole recording. To speak as well, add a
+`speak` handler. An error's message is shown to the user, so make it a sentence; `{ note }` shows yours alone.
+
+File `moss.json`:
+```json
+{
+  "manifest": 1,
+  "id": "ex-listener",
+  "name": "Ex listener",
+  "description": "Ex listener, a voice provider that listens.",
+  "engines": { "moss": "^1.0.0" },
+  "host": { "entry": "host/index.ts", "runtime": "bun" },
+  "capabilities": ["network:api.example.com"],
+  "auth": [{ "method": "api-key", "secret": "ex-listener-key", "help": "Your key for the speech service." }],
+  "contributes": {
+    "moss.voice.providers": [
+      {
+        "id": "ex-listener",
+        "name": "Ex listener",
+        "ready": "ready",
+        "listen": "listen",
+        "live": "live",
+        "about": "It costs money on your own account, and what you say goes to api.example.com."
+      }
+    ]
+  }
+}
+```
+
+File `host/index.ts`:
+```ts
+// Ex listener's host half: MOSS Voice calls these with the user's sound (16 kHz, 16-bit, mono) and shows the words.
+import type { HandlerContext } from "@waifucave/moss-plugin-sdk";
+
+const LANGUAGES = ["de", "en", "fr", "ja"];
+type Sound = { audio: Uint8Array; language?: string };
+
+/** One request to the service. MOSS adds the user's key itself (`auth`); this code never sees it. */
+async function ask(ctx: HandlerContext, path: string, method: string, body?: Uint8Array): Promise<string> {
+  const res = await ctx.api.net.fetch(`https://api.example.com/v1/${path}`, { method, signal: ctx.signal, ...(body ? { body: body as BodyInit } : {}) }, { auth: "ex-listener-key" });
+  if (res.status === 401) throw new Error("the speech service didn't take your key");
+  if (!res.ok) throw new Error(`the speech service didn't answer (${res.status})`);
+  return method === "DELETE" ? "" : ((await res.json()) as { text: string }).text;
+}
+// "en-US" is "en" to this service; no language: it finds it itself.
+const spoken = (language?: string) => (language ? `?language=${language.split("-")[0]}` : "");
+
+/** Whether it can be used now, for the language the user speaks; `why` finishes the line "Ex listener: ...". */
+export async function ready({ language }: { language?: string }, ctx: HandlerContext) {
+  if (language && !LANGUAGES.includes(language.split("-")[0]!)) return { ready: false, why: "it doesn't write down this language", languages: LANGUAGES };
+  try {
+    await ctx.api.net.fetch("https://api.example.com/v1/me", { signal: ctx.signal }, { auth: "ex-listener-key" });
+  } catch (err) {
+    if ((err as { code?: string }).code === "no_credential") return { ready: false, why: "add your key in its settings", languages: LANGUAGES };
+  }
+  return { ready: true, languages: LANGUAGES };
+}
+
+/** One whole recording. `ctx.signal` ends the request when MOSS Voice no longer waits for it. */
+export async function listen({ audio, language }: Sound, ctx: HandlerContext) {
+  if (audio.length < 3_200) return { note: "That was too short to write down." };
+  return { text: await ask(ctx, `transcribe${spoken(language)}`, "POST", audio) };
+}
+
+/** A recording while it is spoken: the service keeps a take open and answers its words so far. */
+export async function live({ take, audio, language, end, drop }: Sound & { take: string; end?: true; drop?: true }, ctx: HandlerContext) {
+  if (drop) return { text: await ask(ctx, `takes/${take}`, "DELETE") };
+  return { text: await ask(ctx, `takes/${take}${end ? "/end" : ""}${spoken(language)}`, "POST", audio) };
+}
+```

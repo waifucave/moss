@@ -3,6 +3,7 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { PointerNudge } from "../../../vendor/craft/nudge";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
@@ -157,6 +158,7 @@ export abstract class BaseEditor implements EditorLike {
     c.className = "creative-canvas";
     c.tabIndex = 0;
     this.canvas = c;
+    this.#nudge = new PointerNudge(doc, () => doc.getElementById(app.canvasId) ?? this.canvas, o.nudgeMs ?? NUDGE_MS);
   }
 
   protected set(s: EditorStatus): void {
@@ -212,29 +214,16 @@ export abstract class BaseEditor implements EditorLike {
     return within(p, Math.max(500, ms), `${this.app.title}: ${what}`);
   }
 
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
+  readonly #nudge: PointerNudge;
 
   /** Starts the pointer input that makes an editor whose frame loop draws only on input draw frames (a command or a click is
    *  applied on a frame). Counted: input goes on until every `draw` has its `rest`. */
   protected draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? NUDGE_MS);
-    }
+    this.#nudge.draw();
   }
 
   protected rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
-    }
+    this.#nudge.rest();
   }
 
   protected checkReady(): void {

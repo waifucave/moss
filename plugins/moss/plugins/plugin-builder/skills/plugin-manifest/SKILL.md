@@ -192,9 +192,11 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   `user.send`, that release lets your parts in the window send once, as after a held click.
 - **`triggers`** (list): `{ type, title, fields (JSON Schema), handler }`: a new kind of routine trigger.
 - **Voices are MOSS Voice's own points, not core ones.** A voice provider fills `"moss.voice.providers": [{ id,
-  name, speak, listen?, ready? }]`: its `speak` handler answers `{ text, voice, model?, format }` with the audio as bytes
-  (`points.stream`), its optional `listen` answers `{ audio, format }` (push-to-talk's recording, 16 kHz PCM) with
-  `{ text }`, and its optional `ready` answers `{ ready, why? }`: whether the user set it up (a key saved). A plugin that
+  name, speak?, listen?, live?, ready?, about? }]`: its `speak` handler answers `{ text, voice, model?, format }` with the
+  audio as bytes (`points.stream`), its `listen` answers `{ audio, format, language? }` (one recording, 16 kHz PCM) with
+  `{ text }` or a plain `{ note }`, its `live` does the same while the user still speaks, and its `ready` answers
+  `{ ready, why?, languages? }`: whether the user set it up (a key saved). plugin-examples has a whole listener
+  (`ex-listener`). In MOSS Code a listener is used once the user picks it in Settings, Voice. A plugin that
   brings a bot gives that bot a default voice with `"moss.voice.defaults": [{ provider, voice, model? }]`; the user's
   choice in the bot's Voice section wins, and a default speaks only with a provider that is set up. To be the voice the
   bots speak and listen with, fill `"moss.voice.modes": [{ id, name, reply?, hear? }]`: one at a time (`oneAtATime`,

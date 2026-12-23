@@ -5,6 +5,7 @@
 //
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
+import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
@@ -25,7 +26,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { SEALED_CARDS } from "../../conversation/gallery/fixtures";
+import { SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -40,7 +41,7 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
-import { SESSION as SESSION_COLUMN } from "../../panel/gallery/fixtures";
+import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
 import { ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
@@ -164,8 +165,7 @@ const fail = (message: string, method?: string): Promise<never> => track(new Pro
 // The data
 // -------------------------------------------------------------------------------------------------
 
-/** Thursday, November 5, 2026, 16:30 UTC: every fixture's clock. */
-export const NOW = Date.UTC(2026, 10, 5, 16, 30);
+export { NOW };
 
 const bot = (id: string, name: string, extra: Partial<BotView> = {}): BotView => ({ id, name, model: "openai/gpt-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: `s_${id}`, ...extra });
 
@@ -186,7 +186,7 @@ export const SESSIONS: SessionView[] = [
   session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "CSV export dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
   session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly digest" }),
   session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
+  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, branch: "lane/f-m1", changes: 9, added: 2_844, removed: 365, waiting: { tasks: 1, children: 0 }, subagents: [], status: "idle", model: "openai/gpt-6", effort: "high" }),
   session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
   session("session-docs", { kind: "coding", backend: "Claude Code", title: "Plugin index README", root: ROOT, model: "openai/gpt-6", effort: "high" }),
   session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),
@@ -369,8 +369,14 @@ const coreHandlers: Handlers = {
     id === "s_alpha"
       ? { items: [{ id: "b1", name: "This week in the moss repo", kind: "page" }, { id: "b2", name: "garden-beds.csv", kind: "file" }], more: 0 }
       : { items: SESSION_COLUMN.outputs?.items ?? [], more: SESSION_COLUMN.outputs?.more ?? 0 },
+  "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }),
   "session.context": ({ id }) => (id === "s_alpha" ? { used: 0.31, tokens: 62_000, window: 200_000 } : { used: 0.14, tokens: 28_000, window: 200_000 }),
-  "session.connectors": () => ({ total: 7, needSignIn: 2 }),
+  "session.connectors": () => ({ total: 7, needSignIn: 1, items: SESSION_COLUMN.connectors?.items ?? [] }),
+  "session.outputOpen": () => ({ ok: true }),
+  "session.tasks": ({ id }) => (id === "session-panels" ? { tasks: TASKS.map((t) => ({ id: t.id, kind: t.command ? "command" : "agent", title: t.title, state: t.status === "completed" ? "done" : t.status === "failed" ? "failed" : "running", startedAt: t.startedAt!, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed ?? 0, canStop: t.canStop === true, ...(t.session === undefined ? {} : { session: t.session }), steps: t.steps === true, output: t.output === true, ...(t.server ? { server: { url: t.server.url, computer: "Studio" } } : {}) })), running: 4, finished: 3 }
+    : { tasks: TASK_INSIDE.tasks.map((t) => ({ id: t.id, kind: "command" as const, title: t.title, state: "running" as const, startedAt: t.startedAt!, failed: 0, canStop: true })), running: 1, finished: 0 }),
+  "session.taskSteps": () => ({ steps: TASK_INSIDE.steps, more: TASK_INSIDE.more }),
+  "session.taskOutput": () => ({ text: "", cut: false }),
   "models.list": () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, ...(m.detail ? { provider: m.detail } : {}), efforts: MODELS.efforts ?? [] })) as never }),
   "archive.list": ({ query }) => {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
@@ -540,7 +546,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: SEALED_CARDS }).sealedText!;
+  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS } }).sealedText!;
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {

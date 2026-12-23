@@ -148,6 +148,8 @@ export interface WindowProps {
   /** How far the window's own controls reach (window coordinates, `shell.state`'s `safeArea`): a layout's CSS reads it as
    *  `--cl-safe-left` / `--cl-safe-top`. The macOS traffic lights by default. */
   safeArea?: { left: number; top: number };
+  /** What the window's own buttons take at the other end (Windows and Linux), where the bar's last controls would stand. */
+  controlsEnd?: number;
   /** A dialog over the window: settings, the language chooser. */
   dialog?: ReactNode;
   /** Any card (an approval or a question) this window will draw is waiting: the shown session's, an agent's
@@ -238,7 +240,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -291,7 +293,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
   const needDrag = noBar && settled && !placed.has("drag") && provides?.drag !== true;
 
   // The window controls' reach (the macOS buttons the sidebar already leaves 80 px for): nothing of a layout's may sit under them.
-  const chromeVars: Record<string, string> = { ...shape.vars, "--cl-safe-left": safeArea ? `${safeArea.left}px` : "var(--cl-window-controls, 80px)", "--cl-safe-top": `${safeArea?.top ?? 44}px` };
+  const chromeVars: Record<string, string> = { ...shape.vars, "--cl-safe-left": safeArea ? `${safeArea.left}px` : "var(--cl-window-controls, 80px)", "--cl-safe-top": `${safeArea?.top ?? 44}px`, "--cl-safe-right": `${controlsEnd}px` };
 
   // The sidebar's drawn width, measured: said once laid out and again only when it changes (no width animates, so a fold is one report).
   const sidebarBox = useRef<HTMLDivElement>(null);

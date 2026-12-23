@@ -13,6 +13,8 @@
     "./shard-creator": "./src/ui/shards/ShardCreator.tsx",
     "./ui/shards": "./src/ui/shards/index.tsx",
     "./daybreak/choices": "./src/ui/daybreak/choices.tsx",
+    "./code-colours": "./src/ui/code-colours.tsx",
+    "./choice-menu": "./src/ui/choice-menu/index.ts",
     "./daybreak": "./src/ui/daybreak/index.ts",
     "./start": "./src/ui/start/index.ts",
     "./start/mark": "./src/ui/start/mark.ts",

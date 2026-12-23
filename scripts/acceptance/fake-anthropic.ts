@@ -416,7 +416,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
-        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs);
+        // `ACCEPTANCE-SLOW-SILENT`: held before its first word, as a model that thinks is.
+        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"));
       }
       let content: Record<string, unknown>[];
       let stop: string;
@@ -774,7 +775,7 @@ function streamTurn(signal: AbortSignal, id: string, model: string, stream: bool
 
 /** A turn that keeps running (ACCEPTANCE-SLOW): the stream's start and a partial text at once, then nothing for two
  *  minutes or until the caller drops the request; a non-streaming request waits the same and then answers. */
-function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000): Response | Promise<Response> {
+function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false): Response | Promise<Response> {
   const usage = { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const hold = (): Promise<void> => new Promise((resolve) => {
     const t = setTimeout(resolve, holdMs);
@@ -789,7 +790,7 @@ function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolea
     async start(c) {
       c.enqueue(ev("message_start", { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage } }));
       c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
-      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-PARTIAL " } }));
+      if (!silent) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-PARTIAL " } }));
       await hold();
       if (signal.aborted) { try { c.close(); } catch { /* gone */ } return; }
       c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-DONE" } }));

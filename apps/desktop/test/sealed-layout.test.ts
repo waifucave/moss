@@ -84,7 +84,7 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
         writeFileSync(input, JSON.stringify({ cases: mine, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
         const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
         delete env.ELECTRON_RUN_AS_NODE;
-        const r = spawnSync(electron(), [`--user-data-dir=${join(dir, `user-data${i}`)}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 240_000 });
+        const r = spawnSync(electron(), [`--user-data-dir=${join(dir, `user-data${i}`)}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 240_000, killSignal: "SIGKILL" });
         const printed = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => !/shared_image_manager|ProduceMemory/.test(l)).join("\n");
         expect(existsSync(out), `shard ${i + 1} of ${SHARDS}: status ${String(r.status)}, signal ${String(r.signal)}${r.error !== undefined ? `, ${r.error.message}` : ""}\n${printed.length > 3000 ? `${printed.slice(0, 1200)}\n...\n${printed.slice(-1800)}` : printed}`).toBe(true);
         got.push(...(JSON.parse(readFileSync(out, "utf8")) as Measured[]));

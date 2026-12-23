@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { ReactNode } from "react";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
+import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
 import { project } from "../client/project";
@@ -159,6 +160,17 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
     expect(container.querySelector(".cl-conv-working")).toBeNull();
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
+  });
+
+  test("under a question that waits a line says it needs the person, with what still runs; the step that asked it has no row of its own", async () => {
+    const asked = { id: "q-ask", kind: "question" as const, at: at(0, 1, 2), callId: "ask", state: "pending" as const, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] };
+    const items = [user(at(0, 1, 0), "Ask me"), tool(at(0, 1, 1), { callId: "ask", name: "AskUserQuestion", status: "running" }), asked];
+    const { container } = await renderSettled({ items, waitingStatus: true, turn: { running: true, phase: "waiting" }, background: { agents: 1, commands: 2 }, onAnswerQuestion: () => undefined });
+    expect(container.querySelector(".cl-conv-needs")?.textContent).toBe("Needs your input");
+    expect(container.querySelector(".cl-conv-working__beside")?.textContent).toBe("3 tasks running");
+    expect(container.querySelector(".cl-conv-tools")).toBeNull();
+    // One choice of one question: a press answers, so the card has no empty row under it.
+    expect(container.querySelector(".cl-conv-ask__foot")).toBeNull();
   });
 
   test("Show earlier calls the host", () => {
@@ -548,6 +560,12 @@ describe("thinking", () => {
     expect(line()!.textContent).toBe("1m 12s");
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("1m 12s3 tasks running");
+    // Words alone where there is no panel of tasks; a press to it where there is one.
+    expect(screen.queryByRole("button", { name: "3 tasks running" })).toBeNull();
+    let opened = 0;
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
+    fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.
@@ -820,24 +838,27 @@ describe("approvals", () => {
   });
 });
 
-describe("questions", () => {
+/** MOSS's own card, which its window draws in the bots' conversations. */
+const renderBots = (p: Parameters<typeof renderView>[0]) => renderView({ ...p, renderers: { question: QuestionMessage } });
+
+describe("questions, as MOSS draws them", () => {
   test("an override left open in the model's words cannot reach the app's words beside them (header chip, options, question, closed and answered heads)", async () => {
     const RLO = "\u202E";
     const q = {
       question: `${RLO}Which one?`, header: `${RLO}Model`, multiSelect: false,
       options: [{ label: `${RLO}Use opus`, description: `${RLO}A Claude model` }],
     };
-    const pending = renderView({ items: [question(at(0, 1, 0), { questions: [q] })] });
+    const pending = renderBots({ items: [question(at(0, 1, 0), { questions: [q] })] });
     const card = pending.container.querySelector("[data-kind=question]")!;
     expect(card.querySelector(".cl-conv-question__chip bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__option-label bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__option-description bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__text")!.getAttribute("dir")).toBe("auto");
     cleanup();
-    const closed = renderView({ items: [question(at(0, 1, 0), { questions: [q], state: "withdrawn" })] });
+    const closed = renderBots({ items: [question(at(0, 1, 0), { questions: [q], state: "withdrawn" })] });
     expect(closed.container.querySelector(".cl-conv-question__head span[dir=auto] bdi")).not.toBeNull();
     cleanup();
-    const done = renderView({ items: [question(at(0, 1, 0), { questions: [q], state: "answered", answers: { [q.question]: `${RLO}Use opus` } })] });
+    const done = renderBots({ items: [question(at(0, 1, 0), { questions: [q], state: "answered", answers: { [q.question]: `${RLO}Use opus` } })] });
     expect(done.container.querySelector(".cl-conv-question__answers dt[dir=auto] bdi")).not.toBeNull();
     expect(done.container.querySelector(".cl-conv-question__answers dd[dir=auto] bdi")).not.toBeNull();
   });
@@ -852,7 +873,7 @@ describe("questions", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
     const same = { question: "Which one?", multiSelect: false, options: [{ label: "A" }, { label: "B" }] };
     const item = question(at(0, 1, 0), { questions: [same, same] });
-    const { container } = renderView({ items: [item], onAnswerQuestion });
+    const { container } = renderBots({ items: [item], onAnswerQuestion });
     const fields = [...container.querySelectorAll(".cl-conv-question__field")];
     fireEvent.click(fields[0]!.querySelectorAll("input[type=radio]")[0]!);
     fireEvent.click(fields[1]!.querySelectorAll("input[type=radio]")[1]!);
@@ -862,7 +883,7 @@ describe("questions", () => {
 
   test("one choice: pick, send, and the answer is keyed by the question", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_SINGLE], onAnswerQuestion });
     const send = screen.getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: /^SQLite/ }));
@@ -876,7 +897,7 @@ describe("questions", () => {
   test("an answer that didn't go through gives the card back, with a note", async () => {
     let fail: (e: Error) => void = () => undefined;
     const onAnswerQuestion = mock((_id: string, _a: unknown) => new Promise<void>((_, reject) => (fail = reject)));
-    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_SINGLE], onAnswerQuestion });
     fireEvent.click(screen.getByRole("radio", { name: /^SQLite/ }));
     const send = screen.getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
     fireEvent.click(send);
@@ -891,7 +912,7 @@ describe("questions", () => {
 
   test("typed text wins over a single choice; several choices join with the typed text", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_MULTI], onAnswerQuestion });
+    renderBots({ items: [QUESTION_MULTI], onAnswerQuestion });
     expect(screen.getByText("Computers")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Studio"));
     fireEvent.click(screen.getByLabelText(/Cloud environment/));
@@ -907,7 +928,7 @@ describe("questions", () => {
 
   test("a free-text question sends on Enter, and says when the bot goes on without it", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_FREE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_FREE], onAnswerQuestion });
     expect(screen.getByText("Alpha goes on without an answer in 8 minutes")).toBeTruthy();
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "Juniper" } });
@@ -926,6 +947,77 @@ describe("questions", () => {
     expect(screen.getByText("Postgres")).toBeTruthy();
     expect(screen.getByText("No answer in time; Alpha went on without it.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull();
+  });
+});
+
+describe("a coding agent's question", () => {
+  const card = () => document.querySelector(".cl-conv-ask") as HTMLElement;
+  const opt = (name: RegExp) => screen.getByRole("button", { name });
+  const deploy = { question: "Where should it run?", multiSelect: false, options: [{ label: "On this computer (Recommended)", description: "Nothing to set up" }, { label: "In the cloud", description: "Keeps going while you sleep" }] };
+  const parts = { question: "Which parts first?", multiSelect: true, options: [{ label: "Search" }, { label: "Orders" }] };
+
+  test("one question of one choice: a press answers it at once, and only once", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    expect(screen.queryByText(/ of /)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(opt(/^SQLite/));
+    expect(onAnswerQuestion).toHaveBeenCalledWith(QUESTION_SINGLE.callId, { answers: { "Which database should the hub use?": "SQLite" } });
+    fireEvent.click(opt(/^SQLite/));
+    expect(onAnswerQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  test("the option the agent would take wears a tag, and is sent as the agent wrote it; its letter picks it", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion });
+    expect(card().querySelector(".cl-conv-ask__label bdi")!.textContent).toBe("On this computer");
+    expect(card().querySelectorAll(".cl-conv-ask__tag").length).toBe(1);
+    expect([...card().querySelectorAll(".cl-conv-ask__letter")].map((e) => e.textContent)).toEqual(["A", "B", "C"]);
+    fireEvent.keyDown(opt(/In the cloud/), { key: "a" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "On this computer (Recommended)" } });
+  });
+
+  test("several questions stand one at a time; the last answer sends them all, and a missed one is asked first", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, parts] })], onAnswerQuestion });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "The next question" }));
+    expect(screen.getByText("0 selected")).toBeTruthy();
+    const send = () => screen.getByRole("button", { name: /^(Send all|Next)$/ }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(send().textContent).toBe("Next");
+    fireEvent.click(send());
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    fireEvent.click(opt(/In the cloud/));
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "In the cloud", "Which parts first?": "Search, the footer" } });
+  });
+
+  test("the person's own words answer too: Enter or the arrow beside them", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a box in the attic" } });
+    // A letter typed there is a letter.
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "a" });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const onSkipQuestion = mock((_id: string) => undefined);
+    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion: () => new Promise<void>((_, reject) => (fail = reject)), onSkipQuestion });
+    fireEvent.click(opt(/^SQLite/));
+    expect((opt(/^SQLite/) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fail(new Error("offline")); await Promise.resolve(); });
+    expect(screen.getByRole("alert").textContent).toBe("Your answer didn't go through. Try again.");
+    expect((opt(/^SQLite/) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onSkipQuestion).toHaveBeenCalledWith(QUESTION_SINGLE.callId);
   });
 });
 

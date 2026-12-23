@@ -25,8 +25,10 @@
 //   and the button sends the words as the user's message. Its held key binding (`push-to-talk`, Ctrl+Shift+Space) holds
 //   the button from the keyboard: its down and up are passed on to the button.
 // * A coding session has no bot, so it has no voice of a bot's: whoever writes down what the person says there is one choice for all of them (`listener`), else
-//   the first provider that is set up, else one that needs no setting up (an entry with `fallback`, such as the Mac's own). The words come back to the
-//   button: a dictation puts them into the box, unsent.
+//   one that needs no setting up (an entry with `fallback`, such as the Mac's own). Any other is used only once the person picks it: it may cost money, and
+//   what he says goes to it. The words come back to the button: a dictation puts them into the box, unsent.
+// * A listener that offers `live` gets the recording while it is spoken (`src/live.ts`), and its words so far go to the button (`words`).
+import { LiveTake } from "../src/live";
 import { spokenAnswer } from "../src/spoken";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
@@ -59,8 +61,9 @@ let sounding: readonly string[] = [];
 /** The player's state: the utterances push-to-talk holds, and each bot's stop count (only goes up). */
 const holds = new Set<string>();
 const stops: Record<string, number> = {};
-/** Each provider's last `ready` answer, by its plugin and entry id. */
-const readiness = new Map<string, { at: number; ready: boolean; why?: string }>();
+interface Readiness { ready: boolean; why?: string; /** What a listener writes down, when it says. */ languages?: string[] }
+/** Each provider's last `ready` answer, by its plugin, its entry id and the language it was asked for. */
+const readiness = new Map<string, { at: number } & Readiness>();
 /** The player said it accepts speech. */
 let playerReady: Promise<void> = Promise.resolve();
 let readied: (() => void) | undefined;
@@ -134,30 +137,32 @@ export async function voiceOf(bot: string): Promise<BotVoice | undefined> {
 
 /** The provider entry a voice names: by its plugin when named, else the one entry with that id (two plugins' entries of
  *  the same id and no plugin named: none, so the text never goes to the wrong one). */
-export async function providerOf(v: BotVoice): Promise<{ entry?: PointEntry<{ name?: string; ready?: unknown }>; note?: string }> {
-  const all = (await need().points.entries<{ name?: string; ready?: unknown }>(PROVIDERS).catch(() => [])).filter((e) => e.entryId === v.provider && (v.plugin === undefined || e.pluginId === v.plugin));
+export async function providerOf(v: BotVoice): Promise<{ entry?: PointEntry<{ name?: string; speak?: unknown; ready?: unknown }>; note?: string }> {
+  const all = (await need().points.entries<{ name?: string; speak?: unknown; ready?: unknown }>(PROVIDERS).catch(() => [])).filter((e) => e.entryId === v.provider && (v.plugin === undefined || e.pluginId === v.plugin));
   if (all.length === 1) return { entry: all[0]! };
   if (all.length === 0) return { note: "Its voice plugin isn't installed or is turned off." };
   return { note: `More than one plugin offers a voice provider "${v.provider}"; choose which in the bot's voice.` };
 }
 
-const readyKey = (e: PointEntry): string => `${e.pluginId}\u0000${e.entryId}`;
+const readyKey = (e: PointEntry, language = ""): string => `${e.pluginId}\u0000${e.entryId}\u0000${language}`;
 
 /** Whether a provider is set up (its key or sign-in in its own settings), by its optional `ready` handler; one without
- *  it says nothing, and is taken as set up. */
-export async function providerReady(entry: PointEntry<{ ready?: unknown }>): Promise<{ ready: boolean; why?: string }> {
+ *  it says nothing, and is taken as set up. `language`: the one it would write down. */
+export async function providerReady(entry: PointEntry<{ ready?: unknown }>, language?: string): Promise<Readiness> {
   // A provider that doesn't say: not set up, for a default (a bot's plugin may not spend the user's account on a guess).
   if (typeof entry.value.ready !== "string") return { ready: false, why: "it doesn't say whether you set it up, so a bot's default voice doesn't use it; choose the voice yourself to use it" };
-  const kept = readiness.get(readyKey(entry));
+  const kept = readiness.get(readyKey(entry, language));
   if (kept !== undefined && Date.now() - kept.at < READY_TTL_MS) return kept;
-  let got: { ready: boolean; why?: string };
+  let got: Readiness;
   try {
-    const r = (await need().points.call(PROVIDERS, entry, "ready", {})) as { ready?: unknown; why?: unknown } | undefined;
+    const r = (await need().points.call(PROVIDERS, entry, "ready", language !== undefined ? { language } : {})) as { ready?: unknown; why?: unknown; languages?: unknown } | undefined;
     got = r?.ready === false ? { ready: false, why: typeof r.why === "string" ? r.why.slice(0, 300) : "its provider isn't set up" } : { ready: true };
+    const languages = Array.isArray(r?.languages) ? r.languages.filter((l): l is string => typeof l === "string" && LANGUAGE.test(l)).slice(0, 200) : [];
+    if (languages.length > 0) got.languages = languages;
   } catch (err) {
     got = { ready: false, why: reason(err) };
   }
-  readiness.set(readyKey(entry), { at: Date.now(), ...got });
+  readiness.set(readyKey(entry, language), { at: Date.now(), ...got });
   return got;
 }
 
@@ -190,23 +195,43 @@ export async function whomOf(args: unknown): Promise<Whom | undefined> {
   return code?.kind === "coding" ? { code: true } : undefined;
 }
 
-type Provider = PointEntry<{ name?: string; ready?: unknown; listen?: unknown; fallback?: unknown }>;
+type Provider = PointEntry<{ name?: string; speak?: unknown; ready?: unknown; listen?: unknown; live?: unknown; about?: unknown; fallback?: unknown }>;
+/** A language as a listener or the person names it: `de`, `en-US`, `zh-Hant-TW`. */
+const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$/;
+/** The language the person said he speaks; undefined: this environment's own. */
+const spokenLanguage = async (): Promise<string | undefined> => named(await need().settings.get<string>("language").catch(() => undefined));
 /** How a listener is named in the `listener` setting. */
 const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
-/** The providers that could write down what is said to a coding session, each with whether it can now; the one used first. One that doesn't say whether it is
- *  set up (`unsaid`) is used once the person chose it himself, as a bot's voice is. */
-export async function listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; unsaid?: true; entry: Provider }[]> {
+export interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
+/** The providers that could write down what is said to a coding session, each with whether it can now. Used is the one the person picked, while it can; else the
+ *  first that needs no setting up. No other is used unasked. One that doesn't say whether it is set up (`unsaid`) is used once he picked it, as a bot's voice is. */
+export async function listeners(): Promise<Listener[]> {
   const a = need();
   const all = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => typeof e.value.listen === "string");
-  const chosen = await a.settings.get<string>("listener").catch(() => undefined);
-  const read = await Promise.all(all.map(async (entry) => {
+  const [chosen, language] = await Promise.all([a.settings.get<string>("listener").catch(() => undefined), spokenLanguage()]);
+  const read: Listener[] = await Promise.all(all.map(async (entry) => {
     const id = listenerId(entry);
-    const state = typeof entry.value.ready === "string" ? await providerReady(entry) : { ready: id === chosen, unsaid: true as const };
-    return { id, name: entry.value.name ?? entry.entryId, ...state, entry };
+    const { ready, why, languages, ...rest } = typeof entry.value.ready === "string" ? { ...(await providerReady(entry, language)) } : { ready: id === chosen, unsaid: true as const, why: undefined, languages: undefined };
+    const about = typeof entry.value.about === "string" ? entry.value.about.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+    return { id, name: entry.value.name ?? entry.entryId, ready, ...(why !== undefined ? { why } : {}), ...("unsaid" in rest ? { unsaid: true as const } : {}), ...(languages !== undefined ? { languages } : {}), ...(about !== "" ? { about } : {}), entry };
   }));
-  const rank = (x: (typeof read)[number]): number => (!x.ready ? 3 : x.id === chosen ? 0 : x.entry.value.fallback === true ? 2 : 1);
-  return read.map((x, i) => ({ x, i })).sort((p, q) => rank(p.x) - rank(q.x) || p.i - q.i).map((r) => r.x);
+  const used = read.find((l) => l.ready && l.id === chosen) ?? read.find((l) => l.ready && l.entry.value.fallback === true);
+  if (used !== undefined) used.used = true;
+  return read;
+}
+
+/** Who writes down what is said to `bot`, or to a coding session without one: an entry of the providers' point, or the voice another plugin brings; `note` says
+ *  why nobody does. */
+async function writerFor(bot: string | undefined): Promise<{ mode: PointEntry } | { entry: Provider } | { note: string }> {
+  const picked = await activeMode();
+  if (picked.other) return typeof picked.mode?.value.hear === "string" ? { mode: picked.mode } : { note: "The voice picked in Settings doesn't listen." };
+  if (bot === undefined) {
+    const used = (await listeners()).find((l) => l.used === true);
+    return used === undefined ? { note: "Nothing can write down what you say here. Settings, Voice says why." } : { entry: used.entry };
+  }
+  if (!(await listensFor(bot))) return { note: "This bot's voice doesn't listen." };
+  return { entry: (await providerOf((await voiceOf(bot))!)).entry! };
 }
 
 /** Whether what the person says to `whom` would be written down now. */
@@ -214,7 +239,7 @@ export async function hears(whom: Whom): Promise<boolean> {
   if ("bot" in whom) return listensFor(whom.bot);
   const picked = await activeMode();
   if (picked.other) return typeof picked.mode?.value.hear === "string";
-  return (await listeners())[0]?.ready === true;
+  return (await listeners()).some((l) => l.used === true);
 }
 
 /** Whether push-to-talk for `bot` would be heard now: the voice picked hears (another plugin's mode offers `hear`), or
@@ -229,35 +254,31 @@ export async function listensFor(bot: string): Promise<boolean> {
   return v.from === "user" || (await providerReady(found.entry)).ready;
 }
 
-/** What the user said with push-to-talk, as words: the voice picked writes it down (another plugin's `hear`, or the bot's
- *  provider's `listen` for MOSS Voice's own). */
-export async function transcribe(o: { bot?: string; audio: Uint8Array }): Promise<Hearing> {
+/** What the user said with push-to-talk, as words: the voice picked writes it down (another plugin's `hear`, or the provider's `listen`: the bot's, or the one for
+ *  coding sessions), in the language he said he speaks. Its answer is `{ text }`, or `{ note }`: why not, in a sentence of its own that he is shown. */
+export async function transcribe(o: { bot?: string; audio: Uint8Array }, writer: Awaited<ReturnType<typeof writerFor>> | Promise<Awaited<ReturnType<typeof writerFor>>> = writerFor(o.bot)): Promise<Hearing> {
   const a = need();
-  if (o.audio.length === 0) return { ok: false, note: "Nothing was heard." };
-  const picked = await activeMode();
-  if (picked.other) {
-    if (typeof picked.mode?.value.hear !== "string") return { ok: false, note: "The voice picked in Settings doesn't listen." };
-    const r = (await a.points.call(MODES, picked.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), audio: o.audio, format: "pcm16-16k" }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
-    return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
+  if (o.audio.length === 0) {
+    void Promise.resolve(writer).catch(() => undefined);
+    return { ok: false, note: "Nothing was heard." };
   }
-  if (o.bot === undefined) {
-    const first = (await listeners())[0];
-    if (first?.ready !== true) return { ok: false, note: "Nothing can write down what you say here. Settings, Voice says why." };
-    const language = named(await a.settings.get<string>("language").catch(() => undefined));
-    const r = (await a.points.call(PROVIDERS, first.entry, "listen", { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
-    return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
-  }
-  if (!(await listensFor(o.bot))) return { ok: false, note: "This bot's voice doesn't listen." };
-  const v = (await voiceOf(o.bot))!;
-  const entry = (await providerOf(v)).entry!;
-  const r = (await a.points.call(PROVIDERS, entry, "listen", { audio: o.audio, format: "pcm16-16k" }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
-  return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
+  const by = await writer;
+  if ("note" in by) return { ok: false, note: by.note };
+  const language = await spokenLanguage();
+  const args = { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) };
+  const r = (await ("mode" in by ? a.points.call(MODES, by.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), ...args }, { timeoutMs: LISTEN_MS })
+    : a.points.call(PROVIDERS, by.entry, "listen", args, { timeoutMs: LISTEN_MS }))) as { text?: unknown; note?: unknown } | undefined;
+  if (typeof r?.text === "string") return { ok: true, text: r.text };
+  const note = typeof r?.note === "string" ? r.note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+  return { ok: false, note: note !== "" ? note : "The voice heard nothing." };
 }
 
 /** The longest a voice may take to write a recording down: a Mac fetches a language from Apple at the first words in it, and Fish Audio may be busy. */
 const LISTEN_MS = 180_000;
 /** How long `heard` waits before it answers that it is still being written down: the window's own calls end after half a minute. */
 let answerWithin = 8_000;
+/** How long a listener may take over a piece of a recording still being spoken. */
+const LIVE_MS = 10_000;
 /** Test seam (undefined: the usual 8 s). */
 export function setAnswerWithin(ms: number | undefined): void {
   answerWithin = ms ?? 8_000;
@@ -288,6 +309,21 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
   const done = (async (): Promise<Hearing> => {
     const parts: Uint8Array[] = [];
     let size = 0;
+    const writer = whom.then((to) => (to === undefined ? { note: "MOSS Voice doesn't listen here." } : writerFor("bot" in to ? to.bot : undefined)));
+    // A listener that takes it live gets it from the first word on, once it is known who listens.
+    let live: LiveTake | undefined;
+    let over = false;
+    const started = writer.then(async (by) => {
+      if (!("entry" in by) || typeof by.entry.value.live !== "string") return;
+      const language = await spokenLanguage();
+      if (over) return;
+      live = new LiveTake({
+        call: (piece) => need().points.call(PROVIDERS, by.entry, "live", { take: utterance, format: "pcm16-16k", ...(language !== undefined ? { language } : {}), ...piece }, { timeoutMs: piece.end === true ? LISTEN_MS : LIVE_MS }),
+        said: (text) => sendWords(utterance, text),
+        failed: (why) => log(`${by.entry.pluginId} stopped taking a recording live (${reason(why)}); it gets it whole`),
+      });
+      for (const p of parts) live.push(p);
+    }).catch(() => undefined);
     const reader = stream.getReader();
     try {
       for (;;) {
@@ -296,11 +332,16 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
         size += value.length;
         if (size > TALK_MAX_BYTES) {
           void reader.cancel("too long").catch(() => undefined);
+          over = true;
+          live?.drop();
           return { ok: false, note: "That was longer than a minute; hold to talk for less." };
         }
         parts.push(value);
+        live?.push(value);
       }
     } catch (err) {
+      over = true;
+      live?.drop();
       return { ok: false, note: `The recording stopped: ${reason(err)}` };
     } finally {
       hold(utterance, false);
@@ -313,8 +354,10 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
     }
     try {
       const to = await whom;
-      if (to === undefined) return { ok: false, note: "MOSS Voice doesn't listen here." };
-      return await transcribe({ ...("bot" in to ? { bot: to.bot } : {}), audio });
+      await started;
+      const said = size > 0 ? await live?.end() : (live?.drop(), undefined);
+      if (said !== undefined) return { ok: true, text: said };
+      return await transcribe({ ...(to !== undefined && "bot" in to ? { bot: to.bot } : {}), audio }, writer);
     } catch (err) {
       return { ok: false, note: `The voice couldn't write it down: ${reason(err)}` };
     }
@@ -348,7 +391,7 @@ async function mossVoice(): Promise<BotVoice | undefined> {
  *  else the first provider that needs no setting up. */
 export async function codeVoice(): Promise<BotVoice | undefined> {
   const a = need();
-  const own = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true);
+  const own = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true && e.value.speak !== undefined);
   const as = (e: PointEntry): BotVoice => ({ provider: e.entryId, plugin: e.pluginId, voice: OWN_VOICE, from: "user" });
   const chosen = await a.settings.get<string>("speaker").catch(() => undefined);
   const picked = own.find((e) => listenerId(e) === chosen);
@@ -421,6 +464,7 @@ export async function say(o: { bot: string; session: string; text: string; asked
   const found = await providerOf(voice);
   const provider = found.entry;
   if (provider === undefined) return { speaking: false, note: `${found.note ?? "Its voice plugin isn't installed or is turned off."} This reply can't be spoken.` };
+  if (provider.value.speak === undefined) return { speaking: false, note: `${provider.value.name ?? voice.provider} only listens. Choose another voice for this bot.` };
   // A default voice speaks only with a provider the user set up.
   if (voice.from === "bot") {
     const r = await providerReady(provider);
@@ -491,6 +535,15 @@ export async function replies(input: HookInput): Promise<void> {
   if (!said.speaking) log(`${bot}'s reply wasn't spoken: ${said.note}`);
 }
 
+/** Tells the button the words so far of what is being said into it. */
+function sendWords(utterance: string, text: string): void {
+  try {
+    api?.ui.send("words", { utterance, text: text.slice(-2_000) });
+  } catch {
+    /* no part to tell */
+  }
+}
+
 /** Tells the player the utterances push-to-talk holds now (the whole state, `ui.send`). */
 function sendHolds(): void {
   try {
@@ -543,13 +596,14 @@ export const ui = {
     const whom = await whomOf(args).catch(() => undefined);
     return whom === undefined ? false : hears(whom).catch(() => false);
   },
-  /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used first, and why another can't. */
-  async listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; unsaid?: true }[]> {
-    return (await listeners()).map(({ id, name, ready, why, unsaid }) => ({ id, name, ready, ...(why !== undefined ? { why } : {}), ...(unsaid === true ? { unsaid } : {}) }));
+  /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used now, why another can't, the languages it lists
+   *  and its own sentence about itself. */
+  async listeners(): Promise<Omit<Listener, "entry">[]> {
+    return (await listeners()).map(({ entry: _, ...l }) => l);
   },
   /** The voices a coding session can answer in, for Settings, Voice: MOSS's own (`""`) where it speaks, and each provider with a voice of its own; `now` is the one it answers in. */
   async speakers(): Promise<{ now?: string; choices: { id: string; name: string }[] }> {
-    const own = (await need().points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true);
+    const own = (await need().points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true && e.value.speak !== undefined);
     const there = (await Promise.all(own.map(async (e) => ((await providerReady(e)).ready ? [{ id: listenerId(e), name: e.value.name ?? e.entryId }] : [])))).flat();
     const now = await codeVoice();
     return {

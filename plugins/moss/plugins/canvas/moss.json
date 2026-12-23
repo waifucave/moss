@@ -1,14 +1,15 @@
 {
   "manifest": 1,
   "name": "Canvas",
-  "description": "MOSS Code's start page: every session as a block on a canvas, the lines between them, and on the window's bar how many run and wait and a + for a new session.",
+  "description": "MOSS Code's start page: every session as a block on a canvas, the lines between them, and on the window's bar how many run and wait and a + for a new session; and the page a session is started from.",
   "engines": {
     "moss": "^1.0.0"
   },
   "client": {
     "entry": "client/index.tsx",
     "css": [
-      "client/styles.css"
+      "client/styles.css",
+      "client/new-session.css"
     ]
   },
   "capabilities": [
@@ -44,8 +45,28 @@
     "ui": [
       {
         "spot": "main",
+        "id": "start",
         "key": "start",
         "component": "CanvasStart"
+      },
+      {
+        "spot": "main",
+        "id": "new",
+        "key": "new",
+        "component": "NewSessionStart",
+        "declares": {
+          "composer.action": {
+            "shape": "keyed",
+            "props": {
+              "type": "object",
+              "properties": {}
+            },
+            "context": [
+              "bot"
+            ],
+            "doc": "The microphone of the new session page, the composer's own spot: only an entry keyed `voice` shows, with `insert` and no session."
+          }
+        }
       },
       {
         "spot": "page.bar",

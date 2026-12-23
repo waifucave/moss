@@ -13,6 +13,8 @@ export interface ActivityView {
   name?: string;
   tool?: string;
   since: number;
+  /** How many turns were seen to end (`merge`): two ends in a row are both `done` where what lay between was too short to be drawn. */
+  ends?: number;
 }
 
 /** The expression names each state looks for in the model, in order. */
@@ -56,5 +58,7 @@ export function followed(all: readonly ActivityView[], session: string | undefin
 /** The feed as it changes: one view per subject, the newest kept. */
 export function merge(all: readonly ActivityView[], next: ActivityView): ActivityView[] {
   const key = (a: ActivityView) => `${a.subject.kind}\u0000${a.subject.id}`;
-  return [...all.filter((a) => key(a) !== key(next)), next].slice(-256);
+  const old = all.find((a) => key(a) === key(next));
+  const ends = (old?.ends ?? 0) + (next.state === "done" && old?.state !== "done" ? 1 : 0);
+  return [...all.filter((a) => key(a) !== key(next)), ends > 0 ? { ...next, ends } : next].slice(-256);
 }

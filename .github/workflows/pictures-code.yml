@@ -14,11 +14,23 @@ name: pictures-code
 # words, a picture over 400 KB or a missing one. TMPDIR is a real folder (no symlink in its path), so the throwaway user home
 # is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. With the dispatch input readme_only
 # only the readme mode runs.
+#
+# Mode `glass` (apps/desktop/scripts/glass-probe.ts) opens MOSS Code in a REAL window on the runner's screen, over two desktop pictures it
+# sets, and photographs the screen: the Mac's own material behind the sidebar can't be drawn offscreen. A GitHub-hosted runner only.
 on:
   workflow_dispatch:
     inputs:
       readme_only:
         description: "Take only the README's pictures"
+        type: boolean
+        default: false
+      glass_only:
+        description: "Only the glass: MOSS Code in a real window over a red and a bright desktop picture"
+        type: boolean
+        default: false
+
+      glass_windows:
+        description: "Only the glass on Windows (acrylic)"
         type: boolean
         default: false
 
@@ -27,7 +39,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.glass_windows && 'windows' || 'mac' }}
   cancel-in-progress: true
 
 env:
@@ -60,12 +72,13 @@ env:
 jobs:
   moss-code:
     name: pictures · moss-code (${{ matrix.mode }})
+    if: ${{ !inputs.glass_windows }}
     runs-on: macos-latest
     timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON('["review","readme"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -118,8 +131,27 @@ jobs:
         working-directory: apps/desktop
         run: bun x tsc --noEmit -p tsconfig.tools.json
 
+      # A real window on the runner's screen over two desktop pictures, photographed: the sidebar's material and the bar's blur.
+      - name: Photograph the glass (MOSS Code in a real window)
+        id: glass
+        if: ${{ matrix.mode == 'glass' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          # The runner comes with "Reduce transparency" on; a person's Mac has it off.
+          defaults write com.apple.universalaccess reduceTransparency -bool false || echo "Reduce transparency can't be turned off here"
+          defaults read com.apple.universalaccess reduceTransparency || true
+          export DESKTOP_PICTURE="$RUNNER_TEMP/desktop-picture"
+          swiftc apps/desktop/scripts/desktop-picture.swift -o "$DESKTOP_PICTURE"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
+
       - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
         id: pictures
+        if: ${{ matrix.mode != 'glass' }}
         continue-on-error: true
         timeout-minutes: 50
         run: |
@@ -168,7 +200,7 @@ jobs:
           exit "$bad"
 
       - name: Print the pictures
-        if: ${{ !cancelled() && matrix.mode == 'review' }}
+        if: ${{ !cancelled() && matrix.mode != 'readme' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
@@ -179,8 +211,56 @@ jobs:
         env:
           TYPECHECK: ${{ steps.typecheck.outcome }}
           PICTURES: ${{ steps.pictures.outcome }}
+          GLASS: ${{ steps.glass.outcome }}
         run: |
           bad=0
           [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
+          [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"
+
+  # The same photographs on Windows, whose own material is acrylic. The image is Windows Server on Windows 11's build: whether it draws
+  # acrylic at all is what the pictures say.
+  glass-windows:
+    name: pictures · the glass on Windows
+    if: ${{ inputs.glass_windows }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: Photograph the glass (MOSS Code in a real window)
+        timeout-minutes: 25
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$(cygpath -m "$RUNNER_TEMP/pc-logs")" PICTURES_OUT="$(cygpath -m "$RUNNER_TEMP/pc-out")" PROBE_REAL_WINDOW=1
+          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' //v EnableTransparency //t REG_DWORD //d 1 //f
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
+      - name: The pictures, printed
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code

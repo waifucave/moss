@@ -10,7 +10,7 @@
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -414,28 +414,49 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
-/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
- *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
-async function checkBarBacking(page, id) {
+/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
+ *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
+ *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read.
+ *  It is read in a page of its own that is drawn through the graphics path, as a real window is (the last pass below): the plain drawing of the other
+ *  checks mixes a share of the unblurred page into a wide blur (a step of 5 in the light window that steps by 1 here), which no person ever sees.
+ *  `ground` is the bar's own colour (its red, 0 to 255), which tells light from dark. */
+async function checkBarBacking(page, id, keep) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, caret: "hide" });
-  await page.evaluate((id) => {
+  // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once two
+  // pictures in a row are the same (the bar is drawn anew in pieces, and a shard that was just stopped settles). So they differ by the line alone.
+  const settled = async (not) => {
+    let last = await page.screenshot({ clip, caret: "hide" });
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await page.screenshot({ clip, caret: "hide" });
+      const still = next.equals(last) && !(not && next.equals(not));
+      last = next;
+      if (still) break;
+    }
+    return last;
+  };
+  const lay = (colour) => page.evaluate(([id, colour]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    const bar = story.querySelector(".cl-window__bar");
-    const main = bar.parentElement;
-    const line = document.createElement("div");
-    line.setAttribute("data-bar-probe", "");
-    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
-    main.append(line);
-  }, id);
-  const withLine = await page.screenshot({ clip, caret: "hide" });
+    const main = story.querySelector(".cl-window__bar").parentElement;
+    let line = main.querySelector("[data-bar-probe]");
+    if (!line) {
+      line = document.createElement("div");
+      line.setAttribute("data-bar-probe", "");
+      main.append(line);
+    }
+    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
+  }, [id, colour]);
+  await lay("var(--moss-color-surface)");
+  const without = await settled();
+  await lay("var(--moss-color-text)");
+  const withLine = await settled(without);
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const worst = await page.evaluate(async ([a, b]) => {
+  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -443,17 +464,46 @@ async function checkBarBacking(page, id) {
       c.width = img.width; c.height = img.height;
       const g = c.getContext("2d");
       g.drawImage(img, 0, 0);
+      width = img.width;
       return g.getImageData(0, 0, img.width, img.height).data;
     };
+    let width = 0;
     const [x, y] = [await load(a), await load(b)];
-    let max = 0;
-    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return max;
+    let max = 0, step = 0, at = "", where = 0;
+    const off = (i) => y[i] - x[i];
+    // Read on the bar's own ground only: where a tab or an icon stands, its own edge covers what lies beneath.
+    const counts = new Map();
+    for (let i = 0; i < x.length; i += 4) counts.set(x[i], (counts.get(x[i]) ?? 0) + 1);
+    const ground = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    const plain = (i) => Math.abs(x[i] - ground) <= 1;
+    for (let i = width * 4; i < x.length; i += 4) {
+      if (!plain(i)) continue;
+      for (const [from, way] of [[i - width * 4, "down"], [i % (width * 4) ? i - 4 : i, "across"]]) {
+        const by = plain(from) ? Math.abs(off(i) - off(from)) : 0;
+        if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => off(i + (k - 12) * (way === "across" ? 4 : width * 4))).join(" ")}`; }
+      }
+    }
+    let most = "";
+    for (let i = 0; i < x.length; i += 4) {
+      const by = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      if (by > max) { max = by; most = `${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}`; }
+    }
+    return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, frost };
+  if (step <= BAR_STEP && worst <= BAR_TRACE) return { has: true, worst, most, step, at, frost, ground };
+  // What stands at the edge, and both photographs, so the cause can be read off the run.
+  keep?.("without", without);
+  keep?.("with", withLine);
+  const css = box.width / pxWide;
+  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
+  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
 }
-/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
-const BAR_TRACE = 8;
+/** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
+ *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
+ *  be read, is held by the next number: the patch has no edge. */
+const BAR_TRACE = 20;
+/** The most that change may step between two pixels side by side, of 255. */
+const BAR_STEP = 3;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
@@ -565,8 +615,8 @@ async function checkSubject(page, id, theme) {
 
 const browser = await chromium.launch();
 const problems = [];
-async function openGallery(only, capture = "windows") {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
+async function openGallery(only, capture = "windows", from = browser) {
+  const page = await from.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
   page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
@@ -679,6 +729,8 @@ if (shard.index === 1) {
 }
 
 const themes = ["light", "dark"];
+/** The windows whose bar is read at the end, in a page drawn as a real window is. */
+const bars = [];
 let shotCount = 0;
 let foreground;
 const startedAt = Date.now();
@@ -804,12 +856,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
-      const backing = await checkBarBacking(page, id);
-      if (backing.has) {
-        if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
-        if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
-      }
+      bars.push([theme, id]);
     }
     if (TAB_RULE.has(id)) {
       const rule = await checkTabRule(page, id);
@@ -890,6 +937,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     let done;
     if (act) {
       try {
+        // All of the window on the page, so that what opens in it (and takes the keyboard) moves nothing under the clip.
+        await frame.evaluate((e) => e.scrollIntoView({ block: "center" }));
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
@@ -1147,6 +1196,73 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   }
 }
 await browser.close();
+
+// The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+if (bars.length > 0) {
+  const graphics = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+  const real = await openGallery(undefined, "windows", graphics);
+  await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+  // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
+  // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
+  await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+  // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
+  // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
+  await real.setViewportSize({ width: 1600, height: 360 });
+  const barsFrom = Date.now();
+  /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
+  const seen = new Set();
+  for (const theme of themes) {
+    await real.emulateMedia({ colorScheme: theme });
+    await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    for (const [, id] of bars.filter(([t]) => t === theme)) {
+      await real.evaluate((shown) => {
+        document.body.dataset.oneWindow = "";
+        for (const e of document.querySelectorAll("[data-story]")) e.toggleAttribute("data-shown", e.getAttribute("data-story") === shown);
+      }, id);
+      const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
+      if ((await bar.count()) === 0) continue;
+      let backing;
+      try {
+        // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
+        // In the middle, so the blur has what lies above and below the bar to work with.
+        await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+        // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
+        // differ by the line alone.
+        await real.waitForTimeout(250);
+        await real.evaluate(() => {
+          for (const a of document.getAnimations()) {
+            if (a.timeline !== document.timeline) continue;
+            if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+            else a.finish();
+          }
+        });
+        backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
+      } catch (error) {
+        problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
+        continue;
+      }
+      if (!backing.has) continue;
+      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most})`);
+      else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
+      else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
+      if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+      if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
+      // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit. Taken in the first
+      // window where the line lies under the open bar (over Settings nothing of it shows, blurred or not).
+      if (!seen.has(theme) && backing.worst >= 10) {
+        seen.add(theme);
+        const bare = await real.addStyleTag({ content: ".cl-window__bar { backdrop-filter: none !important; }" });
+        const without = await checkBarBacking(real, id);
+        await bare.evaluate((e) => e.remove());
+        console.log(`BAR_EDGE ${theme}/${id}: ground ${backing.ground}, a step of ${backing.step} as it is, of ${without.step} without its blur (at most ${BAR_STEP})`);
+        if (without.step < 5 * BAR_STEP) problems.push(`${theme}/${id}: without its blur the bar steps by ${without.step} only, so the check would not see an edge (at least ${5 * BAR_STEP})`);
+      }
+    }
+    if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
+  }
+  console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
+  await graphics.close();
+}
 const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 

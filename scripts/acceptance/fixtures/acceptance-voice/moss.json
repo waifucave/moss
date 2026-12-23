@@ -18,6 +18,13 @@
         "name": "Acceptance voice",
         "speak": "speak",
         "listen": "listen"
+      },
+      {
+        "id": "live",
+        "name": "Acceptance live voice",
+        "listen": "listen",
+        "live": "live",
+        "about": "It writes down what you say while you speak."
       }
     ]
   }
