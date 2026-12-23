@@ -12,11 +12,12 @@ import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
-  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
+  type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
+import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
@@ -24,7 +25,7 @@ import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
-  Attachment, BotHomeView, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -132,6 +133,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
+  // No internet: the model MOSS runs itself answered, or the message waits.
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -317,6 +320,13 @@ const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" 
   ended: { phrase: "ended", tone: "quiet" },
 };
 
+/** What a coding session is doing, in a word (the phones' own words); undefined for one that hasn't been asked anything yet. */
+export function sessionWord(s: Pick<SessionView, "status" | "waiting" | "needsYou">): string | undefined {
+  if ((s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0) return "Needs you";
+  const motion = sessionMotion(s);
+  return motion === "running" ? "Running" : motion === "waiting" ? "Waiting" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : s.status === "idle" ? "Done" : undefined;
+}
+
 /** A coding agent's name in a report: its backend's id as the engine sent it, or a plain "The coding agent". */
 function agentName(backend: unknown): string {
   return typeof backend === "string" && backend.trim() !== "" ? backend.trim().slice(0, 60) : "The coding agent";
@@ -363,6 +373,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   const effort = text(p.effort, 128);
   if (effort !== undefined) out.effort = effort;
   else if (p.effort === null) out.effort = null;
+  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -377,6 +388,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
     ...(x.model !== undefined ? { model: x.model } : {}),
     ...(x.effort !== undefined ? { effort: x.effort } : {}),
+    ...(x.offline !== undefined ? { offline: x.offline } : {}),
+    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -542,7 +555,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && c.change === "local-model" ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1787,6 +1800,31 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
+  private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
+  /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
+  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    try {
+      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
+      const found = sessions.filter((s) => ids.includes(s.id));
+      if (found.length > 0 && this.agentLooks?.client !== client) {
+        const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
+          id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
+          ...(b.color !== undefined ? { color: b.color } : {}), ...(b.color2 !== undefined ? { color2: b.color2 } : {}),
+        }])));
+        this.agentLooks = { client, looks };
+        looks.catch(() => { if (this.agentLooks?.looks === looks) this.agentLooks = undefined; });
+      }
+      const looks = await this.agentLooks?.looks.catch(() => undefined);
+      return found.map((s) => {
+        const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
+        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+      });
+    } catch { return undefined; }
   }
 
   async openCodingSession(session: string): Promise<boolean> {

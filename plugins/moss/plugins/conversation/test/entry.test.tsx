@@ -24,6 +24,13 @@ describe("project", () => {
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
   });
 
+  test("a turn the local model answered for want of a connection says so; the runtime's other notices make no line", () => {
+    const notes = (warning: string) => project([ev("user_message", { text: "go" }), ev("turn_started"), ev("continuity_warning", { warning, text: "No connection: answered by Small." })]).items.filter((i) => i.kind === "note");
+    expect(notes("local_model")).toMatchObject([{ text: "No connection: answered by Small.", tone: "info" }]);
+    expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
+    expect(notes("compacted")).toEqual([]);
+  });
+
   test("a call the core cut off (a stop, a restart) reads as interrupted, not failed, and nothing runs after the turn's end", () => {
     const p = project([
       ev("user_message", { text: "Use the tool", device: "dev_studio" }),

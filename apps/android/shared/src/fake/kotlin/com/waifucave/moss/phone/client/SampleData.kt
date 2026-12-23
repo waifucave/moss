@@ -346,6 +346,15 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** The card with no internet, as the engine makes it (`local-model/card.ts`): its title, one sentence, Wait and Allow. */
+    val noInternetCard = Card("card_0ff1e001", "change", session = "s_alpha", bot = "alpha", origin = "user",
+        issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "f".repeat(64),
+        fields = linkedMapOf(
+            "title" to SealedValue.Text("No internet. Use the local model instead?"),
+            "what" to SealedValue.Text("LFM3-VL 2B answers until the connection is back."),
+        ),
+        options = listOf(CardOption("wait", CardOption.Kind.deny, "Wait"), CardOption("allow", CardOption.Kind.approve, "Allow")),
+    )
     /** Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard. */
     private fun accessCard(n: Int, app: String, row: String, note: String? = null, access: String = "app"): Card {
         val ask = "Allow Alpha to use $app?"

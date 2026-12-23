@@ -3,6 +3,9 @@ package com.waifucave.moss.phone
 import com.waifucave.moss.phone.ui.faceFrameIntervalNanos
 import com.waifucave.moss.phone.ui.FaceClock
 import com.waifucave.moss.phone.ui.FaceMood
+import com.waifucave.moss.phone.ui.LivingFace
+import com.waifucave.moss.phone.ui.LivingFaces
+import com.waifucave.moss.phone.ui.panelFrameIntervalNanos
 import org.junit.Assert.assertEquals
 import com.waifucave.moss.phone.ui.faceFramesPaused
 import org.junit.Assert.assertFalse
@@ -63,6 +66,32 @@ class FacePaceTest {
         val times = List(600) { kotlin.system.measureNanoTime { frame(it + 60) } / 1000 }.sorted()
         println("FACE_COST panel 8 idle 2 asleep 2 active updates=$updates 600 ticks microseconds median=${times[300]} p95=${times[569]} max=${times.last()}")
         assertEquals(3900, updates)
+    }
+
+    /** One bot at the top of its chat and in the side panel: worked out once, at the pace of the quicker place, and as it was left
+     *  when nobody draws it. */
+    @Test fun aBotInTwoPlacesIsWorkedOutOnce() {
+        val kit = com.waifucave.moss.phone.face.LivingBots
+        val face = LivingFace(kit.makeBot("Alpha"), FaceMood.idle)
+        val top = "top"; val panel = "panel"
+        face.sit(top, FaceMood.idle); face.sit(panel, FaceMood.thinking)
+        assertEquals("what it does comes first", "thinking", face.life.mood)
+        for (n in 0 until 600) {
+            val now = (n + 1) * 1_000_000_000L / 60
+            face.advance(top, now, faceFrameIntervalNanos(FaceMood.idle)); face.advance(panel, now, panelFrameIntervalNanos(FaceMood.idle))
+        }
+        assertEquals("ten seconds at 30, not 45", 300.0, face.steps.toDouble(), 2.0)
+        face.leave(panel)
+        assertEquals("idle", face.life.mood)
+        face.leave(top)
+        val steps = face.steps
+        face.advance(top, 20_000_000_000L, 1L)
+        assertEquals("nobody sits, nothing is worked out", steps, face.steps)
+        assertEquals(LivingFaces.of("Alpha", null, FaceMood.idle), LivingFaces.of("Alpha", null, FaceMood.working))
+    }
+
+    @Test fun thePanelAsksForFewerPictures() {
+        for (mood in com.waifucave.moss.phone.model.BotMood.entries) assertTrue(mood.name, panelFrameIntervalNanos(mood) > faceFrameIntervalNanos(mood))
     }
 
     @Test fun noFramesWhileStillOrNotInFront() {

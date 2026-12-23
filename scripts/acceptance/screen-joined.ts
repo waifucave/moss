@@ -206,6 +206,34 @@ const numbersOf = async (session: string): Promise<string> => String(await cdp.e
 const noticeText = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-notice]")?.innerText ?? "(no line)"`));
 const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
 
+/** Counts what the panel hands to the speaker: the loudest sample, and how often the loud pieces cross zero (a tone's pitch). */
+const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined }; let low = false, quiet = 0;
+  AudioBufferSourceNode.prototype.start = function () { const d = this.buffer.getChannelData(0); let peak = 0, signs = 0, swings = 0;
+    // A swing goes from well below nothing to well above it: what a coder leaves in the silence at the tone's two ends changes its sign too, and is no swing.
+    for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); if (i > 0 && d[i - 1] < 0 && d[i] >= 0) signs++; if (d[i] < -0.05) low = true; else if (low && d[i] > 0.05) { low = false; swings++; } }
+    w.pieces++; w.peak = Math.max(w.peak, peak);
+    if (peak > 0.05) { w.first ??= performance.timeOrigin + performance.now(); w.seconds += this.buffer.duration; w.signs += signs; w.swings += swings; w.holes += quiet; quiet = 0; } else if (w.first !== undefined) quiet++; }; })()`;
+
+/** A tone on the watched Mac, and what of it the panel gets. A runner without an output has none to capture, which is said and not judged. */
+async function sound(page: string): Promise<void> {
+  const file = join(root, "tone.wav"), rate = 48_000, seconds = 4, samples = new Int16Array(rate * seconds);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12_000);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + samples.byteLength, 4); head.write("WAVEfmt ", 8); head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.byteLength, 40);
+  writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]));
+  row("sound_button", String(await cdp.evaluate(page, `document.querySelector("[data-screen-sound]")?.getAttribute("data-screen-sound") ?? "none"`)));
+  const at = Date.now();
+  const played = spawnSync("/usr/bin/afplay", [file], { encoding: "utf8", timeout: 15_000 });
+  await sleep(1_000);
+  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number };
+  row("sound", J({ ...heard, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
+  if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
+  const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
+  check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
+  await press("Mute", "[data-screen-sound=on]");
+}
+
 async function main(): Promise<void> {
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   const [alpha, beta] = await Promise.all([
@@ -270,9 +298,12 @@ async function main(): Promise<void> {
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second`);
 
-    // Take over: the same view, and the person's presses.
+    // Take over: the same view, and the person's presses; the sound comes with it. What the panel would play is looked at and not played: the two
+    // environments are one Mac here, and it would hear itself.
+    await cdp.evaluate(page, HEAR);
     await press("Take over", "[data-screen-take]");
     await sleep(1_500);
+    await sound(page);
     await take(page);
     await sleep(15_000);
     const video = pictureRows("control", await take(page), 15);

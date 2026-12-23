@@ -43,6 +43,8 @@ sealed interface MdBlock {
     /** `start` is the first number of an ordered list, `null` for a bulleted one. */
     data class ListBlock(val start: Int?, val items: List<List<MdBlock>>) : MdBlock
     data object Rule : MdBlock
+    /** A table, its cells by column; [ends] is the writer's own alignment of each. Read only where it is asked for ([MarkdownParser.parse]). */
+    data class Table(val head: List<List<MdInline>>, val rows: List<List<List<MdInline>>>, val ends: List<ColumnEnd?>) : MdBlock
 }
 
 /** A run of text with its style; `link` is an allowed target (http, https, mailto) or `null`. */
@@ -155,6 +157,7 @@ object MarkdownParser {
             is MdBlock.Code -> b.text
             is MdBlock.ListBlock -> b.items.mapIndexed { n, item -> (b.start?.let { "${it + n}." } ?: "\u2022") + " " + plainText(item) }.joinToString("\n")
             MdBlock.Rule -> ""
+            is MdBlock.Table -> (listOf(b.head) + b.rows).joinToString("\n") { row -> row.joinToString(" ") { cell -> cell.joinToString("") { it.text } } }
         }
     }
 
@@ -201,12 +204,13 @@ object MarkdownParser {
     private val BULLET = Regex("""^( {0,3})([-*+])([ \t]+|$)""")
     private val ORDERED = Regex("""^( {0,3})(\d{1,9})([.)])([ \t]+|$)""")
 
-    fun parse(text: String): List<MdBlock> {
+    /** [tables]: a bot's answer draws its tables; elsewhere (MOSS Code) their rows stay the lines they are. */
+    fun parse(text: String, tables: Boolean = false): List<MdBlock> {
         if (text.isBlank()) return emptyList()
         // Past the cap the reply is text, so a huge one costs one pass and nothing more.
         // Its web addresses stay links: one cheap scan, no Markdown.
         if (text.length > MAX_CHARS) return listOf(MdBlock.Paragraph(bareLinks(text)))
-        return blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0)
+        return blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0, tables)
     }
 
     /** At most this many bare addresses are linked in a reply past [MAX_CHARS]. */
@@ -263,7 +267,7 @@ object MarkdownParser {
         fenceOf(line) != null || headingOf(line) != null || isRule(line) || line.trimStart().startsWith(">") ||
             marker(line).let { it != null && it.rest.isNotBlank() && (!it.ordered || it.number == 1) }
 
-    private fun blocks(lines: List<String>, depth: Int): List<MdBlock> {
+    private fun blocks(lines: List<String>, depth: Int, tables: Boolean): List<MdBlock> {
         // Too deep: the rest is one paragraph of plain text.
         if (depth >= MAX_DEPTH) {
             val t = lines.joinToString("\n").trim()
@@ -300,7 +304,7 @@ object MarkdownParser {
                 while (i < lines.size && lines[i].trimStart().startsWith(">")) {
                     inner.add(lines[i].trimStart().removePrefix(">").removePrefix(" ")); i++
                 }
-                out.add(MdBlock.Quote(blocks(inner, depth + 1)))
+                out.add(MdBlock.Quote(blocks(inner, depth + 1, tables)))
                 continue
             }
             val first = marker(line)
@@ -329,15 +333,22 @@ object MarkdownParser {
                         if (body.last().isNotBlank() && !startsBlock(l)) { body.add(l.trim()); i++; continue }
                         break
                     }
-                    items.add(blocks(body, depth + 1))
+                    items.add(blocks(body, depth + 1, tables))
                     cur = next
                 }
                 out.add(MdBlock.ListBlock(if (first.ordered) first.number else null, items))
                 continue
             }
+            if (tables && MarkdownTables.heads(lines, i)) {
+                var end = i + 2
+                while (end < lines.size && lines[end].isNotBlank() && !startsBlock(lines[end])) end++
+                out.add(MarkdownTables.read(lines.subList(i, end)) { inlines(it, depth) })
+                i = end
+                continue
+            }
             val para = arrayListOf(line.trim())
             i++
-            while (i < lines.size && lines[i].isNotBlank() && !startsBlock(lines[i])) { para.add(lines[i].trim()); i++ }
+            while (i < lines.size && lines[i].isNotBlank() && !startsBlock(lines[i]) && !(tables && MarkdownTables.heads(lines, i))) { para.add(lines[i].trim()); i++ }
             out.add(MdBlock.Paragraph(inlines(para.joinToString("\n"), depth)))
         }
         return out
@@ -563,8 +574,8 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }, modifier, speaker)
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker)
 
 @Composable
 internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null) {
@@ -602,5 +613,6 @@ internal fun MarkdownBlockView(block: MdBlock) {
             }
         }
         MdBlock.Rule -> HorizontalDivider(color = c.stroke)
+        is MdBlock.Table -> BotTable(tableWords(block))
     }
 }
