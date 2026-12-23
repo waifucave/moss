@@ -618,6 +618,12 @@ function windowsEnv(): Record<string, string> {
   return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp") };
 }
 
+/** For an app whose own window a row presses in and pictures: on CI's Linux, which alone sets this (ci.yml), it really shows that window on the virtual display when it
+ *  finds Xvfb there (xvfb-visible.ts). Named app by app, never for the whole run: the rows that hold a headless run to showing no window keep one that shows none. */
+function shownWindow(): Record<string, string> {
+  return process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" && process.env.CI !== undefined ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", CI: process.env.CI } : {};
+}
+
 function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
@@ -627,8 +633,6 @@ function baseEnv(): Record<string, string> {
     MOSS_HOME: home,
     // CI only (lane CE12): a test build's main process writes its JavaScript stack here when its event loop stops (hang-stack.ts).
     ...(diagnosing() ? { MOSS_TEST_HANG_STACK_FILE: join(logs, "main-hang-stacks.txt") } : {}),
-    // CI's Linux acceptance alone sets this (ci.yml): the apps then really show the windows a run drives, on the virtual display, when they find Xvfb there (xvfb-visible.ts).
-    ...(process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" && process.env.CI !== undefined ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", CI: process.env.CI } : {}),
     // The run's time scale reaches its children (the acceptance daemon's app heartbeat limit follows it, daemon.ts); the env is a whitelist, so it is named.
     ...(process.env.MOSS_ACCEPT_TIME_SCALE !== undefined ? { MOSS_ACCEPT_TIME_SCALE: process.env.MOSS_ACCEPT_TIME_SCALE } : {}),
     // The run's fake plugin index and npm registry (fake-exa.ts): read by the source daemon's seam (a packaged test
@@ -4339,7 +4343,7 @@ const mossDriver = async () => {
 /** What the MOSS rows are given (moss-step.ts): the run's helpers, its home and its MOSS build. */
 const mossCtx = (): MossUnitCtx => ({
   root, home, userHome, logs, fake: fake!,
-  env: baseEnv, startChild, endChild: (p) => endChild(p), alive, until, fail, readLog,
+  env: () => ({ ...baseEnv(), ...shownWindow() }), startChild, endChild: (p) => endChild(p), alive, until, fail, readLog,
   driver: mossDriver,
   helloAs: (extra) => helloApp("moss-acceptance-other", extra),
   freePort, mossApp,
@@ -4401,7 +4405,7 @@ async function setupRun(app: { exe: string; args: string[] }): Promise<void> {
     startMossApp: (port) => {
       const built = mossApp();
       return startChild("setup-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
-        ...baseEnv(), MOSS_USER_DATA: join(root, "setup-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "setup-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+        ...baseEnv(), ...shownWindow(), MOSS_USER_DATA: join(root, "setup-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "setup-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
       });
     },
     freePort, endChild: (p) => endChild(p), alive, readLog, until, fail, appCli: (words) => appCli(words),
@@ -4446,7 +4450,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     installFixture: (c) => installFixture(c, "acceptance-canvas"),
     removeFixture: (c) => removeFixture(c, "acceptance-canvas"),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-      ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
+      ...baseEnv(), ...shownWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
     }),
     // One app in front at a time, as on a person's screen: MOSS Code in front puts MOSS's window back (its seam is "front" from the
     // unit's start), else the router moves a card placed in MOSS Code's conversation to MOSS's strip (run 49048490434).
@@ -4454,7 +4458,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     startMossApp: (port) => {
       const built = mossApp();
       return startChild("canvas-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
-        ...baseEnv(), MOSS_USER_DATA: join(root, "canvas-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "canvas-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+        ...baseEnv(), ...shownWindow(), MOSS_USER_DATA: join(root, "canvas-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "canvas-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
       });
     },
     freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
