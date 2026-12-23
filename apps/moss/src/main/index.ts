@@ -21,6 +21,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
@@ -589,12 +590,21 @@ async function openWindow(): Promise<BrowserWindow> {
   if (!headless && !themeHeard) nativeTheme.themeSource = readLastLook(app.getPath("userData"));
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
-  const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
+  // On CI's virtual display it is a real, visible window instead, as a person's is (xvfb-visible.ts): the offscreen path stops drawing there now and then.
+  const measured = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined;
+  const onXvfb = typeof __MOSS_TEST_BUILD__ === "string" && headless && !measured
+    ? visibleOnXvfb({ platform: process.platform, env: process.env, server: () => xServerNow() })
+    : { on: false, line: undefined as string | undefined };
+  if (onXvfb.line !== undefined) log(onXvfb.line);
+  const offscreen = measured || ((typeof __MOSS_TEST_BUILD__ === "string") && headless && !onXvfb.on);
   // A supported visible window has the system material behind its page (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen, release: osRelease() });
   windowMaterial = material;
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
+    // Below MOSS Code's window there, which stands in the screen's middle at the same size: a window that is covered whole stops drawing the parts of its page that run in
+    // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
+    ...(onXvfb.on ? { x: 0, y: 160 } : {}),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
@@ -610,9 +620,10 @@ async function openWindow(): Promise<BrowserWindow> {
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
     if (!headless) win.show();
+    else if (onXvfb.on) win.showInactive();
   });
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
-  win.on("show", () => { if (headless) log("window: shown while headless"); });
+  win.on("show", () => { if (headless && !onXvfb.on) log("window: shown while headless"); });
   if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
   else applyAppIcon();
   // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept (no line drawn in the window: the owner, 2026-12-20, "remove this bottom strip").

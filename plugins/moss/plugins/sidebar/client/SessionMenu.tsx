@@ -5,11 +5,12 @@ import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-men
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
+import type { TranscriptView } from "./types";
 
 export interface SessionMenuProps {
   /** The menu's place: under this button, its right edge on the button's row. */
   opener: RefObject<HTMLButtonElement | null>;
-  row: { title: string; pinned?: boolean; archived?: boolean; level?: string };
+  row: { title: string; pinned?: boolean; archived?: boolean; level?: string; transcript?: TranscriptView };
   ownWindow: boolean;
   /** Nothing in the window waits for an answer: a row's own menu may stand beside this one, over the conversation. */
   beside: boolean;
@@ -21,7 +22,14 @@ export interface SessionMenuProps {
   onUnread?: () => void;
   onPin?: () => void;
   onRename?: () => void;
+  /** The other environments it can move to, and the pick of one: the page that moves it opens. */
+  moveTo?: readonly string[];
+  onMove?: (to: string) => void;
+  /** Goes on from its last answer in a session of its own. */
+  onBranchOff?: () => void;
   onLevel?: () => void;
+  /** How much of its work its conversation shows. */
+  onTranscript?: (view: TranscriptView) => void;
   onCopyId?: () => void;
   onCopyBranch?: () => void;
   onArchive?: () => void;
@@ -56,14 +64,22 @@ export function SessionMenu(p: SessionMenuProps) {
   const item = (id: string, label: string, on: (() => void) | undefined, hotkey?: string, more: Partial<MenuItem> = {}): MenuItem[] =>
     on === undefined ? [] : [{ id, label, action: true, onPick: on, ...(hotkey === undefined ? {} : { hotkey }), ...more }];
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
+  const view = p.row.transcript ?? "standard";
+  const transcript: MenuItem[] = p.onTranscript === undefined ? [] : [{ id: "transcript", label: S.transcript, value: S.transcriptViews[view], submenu: { label: S.transcript, intro: S.transcriptKey, sections: [{ items: (["short", "standard", "all"] as const).map((v) => ({ id: `transcript-${v}`, label: S.transcriptViews[v], checked: v === view, onPick: () => p.onTranscript!(v) })) }] } }];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
-    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R"), ...item("unread", S.markUnread, p.onUnread, "U")] },
-    { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)])] },
+    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R")] },
+    { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
+    { items: [
+      ...item("branch", S.branchOff, p.onBranchOff, "F"),
+      ...transcript,
+      ...item("level", S.permissions, p.onLevel, undefined, { leads: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
+      ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
+    ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
-    <MenuPlace opener={p.opener} beside="li" width={248} over={p.beside}>
+    <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>
       <ChoiceMenu label={S.menuOf(p.row.title)} side="start" place="below" sections={sections} opener={p.opener} onClose={p.onClose} />
     </MenuPlace>
   );

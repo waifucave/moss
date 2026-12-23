@@ -10,7 +10,6 @@
 // A Node-API module, built with clang alone (apps/desktop/scripts/build.ts) and loaded by the app's main process. The
 // few Node-API calls it makes are declared here, from Node-API's stable ABI, so it needs no headers and works with
 // any runtime that speaks Node-API (Electron's Node; Bun for its test).
-#import <Carbon/Carbon.h>
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #include <stddef.h>
@@ -145,31 +144,6 @@ static napi_value BundleOf(napi_env env, napi_callback_info info) {
   }
 }
 
-// keyTaken(letter): whether another program already holds Cmd+Option+Shift and that letter (its character code), or undefined where
-// the system won't say. macOS hands one such key to every program that asks for it, so the only word on it is this: asked for the key
-// alone, it refuses when somebody has it. Given back at once, whatever it answered.
-static napi_value KeyTaken(napi_env env, napi_callback_info info) {
-  @autoreleasepool {
-    static const UInt32 codes[26] = {
-      kVK_ANSI_A, kVK_ANSI_B, kVK_ANSI_C, kVK_ANSI_D, kVK_ANSI_E, kVK_ANSI_F, kVK_ANSI_G, kVK_ANSI_H, kVK_ANSI_I, kVK_ANSI_J, kVK_ANSI_K, kVK_ANSI_L, kVK_ANSI_M,
-      kVK_ANSI_N, kVK_ANSI_O, kVK_ANSI_P, kVK_ANSI_Q, kVK_ANSI_R, kVK_ANSI_S, kVK_ANSI_T, kVK_ANSI_U, kVK_ANSI_V, kVK_ANSI_W, kVK_ANSI_X, kVK_ANSI_Y, kVK_ANSI_Z,
-    };
-    size_t argc = 1;
-    napi_value argv[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    double letter = 0;
-    napi_value out = nullptr;
-    napi_get_undefined(env, &out);
-    if (argc < 1 || napi_get_value_double(env, argv[0], &letter) != 0 || letter < 'A' || letter > 'Z') return out;
-    EventHotKeyRef ref = nullptr;
-    EventHotKeyID name = {'MOSS', 1};
-    OSStatus said = RegisterEventHotKey(codes[(int)letter - 'A'], cmdKey | optionKey | shiftKey, name, GetApplicationEventTarget(), kEventHotKeyExclusive, &ref);
-    if (said == noErr && ref != nullptr) UnregisterEventHotKey(ref);
-    if (said != noErr && said != eventHotKeyExistsErr) return out;
-    return number(env, said == eventHotKeyExistsErr ? 1 : 0);
-  }
-}
-
 extern "C" __attribute__((visibility("default"))) napi_value napi_register_module_v1(napi_env env, napi_value exports) {
   napi_value fn = nullptr;
   napi_create_function(env, "screens", 7, Screens, nullptr, &fn);
@@ -180,9 +154,6 @@ extern "C" __attribute__((visibility("default"))) napi_value napi_register_modul
   napi_value bundle = nullptr;
   napi_create_function(env, "bundleOf", 8, BundleOf, nullptr, &bundle);
   napi_set_named_property(env, exports, "bundleOf", bundle);
-  napi_value taken = nullptr;
-  napi_create_function(env, "keyTaken", 8, KeyTaken, nullptr, &taken);
-  napi_set_named_property(env, exports, "keyTaken", taken);
   return exports;
 }
 

@@ -600,7 +600,10 @@ export class SidecarWire implements WireEndpoint {
     this.#asks.clear();
     for (const s of [...this.#streams.values()]) s.receiveReset(RESET_CONN_LOST);
     this.#streams.clear();
-    for (const c of [...this.#conns.values()]) c.end({ code: CLOSE_LOST, reason, local });
+    for (const c of [...this.#conns.values()]) {
+      c.processWent = !local;
+      c.end({ code: CLOSE_LOST, reason, local });
+    }
     this.#conns.clear();
   }
 
@@ -753,6 +756,7 @@ class SidecarConn implements WireConn {
   readonly alpn: string;
   readonly outbound: boolean;
   readonly closed: Promise<WireClose>;
+  processWent = false;
   readonly gen: number;
   /** Its streams, which end with it. */
   readonly streams = new Set<SidecarStream>();

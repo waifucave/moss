@@ -13,7 +13,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== 
   process.exit(2);
 }
 const root = join(import.meta.dir, ".."), dir = mkdtempSync(join(tmpdir(), "moss-float-"));
-const built = await Bun.build({ entrypoints: [join(import.meta.dir, "float-live-main.ts")], outdir: dir, target: "node", format: "esm", external: ["electron"], naming: "main.mjs" });
+const built = await Bun.build({ entrypoints: [join(import.meta.dir, "float-live-main.ts")], outdir: dir, target: "node", format: "esm", external: ["electron"], naming: "main.mjs", ...{ macros: false } });
 if (!built.success) throw new Error(built.logs.map(String).join("\n"));
 const electron = createRequire(join(root, "package.json"))("electron") as string;
 const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain", ...(process.platform === "linux" ? ["--no-sandbox"] : []), join(dir, "main.mjs")], {

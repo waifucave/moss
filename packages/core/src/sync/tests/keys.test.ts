@@ -78,7 +78,7 @@ interface Computer {
 /** Counts the `sync.heads` each computer's transport serves (one per pull started against it). */
 const headsServed = new Map<string, number>();
 
-async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; conflictBurstMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
+async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; conflictBurstMs?: number; leftRetryMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
   let now = DAY;
@@ -100,7 +100,7 @@ async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: numb
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const sync = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now: () => now } as never }, {
-      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0, ...(o.conflictBurstMs !== undefined ? { conflictBurstMs: o.conflictBurstMs } : {}),
+      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0, ...(o.leftRetryMs !== undefined ? { leftRetryMs: o.leftRetryMs } : {}), ...(o.conflictBurstMs !== undefined ? { conflictBurstMs: o.conflictBurstMs } : {}),
       // In these tests `acme-mail`'s `token` is its oauth-pkce sign-in; its other secrets are keys.
       isPluginSignIn: o.isPluginSignIn ?? ((pluginId, name) => pluginId === PLUGIN && name === "token"),
       pluginName: (id) => (id === PLUGIN ? "Acme Mail" : undefined),
@@ -368,6 +368,70 @@ describe("the person's keys across his environments", () => {
     await laptop.d.transport.connect(studio.d.id).catch(() => undefined);
     await waitFor(() => !laptop.inner.items.has("openai:default"));
     expect(laptop.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
+  });
+
+  test("an environment removed while it was off drops the copies the moment it comes back, with no look due", async () => {
+    const w = await world(["Studio", "Laptop"]); // no timer looks: only the answer at the Studio's door says it
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await laptop.named.set("exa-api-key", DUMMIES[1]!);
+    await waitFor(() => laptop.inner.items.has("openai:default"));
+    w.c.net.partition(laptop.d.key.publicKey);
+    await waitFor(() => !laptop.d.transport.links().some((l) => l.up));
+    await studio.d.registry.revoke(laptop.d.id);
+    await Bun.sleep(50);
+    expect(laptop.inner.items.has("openai:default")).toBe(true); // off: nothing has told it
+    w.c.net.heal(laptop.d.key.publicKey);
+    laptop.d.transport.networkChanged();
+    await waitFor(() => !laptop.inner.items.has("openai:default"));
+    await waitFor(() => laptop.notices.some((n) => n.kind === "keys-removed-revoked"));
+    expect(laptop.inner.items.get("exa-api-key")).toBe(DUMMIES[1]!); // its own stays
+  });
+
+  test("a copy that can't be removed at that moment is removed as soon as it can be, and said then", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 50 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => laptop.inner.items.has("openai:default") && laptop.sync.stream.meta("named:openai:default") !== undefined);
+    laptop.inner.locked = true;
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => laptop.logs.some((l) => l.includes("tried again")));
+    expect(laptop.inner.items.has("openai:default")).toBe(true);
+    expect(laptop.notices).toEqual([]);
+    laptop.inner.locked = false;
+    await waitFor(() => !laptop.inner.items.has("openai:default"));
+    await waitFor(() => laptop.notices.length > 0);
+    expect(laptop.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
+    await waitFor(() => !readdirSync(join(laptop.home, "sync")).includes("keys-left.json"));
+  });
+
+  test("an engine that stops before its copies are gone removes them at its next start, never offers them as its own, and keeps a key the person has set there since", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 60_000 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await studio.named.set("anthropic:default", apiKey(DUMMIES[1]!));
+    await waitFor(() => ["openai:default", "anthropic:default"].every((n) => laptop.inner.items.has(n) && laptop.sync.stream.meta(`named:${n}`) !== undefined));
+    laptop.inner.locked = true;
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => laptop.logs.filter((l) => l.includes("tried again")).length === 2);
+    laptop.sync.close();
+    laptop.inner.locked = false;
+    expect(readFileSync(join(laptop.home, "sync", "keys-left.json"), "utf8").includes("dummy")).toBe(false); // names, never a value
+    laptop.inner.items.set("anthropic:default", apiKey(DUMMIES[2]!)); // the person's own now
+    const again = await startKeySync({ key: laptop.d.key, transport: laptop.d.transport, registry: laptop.d.registry, clock: { now: () => DAY + 60_000 } as never }, {
+      home: laptop.home, contract: laptop.contract, named: laptop.named, notices: { add: (n) => laptop.notices.push(n) }, scanEveryMs: 0, log: (l) => laptop.logs.push(l),
+    });
+    stops.push(() => again.close());
+    await waitFor(() => !laptop.inner.items.has("openai:default"));
+    expect(again.stream.meta("named:openai:default")).toBeUndefined();
+    expect(laptop.inner.items.get("anthropic:default")).toBe(apiKey(DUMMIES[2]!));
+    await waitFor(() => laptop.notices.some((n) => n.kind === "keys-removed-revoked"));
   });
 
   test("a change made while the other environment is off waits for the link: nothing is queued, mailed or staged in the home", async () => {

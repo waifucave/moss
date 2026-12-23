@@ -8,6 +8,7 @@
 // binds each document to its frame, so a layer can only resolve spots its own entries declare and only mount what the
 // core chose.
 import type { ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
+import type { SealedLook } from "../api/ui-api";
 import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
@@ -122,6 +123,8 @@ export type SpotItem =
     kind: "frame";
     mount: string;
     ref: string;
+    /** What the person calls it (a panel's title, the app's or the plugin's name): the frame's name for a screen reader, never a tooltip. */
+    name?: string;
     pluginId: string;
     entryId: string;
     layer: string;
@@ -441,7 +444,12 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: "label" | "check" | "cross" | "open", tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
+   *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
+  cardKey?(mount: string, cardId: string): Promise<boolean>;
+  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. */
+  cardNote?(mount: string, cardId: string, text: string): Promise<void>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
    *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. Absent: no pages. */

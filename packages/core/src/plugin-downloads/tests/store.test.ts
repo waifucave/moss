@@ -472,29 +472,33 @@ async function settledExternal(): Promise<number> {
   return last;
 }
 
-describe("memory while unpacking", () => {
-  /** The most typed-array and Buffer memory held while `work` runs, above where it started: Bun counts it as `external`
-   *  (its `arrayBuffers` reads 0), sampled after a full collection, so it is what is held, not garbage waiting. */
-  async function peakHeld(work: () => Promise<unknown>): Promise<number> {
-    const start = await settledExternal();
-    let peak = 0;
-    let running = true;
-    const sampler = (async () => {
-      while (running) {
-        Bun.gc(true);
-        peak = Math.max(peak, process.memoryUsage().external - start);
-        await Bun.sleep(5);
-      }
-    })();
-    try {
-      await work();
-    } finally {
-      running = false;
-      await sampler;
+/** The most typed-array and Buffer memory held while `work` runs: Bun counts it as `external` (its `arrayBuffers` reads 0), sampled after a full collection, so
+ *  it is what is held, not garbage waiting.
+ *
+ *  The number is the whole process's, so what `work` holds is what stands above the rest of the process. The rest isn't still: memory of earlier rows can be let go
+ *  seconds later (1.4 and 2.9 MiB of it in jobs 158851875299 and 158848754956), and measured from the start alone that much of what `work` holds goes missing. So it is
+ *  measured from the lower of two readings, before the work and after it: what went in between counts for `work`, never against it. */
+async function peakHeld(work: () => Promise<unknown>): Promise<number> {
+  const start = await settledExternal();
+  let peak = 0;
+  let running = true;
+  const sampler = (async () => {
+    while (running) {
+      Bun.gc(true);
+      peak = Math.max(peak, process.memoryUsage().external);
+      await Bun.sleep(5);
     }
-    return peak;
+  })();
+  try {
+    await work();
+  } finally {
+    running = false;
+    await sampler;
   }
+  return peak - Math.min(start, await settledExternal());
+}
 
+describe("memory while unpacking", () => {
   for (const kind of ["zip", "tar.gz"] as const) {
     test(`a ${kind} that unpacks to 256 MiB holds far less than that while it unpacks (each entry written as it inflates)`, async () => {
       const home = homeOf();
@@ -518,24 +522,37 @@ describe("memory while unpacking", () => {
   }
 });
 
-test("the meter sees a held copy: holding the 256 MiB at once reads as at least that", async () => {
-  const start = await settledExternal();
-  const held = new Uint8Array(256 * 1024 * 1024);
-  // Fault in every page and then wait for the meter itself to read the copy: a fresh typed array's pages are not
-  // resident until touched, and the allocator's accounting can lag the allocation, so one read right after the
-  // allocation (and one touched byte) could read under the held size on a loaded runner (run 50479968328).
+const HELD = 256 * 1024 * 1024;
+/** What the meter's reading of a held copy may be short by: the process's other memory still moves by a few bytes between the readings, up and down. */
+const STIR = 1024 * 1024;
+/** Holds 256 MiB, every page of it written, until the process's own count has it (the count can come after the memory on a busy runner: run 50479968328; at most
+ *  5 s), and lets it go. */
+async function holdACopy(): Promise<void> {
+  const before = process.memoryUsage().external;
+  const held = new Uint8Array(HELD);
   for (let at = 0; at < held.byteLength; at += 4096) held[at] = 1;
-  held[1] = 1;
-  Bun.gc(true);
-  let seen = process.memoryUsage().external - start;
-  for (let i = 0; i < 100 && seen < 255 * 1024 * 1024; i++) {
-    await new Promise((r) => setTimeout(r, 50));
-    seen = process.memoryUsage().external - start;
-  }
-  console.log(`evidence: the meter's control: a 256 MiB array held reads as ${Math.round(seen / (1024 * 1024))} MiB`);
-  expect(seen).toBeGreaterThanOrEqual(255 * 1024 * 1024);
-  expect(held[1]).toBe(1);
-});
+  for (let i = 0; i < 100 && process.memoryUsage().external - before < HELD - STIR; i++) await Bun.sleep(50);
+  // Long enough for the meter to look (it looks every 5 ms, after a full collection).
+  await Bun.sleep(200);
+  expect(held[4096]).toBe(1);
+  held.buffer.transfer(0);
+}
+
+test("the meter sees a held copy: holding the 256 MiB at once reads as at least that", async () => {
+  const seen = await peakHeld(() => holdACopy());
+  console.log(`evidence: the meter's control: a 256 MiB array held reads as ${seen} bytes (${Math.round(seen / (1024 * 1024))} MiB)`);
+  expect(seen).toBeGreaterThanOrEqual(HELD - STIR);
+}, 60_000);
+
+test("the meter sees all of a held copy also when something older is let go before the copy is there", async () => {
+  const older = new Uint8Array(8 * 1024 * 1024).fill(1);
+  const seen = await peakHeld(async () => {
+    older.buffer.transfer(0);
+    await holdACopy();
+  });
+  console.log(`evidence: the meter's control with 8 MiB let go meanwhile: ${seen} bytes`);
+  expect(seen).toBeGreaterThanOrEqual(HELD - STIR);
+}, 60_000);
 
 describe("the archive's own top folder", () => {
   test("a ./ entry (tar -C dist .) is skipped and ./-prefixed paths are taken, in a zip and a tar.gz", async () => {

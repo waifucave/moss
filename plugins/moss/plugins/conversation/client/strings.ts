@@ -14,6 +14,7 @@ export const S = {
 
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
+  earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
   turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
@@ -29,6 +30,7 @@ export const S = {
   turnCompacting: "Compacting the conversation",
   /** What goes on beside a turn: its agents and commands in the background. */
   needsInput: "Needs your input",
+  tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
@@ -101,6 +103,10 @@ export const S = {
   approvalShowAll: "Show everything this approves",
   /** Beside the answers, where the whole sentence has no room; it is the button's label and tooltip. */
   approvalShowAllShort: "Show everything",
+  approvalAddNote: "Add note",
+  approvalNote: "Note for the agent",
+  approvalNoteHint: "It reads this with your answer",
+  approvalOtherWays: "Other ways to allow",
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
@@ -120,6 +126,7 @@ export const S = {
   questionAnswered: "You answered",
   questionSkip: "Skip",
   questionSkipped: "You skipped this question",
+  questionSkippedOne: "Skipped",
   questionExpired: (bot: string) => `No answer in time; ${bot} went on without it.`,
   questionWithdrawn: "Withdrawn when the turn ended",
   questionWithdrawnInterrupt: "Withdrawn when you interrupted",

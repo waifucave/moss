@@ -101,6 +101,10 @@
 }
 
 /* The sign beside it that floats what the panel shows: it stays at the row's end with it, and as it is while the small window is there. */
+.cl-panel-tabs__float:disabled svg {
+  opacity: 0.6;
+}
+
 .cl-panel-tabs__float[aria-pressed="true"] {
   color: var(--moss-color-text);
 }
