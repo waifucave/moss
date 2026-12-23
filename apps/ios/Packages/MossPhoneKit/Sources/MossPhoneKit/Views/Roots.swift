@@ -625,8 +625,10 @@ public struct MossCodeRoot: View {
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
         if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            #if DEBUG
             // As the list gives it: how far the person has seen it.
-            if [.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = 9 }
+            if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)
         }
