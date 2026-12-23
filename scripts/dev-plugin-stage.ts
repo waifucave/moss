@@ -9,19 +9,20 @@
 // release checks it) is made here too, and signed by the caller when it brings a signer (the dev copy's identity,
 // dev-engine.ts) as a bundle under the manifest's identifier, before the folder is handed to the build as `staged`, so the
 // build measures the signed bytes. A helper that can't be built (its runtime fetch missing, no swiftc) leaves the folder
-// out, said in one line, as a fetch that couldn't be downloaded does. A CI artifact (none is left in a bundled plugin) is
+// out, said in one line, as a fetch that couldn't be downloaded does. A plugin's own program (one Swift file: the Mac's voice) is
+// compiled as a release compiles it, once per change of its source, and kept in the same cache. A CI artifact (none is left in a bundled plugin) is
 // not fetched here: it is said in one line.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ShipTarget, StagedFolder } from "../packages/core/src/registry/ship";
-import { BUILD_FILE, declaredFor, downloadPinned, FETCH_STAMP, firstSymlink, readManifest, type FetchDecl, unpackFetched } from "./release/plugin-staging";
+import { BUILD_FILE, declaredFor, downloadPinned, FETCH_STAMP, firstSymlink, readManifest, type FetchDecl, programCommand, type ProgramDecl, unpackFetched } from "./release/plugin-staging";
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Runs a helper build's command in a folder, without a shell (`bun` is the Bun running this script); throws when it fails. */
+/** Runs a build's command in a folder, without a shell (`bun` is the Bun running this script); throws when it fails. */
 function runHelperCommand(command: readonly string[], cwd: string): void {
   const program = command[0] === "bun" ? process.execPath : command[0]!;
   const r = spawnSync(program, command.slice(1), { cwd, stdio: ["ignore", "inherit", "inherit"] });
@@ -56,7 +57,7 @@ export interface DevStageResult {
   notMade: string[];
 }
 
-/** Stages the pinned fetches and helper builds of every plugin under `sources` that has a build file, for `target`. A helper
+/** Stages the pinned fetches, the programs and the helper builds of every plugin under `sources` that has a build file, for `target`. A helper
  *  build runs through `run` (default: its command, no shell) and is signed through `signHelper` when one is given (the app's
  *  path and its manifest's identifier), as a bundle, before it is named as staged. */
 export async function stageDevPluginFetches(o: { sources: string; target: ShipTarget; cacheDir: string; get?: typeof fetch; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void; run?: (command: readonly string[], cwd: string) => void; signHelper?: (app: string, identifier: string) => void }): Promise<DevStageResult> {
@@ -90,6 +91,24 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
         o.log?.(`${id}: ${folder} staged (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       }
       for (const c of unit.ciArtifacts) out.notMade.push(`${id}: ${unit.base}${c.into} (a CI artifact, which a run from source doesn't fetch)`);
+      for (const p of unit.programs ?? []) {
+        const folder = `${unit.base}${dirname(p.out)}`;
+        const place = join(unitDir, ...dirname(p.out).split("/"));
+        try {
+          const built = cachedProgram(p, unitDir, o.cacheDir, o.run ?? runHelperCommand, () => o.log?.(`${id}: ${unit.base}${p.out} build from ${p.source}`));
+          // The folder holds nothing else (plugin-staging.ts), so it is made again whole.
+          rmSync(place, { recursive: true, force: true });
+          mkdirSync(place, { recursive: true });
+          copyFileSync(built, join(unitDir, ...p.out.split("/")));
+          chmodSync(join(unitDir, ...p.out.split("/")), 0o755);
+        } catch (err) {
+          rmSync(place, { recursive: true, force: true });
+          out.notMade.push(`${id}: ${unit.base}${p.out} (couldn't build it: ${(err as Error).message}); the plugin runs without it`);
+          continue;
+        }
+        if (!(out.staged[id] ??= []).some((s) => s.folder === folder)) out.staged[id].push({ folder, kind: "build" });
+        o.log?.(`${id}: ${unit.base}${p.out} staged`);
+      }
       if (unit.helper !== undefined) {
         const folder = `${unit.base}${unit.helper.app}`;
         const app = join(unitDir, ...unit.helper.app.split("/"));
@@ -129,6 +148,24 @@ export async function stageDevPluginFetches(o: { sources: string; target: ShipTa
     }
   }
   return out;
+}
+
+/** A program's build, from the cache when its source and its command are the ones it was built from; else built into the cache. */
+function cachedProgram(p: ProgramDecl, unitDir: string, cacheDir: string, run: (command: readonly string[], cwd: string) => void, building: () => void): string {
+  const source = readFileSync(join(unitDir, ...p.source.split("/")));
+  const file = join(cacheDir, `program-${createHash("sha256").update(JSON.stringify(programCommand(p))).update(source).digest("hex")}`);
+  if (existsSync(file)) return file;
+  building();
+  mkdirSync(cacheDir, { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  try {
+    run(programCommand({ ...p, out: tmp }), unitDir);
+    if (!existsSync(tmp)) throw new Error("the build made no program");
+    renameSync(tmp, file);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+  return file;
 }
 
 async function cachedPinned(decl: FetchDecl, cacheDir: string, get: typeof fetch | undefined, out: DevStageResult, sleep?: (ms: number) => Promise<void>, log?: (line: string) => void): Promise<Buffer> {

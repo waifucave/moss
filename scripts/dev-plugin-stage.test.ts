@@ -2,7 +2,7 @@
 // downloads, and hands the folders to the build as `staged`. Nothing here touches the network: the download is a stand-in.
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { devBundledBuildSource, fetchInPlace, stageDevPluginFetches } from "./dev-plugin-stage";
@@ -150,6 +150,41 @@ describe("the dev stage of the plugins' pinned fetches", () => {
     await expect(stageDevPluginFetches({ sources: wrongBin.s, target: "darwin-arm64", cacheDir: join(root, "cache-helper-5"), run: (_c, cwd) => makeApp(cwd) })).rejects.toThrow("helper.bin names helper/Other.app");
     const noId = helperSources(HELPER_APP, null);
     await expect(stageDevPluginFetches({ sources: noId.s, target: "darwin-arm64", cacheDir: join(root, "cache-helper-6"), run: (_c, cwd) => makeApp(cwd) })).rejects.toThrow("names its bundle identifier");
+  });
+
+  // A program of the plugin's own (the Mac's voice): one Swift file, compiled where its host half looks for it.
+  test("a plugin's program is compiled by the release's command where its host half runs it, once per change of its source", async () => {
+    const s = join(root, "plugins-program");
+    const child = join(s, "moss", "plugins", "voice");
+    mkdirSync(join(child, "mac"), { recursive: true });
+    writeFileSync(join(s, "moss", "moss.json"), "{}");
+    writeFileSync(join(child, "moss.json"), "{}");
+    writeFileSync(join(child, "mac", "main.swift"), "one");
+    writeFileSync(join(child, "moss.build.json"), JSON.stringify({ build: 1, program: { "darwin-arm64": [{ source: "mac/main.swift", out: "bin/voice" }] } }));
+    const built: string[] = [];
+    const run = (command: readonly string[], cwd: string): void => {
+      expect([command.slice(0, 2), cwd]).toEqual([["xcrun", "swiftc"], child]);
+      const text = readFileSync(join(cwd, command.at(-1)!), "utf8");
+      built.push(text);
+      if (text === "broken") throw new Error("it doesn't compile");
+      writeFileSync(command[command.indexOf("-o") + 1]!, `program of ${text}`);
+    };
+    const stage = () => stageDevPluginFetches({ sources: s, target: "darwin-arm64", cacheDir: join(root, "cache-program"), run });
+    const program = join(child, "bin", "voice");
+    expect((await stage()).staged).toEqual({ moss: [{ folder: "plugins/voice/bin", kind: "build" }] });
+    expect([readFileSync(program, "utf8"), statSync(program).mode & 0o777]).toEqual(["program of one", 0o755]);
+    // Again, and in a tree that hasn't got it: from the cache.
+    rmSync(join(child, "bin"), { recursive: true });
+    expect((await stage()).staged).toEqual({ moss: [{ folder: "plugins/voice/bin", kind: "build" }] });
+    expect([readFileSync(program, "utf8"), built]).toEqual(["program of one", ["one"]]);
+    writeFileSync(join(child, "mac", "main.swift"), "two");
+    await stage();
+    expect([readFileSync(program, "utf8"), built]).toEqual(["program of two", ["one", "two"]]);
+    // One that can't be built is left out and said; no older one stays.
+    writeFileSync(join(child, "mac", "main.swift"), "broken");
+    const r = await stage();
+    expect([r.staged, r.notMade]).toEqual([{}, ["moss: plugins/voice/bin/voice (couldn't build it: it doesn't compile); the plugin runs without it"]]);
+    expect(existsSync(program)).toBe(false);
   });
 
   test("the build is handed the staged folders (`staged`), on the checkout's own core", () => {

@@ -1,9 +1,9 @@
 // scripts/dev-app.ts's plan. Nothing here builds or opens the app: a window on this screen is CI's alone (plan §8).
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing } from "./dev-app";
+import { describeDevAppPlan, DEV_APP_BUNDLE, devAppPaths, devAppPlan, devAppSignSteps, devAppStale, electronBinaryMissing, MICROPHONE_USAGE } from "./dev-app";
 import { appPeerRequirement } from "../packages/core/src/platform/peer-signature";
 import { hostRequirement } from "../packages/core/src/host/world";
 import { appRequirement } from "../packages/core/src/bundled-identities";
@@ -68,24 +68,28 @@ describe("macOS: the dev app's signed copy (the daemon's app check takes only a 
       ["plutil", "-replace", "CFBundleName", "-string", "MOSS Code Dev", `${T}/Contents/Info.plist`],
       ["plutil", "-replace", "CFBundleDisplayName", "-string", "MOSS Code Dev", `${T}/Contents/Info.plist`],
     ]);
+    // The packaged app's own words for macOS's question about the microphone; the entitlement that lets it be asked is in the signing file.
+    expect(steps[6]).toEqual(["plutil", "-replace", "NSMicrophoneUsageDescription", "-string", MICROPHONE_USAGE, `${T}/Contents/Info.plist`]);
+    expect(readFileSync(join(import.meta.dir, "../apps/desktop/electron-builder.yml"), "utf8")).toContain(`    NSMicrophoneUsageDescription: ${MICROPHONE_USAGE}\n`);
+    expect(readFileSync(join(import.meta.dir, "../packaging/macos/entitlements.mac.plist"), "utf8")).toContain("<key>com.apple.security.device.audio-input</key>\n\t<true/>");
     // The loose libraries first (Electron Framework's Libraries/*.dylib: --deep leaves them ad hoc, and the hardened runtime
     // then refuses them), each signed and hardened.
-    expect(steps[6]).toEqual(["find", `${T}/Contents/Frameworks`, "-name", "*.dylib", "-type", "f", "-exec", "codesign", "--force", "--sign", hash, "--options", "runtime", "--timestamp=none", "{}", "+"]);
+    expect(steps[7]).toEqual(["find", `${T}/Contents/Frameworks`, "-name", "*.dylib", "-type", "f", "-exec", "codesign", "--force", "--sign", hash, "--options", "runtime", "--timestamp=none", "{}", "+"]);
     // Then the frameworks, then the helper apps (with the entitlements), never a stray file.
-    expect(steps.slice(7, 11).map((s) => s.at(-1))).toEqual(["Electron Framework.framework", "Squirrel.framework", "Electron Helper (GPU).app", "Electron Helper.app"].map((n) => `${T}/Contents/Frameworks/${n}`));
-    expect(steps[7]).not.toContain("--entitlements");
-    expect(steps[9]).toContain("--entitlements");
-    for (const s of steps.slice(7, 11)) expect(s.slice(0, 5)).toEqual(["codesign", "--force", "--deep", "--sign", hash]);
+    expect(steps.slice(8, 12).map((s) => s.at(-1))).toEqual(["Electron Framework.framework", "Squirrel.framework", "Electron Helper (GPU).app", "Electron Helper.app"].map((n) => `${T}/Contents/Frameworks/${n}`));
+    expect(steps[8]).not.toContain("--entitlements");
+    expect(steps[10]).toContain("--entitlements");
+    for (const s of steps.slice(8, 12)) expect(s.slice(0, 5)).toEqual(["codesign", "--force", "--deep", "--sign", hash]);
     // Every signature is hardened (the daemon's app check requires it), the app's with the packaging entitlements.
-    for (const s of steps.slice(7, 12)) expect(s.join(" ")).toContain("--options runtime");
-    expect(steps[11]![steps[11]!.indexOf("--entitlements") + 1]).toBe("/r/e.plist");
-    expect(steps[11]).toContain("--identifier");
-    expect(steps[11]![steps[11]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.code.dev");
-    expect(steps[11]).toContain(`-r=designated => ${appRequirement("dev")}`);
-    expect(steps[11]!.at(-1)).toBe(T);
-    expect(steps[12]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev")}`, T]);
-    expect(steps).toHaveLength(13);
-    expect(devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: [], keychain: "/k.keychain" })[6]).toContain("/k.keychain");
+    for (const s of steps.slice(8, 13)) expect(s.join(" ")).toContain("--options runtime");
+    expect(steps[12]![steps[12]!.indexOf("--entitlements") + 1]).toBe("/r/e.plist");
+    expect(steps[12]).toContain("--identifier");
+    expect(steps[12]![steps[12]!.indexOf("--identifier") + 1]).toBe("com.waifucave.moss.code.dev");
+    expect(steps[12]).toContain(`-r=designated => ${appRequirement("dev")}`);
+    expect(steps[12]!.at(-1)).toBe(T);
+    expect(steps[13]).toEqual(["codesign", "--verify", "--deep", "--strict", `-R=${appRequirement("dev")}`, T]);
+    expect(steps).toHaveLength(14);
+    expect(devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: hash, teamId: "37N77U9RSZ", entitlements: "/e", nested: [], keychain: "/k.keychain" })[7]).toContain("/k.keychain");
     expect(() => devAppSignSteps({ source: "/n/Electron.app", target: T, identityHash: "Apple Development: x", teamId: "37N77U9RSZ", entitlements: "/e", nested: [] })).toThrow("SHA-1");
   });
 
@@ -147,4 +151,6 @@ test("MOSS Dev's signed copy: com.waifucave.moss.dev named MOSS Dev, checked aga
   expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash, host: 1 }), { electron: "45.2.3", identity: hash })).toBe(true);
   // A copy signed before the loose libraries were (no `libs` in its stamp) is made again.
   expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash }), { electron: "45.2.3", identity: hash, libs: 1 })).toBe(true);
+  // So is one signed before it could ask for the microphone.
+  expect(devAppStale(JSON.stringify({ electron: "45.2.3", identity: hash, libs: 1 }), { electron: "45.2.3", identity: hash, libs: 1, mic: 1 })).toBe(true);
 });
