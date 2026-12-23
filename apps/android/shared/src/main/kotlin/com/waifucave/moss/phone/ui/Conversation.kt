@@ -238,7 +238,7 @@ fun ConversationScreen(
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
     // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
-    // finger: `following` is off for a moment whenever the list itself goes to its new end.
+    // finger, not by `following`, which any scrolling away from the end turns off.
     var readsUp by remember(model) { mutableStateOf(!following) }
     val watched = bot != null && !readsUp && inFront()
     DisposableEffect(model, watched) { model.watched = watched; onDispose { model.watched = false } }

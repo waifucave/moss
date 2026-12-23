@@ -307,6 +307,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         private const val SHEET = 200
         private const val WIDE = 206
         private const val HIGH = 457
+        private const val PICTURE = 32
     }
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -349,7 +350,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         bubble.assertContentDescriptionEquals("Searching for what goes with fried rice")
         play(3_600) { c.step(s, "Reading what came back") }
         val four = listOf("Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?")
-        four.dropLast(1).forEachIndexed { i, words -> play(33) { c.bubble(s, words + "\n\n", first = i == 0) } }
+        four.dropLast(1).forEachIndexed { i, words -> play(PICTURE) { c.bubble(s, words + "\n\n", first = i == 0) } }
         play(200) { c.finishTurn(s, four.joinToString("\n\n")) }
         // They came together, and are shown one after the other.
         compose.onNodeWithText(four[0]).assertIsDisplayed()
@@ -371,8 +372,9 @@ class MessageMotionFilm(private val dark: Boolean) {
     private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
         compose.runOnUiThread(first)
-        repeat(ms / 33) {
-            compose.mainClock.advanceTimeBy(33)
+        // The clock goes in whole frames of 16 ms: a picture is two of them, or the film runs faster than the app.
+        repeat(ms / PICTURE) {
+            compose.mainClock.advanceTimeBy(PICTURE.toLong())
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
             frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
             // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.
