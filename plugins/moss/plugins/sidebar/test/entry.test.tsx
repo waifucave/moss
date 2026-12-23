@@ -628,12 +628,23 @@ test("a project is one row for all its sessions: it says what any of them needs,
   expect(group.querySelectorAll("[data-session]").length).toBeGreaterThan(0);
   expect([...new Set([...group.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))]).toEqual(["store"]);
   expect(screen.queryByText("Design")).toBeNull();
-  expect(group.textContent).toContain("1");
+  expect(group.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
   fireEvent.click(screen.getByText("Store"));
   expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
   cleanup();
   await mount({ route: "agent", params: { session: "ui" } }, { list });
   expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
+});
+
+test("a side chat of a project's main conversation that waits is told on the project's row, and a press opens it", async () => {
+  const { routes } = await mount(undefined, { list: async () => [
+    s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } }),
+    s("aside", { kind: "coding", title: "Aside", sideOf: "store", needsYou: { cards: 1, questions: 0 } }),
+  ] });
+  const row = screen.getByText("Store").closest("button")!;
+  expect(row.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
+  fireEvent.click(row);
+  expect(routes).toEqual([{ route: "agent", params: { session: "aside" } }]);
 });
 
 test("pinned projects stand first under Pinned with their own marks, one kept elsewhere is brought here as it is opened, and the Projects page has a row", async () => {
