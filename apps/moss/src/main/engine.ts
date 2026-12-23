@@ -9,7 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
-import { pairJoinNotice, sessionMotion } from "@waifucave/moss-protocol";
+import { pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -17,6 +17,7 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
+import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";

@@ -588,6 +588,14 @@ struct MessageRow: View {
         return { b in AnyView(visualSlot(code: String(b.text.characters), block: b, messageID: id, context: visual)) }
     }
 
+    /// An answer that is a table and nothing else.
+    private var tableAlone: [ReplyPiece]? {
+        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
+        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
+        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil else { return nil }
+        return pieces
+    }
+
     /// The person's own words; their answers to several questions stand one after the other, each under its question.
     @ViewBuilder
     private func userWords(_ words: String) -> some View {
@@ -646,14 +654,6 @@ struct MessageRow: View {
         }
         .onPreferenceChange(CodeGalleryFiles.self) { galleryFiles = $0 }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// An answer that is a table and nothing else.
-    private var tableAlone: [ReplyPiece]? {
-        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
-        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
-        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil else { return nil }
-        return pieces
     }
 
     /// One bubble of a pieced reply: its words, or words around an interactive block.
