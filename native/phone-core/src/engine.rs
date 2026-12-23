@@ -298,7 +298,15 @@ pub struct SessionRow {
     pub project_id: Option<String>,
     #[uniffi(default = None)]
     pub project_name: Option<String>,
+    /// A side chat (`SessionView.sideOf`): the coding session it stands beside. It is that session's, never one of its own: the
+    /// app shows it there, and leaves it out of its lists of sessions. The engine tells of side chats because the hello names
+    /// `SIDE_CHATS_FEATURE`.
+    #[uniffi(default = None)]
+    pub side_of: Option<String>,
 }
+
+/// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
+pub const SIDE_CHATS_FEATURE: &str = "side-chats";
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
 pub fn is_session_icon(s: &str) -> bool {
@@ -335,6 +343,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
     Some(SessionRow {
         project_id,
         project_name,
+        side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -2322,6 +2331,7 @@ impl SessionRow {
             + opt(&self.level)
             + opt(&self.project_id)
             + opt(&self.project_name)
+            + opt(&self.side_of)
             + 64
     }
 }

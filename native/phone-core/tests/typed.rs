@@ -459,6 +459,14 @@ fn an_open_question_says_whether_it_can_be_skipped() {
 }
 
 #[test]
+fn a_side_chat_names_the_session_it_stands_beside() {
+    let row = |side: Value| engine::session_row(&json!({ "id": "side", "kind": "coding", "computer": "Studio", "status": "idle", "sideOf": side })).unwrap().side_of;
+    assert_eq!(row(json!("c_one")).as_deref(), Some("c_one"));
+    assert_eq!(row(Value::Null), None);
+    assert_eq!(row(json!("not an id")), None);
+}
+
+#[test]
 fn malformed_membership_leaves_the_session_readable() {
     for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),
         json!({"id":"s1","name":"a".repeat(121)}), json!({"id":"s1","name":"a\u{202e}b"}), Value::Null] {

@@ -322,6 +322,8 @@ data class SessionRow(
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
     val codingProject: CodingProject? = null,
+    /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
+    val sideOf: String? = null,
 ) {
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
