@@ -588,24 +588,43 @@ describe("the composer entry", () => {
     const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
     const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
 
-    test("Return goes into the running turn, Return with Cmd or Ctrl waits for its end, and the box says which is which", async () => {
+    const hint = () => document.querySelector(".cl-composer__hint")?.textContent;
+    const said = () => (box().getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
+
+    test("Return goes into the running turn, Return with Cmd or Ctrl waits for its end: the empty box shows the key, and no line stands under it", async () => {
       const { sends } = await mount(WORKS, { calls: agent({ joins: true }) });
-      expect(box().placeholder).toContain("after the next step");
+      expect(hint()).toMatch(/^(Ctrl|⌘) to queue$/);
+      expect(said()).toMatch(/^The agent is working\. Return sends a message in after its next step, (Control|Command) Return queues it until the turn is over\.$/);
+      expect(box().getAttribute("aria-label")).toStartWith("Message to ");
       write("the logs too");
-      expect(document.querySelector(".cl-composer__note")!.textContent).toMatch(/^Return sends it in after the next step, (Ctrl\+|⌘)Return once the turn is over\.$/);
+      expect(hint()).toBeUndefined();
+      expect(document.querySelector(".cl-composer__note")).toBeNull();
       fireEvent.keyDown(box(), { key: "Enter" });
       await act(() => settle());
+      // The box is empty again: another one.
+      expect(hint()).toBe("Esc to stop");
       write("then the changelog");
       fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
       await act(() => settle());
       expect(sends.map((x) => x.message)).toEqual([{ text: "the logs too" }, { text: "then the changelog", wait: true }]);
     });
 
-    test("an agent that takes nothing while it works: the box says the message waits, never that it interrupts", async () => {
-      await mount(WORKS, { calls: agent({ joins: false }) });
-      expect(box().placeholder).toBe("Your message waits until Claude Code is done");
+    test("an agent that takes nothing while it works: the box says Return queues, never that it interrupts", async () => {
+      await mount({ ...WORKS, id: "code-waits" }, { calls: agent({ joins: false }) });
+      expect(hint()).toBe(" to queue");
+      expect(said()).toBe("The agent is working. Return queues a message until the turn is over.");
       write("the logs too");
-      expect(document.querySelector(".cl-composer__note")!.textContent).toBe("It waits until Claude Code is done.");
+      expect(document.querySelector(".cl-composer__note")).toBeNull();
+    });
+
+    test("a new session's first hint is the commands; a context nearly full goes before all; a typed word hides it", async () => {
+      await mount({ ...CODING, id: "code-new" }, { commands: [], calls: agent({}) });
+      expect(hint()).toBe("Type / for commands");
+      cleanup();
+      await mount({ ...CODING, id: "code-full" }, { commands: [], calls: agent({ compacts: true }, { "session.context": () => ({ used: 0.93, tokens: 93, window: 100 }) }) });
+      expect(hint()).toBe("/compact to make room");
+      write("x");
+      expect(hint()).toBeUndefined();
     });
 
     test("a waiting message stands over the box: sent now, taken back, or back in the box to change", async () => {
@@ -686,7 +705,7 @@ describe("the composer entry", () => {
       const did: unknown[] = [];
       const back = {
         "session.points": () => ({ git: true, points: [{ id: "p2", at: 1, text: "And the tests" }, { id: "p1", at: 1, text: "Rename it" }] }),
-        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, yours: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, yours: true }] }; },
+        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, after: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, after: true }] }; },
         "session.goBack": (p: unknown) => { did.push(["back", p]); return { files: 2 }; },
       };
       await mount(CODING, { commands: [], calls: calls({}, back) });
@@ -694,8 +713,8 @@ describe("the composer entry", () => {
       expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       const asked = () => screen.getByRole("group", { name: /before “Rename it”/ });
-      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged by youRemoved again"]);
-      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone.You changed one of them yourself.");
+      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again"]);
+      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone.One of them was changed after the agent's turn, perhaps by you.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");

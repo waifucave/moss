@@ -114,6 +114,8 @@ function Bottom({ children }: { children: ReactNode }) {
 
 const many: ComposerAttachment[] = Array.from({ length: 21 }, (_, i) => ({ id: `m${i}`, kind: "file", name: `scan-${i + 1}.pdf` }));
 
+const MIC = <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk"><IconMic /></button>;
+
 export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
   {
@@ -122,11 +124,7 @@ export const stories: Story[] = [
     notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands alone, and the first word or picture brings Send beside it.",
     render: () => (
       <Demo
-        mic={
-          <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk">
-            <IconMic />
-          </button>
-        }
+        mic={MIC}
       />
     ),
   },
@@ -257,23 +255,44 @@ export const stories: Story[] = [
   {
     id: "composer/waiting",
     title: "Messages that wait for the turn's end",
-    notes: "Over the box, each sent now, changed or taken back. The grey line says what Return and the other key do.",
+    notes: "Over the box, each sent now, changed or taken back.",
     height: 220,
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
   },
   {
     id: "composer/waits-only",
     title: "An agent that takes nothing while it works",
-    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" agentName="Claude Code" /></Bottom>,
+    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" /></Bottom>,
+  },
+  {
+    id: "composer/hint-queue",
+    title: "While the agent works, nothing typed: the key that queues, the microphone and Stop",
+    render: () => <Bottom><Coding running whileRunning="joins" hint="queue" mac mic={MIC} level={{ ...LEVEL, level: "automatic", follows: "ask-risky" }} /></Bottom>,
+  },
+  {
+    id: "composer/hints",
+    title: "The empty box's hints, one at a time as the moment has it",
+    notes: "A new session's first; at rest; a context nearly full; while the agent works; an agent that takes nothing while it works, and the keys of another computer.",
+    height: 560,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <Coding hint="commands" mac mic={MIC} />
+        <Coding hint="attach" mac mic={MIC} />
+        <Coding hint="rewind" mac mic={MIC} />
+        <Coding hint="compact" mac mic={MIC} context={{ used: 0.93, tokens: 930_000, window: 1_000_000 }} />
+        <Coding hint="btw" running whileRunning="joins" mac mic={MIC} />
+        <Coding hint="queue" running whileRunning="joins" mac={false} mic={MIC} />
+      </div>
+    ),
   },
   {
     id: "composer/slash-rewind",
     title: "Before the files go back: what that does to each",
     notes: "Asked over the box after a message is picked under /rewind. Nothing changes before the yes.",
     height: 420,
-    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, yours: 1, onGo: noop, onLeave: noop, files: [
+    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, after: 1, onGo: noop, onLeave: noop, files: [
       { path: "src/panel/Tabs.tsx", what: "changes", added: 12, removed: 48 }, { path: "src/panel/tab-names.ts", what: "goes", added: 0, removed: 31 },
-      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5, yours: true },
+      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5, after: true },
     ] } })} /></Bottom>,
   },
   {

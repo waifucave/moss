@@ -36,6 +36,7 @@ export const ACTION_TITLES: Readonly<Record<string, string>> = {
 export const TAKES = { rename: "the new name", btw: "your question", skill: "what it should do" } as const;
 
 /** What `/help` lists: a key and what it does. */
-export const keyRows = (mod: string): readonly [string, string][] => [
-  ["Send", "Return"], ["Send once the turn is over", `${mod}Return`], ["New line", "Shift+Return"], ["Stop the agent", "Esc"], ["Attach files", `${mod}U`], ["Commands", "/"],
+/** `running`: what a message sent while the agent works does here. */
+export const keyRows = (mod: string, running?: "joins" | "waits"): readonly [string, string][] => [
+  ["Send", "Return"], ...(running === "joins" ? [["While it works: after its next step", "Return"], ["While it works: queue", `${mod}Return`]] as [string, string][] : running === "waits" ? [["While it works: queue", "Return"]] as [string, string][] : []), ["New line", "Shift+Return"], ["Stop the agent", "Esc"], ["Attach files", `${mod}U`], ["Commands", "/"],
 ];

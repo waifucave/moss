@@ -1,6 +1,6 @@
 /* The composer. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts). A composer several tabs share takes each tab's tokens (spec §5.5). Sizes follow
-   the owner's references (2026-12-22 and 23, in points): a box at most 768 px wide and 45 tall for a line, at least
+   the owner's references (2026-12-22 and 23, in points): a box at most 768 px wide and 44 tall for a line, at least
    32 px from each side; + and the microphone 28 px square, the pills' middle 20 px under the box, their icons under the +.
 
    Menus open over the conversation only while no card waits, and so does the box's soft shadow: the window sets it
@@ -34,7 +34,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  padding: 7.5px 8px;
+  padding: 7px;
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
   box-shadow: var(--cl-box-shadow, none);
@@ -73,6 +73,11 @@
   order: -1;
   margin-bottom: 6px;
   padding: 7px 10px 3px;
+}
+
+/* The buttons at the end stand 36 apart, middle to middle. */
+.cl-composer__row > :is(.cl-composer__stop, .cl-composer__send) {
+  margin-left: 4px;
 }
 
 /* Between + and the buttons at the end. */
@@ -624,15 +629,42 @@
 /* Beside the "/" alone. */
 .cl-composer__filter {
   position: absolute;
-  bottom: 10.5px;
-  left: calc(8px + 28px + var(--moss-space-xs) + 5px + 0.5em);
+  bottom: 10px;
+  left: calc(7px + 28px + var(--moss-space-xs) + 5px + 0.5em);
   color: var(--moss-composer-placeholder);
   pointer-events: none;
 }
 
 .cl-composer__filter[data-tall] {
-  bottom: calc(7.5px + 28px + var(--moss-space-xs) + 9px);
-  left: calc(18px + 0.5em);
+  bottom: calc(7px + 28px + var(--moss-space-xs) + 9px);
+  left: calc(17px + 0.5em);
+}
+
+/* The hint in the empty box, where its first word would stand. Its keys are signs: no caps around them. */
+.cl-composer__hint {
+  position: absolute;
+  bottom: 10px;
+  left: calc(7px + 28px + var(--moss-space-xs) + 5px);
+  right: 84px;
+  overflow: hidden;
+  color: var(--moss-composer-placeholder);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cl-composer__hint[data-tall] {
+  bottom: calc(7px + 28px + var(--moss-space-xs) + 9px);
+  left: 17px;
+  right: 17px;
+}
+
+.cl-composer__key {
+  margin-right: 2px;
+  font: inherit;
+}
+
+.cl-composer__return {
+  vertical-align: -2px;
 }
 
 /* The messages that wait for the turn's end: one quiet line each, over the box. */
@@ -716,7 +748,7 @@
   font-size: var(--moss-font-size-control);
 }
 
-.cl-go-back__about[data-yours] {
+.cl-go-back__about[data-after] {
   color: var(--moss-color-text);
 }
 
@@ -742,7 +774,7 @@
   overflow-wrap: anywhere;
 }
 
-.cl-go-back__yours {
+.cl-go-back__after {
   flex: none;
 }
 

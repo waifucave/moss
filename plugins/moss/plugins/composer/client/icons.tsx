@@ -16,6 +16,8 @@ export const IconImage = iconComponent("image", 16, "cl-composer-icon");
 export const IconModel = iconComponent("chip", 16, "cl-composer-icon");
 export const IconPlugins = iconComponent("plugin", 16, "cl-composer-icon");
 export const IconSlash = iconComponent("terminal", 16, "cl-composer-icon");
+/** The Return key's sign, the same strokes as on the permission card's button. */
+export const IconReturn = () => <svg className="cl-composer__return" width="14" height="14" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2" /></svg>;
 export const IconCheck = iconComponent("check", 14, "cl-composer-icon");
 export const IconMoon = iconComponent("moon", 16, "cl-composer-icon");
 export const IconShield = iconComponent("shield", 16, "cl-composer-icon");

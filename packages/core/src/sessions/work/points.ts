@@ -5,8 +5,9 @@
 // * Only a folder under git has them. What git ignores isn't in them, and going back leaves it as it is.
 // * Going back changes files alone: the conversation, the branch and what is staged stay. The files as they are now are kept as a point of
 //   their own first, so going back can be undone the same way.
-// * The files are read again as each turn ends (`settle`): what differs between that and the next message was changed while no agent worked,
-//   so by the person. What going back would undo of theirs is marked (`yours`).
+// * The files are read again as each turn ends (`settle`): what differs between that and the next message was changed after
+//   the agent's turn: by the person, most likely, but a command still running may have written it too. What going back would undo of that is
+//   marked (`after`), and nobody is named.
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
 import { constants } from "node:fs";
@@ -84,9 +85,9 @@ export class FolderPoints {
     return this.#inTurn(session, async () => {
       const { place, kept } = await this.#find(session, folder, point);
       const now = await this.#tree(place, LOOK_MS);
-      const yours = await this.#yours(place, session, kept, now);
-      const all = (await this.#between(place, now, kept.tree)).map((f) => (yours.has(f.path) ? { ...f, yours: true as const } : f));
-      return { now, yours: all.filter((f) => "yours" in f).length, files: all.slice(0, FILES_MAX), total: all.length };
+      const after = await this.#afterTurns(place, session, kept, now);
+      const all = (await this.#between(place, now, kept.tree)).map((f) => (after.has(f.path) ? { ...f, after: true as const } : f));
+      return { now, after: all.filter((f) => "after" in f).length, files: all.slice(0, FILES_MAX), total: all.length };
     });
   }
 
@@ -174,8 +175,8 @@ export class FolderPoints {
     return out;
   }
 
-  /** What changed since a point while no agent worked: between each turn's end and the next message, and since the last. */
-  async #yours(place: Place, session: string, from: Kept, now: string): Promise<Set<string>> {
+  /** What changed since a point after the agent's turns: between each turn's end and the next message, and since the last. */
+  async #afterTurns(place: Place, session: string, from: Kept, now: string): Promise<Set<string>> {
     const since = (await this.#read(session)).filter((p) => p.top === place.top);
     const out = new Set<string>();
     for (let i = since.findIndex((p) => p.id === from.id); i >= 0 && i < since.length; i++) {

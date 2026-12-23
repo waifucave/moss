@@ -2740,7 +2740,7 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
-                "yours": {
+                "after": {
                   "type": "boolean",
                   "const": true
                 }
@@ -2757,7 +2757,7 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "yours": {
+          "after": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -2767,7 +2767,7 @@
           "now",
           "files",
           "total",
-          "yours"
+          "after"
         ],
         "additionalProperties": false
       }

@@ -1,3 +1,4 @@
+import type { HintId } from "./hints";
 import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
@@ -126,10 +127,10 @@ export interface ComposerGoBack {
   /** That message's first line. */
   to: string;
   /** What it does to each file; undefined while that is being read. */
-  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number; yours?: true }[] | undefined;
+  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number; after?: true }[] | undefined;
   total: number;
-  /** How many of them the person changed too. */
-  yours: number;
+  /** How many of them were changed after one of the agent's turns. */
+  after: number;
   busy: boolean;
   onGo: () => void;
   onLeave: () => void;
@@ -157,8 +158,6 @@ export interface ComposerProps {
   /** What a message sent while a turn runs does: goes in after the next step, waits for the turn's end, or stops the running step (a
    *  bot's conversation, and where nothing is said); null: not known yet. */
   whileRunning?: "joins" | "waits" | "interrupts" | null;
-  /** The coding agent's name, where it isn't MOSS's own. */
-  agentName?: string;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
@@ -205,6 +204,10 @@ export interface ComposerProps {
   /** At most this many attachments ride one message. */
   maxAttachments?: number;
   placeholder?: string;
+  /** A coding session's grey words, in the placeholder's stead (`hints.tsx`). */
+  hint?: HintId;
+  /** Its keys as a Mac writes them; the computer it runs on when absent. */
+  mac?: boolean;
   autoFocus?: boolean;
   /** The text box, for its host: where the cursor is. */
   fieldRef?: RefObject<HTMLTextAreaElement | null>;

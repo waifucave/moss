@@ -480,10 +480,10 @@ export type SessionPoint = z.infer<typeof SessionPoint>;
 export const SessionPointLook = z.object({
   /** The files as they were read for this: `session.goBack` takes it, and does nothing once one of them has changed. */
   now: utf16(64, 1),
-  files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional(), /** The person changed it themselves since: while no agent worked. */ yours: z.literal(true).optional() })).max(500),
+  files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional(), /** Changed after one of the agent's turns since, while none ran: by the person, or by a command still running. */ after: z.literal(true).optional() })).max(500),
   total: z.number().int().nonnegative(),
-  /** How many of all of them hold changes of the person's own. */
-  yours: z.number().int().nonnegative(),
+  /** How many of all of them have such changes. */
+  after: z.number().int().nonnegative(),
 });
 export type SessionPointLook = z.infer<typeof SessionPointLook>;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */

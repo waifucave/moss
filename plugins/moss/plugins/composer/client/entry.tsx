@@ -29,10 +29,12 @@ import { effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucav
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
+import { FULL, percent } from "./ContextCard";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
+import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
 
@@ -446,18 +448,18 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     core?.call("session.addFolder", { id: props.session }).then((got: { name?: string } | undefined) => { if (got?.name !== undefined) said("add-dir", S.folderAdded(got.name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
   };
   const folders = computers?.find((c) => c.name === session?.computer)?.link === "self" ? offers?.folders : undefined;
-  // The files before an earlier message: which there are is read as the menu opens, what one does before the person says yes.
-  const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (slashAsked > 0 && kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, slashAsked]);
-  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; yours: number; busy: boolean } | undefined>(undefined);
+  // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
+  const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, session?.status, slashAsked]);
+  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; after: number; busy: boolean } | undefined>(undefined);
   useEffect(() => { setGoingBack(undefined); }, [props.session]);
   const notBack = (err: unknown): void => { setGoingBack(undefined); said("rewind", refusalText(err), true); };
   const lookBack = (point: string, to: string): void => {
     setSlashResult(undefined);
-    setGoingBack({ point, to, total: 0, yours: 0, busy: false });
-    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number; yours: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
+    setGoingBack({ point, to, total: 0, after: 0, busy: false });
+    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number; after: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
   };
   const goBack: ComposerGoBack | undefined = goingBack && {
-    to: goingBack.to, files: goingBack.files, total: goingBack.total, yours: goingBack.yours, busy: goingBack.busy,
+    to: goingBack.to, files: goingBack.files, total: goingBack.total, after: goingBack.after, busy: goingBack.busy,
     onLeave: () => { setGoingBack(undefined); requestAnimationFrame(() => field.current?.focus()); },
     onGo: () => {
       setGoingBack({ ...goingBack, busy: true });
@@ -501,7 +503,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...windowDoes.flatMap((a): SlashEntry[] => (a.name === undefined || a.name === "plugins" ? [] : [{
       id: `window:${a.id}`, name: a.name, about: a.about, words: a.words ?? [], ...(a.takes !== undefined ? { takes: a.takes } : {}), ...(a.unavailable !== undefined ? { unavailable: a.unavailable } : {}), run: a.run,
     }])),
-    { id: "help", name: "help", about: COMMAND_WORDS.help, words: ["keys", "shortcuts"], choices: () => [{ rows: keyRows(mod).map(([label, value]) => ({ key: label, label, value })) }] },
+    { id: "help", name: "help", about: COMMAND_WORDS.help, words: ["keys", "shortcuts"], choices: () => [{ rows: keyRows(mod, offers === undefined ? undefined : offers.joins ? "joins" : "waits").map(([label, value]) => ({ key: label, label, value })) }] },
     ...(offers?.commands ?? []).filter((c) => c !== own).map((c): SlashEntry => ({
       id: `${c.kind}:${c.name}`, name: c.name, about: c.description,
       ...(c.kind === "skill" ? { skill: true, takes: c.hint ?? TAKES.skill } : { agent: true, ...(agentName !== undefined ? { whose: agentName } : {}), ...(c.hint !== undefined ? { takes: c.hint } : {}) }),
@@ -620,6 +622,19 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [onActions, handedKey]);
   useEffect(() => () => onActions?.(undefined), [onActions]);
 
+  // The box's hint: what this session, its agent and this window can do now, in the order a new session sees them.
+  const joining = useRef(0);
+  const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
+  const cramped = full !== undefined && full !== null && "used" in full && percent(full.used) >= FULL && has("compact");
+  const can: HintId[] = kind !== "coding" || host === undefined ? [] : [
+    ...(cramped ? ["compact" as const] : []),
+    ...(!running ? [
+      ...(slash ? ["commands" as const] : []), ...(takesFiles ? ["attach" as const] : []), ...(has("rewind") ? ["rewind" as const] : []),
+      ...(has("window:panel-diff") ? ["diff" as const] : []), ...(has("add-dir") ? ["add-dir" as const] : []),
+    ] : offers === undefined ? [] : [offers.joins ? "queue" as const : "queue-only" as const, ...(has("btw") ? ["btw" as const] : []), "stop" as const]),
+  ];
+  const hint = useHint(props.session, `${running ? "works" : "rests"} ${joining.current}`, can);
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -650,7 +665,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         // Files take a while to another environment: nothing is sent twice meanwhile, and what is typed or attached since stays.
         if (going.length > 0) setSending(true);
         if (running) went.current = [...went.current, { words: message.text.trim(), files: going }].slice(-20);
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ })).finally(() => setSending(false)).then(() => { setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ })).finally(() => setSending(false)).then(() => { if (running) joining.current++; setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
           // The draft stays, and the person is told why in a few words (the reason is in the app's log).
           setNotice(sendRefusal(err));
         });
@@ -658,7 +673,6 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       notice={notice}
       running={running}
       whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
-      {...(agentName !== undefined ? { agentName } : {})}
       waiting={waiting}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
@@ -698,6 +712,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folder ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(kind === "coding" && hint !== undefined ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

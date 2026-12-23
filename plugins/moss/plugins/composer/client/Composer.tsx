@@ -38,6 +38,7 @@ import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
 import { useSlashMenu } from "./SlashMenu";
 import { Waiting } from "./Waiting";
+import { hintOf } from "./hints";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerProps } from "./types";
 
@@ -81,9 +82,6 @@ function effortGroups(model: NonNullable<ComposerProps["model"]>): SlashGroup[] 
   return effort?.submenu === undefined ? [] : groupsOf(effort.submenu.sections);
 }
 
-/** The key that lets a message wait for the turn's end, as it is written here. */
-const LATER_KEY = typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? "\u2318Return" : "Ctrl+Return";
-
 export function Composer(props: ComposerProps) {
   const {
     botName,
@@ -99,7 +97,6 @@ export function Composer(props: ComposerProps) {
     sending = false,
     running = false,
     whileRunning = "interrupts",
-    agentName = S.theAgent,
     waiting = [],
     onStop,
     asleep,
@@ -110,6 +107,8 @@ export function Composer(props: ComposerProps) {
     cardPending = false,
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
+    hint,
+    mac,
     autoFocus,
     fieldRef,
     renderAction,
@@ -132,6 +131,7 @@ export function Composer(props: ComposerProps) {
   const levelPill = useRef<HTMLButtonElement>(null);
   const attachedPill = useRef<HTMLButtonElement>(null);
   const noteId = useId();
+  const hintId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
   const [allModels, setAllModels] = useState(false);
@@ -456,12 +456,11 @@ export function Composer(props: ComposerProps) {
       <IconMoon />
       {S.asleep(botName, asleep.reason)}
     </div>
-  ) : running && !empty && whileRunning !== null ? (
-    <div className="cl-composer__note" data-kind={whileRunning} id={noteId}>
-      {whileRunning === "joins" ? S.joinsHint(LATER_KEY) : whileRunning === "waits" ? S.waitsHint(agentName) : S.interruptHint(botName)}
-    </div>
+  ) : running && !empty && whileRunning === "interrupts" ? (
+    <div className="cl-composer__note" data-kind={whileRunning} id={noteId}>{S.interruptHint(botName)}</div>
   ) : null;
-  const says = running && whileRunning === "joins" ? S.joinsPlaceholder(LATER_KEY) : running && whileRunning === "waits" ? S.waitsPlaceholder(agentName) : placeholder ?? S.placeholder(botName);
+  // A coding session's grey words are its hint, drawn over the empty box so that its keys can be signs.
+  const hinted = hint !== undefined && value === "" ? hintOf(hint, mac) : undefined;
 
   // The branches the menu lists: every other one, by what the field says; a name none of them has can be made from here.
   const word = find.trim();
@@ -683,9 +682,9 @@ export function Composer(props: ComposerProps) {
             rows={1}
             value={value}
             aria-label={S.label(botName)}
-            aria-describedby={note ? noteId : undefined}
+            aria-describedby={[note && noteId, hinted && hintId].filter(Boolean).join(" ") || undefined}
             {...slashMenu.aria}
-            placeholder={says}
+            placeholder={hint !== undefined ? undefined : placeholder ?? S.placeholder(botName)}
             autoFocus={autoFocus}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
@@ -699,6 +698,8 @@ export function Composer(props: ComposerProps) {
               onAddFiles(files);
             }}
           />
+          {hinted && <span className="cl-composer__hint" data-tall={tall || undefined} aria-hidden="true">{hinted.shows}</span>}
+          {hinted && <span id={hintId} hidden>{hinted.says}</span>}
           {slashOpen && value === "/" && <span className="cl-composer__filter" data-tall={tall || undefined} aria-hidden="true">{S.slashFilter}</span>}
           <span className="cl-composer__push" />
           {added}

@@ -30,7 +30,7 @@ describe("the composer stylesheet", () => {
     const positioned = positionedRules(css);
     const names = (of: typeof positioned) => of.map((p) => p.selector.replace(/\s+/g, " "));
     // The slash menu is closed while a card waits too (slash.test.tsx); its second menu and note stand within the composer's own height.
-    expect(names(positioned)).toEqual([".cl-composer__box::before", ".cl-composer__menu-place", ".cl-slash", ".cl-menu.cl-slash__menu", ".cl-slash__scroll::before, .cl-slash__scroll::after", ".cl-slash__note", ".cl-composer__filter", ".cl-composer__drop"]);
+    expect(names(positioned)).toEqual([".cl-composer__box::before", ".cl-composer__menu-place", ".cl-slash", ".cl-menu.cl-slash__menu", ".cl-slash__scroll::before, .cl-slash__scroll::after", ".cl-slash__note", ".cl-composer__filter", ".cl-composer__hint", ".cl-composer__drop"]);
     expect(names(positioned.filter((p) => p.escapes))).toEqual([".cl-composer__menu-place"]);
     // The box's only shadow is the window's own, which it leaves out beside a waiting card (the shell's styles.test.ts).
     const box = parseCss(css).filter((r) => r.prelude.trim().startsWith(".cl-composer__box"));

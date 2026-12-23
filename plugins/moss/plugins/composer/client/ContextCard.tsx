@@ -6,6 +6,9 @@ import type { ComposerContext } from "./types";
 
 export const percent = (used: number): number => Math.round(Math.min(1, Math.max(0, used)) * 100);
 
+/** From here on the meter says it is nearly full. */
+export const FULL = 90;
+
 /** `450.1K`, `28K`, `1M`. */
 export function amount(n: number): string {
   const [v, unit] = n >= 1_000_000 ? [n / 1_000_000, "M"] : n >= 1_000 ? [n / 1_000, "K"] : [n, ""];
@@ -14,7 +17,7 @@ export function amount(n: number): string {
 
 export function Meter({ used }: { used: number }) {
   const pct = percent(used);
-  return <span className="cl-composer__gauge" data-full={pct >= 90 || undefined} aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>;
+  return <span className="cl-composer__gauge" data-full={pct >= FULL || undefined} aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>;
 }
 
 export function ContextCard({ context, opener, onClose }: { context: ComposerContext; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
