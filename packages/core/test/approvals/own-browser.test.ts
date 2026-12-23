@@ -110,8 +110,8 @@ describe("connecting the person's own browser", () => {
 });
 
 describe("the cards that lead there", () => {
-  function talk(on = true) {
-    const w = world({ on });
+  function talk(stage: OwnBrowserOptions["stage"] = "published") {
+    const w = world({ stage });
     const cards: Card[] = [], told: string[] = [];
     let gone = 0;
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
@@ -167,7 +167,7 @@ describe("the cards that lead there", () => {
   });
 
   test("not in the stores yet: the cards are the ones without it", async () => {
-    const w = talk(false);
+    const w = talk("none");
     w.choice.busy(BusyQuestion.parse({ ...w.said, kind: "busy" }), who, true);
     await Bun.sleep(5);
     expect(w.cards).toEqual([]);
