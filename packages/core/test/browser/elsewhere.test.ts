@@ -183,6 +183,35 @@ describe("a session's page on another environment, in this one's panel", () => {
     expect(p.away.view(tab.id)!.heldByUser).toBe(false);
   });
 
+  test("what that environment said of the tab before the press, arriving after it, ends nothing: the typing goes on in one line, in order", async () => {
+    const p = await pair();
+    const tab = await p.open();
+    p.away.subscribe(tab.id, () => {});
+    await until("the far app is asked for pictures", () => p.app.streams().length === 1);
+    p.picture([1]);
+    await wait(10);
+    const heard = p.wire.sides.studio!.notes, told = heard.get("tab_changed")!, before = p.there.tabs(PERSON)[0]!;
+    const says = (heldByUser: boolean) => { for (const fn of told) fn({ tab: { ...before, heldByUser } }, "notebook"); };
+    // Its notices are slower than its answers here.
+    heard.delete("tab_changed");
+    let lines = 0;
+    const door = p.wire.sides.notebook!.streams.get("browser.input")!;
+    p.wire.sides.notebook!.streams.set("browser.input", (...a) => { lines++; door(...a); });
+    const letter = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
+    const typed = [p.away.input(tab.id, [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left", clicks: 1 }]), ...[..."typed"].map((k) => p.away.input(tab.id, [letter(k)]))];
+    await Promise.all(typed);
+    says(false);
+    expect(p.away.view(tab.id)!.heldByUser).toBe(true);
+    await Promise.all([..."from"].map((k) => p.away.input(tab.id, [letter(k)])));
+    says(true);
+    await Promise.all([..."here"].map((k) => p.away.input(tab.id, [letter(k)])));
+    await until("all of it is there", () => p.input.length === 14);
+    expect([p.input.map((e) => (e.kind === "key" ? e.key : "")).join(""), lines]).toEqual(["typedfromhere", 1]);
+    // Said after its own word that the person has it, it is over.
+    says(false);
+    expect(p.away.view(tab.id)!.heldByUser).toBe(false);
+  });
+
   test("leaving the view gives a taken page back; closing the tab here leaves the session's page there", async () => {
     const p = await pair();
     const tab = await p.open();
