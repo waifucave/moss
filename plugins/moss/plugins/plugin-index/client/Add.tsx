@@ -1,11 +1,12 @@
-// The Plugins page's Add tab: a plugin from a folder (main's own picker: the page holds a one-use token and the
+// The Plugins page's Add view, the place picked in the Add menu first: a plugin from a folder (main's own picker: the page holds a one-use token and the
 // folder's name, never its path), from npm, a pasted MCP server config or address, or an index (the Find tab). Every
 // install lands waiting for the plugin's OK, a sealed card the core raises; the page says so. A zip isn't opened here:
 // the page says to unzip it first and choose the folder.
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { Segments } from "./controls";
 import { S } from "./strings";
-import type { AddProps, AddSource, PickKind } from "./types";
+import type { AddPart, AddProps, AddSource, PickKind } from "./types";
 
 function when(at: number, format: AddProps["format"]): string {
   return new Date(at).toLocaleString(format?.locale, { ...(format?.timeZone ? { timeZone: format.timeZone } : {}), dateStyle: "short", timeStyle: "short" });
@@ -18,6 +19,9 @@ const PICKS: { kind: PickKind; file: boolean }[] = [
   { kind: "agent-file", file: true },
 ];
 
+/** The places in the page's order. */
+const PLACES: readonly AddPart[] = ["folder", "npm", "mcp", "dev", "index"];
+
 export function Add(props: AddProps) {
   const [pickKind, setPickKind] = useState<PickKind>("folder");
   const [npm, setNpm] = useKept<string>("plugins.add.npm", "");
@@ -28,24 +32,13 @@ export function Add(props: AddProps) {
   const picked = props.picked;
   const busy = props.busy === true;
   const install = (s: AddSource) => props.onInstall(s);
-  return (
-    <div className="cl-plugin-index__add">
-      {props.status && (
-        <p className="cl-plugin-index__status" data-tone={props.status.tone} role="status">
-          {props.status.text}
-        </p>
-      )}
-
+  const places: Record<AddPart, ReactNode> = {
+    folder: (
       <section className="cl-plugin-index__section" aria-label={S.addFolder}>
         <h2 className="cl-plugin-index__subhead">{S.addFolder}</h2>
         <p className="cl-plugin-index__note">{S.addFolderDetail}</p>
-        <div className="cl-plugin-index__row" role="radiogroup" aria-label={S.addWhat}>
-          {PICKS.map((p) => (
-            <label key={p.kind} className="cl-plugin-index__choice">
-              <input type="radio" name="cl-plugin-index-pick" checked={pickKind === p.kind} onChange={() => setPickKind(p.kind)} />
-              {S.pickKinds[p.kind]}
-            </label>
-          ))}
+        <div className="cl-plugin-index__row">
+          <Segments label={S.addWhat} options={PICKS.map((p) => ({ id: p.kind, title: S.pickKinds[p.kind] }))} on={pickKind} onPick={setPickKind} />
         </div>
         <div className="cl-plugin-index__row">
           <button type="button" className="cl-plugin-index__button" disabled={busy} onClick={() => props.onPick(pickKind, PICKS.find((p) => p.kind === pickKind)!.file ? "file" : "folder")}>
@@ -62,7 +55,8 @@ export function Add(props: AddProps) {
         </div>
         <p className="cl-plugin-index__note">{S.zip}</p>
       </section>
-
+    ),
+    npm: (
       <section className="cl-plugin-index__section" aria-label={S.addNpm}>
         <h2 className="cl-plugin-index__subhead">{S.addNpm}</h2>
         <form
@@ -80,7 +74,8 @@ export function Add(props: AddProps) {
         </form>
         <p className="cl-plugin-index__note">{S.npmDetail}</p>
       </section>
-
+    ),
+    mcp: (
       <section className="cl-plugin-index__section" aria-label={S.addMcp}>
         <h2 className="cl-plugin-index__subhead">{S.addMcp}</h2>
         <p className="cl-plugin-index__note">{S.addMcpDetail}</p>
@@ -103,8 +98,8 @@ export function Add(props: AddProps) {
           </button>
         </form>
       </section>
-
-      {props.devFolders !== undefined && (
+    ),
+    dev: props.devFolders !== undefined && (
         <section className="cl-plugin-index__section" aria-label={S.devFolders} data-dev-folders="">
           <h2 className="cl-plugin-index__subhead">{S.devFolders}</h2>
           <p className="cl-plugin-index__note">{S.devDetail}</p>
@@ -148,8 +143,8 @@ export function Add(props: AddProps) {
             )}
           </div>
         </section>
-      )}
-
+      ),
+    index: (
       <section className="cl-plugin-index__section" aria-label={S.addIndex}>
         <h2 className="cl-plugin-index__subhead">{S.addIndex}</h2>
         <p className="cl-plugin-index__note">{S.addIndexDetail}</p>
@@ -157,6 +152,18 @@ export function Add(props: AddProps) {
           {S.tabs.find}
         </button>
       </section>
+    ),
+  };
+  const first = props.first ?? "folder";
+  return (
+    <div className="cl-plugin-index__add">
+      {props.status && (
+        <p className="cl-plugin-index__status" data-tone={props.status.tone} role="status">
+          {props.status.text}
+        </p>
+      )}
+
+      {[first, ...PLACES.filter((p) => p !== first)].map((p) => <Fragment key={p}>{places[p]}</Fragment>)}
     </div>
   );
 }

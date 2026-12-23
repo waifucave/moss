@@ -69,6 +69,15 @@ async function mount(params: { spot?: string; key?: string; tab?: string; id?: s
   return { core, routes };
 }
 
+/** Which of the page's views is on: the front page, or one a menu leads to. */
+const view = () => document.querySelector("[data-plugins-view]")?.getAttribute("data-plugins-view");
+/** A pick from one of the page's menus. */
+const go = async (menu: string, item: string) => {
+  fireEvent.click(screen.getByRole("button", { name: menu }));
+  fireEvent.click(within(screen.getByRole("menu")).getByRole(/^(Yours|By|Its|Agent|Island|App|Settings|Avatar)/.test(item) ? "menuitemradio" : "menuitem", { name: item }));
+  await act(() => settle());
+};
+
 const rows = () => within(screen.getByRole("list", { name: "Results" })).getAllByRole("listitem");
 
 describe("the plugin index", () => {
@@ -126,11 +135,20 @@ describe("the plugin index", () => {
     expect(rows().map((r) => r.querySelector(".cl-plugin-index__name")?.textContent)).toEqual(["Terminal plus"]);
   });
 
-  test("the tabs: Installed and Find plugins", async () => {
-    await mount();
-    expect(screen.getByRole("tab", { name: "Find plugins" }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: "Installed" }));
-    expect(screen.getByRole("tab", { name: "Installed" }).getAttribute("aria-selected")).toBe("true");
+  test("the front page, and what its menus lead to: each has its title and the way back", async () => {
+    await mount({});
+    const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+    expect(title()).toBe("Plugins");
+    for (const [menu, item, view] of [["More", "Updates", "Updates"], ["More", "Find plugins", "Find plugins"], ["More", "Indexes", "Indexes"], ["Add", "From an index", "Find plugins"], ["Add", "From a folder", "Add a plugin"]] as const) {
+      await go(menu, item);
+      expect(title()).toBe(view);
+      fireEvent.click(screen.getByRole("button", { name: "All plugins" }));
+      await act(() => settle());
+      expect(title()).toBe("Plugins");
+    }
+    // The place picked in the menu stands first.
+    await go("Add", "An MCP server");
+    expect(screen.getAllByRole("region")[0]!.getAttribute("aria-label")).toBe("An MCP server");
   });
 });
 
@@ -148,36 +166,64 @@ describe("the Plugins page: what is installed", () => {
     expect(listed.find((p) => p.id === "weather-routine")?.labels).toBeUndefined();
   });
 
-  test("a plugin with a bot and parts beside it has a second switch, which sets only those parts and keeps the plugin on", async () => {
+  test("a row's menu: its page, on or off, a bot's parts beside it, and removing, which asks on a card; the plugin's page has the parts' switch too", async () => {
     const { core } = await mount({});
-    const row = screen.getByRole("button", { name: "Open Tarot panel" }).closest("li")!;
-    const sw = within(row).getByRole("switch", { name: "Its parts beyond Tarot's tab" });
-    expect(sw.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "More for Tarot panel" }));
+    const parts = within(screen.getByRole("menu")).getByRole("menuitemradio", { name: "Its parts beyond Tarot's tab" });
+    expect(parts.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(parts);
+    await act(() => settle());
+    await go("More for Tarot panel", "Turn off");
+    await go("More for Tarot panel", "Remove…");
+    expect(core.calls.filter((c) => /setEnabled|remove/.test(c.method)).map((c) => c.params)).toEqual([{ id: "tarot-panel", enabled: false, part: "app" }, { id: "tarot-panel", enabled: false }, { id: "tarot-panel" }]);
+    expect(screen.getByRole("status").textContent).toBe("Answer the card to remove it.");
+    fireEvent.click(screen.getByRole("button", { name: "More for MOSS" }));
+    expect(within(screen.getByRole("menu")).queryByRole("menuitemradio")).toBeNull();
+    cleanup();
+    const page = await mount({ id: "tarot-panel" });
+    const sw = screen.getByRole("switch", { name: "Its parts beyond Tarot's tab" });
     // In a person's words, the row's chip words, never a point's name; a switch, not a button saying On.
-    expect(row.textContent).toContain("Its parts beyond Tarot's tab: Island tab, Tools");
-    expect(row.textContent).not.toMatch(/island\.tab|mcpServers/);
-    expect(sw.textContent).toBe("");
-    expect(within(screen.getByRole("button", { name: "Open MOSS" }).closest("li")!).queryByRole("switch")).toBeNull();
+    const said = sw.closest(".cl-plugin-index__app-parts")!.textContent;
+    expect(said).toBe("Its parts beyond Tarot's tab: Island tab, Tools");
     fireEvent.click(sw);
     await act(() => settle());
-    expect(core.calls.find((c) => c.method === "plugin.setEnabled")?.params).toEqual({ id: "tarot-panel", enabled: false, part: "app" });
+    expect(page.core.calls.find((c) => c.method === "plugin.setEnabled")?.params).toEqual({ id: "tarot-panel", enabled: false, part: "app" });
   });
 
-  test("one plugin.list, no call per plugin; grouped by what needs you, on and off; children under their parent", async () => {
+  test("one plugin.list, no call per plugin; what needs the person first, then their plugins, the app's own after what they added", async () => {
     const { core } = await mount({});
     expect(core.calls.map((c) => c.method)).toEqual(["plugin.list", "plugin.ui"]);
-    expect(groupNames()).toEqual(["Needs you", "On", "Off"]);
-    expect(names("Needs you")).toEqual(["My panelIn development", "Story mode", "Weather routine"]);
-    expect(names("On")).toEqual(["linear", "MOSS", "Tarot panel"]);
-    expect(names("Off")).toEqual(["Terminal plus"]);
-    const moss = screen.getByRole("button", { name: "Open MOSS" }).closest("li")!;
-    expect(moss.textContent).toContain("2 parts");
-    const story = screen.getByRole("button", { name: "Open Story mode" }).closest("li")!;
-    expect(story.textContent).toContain("Can't load: needs a newer MOSS");
-    expect(within(story).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open"]);
+    expect(groupNames()).toEqual(["Needs you", "Your plugins"]);
+    expect(names("Needs you")).toEqual(["My panel", "Story mode", "Weather routine"]);
+    expect(names("Your plugins")).toEqual(["linear", "Tarot panel", "Terminal plus", "MOSS"]);
+    const row = (name: string) => screen.getByRole("button", { name: `Open ${name}` }).closest("li")!;
+    const chips = (name: string) => [...row(name).querySelectorAll(".cl-plugin-index__chip")].map((c) => c.textContent);
+    expect([chips("MOSS"), chips("Terminal plus"), chips("My panel"), chips("linear")]).toEqual([["Included"], ["Off"], ["In development"], []]);
+    expect(row("Story mode").textContent).toContain("Can't load: needs a newer MOSS");
+    expect(row("My panel").textContent).toContain("Stopped: it crashed three times in two minutes");
   });
 
-  test("each row: its own picture (an image of its files on the app's route), MOSS's mark for the app, else the puzzle; one line of what it is; no 0.0.0 for a wrapper", async () => {
+  test("a few of the person's plugins stand on the page, the next are named, and Show all brings the rest; a search or a kind shows every match", async () => {
+    const more = Array.from({ length: 9 }, (_, i) => ({ ...INSTALLED[0]!, id: `p-${i}`, name: `Plugin ${i}`, source: "local" as const, children: [], labels: i === 7 ? ["Skills", "Panel"] : ["Theme"] }));
+    await mount({}, "found", { "plugin.list": () => ({ plugins: more, adultConfirmed: false }) });
+    expect(names("Your plugins")).toEqual(["Plugin 0", "Plugin 1", "Plugin 2", "Plugin 3"]);
+    expect(screen.getByText("Plugin 4, Plugin 5, Plugin 6 and 2 more")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+    expect(names("Your plugins")).toHaveLength(9);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Themes" }));
+    expect([names("Your plugins").length, screen.queryByRole("button", { name: "Show all" })]).toEqual([8, null]);
+    fireEvent.click(screen.getByRole("radio", { name: "Connectors" }));
+    expect(screen.getByText("None of your plugins brings that (Connectors).")).toBeTruthy();
+    // What has no button of its own is in the menu beside them.
+    fireEvent.click(screen.getByRole("button", { name: "Order and filter" }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitemradio", { name: "Panel" }));
+    expect(names("Your plugins")).toEqual(["Plugin 7"]);
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    expect(names("Your plugins")).toHaveLength(4);
+  });
+
+  test("each row: its own picture (an image of its files on the app's route), MOSS's mark for the app, else the puzzle; what it brings, else where it came from; no 0.0.0 for a wrapper", async () => {
     await mount({});
     const row = (name: string) => screen.getByRole("button", { name: `Open ${name}` }).closest("li")!;
     expect(row("Tarot panel").querySelector("img")?.getAttribute("src")).toBe("/_t/tarot-panel/assets/tarot%20card.png");
@@ -186,9 +232,10 @@ describe("the Plugins page: what is installed", () => {
     expect(row("linear").querySelector("img")).toBeNull();
     expect(row("linear").querySelector(".cl-plugin-index__mark")).toBeNull();
     expect(row("linear").querySelector("svg")).toBeTruthy();
-    expect(row("Tarot panel").querySelector(".cl-plugin-index__line")?.textContent).toBe("Draws a card each morning and keeps a reading journal beside the conversation.");
-    expect(row("linear").querySelector(".cl-plugin-index__meta")?.textContent).toBe("mcp-linear · Wrapped by MOSS");
-    expect(row("MOSS").querySelector(".cl-plugin-index__meta")?.textContent).toContain("0.4.0");
+    expect(row("Tarot panel").querySelector(".cl-plugin-index__line")?.textContent).toBe("ToolsIsland tabApp page");
+    expect(row("Tarot panel").querySelector("button")?.title).toBe("Draws a card each morning and keeps a reading journal beside the conversation.");
+    expect(row("linear").querySelector(".cl-plugin-index__line")?.textContent).toBe("Wrapped by MOSS");
+    expect(toInstalled(INSTALLED).find((p) => p.id === "mcp-linear")).not.toHaveProperty("version");
   });
 
   test("a plugin off, waiting for its OK or without UI shows its manifest icon on the app's picture-only route; one that doesn't load is the puzzle", async () => {
@@ -241,14 +288,20 @@ describe("the Plugins page: what is installed", () => {
     await mount({});
     const search = screen.getByRole("searchbox", { name: "Search your plugins" });
     fireEvent.change(search, { target: { value: "tar" } });
-    expect(groupNames()).toEqual(["On"]);
-    expect(names("On")).toEqual(["Tarot panel"]);
+    expect(groupNames()).toEqual(["Your plugins"]);
+    expect(names("Your plugins")).toEqual(["Tarot panel"]);
     fireEvent.change(search, { target: { value: "terminal-" } });
-    expect(names("Off")).toEqual(["Terminal plus"]);
+    expect(names("Your plugins")).toEqual(["Terminal plus"]);
     fireEvent.change(search, { target: { value: "settings" } });
-    expect(names("On")).toEqual(["MOSS"]);
+    expect(names("Your plugins")).toEqual(["MOSS"]);
     fireEvent.change(search, { target: { value: "spreadsheet" } });
     expect(screen.getByText("None of your plugins matches “spreadsheet”.")).toBeTruthy();
+  });
+
+  test("a state's own word is said once", () => {
+    expect(stateText("stopped", "Stopped after three crashes in two minutes")).toBe("Stopped after three crashes in two minutes");
+    expect(stateText("stopped", "plugin stopped: it crashed three times")).toBe("Stopped: it crashed three times");
+    expect(stateText("found", "waiting for your OK")).toBe("Waiting for your OK");
   });
 
   test("opened: what it is, where from, what it may do, its tools, its settings (a key only as saved), its log", async () => {
@@ -473,7 +526,7 @@ describe("the Plugins page: what is installed", () => {
     expect(core.calls.find((c) => c.method === "plugin.remove")?.params).toEqual({ id: "tarot-panel" });
     expect(screen.getByText("Answer the card to remove it.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /All plugins/ }));
-    expect(screen.getByRole("tab", { name: "Installed" })).toBeTruthy();
+    expect(view()).toBe("installed");
   });
 
   test("remove and delete its data sends deleteData with the id and asks on the card", async () => {
@@ -586,26 +639,26 @@ describe("the Plugins page: updates and indexes", () => {
     expect(core.calls.find((c) => c.method === "plugin.pin")?.params).toEqual({ id: "tarot-panel", pinned: true });
   });
 
-  test("the tab the user is on outlives a reload of the window's document (installing a plugin with its own layer), per route", async () => {
+  test("the view the user is on outlives a reload of the window's document (installing a plugin with its own layer), per route", async () => {
     sessionStorage.clear();
     await mount({}, "found");
-    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Installed");
-    fireEvent.click(screen.getByRole("tab", { name: /Updates/ }));
+    expect(view()).toBe("installed");
+    await go("More", "Updates");
     await act(() => settle());
     // The document goes with no unmount (a reload runs no cleanup): the window's session storage as it was.
     const atReload = Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i)!).map((k) => [k, sessionStorage.getItem(k)!]));
     cleanup();
     for (const [k, v] of Object.entries(atReload)) sessionStorage.setItem(k, v);
     await mount({}, "found");
-    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Updates");
+    expect(view()).toBe("updates");
     // Left and opened again (an unmount): the first tab, as before.
     cleanup();
     await mount({}, "found");
-    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Installed");
+    expect(view()).toBe("installed");
     // A link that names its own tab starts there.
     cleanup();
     await mount({ tab: "find" }, "found");
-    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Find");
+    expect(view()).toBe("find");
   });
 
   test("the search boxes outlive a reload of the window's document: the Installed filter and the Find query", async () => {
@@ -700,7 +753,7 @@ describe("the Plugins page: updates and indexes", () => {
     act(() => core.emit("plugin_removed", { type: "plugin_removed", id: "tarot-panel" }));
     await act(() => settle());
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.getByRole("tab", { selected: true }).textContent).toContain("Installed");
+    expect(view()).toBe("installed");
   });
 
   test("development folders: listed with when they expire and reload; a folder from main's picker is added on a card; Renew asks on a card; Remove stops loading it", async () => {

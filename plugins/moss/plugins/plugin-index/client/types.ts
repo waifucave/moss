@@ -61,6 +61,8 @@ export interface InstalledPlugin {
   icon?: { url: string; /** It may have none to show (the app's `/_icon/` route): one that doesn't load is the puzzle. */ mayFail?: true } | "moss";
   /** Where it came from, in words ("From the plugin index"…). */
   source: string;
+  /** It came with the app: listed after what the person added. */
+  bundled?: boolean;
   state: "found" | "refused" | "invalid" | "off" | "waiting" | "running" | "stopped";
   reason?: string;
   enabled: boolean;
@@ -81,6 +83,11 @@ export interface InstalledPlugin {
   /** Its removal stopped part-way (it is switched off; its data is kept aside): removing it again finishes the job. */
   partlyRemoved?: true;
 }
+
+/** The list's order: the person's own before what came with the app, or by name alone. */
+export type PluginSort = "mine" | "name";
+/** A place a plugin can come from, as the Add menu lists them. */
+export type AddPart = "folder" | "mcp" | "npm" | "index" | "dev";
 
 /** The list's groups, in order. */
 export type InstalledGroup = "attention" | "on" | "off";
@@ -175,7 +182,14 @@ export interface InstalledProps {
   onOpen: (id: string) => void;
   /** Switches only a plugin's parts beside its bot (`plugin.setEnabled` with `part: "app"`). */
   onAppParts?: (id: string, on: boolean) => void;
+  /** Turns a plugin on or off from its row's menu. */
+  onSwitch?: (id: string, on: boolean) => void;
+  /** Removes one from its row's menu: it asks on a card. */
+  onRemove?: (id: string) => void;
+  /** The Add menu's pick. */
+  onAdd?: (part: AddPart) => void;
   loading?: boolean;
+  status?: DetailStatus;
 }
 
 /** What a button press in the detail got to: asked on a card, done, or why it didn't. */
@@ -260,6 +274,8 @@ export type AddSource =
   | { from: "wrap"; kind: "mcp-config" | "mcp-url"; value: string };
 
 export interface AddProps {
+  /** The place picked in the Add menu: it stands first. */
+  first?: AddPart;
   /** The item main's picker gave: its token and its name. */
   picked?: { kind: PickKind; token: string; name: string };
   onPick: (kind: PickKind, what: "folder" | "file") => void;

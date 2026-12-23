@@ -43,11 +43,9 @@ export function InstalledDemo({ query = "" }: { query?: string }) {
   const [q, setQ] = useState(query);
   return (
     <Page title="Plugins">
-      <div className="cl-plugin-index__tabs" role="tablist" aria-label="Plugins">
-        <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected>Installed</button>
-        <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected={false}>Find plugins</button>
+      <div className="cl-plugin-index__view">
+        <Installed plugins={toInstalled(INSTALLED)} query={q} onQuery={setQ} onOpen={noop} onSwitch={noop} onAppParts={noop} onRemove={noop} onAdd={noop} />
       </div>
-      <Installed plugins={toInstalled(INSTALLED)} query={q} onQuery={setQ} onOpen={noop} />
     </Page>
   );
 }

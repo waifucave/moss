@@ -23,6 +23,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CLIPPED_AWAY_JS, type Cdp } from "./cdp";
+import { pluginsView } from "./plugins-page";
 import type { MossClient } from "./client";
 import { scaled } from "./time-scale";
 import { toolNamed } from "./fake-anthropic";
@@ -280,24 +281,28 @@ export async function escape(cdp: Cdp): Promise<void> {
   await sleep(300);
 }
 
-/** The Plugins page from the sidebar, on a tab. */
-export async function pluginsPage(cdp: Cdp, tab: "Add" | "Installed"): Promise<void> {
+/** The Plugins page from the sidebar, on one of its views. */
+export async function pluginsPage(cdp: Cdp, view: "add" | "installed"): Promise<void> {
   await escape(cdp);
   // A Settings dialog an earlier step left open, which the key didn't close: its own close button (the sidebar is under it).
   for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, "document.querySelector('.cl-settings__close')?.click()").catch(() => undefined);
   // The window's document can load again just after a plugin with a layer is installed, which puts the route back to the
-  // shell's first page: the sidebar's entry is pressed again until the page's tabs stand (the Plugins page step does the same).
+  // shell's first page: the sidebar's entry is pressed again until the page stands (the Plugins page step does the same).
   // The first press waits 30 s: the first thing a fresh app does in a shard of its own took ~20 s to open the page under load.
   let up = false;
   for (let attempt = 0; attempt < 3 && !up; attempt++) {
     await clickTree(cdp, "the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-    up = await until("the Plugins page's tabs", attempt === 0 ? 30_000 : 8_000, async () => {
-      for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('.cl-plugin-index__tabs')").catch(() => false)) === true) return true;
+    up = await until("the Plugins page", attempt === 0 ? 30_000 : 8_000, async () => {
+      for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-plugins-view]')").catch(() => false)) === true) return true;
       return undefined;
     }).then(() => true, () => false);
   }
-  if (!up) throw new Error(`the Plugins page's tabs: not after 3 presses of the sidebar's Plugins entry (frames: ${await frames(cdp)})`);
-  await clickTree(cdp, `the ${tab} tab`, "[role=tab]", tab);
+  if (!up) throw new Error(`the Plugins page: not after 3 presses of the sidebar's Plugins entry (frames: ${await frames(cdp)})`);
+  const read = async (js: string): Promise<unknown> => {
+    for (const d of await treeDocs(cdp)) { const v = await cdp.evaluate(d.session, js).catch(() => null); if (v !== null && v !== undefined) return v; }
+    return undefined;
+  };
+  await pluginsView({ read, press: (what, selector, text) => clickTree(cdp, what, selector, text) }, view);
 }
 
 /** Installs a folder through the Plugins page (Add, Choose a folder…, Install) and returns its OK card's id and text,
@@ -317,7 +322,7 @@ export async function installFromPage(ctx: ExampleCtx, folder: string, id: strin
   for (let attempt = 0; ; attempt++) {
     const before = reloads();
     ctx.pick(folder);
-    await pluginsPage(cdp, "Add");
+    await pluginsPage(cdp, "add");
     await clickTree(cdp, "Choose a folder…", "button", "Choose a folder");
     const chosen = await until(`the chosen folder's name (${name})`, 15_000, async () => {
       for (const d of await treeDocs(cdp)) if (String(await cdp.evaluate(d.session, "document.body.innerText").catch(() => "")).includes(`Chosen: ${name}`)) return true;
@@ -354,7 +359,7 @@ const stateOf = async (rpc: MossClient, id: string) => (await rpc.request<{ plug
 
 /** Opens a plugin's detail on the Plugins page (Installed → its row's Open). */
 export async function openDetail(cdp: Cdp, name: string): Promise<void> {
-  await pluginsPage(cdp, "Installed");
+  await pluginsPage(cdp, "installed");
   await clickTree(cdp, `Open ${name}`, `button[aria-label=${JSON.stringify(`Open ${name}`)}]`);
 }
 
