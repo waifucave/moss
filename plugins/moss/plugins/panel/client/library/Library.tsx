@@ -35,7 +35,7 @@ function Thumb({ item, preview }: { item: LibraryItem; preview: LibraryProps["pr
     return () => { live = false; };
   }, [near, item.id, item.at, preview]);
   return (
-    <span className="cl-library__thumb" ref={box}>
+    <span className="cl-library__thumb" ref={box} aria-hidden="true">
       {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" decoding="async" />
         : got?.text !== undefined && got.text.trim() !== "" ? <span className="cl-library__paper">{got.text}</span>
           : <span className="cl-library__blank"><Icon name={ICONS[item.kind]} size={24} /></span>}
@@ -66,7 +66,7 @@ function Body({ item, shown }: { item: LibraryItem; shown: LibraryShown | undefi
   if (shown.url !== undefined && shown.mediaType?.startsWith("image/")) return <img className="cl-library__whole" src={shown.url} alt={item.name} />;
   if (shown.url !== undefined && shown.mediaType?.startsWith("video/")) return <video className="cl-library__whole" src={shown.url} controls />;
   if (shown.url !== undefined && shown.mediaType?.startsWith("audio/")) return <audio className="cl-library__sound" src={shown.url} controls />;
-  return <div className="cl-library__nothing"><Icon name={ICONS[item.kind]} size={32} /><p className="cl-library__say">{L.noView(item.kind)}</p></div>;
+  return <div className="cl-library__nothing"><Icon name={ICONS[item.kind]} size={32} /><p className="cl-library__say">{L.noView}</p></div>;
 }
 
 function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
@@ -124,7 +124,7 @@ export function Library(props: LibraryProps) {
               {FILTERS.map((f) => <button key={f} type="button" className="cl-library__filter" aria-pressed={props.filter === f} onClick={() => props.onFilter(f)}>{L.filter[f]}</button>)}
             </div>
             <div className="cl-library__looks" role="group" aria-label={L.look}>
-              {(["grid", "list"] as const).map((l) => <button key={l} type="button" className="cl-library__look" aria-pressed={props.look === l} aria-label={L[l]} title={L[l]} onClick={() => props.onLook(l)}><Icon name={l === "grid" ? "print-tiles" : "list"} /></button>)}
+              {(["grid", "list"] as const).map((l) => <button key={l} type="button" className="cl-library__look" aria-pressed={props.look === l} aria-label={L[l]} title={L[l]} onClick={() => props.onLook(l)}><Icon name={l === "grid" ? "grid" : "list"} /></button>)}
             </div>
           </div>
           {items.length === 0 ? (

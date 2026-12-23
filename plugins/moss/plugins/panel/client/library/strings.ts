@@ -25,7 +25,7 @@ export const L = {
   reveal: "Show in folder",
   session: "Go to session",
   offLong: (name: string, computer: string) => `${name} is on ${computer}, which can't be reached now.`,
-  noView: (kind: LibraryKind) => (kind === "file" ? "This file isn't shown here." : `This ${KINDS[kind].toLowerCase()} isn't shown here.`),
+  noView: "Files of this kind aren't shown here.",
   cut: "Only the beginning is shown.",
   failed: "It couldn't be read.",
 };

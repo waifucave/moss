@@ -481,6 +481,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
   ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
+  ...Object.fromEntries(["library.list", "library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], gesture: false }])),
+  "library.open": { needs: ["sessions.work"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
   "account.signOut": { needs: ["data.delete"], gesture: true },
@@ -569,6 +571,10 @@ const WORST: Record<string, Worst> = {
   "ui.settings": "read", // the app's settings as the parts show them
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
+  "library.list": "read", // names, sizes and times of what the coding sessions made
+  "library.preview": "read", // a small picture or the first lines of one of them
+  "library.read": "read", // one of them, to show beside the list
+  "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
@@ -912,7 +918,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.open"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };

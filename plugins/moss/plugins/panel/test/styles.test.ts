@@ -15,6 +15,7 @@ const LEAVES: string[] = [
   ".cl-library__name",
   ".cl-library__under",
   ".cl-library__beside-name",
+  ".cl-library__paper",
 ];
 
 /** Nothing in the panel leaves the flow. */

@@ -757,7 +757,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-library__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 4px 18px;
 }
 
 .cl-library__filter {
@@ -814,6 +814,19 @@ button.cl-session__row[aria-current="true"] {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(216px, 1fr));
   gap: 24px 20px;
+}
+
+.cl-library__files[data-look="list"] {
+  margin: 0 -10px;
+}
+
+/* Beside a file the page is half as wide. */
+.cl-library[data-beside] .cl-library__column {
+  padding: 40px 24px 64px;
+}
+
+.cl-library[data-beside] .cl-library__filters {
+  gap: 4px 13px;
 }
 
 /* A file out of view costs nothing to lay out: the list can hold thousands. */
@@ -897,6 +910,8 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-text-muted);
   font-size: 8px;
   line-height: 1.5;
+  -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 32px), transparent);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
