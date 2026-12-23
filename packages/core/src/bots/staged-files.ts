@@ -137,10 +137,10 @@ const LAUNCHED_BY_OPENING = new Set([
 export function refusedKind(name: string, head: Uint8Array): string | undefined {
   const dot = name.lastIndexOf(".");
   const ext = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
-  if (LAUNCHED_BY_OPENING.has(ext)) return `a .${ext} file runs or installs when it is opened, so a phone can't send one`;
+  if (LAUNCHED_BY_OPENING.has(ext)) return `a .${ext} file runs or installs when it is opened, so it can't be sent`;
   const is = (...bytes: number[]) => bytes.every((b, i) => head[i] === b);
   const program = is(0x7f, 0x45, 0x4c, 0x46) || is(0x4d, 0x5a) || is(0xfe, 0xed, 0xfa, 0xce) || is(0xfe, 0xed, 0xfa, 0xcf) || is(0xce, 0xfa, 0xed, 0xfe) || is(0xcf, 0xfa, 0xed, 0xfe) || is(0xca, 0xfe, 0xba, 0xbe) || is(0xbe, 0xba, 0xfe, 0xca);
-  if (program) return "that file is a program, and a phone can't send one";
+  if (program) return "that file is a program, and a program can't be sent";
   return undefined;
 }
 
