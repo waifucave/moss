@@ -817,7 +817,7 @@ type Auth = ({ method: "api-key"; secret: string; help?: string }
               secret: string }                 // redirects to a loopback address (RFC 8252)
           | { method: "custom"; handler: string })
           & { placement?: { header: "authorization"; scheme?: string }   // where the keyed fetch puts it (§5.4);
-                        | { header: "x-api-key" | "api-key" | "x-goog-api-key" } };   // default: authorization, Bearer
+                        | { header: "x-api-key" | "api-key" | "x-goog-api-key" | "xi-api-key" } };   // default: authorization, Bearer
 interface McpServer {
   type: "host" | "stdio" | "http";           // host = the plugin's own code, served as an MCP server
   command?: string; args?: string[]; env?: Record<string, string>;   // stdio
