@@ -122,6 +122,8 @@ import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
 import { mossSessions } from "./runtime-sdk/sessions";
+import { keepAwakeForSessions } from "./lease/awake";
+import { osPowerKeeper } from "./lease/power";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
@@ -904,6 +906,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }));
       side = s;
       closers.push(() => s.close());
+      closers.push(keepAwakeForSessions(s.host, links?.main?.power ?? osPowerKeeper({ log })));
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));

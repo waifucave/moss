@@ -46,7 +46,7 @@ export interface SessionPanelDeps {
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a

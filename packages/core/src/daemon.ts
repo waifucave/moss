@@ -5690,14 +5690,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return typeof w === "number" && w > 0 ? w : undefined;
       },
       connectorsOf: async (view) => {
+        const off = daemonParts?.bots?.host.pluginsOff(view.id) ?? [];
         const servers = pluginMcp?.servers(view.kind, view.backend, view.bot) ?? [];
         const waiting = new Map<string, boolean>();
         for (const plugin of new Set(servers.map((x) => x.plugin))) {
           const auth = await pluginAuth?.list(plugin).catch(() => []) ?? [];
           waiting.set(plugin, auth.length > 0 && !auth.some((a) => a.state === "signed-in" || a.state === "refreshing"));
         }
-        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
-        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length, items };
+        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn, ...(off.includes(plugin) ? { off: true as const } : {}) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
+        const on = servers.filter((x) => !off.includes(x.plugin));
+        return { total: on.length, needSignIn: on.filter((x) => waiting.get(x.plugin) === true).length, items };
       },
       defaultModel: () => ({ model: turnModel(), ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session

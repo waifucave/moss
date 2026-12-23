@@ -258,6 +258,10 @@ export interface SessionMeta {
    *  never replaced by the engine. */
   titleBy?: TitleSource;
   pinned?: boolean;
+  /** The person marked it as not read yet; this environment stays awake for it; the plugins turned off for it. */
+  unread?: true;
+  awake?: true;
+  pluginsOff?: string[];
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
@@ -2018,10 +2022,11 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean; why?: string }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean; why?: string } | { unread: boolean }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
+    if ("unread" in edit) return this.setOwn(id, { unread: edit.unread });
     const next = { ...s.meta };
     if ("title" in edit) {
       const title = titleText(edit.title, 200);
@@ -2040,6 +2045,28 @@ export class DurableSessionHost implements SessionHost {
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
     this.#emitView(s);
   }
+
+  /** What the person set of one session on this environment alone. */
+  setOwn(id: string, o: { unread?: boolean; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
+    const s = this.#must(id);
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
+    const next: SessionMeta = { ...s.meta };
+    for (const k of ["unread", "awake"] as const) { if (o[k] === true) next[k] = true; else if (o[k] === false) delete next[k]; }
+    if (o.plugin !== undefined) {
+      const { id: plugin, on } = o.plugin;
+      const off = (next.pluginsOff ?? []).filter((p) => p !== plugin);
+      if (!on) off.push(plugin);
+      if (off.length === 0) delete next.pluginsOff; else next.pluginsOff = off;
+    }
+    if (JSON.stringify(next) === JSON.stringify(s.meta)) return;
+    writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
+    s.meta = next;
+    s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
+    this.#emitView(s);
+  }
+
+  /** The plugins turned off for a session. */
+  pluginsOff(id: string): readonly string[] { return this.#sessions.get(id)?.meta.pluginsOff ?? []; }
 
   readonly #asleepListeners = new Set<() => void>();
 
@@ -2614,7 +2641,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, awake: _w, unread: _u, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const meta: SessionMeta = { ...rest, id: as, title, titleBy: "user", kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
     const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, as), as, this.#warn);
@@ -3954,6 +3981,8 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.parent === undefined ? {} : { parent: meta.parent }),
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
+    ...(meta.unread === undefined ? {} : { unread: meta.unread }),
+    ...(meta.awake === undefined ? {} : { awake: meta.awake }),
     ...(meta.archived === undefined ? {} : { archived: meta.archived }),
     ...(meta.archivedWhy === undefined ? {} : { archivedWhy: meta.archivedWhy }),
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),
