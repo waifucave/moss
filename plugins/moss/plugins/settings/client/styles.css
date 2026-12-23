@@ -1,11 +1,10 @@
 /* The settings window and the language chooser. Every colour, face and size is a theme token from lane
-   B's catalog (`--moss-*`, listed in tokens.ts). Both are dialogs the shell's dialog layer centres over
+   B's catalog (`--moss-*`, listed in tokens.ts). The language chooser's frame is the shared window's (the SDK's window-over.css). Both are dialogs the shell's dialog layer centres over
    the window, which never shows one while a card waits. Sizes follow the reference app's
    (as measured for lane G's base theme): at most 1024 by 800, a 44 px header, a 212 px section list with
    32 px items, rows 69 px apart, 28 px controls and 36 by 20 switches. */
 
-.cl-settings,
-.cl-languages {
+.cl-settings {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -27,13 +26,8 @@
   height: min(100%, 800px);
 }
 
-.cl-languages {
-  width: min(100%, 720px);
-  height: min(100%, 500px);
-}
-
 /* Controls take the page's face; `:where` keeps this at no weight, so a control's own class sets its size. */
-:where(.cl-settings, .cl-languages) :where(button, input, select, textarea) {
+:where(.cl-settings) :where(button, input, select, textarea) {
   font: inherit;
 }
 
@@ -523,25 +517,25 @@
 
 /* The language chooser: a search box, then three columns of languages, each named in itself and in the
    app's language. */
-.cl-languages__body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--moss-space-m);
-  min-height: 0;
-  padding: var(--moss-space-l);
+.cl-languages .cl-over__body {
+  gap: 14px;
+  padding-bottom: 0;
+  overflow: hidden;
 }
 
 .cl-languages__search {
-  background: var(--moss-color-control);
+  height: 30px;
+  /* A step lighter than the window in the dark, darker in the light. */
+  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
 }
 
 .cl-languages__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-content: start;
-  gap: 9px var(--moss-space-l);
+  gap: 8px 16px;
   min-height: 0;
+  padding-bottom: 20px;
   overflow-y: auto;
 }
 
@@ -549,9 +543,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--moss-space-s);
-  min-height: 52px;
-  padding: 6px var(--moss-space-m);
+  min-height: 53px;
+  padding: 6px 8px 6px var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -564,26 +557,31 @@
   background: var(--moss-color-hover);
 }
 
+/* The one in use, in the person's own colour. */
 .cl-languages__option[aria-checked="true"] {
-  background: var(--moss-color-accent-soft);
+  background: color-mix(in srgb, var(--cl-person-line, var(--moss-color-accent-fill)) 16%, transparent);
 }
 
-.cl-languages__native {
+.cl-languages__native,
+.cl-languages__name {
   grid-column: 1;
-  font-size: var(--moss-font-size-control);
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-languages__name {
-  grid-column: 1;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-languages__check {
+  margin-left: 4px;
   display: inline-flex;
   grid-column: 2;
   grid-row: 1 / span 2;
-  color: var(--moss-color-accent-text);
+  color: var(--cl-person-line, var(--moss-color-accent-text));
 }
 
 .cl-settings-icon {

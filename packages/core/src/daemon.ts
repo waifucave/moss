@@ -113,6 +113,7 @@ import { EngineLivePictures } from "./pictures/live-pictures";
 import { APP_RENDER_FEATURE, APP_RENDER_TIMEOUT_MS, appCaptureHandler, appOpenHandlers } from "./ipc/app-capture";
 import type { AppPeerPolicy } from "./platform/peer-signature";
 import { archiveMethods } from "./sessions/archive-rpc";
+import { oldCodeSessions } from "./sessions/search-rpc";
 import { planReadings, usagePlansMethods } from "./usage/rpc";
 import { EngineNoticeStore } from "./engine-notices/store";
 import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
@@ -6784,6 +6785,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
         // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
         ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
+        oldSessions: async (query) => oldCodeSessions(await archiveMethods({ store })["archive.list"]!({ query, limit: 50 }, { caller: { kind: "user", client: "app" } })),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same

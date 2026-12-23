@@ -522,7 +522,8 @@ export class UiRuntime {
       styles: [],
       tokens: {},
       tokensKey: "",
-      props: {},
+      // The core's own page knows a session window too: its first row has no buttons to other places.
+      props: input.session !== undefined && input.surface === undefined ? { session: input.session } : {},
       rootSpots: [input.surface === undefined ? "app.root" : (input.surface.spot ?? "app.surface")],
       ...(input.surface !== undefined ? { surfaceRef: input.surface.ref } : {}),
       children: new Map(),

@@ -16,6 +16,7 @@
     "./code-colours": "./src/ui/code-colours.tsx",
     "./choice-menu": "./src/ui/choice-menu/index.ts",
     "./page": "./src/ui/page/index.ts",
+    "./window-over": "./src/ui/window-over/index.ts",
     "./move": "./src/ui/move/index.ts",
     "./preview-urls": "./src/ui/preview-urls.ts",
     "./answers": "./src/ui/answers/index.ts",

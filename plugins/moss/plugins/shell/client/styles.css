@@ -1736,14 +1736,56 @@ button.cl-tab--start[data-selected] {
   padding-left: calc(var(--cl-safe-left, 0px) + 14px);
 }
 
-/* The bell stands in the window's first row, after the sidebar's button (the app's own frame draws it: apps/desktop/src/core; while an approval
+/* The bell stands in the window's first row, after the sidebar's button and the two to the place before and after (the app's own frame draws it: apps/desktop/src/core; while an approval
    card waits, the shell: .cl-bell). With the sidebar hidden the tabs begin after its place, there or not, so none of them moves as it comes and goes. */
 .cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
 }
 
+/* With back and forward between the two. */
+.cl-window[data-sidebar="hidden"][data-reveal][data-places] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
+}
+
 .cl-window[data-sidebar="hidden"][data-notices] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
+}
+
+.cl-window[data-sidebar="hidden"][data-notices][data-places] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
+}
+
+.cl-window__places {
+  position: absolute;
+  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
+  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 30px);
+  z-index: 3;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+
+.cl-window__place {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-window__place:not(:disabled):hover {
+  background: var(--moss-color-hover);
+}
+
+/* Nowhere to go that way. */
+.cl-window__place:disabled {
+  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  cursor: default;
 }
 
 .cl-window__reveal {
@@ -1777,7 +1819,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8.5px;
-  left: calc(var(--cl-safe-left, 0px) + 40px);
+  left: calc(var(--cl-safe-left, 0px) + 98px);
   z-index: 3;
   display: grid;
   place-items: center;
@@ -1790,6 +1832,11 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text);
   cursor: pointer;
   -webkit-app-region: no-drag;
+}
+
+/* A session's own window has no back and forward before it. */
+.cl-window:not([data-places]) .cl-bell__button {
+  left: calc(var(--cl-safe-left, 0px) + 40px);
 }
 
 .cl-bell__button:hover,

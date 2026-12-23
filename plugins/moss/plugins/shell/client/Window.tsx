@@ -21,9 +21,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { markKeyMoves } from "./key-moves";
 import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
-import { IconChevronDown, IconSidebar } from "./icons";
+import { IconChevronDown, IconPlaceBack, IconPlaceForward, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
 import { markScrolling } from "./scrolling";
+import { SearchLayer } from "./SearchLayer";
 import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
@@ -108,6 +109,11 @@ export interface WindowProps {
    *  (its list, its place, what it is watching) is there when it comes back. */
   sidebarHidden?: boolean;
   onShowSidebar?: () => void;
+  /** The places before and after the one shown: two buttons after the sidebar's, here while the sidebar is hidden (it has them at its own top).
+   *  Without them there are none; one with nowhere to go is grey. */
+  places?: { back?: () => void; forward?: () => void };
+  /** The search window, over everything else. `cards`: something sealed waits in the window, so the search lies over none of it. */
+  search?: { content: (beside: boolean) => ReactNode; cards: boolean; onClose: () => void };
   /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
   sidebarNotice?: boolean;
   /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */
@@ -251,7 +257,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -386,7 +392,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
   return (
     <ChromeContext.Provider value={api}>
     <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
-      data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
+      data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-places={places !== undefined || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
         <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
@@ -403,6 +409,12 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
             <IconSidebar />
             {sidebarNotice && <span className="cl-window__reveal-mark" aria-hidden="true" />}
           </button>
+        )}
+        {reveal && places !== undefined && (
+          <div className="cl-window__places">
+            <button type="button" className="cl-window__place" aria-label={S.back} title={S.back} disabled={places.back === undefined} onClick={places.back}><IconPlaceBack /></button>
+            <button type="button" className="cl-window__place" aria-label={S.forward} title={S.forward} disabled={places.forward === undefined} onClick={places.forward}><IconPlaceForward /></button>
+          </div>
         )}
         {!noBar && (
         <UltraThinMaterial as="header" surface="bar" className="cl-window__bar" ref={barBox}>
@@ -424,6 +436,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
       </section>
       {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{full ? null : resize.handle}{panel}</aside>}
       {showDialog && <DialogLayer onClose={onCloseDialog}>{dialog}</DialogLayer>}
+      {search && <SearchLayer cards={search.cards} onClose={search.onClose}>{search.content}</SearchLayer>}
     </div>
     </ChromeContext.Provider>
   );

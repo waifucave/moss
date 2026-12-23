@@ -169,6 +169,8 @@ export interface SidebarProps {
   /** New: a coding session (the shell's page that starts one). */
   onNew?: () => void;
   onSearch?: () => void;
+  /** The places before and after the one shown: two buttons after the one that hides the sidebar; one with nowhere to go is grey. */
+  places?: { back?: () => void; forward?: () => void };
   /** The files the bots made. */
   onOutputs?: () => void;
   /** Plugins and themes. */

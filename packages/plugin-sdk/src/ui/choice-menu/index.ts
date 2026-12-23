@@ -2,3 +2,4 @@
 export * from "./ChoiceMenu";
 export * from "./model-menu";
 export { LEVEL_WORDS, modelName } from "./names";
+export type { WindowAction } from "./actions";
