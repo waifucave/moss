@@ -151,6 +151,19 @@ async function step(page, size, s, base) {
     if (s.save.again) {
       const opened = await page.evaluate(async data => globalThis.mossPanel.open("Saved.pdf", Uint8Array.from(atob(data), c => c.charCodeAt(0)), true), bytes.toString("base64"));
       if (!opened.opened) throw new Error(`the saved file does not open: ${opened.reason}`);
+      // Listed is not yet shown: the picture waits until the editor names it as the document it shows.
+      const from = Date.now();
+      let state;
+      do {
+        await page.mouse.move(600 + (Date.now() % 7), 12);
+        await settle(page);
+        state = await page.evaluate(async id => {
+          const said = await globalThis[id].request("ui.state");
+          return { shown: said?.active?.doc ?? null, listed: said?.documents?.length ?? 0 };
+        }, id);
+      } while (state.shown === null && Date.now() - from < 15_000);
+      if (state.shown === null) throw new Error(`the saved file is listed (${state.listed}) and never shown`);
+      console.log(`${base} opened again, shown after ${Date.now() - from} ms`);
       await settle(page);
     }
     return;
