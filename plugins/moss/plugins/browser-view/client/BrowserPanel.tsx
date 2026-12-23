@@ -295,16 +295,25 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // each page's name, and gets a handle that closes a page.
   const hostTab = host?.tab;
   const hostPage = host?.page;
+  const hostAddress = host?.address;
+  /** The tab whose given address was opened: once each. */
+  const opened = useRef<string | undefined>(undefined);
   const taken = host?.taken.join("\n");
   useEffect(() => {
     if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined) return;
+    if (hostAddress !== undefined) {
+      if (opened.current === hostTab) return;
+      opened.current = hostTab;
+      void navigate(hostAddress);
+      return;
+    }
     const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
     if (free !== undefined) {
       host.onPage(hostTab, free.id);
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, loaded, hostTab, hostPage, tabs, taken]);
+  }, [api, loaded, hostTab, hostPage, hostAddress, tabs, taken]);
   useEffect(() => {
     if (host !== undefined && loaded) host.onList(tabs.map((t) => t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps

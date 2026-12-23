@@ -1,0 +1,144 @@
+// The new session page's calls (src/main/ui/start-calls.ts): folders and repositories of the environment it names as one-use
+// tokens and names, a start in one of them with the first message's pictures and files, and every refusal said with what it
+// is about.
+import { describe, expect, test } from "bun:test";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { RpcCallError } from "../src/main/protocol/client";
+import { PickTokens, routeCall, type TreeRoute } from "../src/main/ui/tree-calls";
+
+const PART = "moss/canvas";
+type Answer = (params: any) => unknown;
+
+function page(answers: Record<string, Answer> = {}, o: { caps?: string[]; part?: string; gesture?: boolean } = {}) {
+  let at = 1_000;
+  const tokens = new PickTokens(() => at);
+  const sent: [string, any][] = [];
+  const shown: string[] = [];
+  const call = async (method: string, params: unknown): Promise<any> => {
+    const r = {
+      caller: { windowId: 1, pluginId: o.part ?? PART, capabilities: new Set(o.caps ?? ["sessions.start", "sessions.read", "user.send"]) },
+      method, params, tokens, takeGesture: () => o.gesture !== false, layer: async () => "layer", log: () => {}, refuse: (why: string) => new Error(why),
+      openSession: (_w: number, id: string) => void shown.push(id),
+      request: async (m: string, p: unknown) => {
+        sent.push([m, p]);
+        if (m === "computer.list") return { computers: [{ name: "Studio", link: "self" }, { name: "Laptop", link: "lan" }] };
+        if (m === "agent.options" && answers[m] === undefined) return { known: false, models: [] };
+        const a = answers[m];
+        if (a === undefined) throw new Error(`no answer for ${m}`);
+        return a(p);
+      },
+    } as unknown as TreeRoute;
+    return routeCall(r);
+  };
+  return { call, sent, shown, tokens, later: (ms: number) => { at += ms; }, of: (m: string) => sent.filter((s) => s[0] === m).map((s) => s[1]) };
+}
+const no = (about: string | undefined, why: string, code = "refused") => () => { throw new RpcCallError(-32600, why, { code, ...(about === undefined ? {} : { about }) }); };
+
+const HOME = { root: "home/Laptop", name: "", folders: [{ root: "home/Laptop/code", name: "code" }], recent: [{ root: "home/Laptop/code/app", name: "app", repository: true, branch: "fix" }], more: false };
+const APP = { root: "home/Laptop/code/app", name: "app", parent: "home/Laptop/code", folders: [{ root: "home/Laptop/code/app/src", name: "src" }], more: false, git: { repository: "acme/app", branch: "fix", branches: [{ name: "fix" }, { name: "main" }] } };
+const folders: Answer = (p) => (p.root === undefined ? HOME : APP);
+
+describe("folders of an environment", () => {
+  test("the home with the recent ones, then inside one of them, with its branches; no path ever reaches the page", async () => {
+    const p = page({ "agent.folders": folders });
+    const home = await p.call("agent.folders", { computer: "Laptop" });
+    expect(home).toEqual({ home: true, recent: [{ token: expect.any(String), name: "app", repository: true, branch: "fix" }], folders: [{ token: expect.any(String), name: "code" }], more: false });
+    const app = await p.call("agent.folders", { computer: "Laptop", at: home.recent[0].token });
+    expect(p.of("agent.folders")).toEqual([{ computer: "Laptop" }, { computer: "Laptop", root: "home/Laptop/code/app" }]);
+    expect(app).toEqual({ folder: { token: expect.any(String), name: "app" }, up: expect.any(String), folders: [{ token: expect.any(String), name: "src" }], more: false, git: APP.git });
+    expect(JSON.stringify([home, app])).not.toContain("home/");
+  });
+
+  test("a folder picked in this environment's own dialog opens the same way; one outside the home, a spent and an expired token ask to choose again", async () => {
+    const p = page({ "agent.folders": () => ({ ...APP, root: "home/Studio/code/app" }) });
+    const pick = (path: string) => p.tokens.issue(PART, path, "agent.start");
+    const token = pick(join(homedir(), "code", "app"));
+    expect((await p.call("agent.folders", { computer: "Studio", at: token })).folder.name).toBe("app");
+    expect(p.of("agent.folders")).toEqual([{ computer: "Studio", root: "home/Studio/code/app" }]);
+    const again = { refused: { about: "folder", why: "Choose the folder again." } };
+    expect(await p.call("agent.folders", { computer: "Studio", at: token })).toEqual(again);
+    const old = pick(join(homedir(), "code", "app"));
+    p.later(6 * 60_000);
+    expect(await p.call("agent.folders", { computer: "Studio", at: old })).toEqual(again);
+    expect((await p.call("agent.folders", { computer: "Studio", at: pick("/opt/x") })).refused.about).toBe("folder");
+    expect((await p.call("agent.folders", { computer: "Laptop", at: pick(join(homedir(), "code")) })).refused.why).toBe("That folder isn't on Laptop.");
+  });
+});
+
+test("a folder comes back, usable again, when its environment doesn't answer; one that is gone doesn't", async () => {
+  let answer: Answer = no("environment", "Laptop can't be reached now.", "computer_offline");
+  const p = page({ "agent.folders": (x) => answer(x) });
+  const at = () => p.tokens.issue(PART, "home/Laptop/code/app", "agent.start");
+  const off = await p.call("agent.folders", { computer: "Laptop", at: at() });
+  expect(off).toEqual({ refused: { about: "environment", why: "Laptop can't be reached now.", folder: { token: expect.any(String), name: "app" } } });
+  const gone = no("folder", "That folder isn't there any more.", "not_found");
+  answer = folders;
+  expect((await p.call("agent.folders", { computer: "Laptop", at: off.refused.folder.token })).folder.name).toBe("app");
+  answer = gone;
+  expect(await p.call("agent.folders", { computer: "Laptop", at: at() })).toEqual({ refused: { about: "folder", why: "That folder isn't there any more." } });
+});
+
+describe("a repository", () => {
+  test("the list, the ones cloned already with their folder; a clone by name or address, its progress, its folder", async () => {
+    const states = [{ state: "running", step: "downloading", percent: 40 }, { state: "done", existed: false, folder: { root: "home/Laptop/MOSS/app", name: "app", repository: true, branch: "main" } }];
+    const p = page({ "agent.repositories": () => ({ signedIn: true, more: false, repositories: [{ repo: "acme/app", private: true, root: "home/Laptop/MOSS/app" }, { repo: "acme/b", private: false }] }), "agent.clone": () => ({ clone: "c1" }), "agent.cloneStatus": () => states.shift(), "agent.cloneStop": () => ({ ok: true }) });
+    expect((await p.call("agent.repositories", { computer: "Laptop" })).repositories).toEqual([{ repo: "acme/app", private: true, folder: { token: expect.any(String), name: "app", repository: true } }, { repo: "acme/b", private: false }]);
+    for (const repo of ["acme/b", "https://github.com/acme/b", "github.com/acme/b.git/", "git@github.com:acme/b.git"]) expect(await p.call("agent.clone", { computer: "Laptop", repo })).toEqual({ clone: "c1" });
+    expect(p.of("agent.clone")).toEqual(Array(4).fill({ computer: "Laptop", repo: "acme/b" }));
+    expect((await p.call("agent.clone", { computer: "Laptop", repo: "https://example.com/acme/b" })).refused.about).toBe("clone");
+    expect(await p.call("agent.cloneStatus", { computer: "Laptop", clone: "c1" })).toEqual({ state: "running", step: "downloading", percent: 40 });
+    expect(await p.call("agent.cloneStatus", { computer: "Laptop", clone: "c1" })).toEqual({ state: "done", folder: { token: expect.any(String), name: "app", repository: true, branch: "main" } });
+    expect(await p.call("agent.cloneStop", { computer: "Laptop", clone: "c1" })).toEqual({ ok: true });
+  });
+});
+
+describe("a start", () => {
+  const start = (p: ReturnType<typeof page>, more: object = {}, root = "home/Laptop/code/app") => p.call("agent.start", { backend: "moss-code", computer: "Laptop", root: p.tokens.issue(PART, root, "agent.start"), ...more });
+
+  test("on the environment it names, in the folder itself or in a worktree of its own, with the first words", async () => {
+    const p = page({ "agent.start": () => ({ session: "agent_1" }) });
+    expect(await start(p, { prompt: "Go" })).toEqual({ session: "agent_1" });
+    await start(p, { worktree: {} });
+    await start(p, { worktree: { base: "main" } });
+    const base = { backend: "moss-code", computer: "Laptop", root: "home/Laptop/code/app" };
+    expect(p.of("agent.start")).toEqual([{ ...base, prompt: "Go" }, { ...base, worktree: {} }, { ...base, worktree: { base: "main" } }]);
+    expect(p.shown).toEqual(["agent_1", "agent_1", "agent_1"]);
+  });
+
+  test("pictures and files go with the first words, right after the start; a large file in pieces", async () => {
+    const pieces: string[] = [];
+    const p = page({ "agent.start": () => ({ session: "agent_1" }), "session.stageImage": () => ({ path: "/staged/1.png" }), "session.putFile": (x) => { pieces.push(`${x.name ?? x.upload}:${Buffer.from(x.dataBase64, "base64").length}:${x.last}`); return { upload: "u1", ...(x.last ? { path: "home/Laptop/.moss-received/agent_1/log.txt" } : {}) }; }, "session.send": () => ({ seq: 1 }) });
+    expect(await start(p, { prompt: "See", images: [{ mediaType: "image/png", data: new Uint8Array([1]) }], files: [{ name: "log.txt", data: new Uint8Array(3 * 1024 * 1024 + 5) }] })).toEqual({ session: "agent_1" });
+    expect(p.of("agent.start")[0].prompt).toBeUndefined();
+    expect(pieces).toEqual(["log.txt:3145728:false", "u1:5:true"]);
+    expect(p.of("session.send")).toEqual([{ id: "agent_1", message: { text: "See [Image #1] [File #1]", clientMessageId: expect.any(String), images: [{ n: 1, path: "/staged/1.png" }], files: [{ n: 1, path: "home/Laptop/.moss-received/agent_1/log.txt" }] } }]);
+  });
+
+  test("a message that doesn't go after the session started says so, with the session", async () => {
+    const p = page({ "agent.start": () => ({ session: "agent_1" }), "session.putFile": no("message", "A program isn't sent.") });
+    expect(await start(p, { files: [{ name: "x", data: new Uint8Array([1]) }] })).toEqual({ session: "agent_1", unsent: "A program isn't sent." });
+  });
+
+  test("a refusal says what it is about, and gives the folder back where it can be used again", async () => {
+    const cases: [Answer, object][] = [
+      [no("environment", "Laptop can't be reached now.", "computer_offline"), { about: "environment", why: "Laptop can't be reached now.", folder: { token: expect.any(String), name: "app" } }],
+      [no("worktree", "main isn't there any more."), { about: "worktree", why: "main isn't there any more.", folder: { token: expect.any(String), name: "app" } }],
+      [no("folder", "That folder isn't there any more.", "not_found"), { about: "folder", why: "That folder isn't there any more." }],
+      [no(undefined, "stack trace", "failed"), { about: "agent", why: "The session didn't start.", folder: { token: expect.any(String), name: "app" } }],
+    ];
+    for (const [answer, refused] of cases) expect(await start(page({ "agent.start": answer }))).toEqual({ refused });
+    const p = page({ "agent.start": () => ({ session: "agent_1" }) });
+    expect(await start(p, { images: [{ mediaType: "image/png", data: new Uint8Array(6_200_000) }] })).toEqual({ refused: { about: "message", why: "A picture can be at most 5.8 MB." } });
+    expect((await start(p, { files: Array(9).fill({ name: "a", data: new Uint8Array([1]) }) })).refused.about).toBe("message");
+    expect(p.of("agent.start")).toEqual([]);
+  });
+
+  test("takes the person's press; pictures take the right to send; an installed plugin's part names no environment", async () => {
+    await expect(start(page({}, { gesture: false }))).rejects.toThrow("only right after the user's own");
+    await expect(start(page({}, { caps: ["sessions.start"] }), { images: [{ mediaType: "image/png", data: new Uint8Array([1]) }] })).rejects.toThrow("user.send");
+    const other = page({}, { part: "acme-panel" });
+    await expect(other.call("agent.folders", { computer: "Laptop" })).rejects.toThrow("MOSS Code's own");
+    await expect(other.call("agent.start", { backend: "codex", computer: "Laptop", root: "x" })).rejects.toThrow("not computer");
+  });
+});

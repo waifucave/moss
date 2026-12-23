@@ -687,6 +687,13 @@ export class AgentManager {
     }
   }
 
+  /** A prompt another computer sent for its session run here: a file it names by this computer's own tree path is named by
+   *  where it is, as for a session of this computer's. */
+  #peerPrompt(input: TurnInput): ReturnType<typeof peerPromptOf> {
+    const p = peerPromptOf(input);
+    return p === undefined ? undefined : { ...p, text: p.text.replace(/^(\[File #\d+: )(home\/[^\n]+)\]$/gm, (_all, mark: string, path: string) => `${mark}${this.#hostPathOf(path)}]`) };
+  }
+
   /** The hooks an ACP backend takes for a session: its transcript, and the token's binding to the agent's pid. */
   wire(sessionId: string): AgentWire {
     const e = this.#entries.get(sessionId);
@@ -1079,6 +1086,11 @@ export class AgentManager {
     await this.#rootPathAsync(root);
   }
 
+  /** A folder of this computer's a session could start in, as the start itself takes it: its real path. Throws. */
+  async startRoot(root: string): Promise<string> {
+    return this.#rootPathAsync(root);
+  }
+
   /** B: whether this computer runs any agent for `device`. */
   peerHostedBy(device: string): boolean {
     for (const e of this.#entries.values()) if (e.peer?.device === device) return true;
@@ -1430,7 +1442,7 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
+      promptOf: async (input) => this.#peerPrompt(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {

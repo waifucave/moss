@@ -655,6 +655,17 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(second.log.took[0]![1]).not.toBe("a");
   });
 
+  test("a new tab given an address opens it at once, and only once, even with a free page there", async () => {
+    const api = fakeBrowser([A, B]);
+    const { host, log } = hostFor({ taken: ["a"] });
+    await mount(api, { app: "browser", bot: "alpha", pages: { ...host, address: "http://localhost:5173/" } });
+    await flush();
+    await flush();
+    expect(api.of("open")).toHaveLength(1);
+    expect(JSON.stringify(api.of("open"))).toContain("http://localhost:5173/");
+    expect(log.took.map((t) => t[1])).not.toContain("b");
+  });
+
   test("a person's new browser tab focuses its address line, once; a bot's or a restored one does not", async () => {
     const asked = hostFor({ focus: true });
     let told = 0;
