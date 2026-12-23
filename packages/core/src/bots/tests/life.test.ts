@@ -892,4 +892,18 @@ describe("the new sessions methods", () => {
     expect(notMain instanceof MethodError && notMain.code).toBe(MOSS_ERR.NOT_MAIN);
     await other.shutdown();
   });
+
+  test("a conversation opened while another environment ran the bots names the one that runs them now, for every card of its session", async () => {
+    let runner = "Laptop";
+    const moved = new Set<() => void>();
+    const main: MainComputer = { self: "Studio", runner: () => runner, main: () => runner, runsHere: () => runner === "Studio", epoch: () => 3, release: async () => {}, watch: (fn) => { moved.add(fn); return () => moved.delete(fn); } };
+    const b = await boot({ home: tempDir(), plugins: await alpha(), clock: new FakeClock(), main });
+    const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx;
+    expect(ctx.computer).toBe("Laptop");
+    runner = "Studio";
+    for (const fn of moved) fn();
+    await flush();
+    expect(ctx.computer).toBe("Studio");
+    await b.shutdown();
+  });
 });

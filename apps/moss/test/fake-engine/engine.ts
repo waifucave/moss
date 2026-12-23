@@ -19,7 +19,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { appCardsAt, askingCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 import { FAKE_APP_ICONS, FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
@@ -110,7 +110,9 @@ export interface FakeEngineOptions {
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
-  world?: "test" | "readme";
+  world?: "test" | "readme" | "strip";
+  /** The look the person chose before; none: the system's. */
+  appearance?: "light" | "dark";
 }
 
 interface Conn {
@@ -206,7 +208,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
-  let ui: { appearance?: "light" | "dark" | "system" } = {};
+  let ui: { appearance?: "light" | "dark" | "system" } = o.appearance === undefined ? {} : { appearance: o.appearance };
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.
@@ -280,7 +282,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   };
   let order: { pinned: string[]; others?: string[] } = { pinned: [] };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
-  for (const b of readme ? README_BOTS : BOTS) {
+  for (const b of readme ? README_BOTS : o.world === "strip" ? STRIP_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
     if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;
@@ -304,7 +306,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     talk.set(v.id, events);
     const lastTalk = b.talk[b.talk.length - 1];
-    summaries.set(v.id, { id: v.id, ...(lastTalk !== undefined ? { last: { text: lastTalk[1], from: lastTalk[0], at: now - b.ago * 60_000 } } : {}), unread: b.unread === true });
+    summaries.set(v.id, { id: v.id, ...(lastTalk !== undefined ? { last: { text: lastTalk[1].replace(/^#+ /, ""), from: lastTalk[0], at: now - b.ago * 60_000 } } : {}), unread: b.unread === true });
     feed.set({ subject: { kind: "bots", id: v.id }, state: b.mood, name: b.name, ...(b.tool !== undefined ? { tool: b.tool } : {}), since: now - b.ago * 60_000 });
   }
   // Juniper's browser publishes a live picture of its tab.
@@ -935,7 +937,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

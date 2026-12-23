@@ -78,11 +78,17 @@ describe("MOSS Voice's provider entry (speak) and the core's voices entry (liste
     const said = "What's on my calendar?";
     const spoken = joined((await drain(speakChunks({ text: said, voice: "1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f", format: "pcm16-24k" }, context(fish)))).values);
     expect(await listen({ audio: spoken, format: "pcm16-16k", language: "en" }, context(fish))).toMatchObject({ text: said, languageCode: "en" });
-    expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", billedModel: "transcribe-1", status: 200 });
+    expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", billedModel: "transcribe-2-pro", status: 200 });
     // Anything else it doesn't know is the cassette's transcript.
     const other = await listen({ audio: new Uint8Array(32_000), format: "pcm16-16k" }, context(fish));
     expect(other.text).toBe("Hello from the other side.");
     expect(other.duration).toBe(1);
     await expect(listen({ format: "pcm16-16k" }, context(fish))).rejects.toThrow("needs the recording");
+    // What keeps an account from it is said as something the person can do, never Fish's own words.
+    const again = () => listen({ audio: new Uint8Array(32_000), format: "pcm16-16k" }, context(fish));
+    fish.balanceUsd = 0;
+    await expect(again()).rejects.toThrow("your Fish Audio account has no credit left. Add some on fish.audio");
+    fish.asrForbidden = true;
+    await expect(again()).rejects.toThrow("Fish Audio doesn't let your account write down speech yet. Your account on fish.audio says what it needs");
   });
 });

@@ -7,7 +7,7 @@ import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { AppsPage, EntryRows, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -794,6 +794,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               </Row>
             );
           })}
+          {/* MOSS's: how many agents each of its bots may have. */}
+          {props.app === "moss" ? <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} /> : null}
         </>
       );
     case "devices":

@@ -1,134 +1,102 @@
-// The left column (spec §6.10): a search, a "+" that makes a bot from a name, what it should do (if said) and one of the models the person has set
-// up (so its first turn has a credential), one row per bot (its living face, its
-// name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
-// account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
-import { Face } from "../faces/Face";
+// The left strip (spec §6.10), the iPhone's (HostRail.swift): only the bots' faces, a plus for a new one above them, the search and
+// the person's round button under them. The chosen bot is marked by a bar in its colour at the window's edge. A face says its name
+// and what the bot is doing in a small card while the pointer rests on it or the keyboard stands on it (BotTip.tsx); a secondary
+// click opens its menu; the search lists every bot with its last line (Finder.tsx); the person's button opens where the bots run,
+// the notices, the Plugins page and Settings (Person.tsx). Every word a bot wrote is drawn as text, never as markup.
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { bridge } from "../bridge";
-import { MaterialPicker, type Material } from "../faces/MaterialPicker";
-import { Notices } from "./Notices";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { BotTip } from "./BotTip";
+import { Finder } from "./Finder";
+import { NewBot } from "./NewBot";
+import { Person } from "./Person";
 import { Rows } from "./Rows";
-import type { BotRow, ModelRow, MossView } from "../../shared/view";
+import type { BotRow, MossView } from "../../shared/view";
 
 export type Page = { bot: string } | { page: "plugins" | "settings" };
 
+/** How long the pointer rests on a face before its card opens; from one face to the next it follows at once. */
+export const REST_MS = 350;
+
+/** The bots that wait for the person: one that asks something, one with a card open, one that needs a private entry. */
+export function needsYou(view: Pick<MossView, "bots" | "cards" | "secretPrompts">): ReadonlySet<string> {
+  return new Set([
+    ...view.bots.filter((b) => b.mood === "asking").map((b) => b.id),
+    ...view.cards.flatMap((c) => (c.bot === undefined || c.own === true ? [] : [c.bot])),
+    ...(view.secretPrompts ?? []).map((p) => p.bot),
+  ]);
+}
+
 export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void }) {
-  /** A bot's menu: a secondary click on its row, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
+  const { view } = props, bots = view.bots;
+  /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
-  const [query, setQuery] = useState("");
-  const [naming, setNaming] = useState(false);
-  const [material, setMaterial] = useState<Material>("flat");
-  const [name, setName] = useState("");
-  /** What the new bot should do, in the person's words: its instructions, changed later on the bot's Instructions tab. */
-  const [task, setTask] = useState("");
-  const [why, setWhy] = useState<string | undefined>(undefined);
-  /** The models the person has set up (signed in), for the new bot: its first turn then has a credential. */
-  const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
-  const [model, setModel] = useState<string>("");
-  useEffect(() => {
-    if (!naming) return;
-    let live = true;
-    void bridge().models().then((m) => {
-      if (!live) return;
-      const ready = "waiting" in m ? "waiting" as const : m.filter((x) => x.ready);
-      setModels(ready);
-      setModel((now) => ready === "waiting" ? "" : ready.some((x) => x.id === now) ? now : ready[0]?.id ?? "");
-    });
-    return () => { live = false; };
-  }, [naming]);
-  const noModel = Array.isArray(models) && models.length === 0;
-  const q = query.trim().toLowerCase();
-  const bots = props.view.bots.filter((b) => q === "" || b.name.toLowerCase().includes(q) || (b.last?.text.toLowerCase().includes(q) ?? false));
+  const [open, setOpen] = useState<"new" | "find" | undefined>(undefined);
+  const plus = useRef<HTMLButtonElement>(null), glass = useRef<HTMLButtonElement>(null);
+  const [tip, setTip] = useState<{ bot: string; y: number; by: "pointer" | "keyboard" } | undefined>(undefined);
+  const tipId = useId(), rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When a card last closed: the next face's follows at once. */
+  const closed = useRef(-REST_MS);
+  const waiting = useMemo(() => needsYou(view), [view.bots, view.cards, view.secretPrompts]);
   const selected = "bot" in props.page ? props.page.bot : undefined;
-  const make = async (): Promise<void> => {
-    const n = name.trim();
-    if (n === "" || noModel || models === undefined) return;
-    const r = await bridge().createBot(n, model === "" ? undefined : model, material === "flat" ? undefined : { material }, undefined, task.trim() || undefined);
-    if (r.ok) {
-      close();
-      props.onPage({ bot: r.id });
-    } else setWhy(r.why);
+  const hush = (): void => { clearTimeout(rest.current); setTip(undefined); };
+  useEffect(() => () => clearTimeout(rest.current), []);
+  const look = (bot: string, by: "pointer" | "keyboard", y: number): void => {
+    clearTimeout(rest.current);
+    const show = (): void => setTip({ bot, y, by });
+    if (by === "keyboard" || performance.now() - closed.current < REST_MS) show();
+    else rest.current = setTimeout(show, REST_MS);
   };
-  const close = (): void => { setNaming(false); setName(""); setTask(""); setWhy(undefined); };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.key === "Enter") void make();
-    if (e.key === "Escape") close();
+  const leave = (by: "pointer" | "keyboard"): void => {
+    clearTimeout(rest.current);
+    if (tip?.by === by) { closed.current = performance.now(); setTip(undefined); }
   };
-  const waiting = props.view.pieces.bots === "waiting";
+  const row = (id: string): HTMLElement | null => document.querySelector(`[data-bot-row="${CSS.escape(id)}"]`);
+  const go = (bot: string): void => { setOpen(undefined); hush(); props.onPage({ bot }); };
+  const shownTip = tip === undefined || menu !== undefined || open !== undefined ? undefined : bots.find((b) => b.id === tip.bot);
+  const empty = view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "No bots yet. Make one with +.";
   return (
-    <UltraThinMaterial as="nav" surface="sidebar" className="list" data-col="list" aria-label="Bots">
+    <nav className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
-        <label className="search">
-          <MossIcon name="search" size={15} />
-          <input type="search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search bots" />
-        </label>
-        <button type="button" className="icon-button" aria-label="New bot" title="New bot" onClick={() => { setMaterial("flat"); setNaming(true); setWhy(undefined); }}>
-          <MossIcon name="plus" size={17} />
+        <button type="button" ref={plus} className="rail-button" aria-label="New bot" title="New bot" aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
+          <MossIcon name="plus" size={20} />
         </button>
+        {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
-      {props.view.botsRun !== undefined ? (
-        <p className="list__bots-run" data-bots-run={props.view.botsRun.state} role="status">
-          {props.view.botsRun.state === "running"
-            ? `Running on ${props.view.botsRun.name ?? "another environment"}`
-            : `Paused: can't reach ${props.view.botsRun.name ?? "your other environment"}`}
-          {props.view.botsRun.state === "paused" ? (
-            <HelpMark
-              label="About your paused bots"
-              text={`Your bots carry on here as soon as ${props.view.botsRun.name ?? "that environment"} is back. To run them here instead, make this environment the main one in a terminal with \`moss device main set\`, naming this environment.`}
-            />
-          ) : null}
-        </p>
-      ) : null}
-      {naming ? (
-        <div className="new-bot">
-          <Face name={name.trim() || "bot"} face={{ material }} mood="idle" size={36} />
-          <input autoFocus placeholder="Name your bot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label="The new bot's name" maxLength={80} />
-          <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>Make</button>
-          <textarea className="new-bot__task" rows={3} maxLength={200_000} placeholder="What should it do?" value={task} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-label="What should it do?" aria-describedby="new-bot-task-help" />
-          <p className="new-bot__why" id="new-bot-task-help">Optional. You can change it later in its settings.</p>
-          {Array.isArray(models) && models.length > 0 ? (
-            <select className="new-bot__model" value={model} onChange={(e) => setModel(e.target.value)} aria-label="The new bot's model" data-new-bot-model>
-              {models.map((m) => <option key={m.id} value={m.id}>{m.title} · {m.provider}</option>)}
-            </select>
-          ) : null}
-          <MaterialPicker name={name.trim() || "bot"} face={{ material }} onPick={setMaterial} />
-          {noModel ? <p className="new-bot__why" role="status" data-new-bot-no-model>No model is set up yet. Sign in to a model's plugin in Settings first.</p> : null}
-          {why !== undefined ? <p className="new-bot__why" role="status">{why}</p> : null}
-        </div>
-      ) : null}
-      <Rows bots={bots} selected={selected} fixed={q !== ""} onOpen={(bot) => props.onPage({ bot })} onMenu={(bot, x, y) => setMenu({ bot, x, y })} />
+      <Rows
+        bots={bots} selected={selected} waiting={waiting} more={bots.length > 0 && view.botsLoading === true} {...(shownTip !== undefined ? { tip: { id: tipId, bot: shownTip.id } } : {})}
+        onOpen={go} onMenu={(bot, x, y) => { hush(); setMenu({ bot, x, y }); }} onLook={look} onLeave={leave}
+      />
+      {/* In words for a screen reader; the middle of the window says the same to the eye while there is no bot at all. */}
+      {bots.length === 0 ? <p className="visually-hidden list__empty" role="status">{empty}</p>
+        : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>Loading your other bots…</p> : null}
+      <div className="list__bottom">
+        <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
+          <MossIcon name="search" size={20} />
+        </button>
+        {open === "find" ? <Finder bots={bots} waiting={waiting} empty={empty} opener={() => glass.current} onOpen={go} onClose={() => setOpen(undefined)} /> : null}
+        <Person view={view} {...("page" in props.page ? { page: props.page.page } : {})} onPage={(page) => props.onPage({ page })} />
+      </div>
+      {shownTip !== undefined ? <BotTip id={tipId} bot={shownTip} waiting={waiting.has(shownTip.id)} {...(view.botsRun !== undefined ? { botsRun: view.botsRun } : {})} y={tip!.y} /> : null}
       {menu !== undefined ? (
         <BotMenu
-          bot={props.view.bots.find((b) => b.id === menu.bot)} x={menu.x} y={menu.y}
-          onClose={() => { const id = menu.bot; setMenu(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
+          bot={bots.find((b) => b.id === menu.bot)} x={menu.x} y={menu.y}
+          onClose={() => { const id = menu.bot; setMenu(undefined); row(id)?.focus(); }}
           onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
-          onOpen={() => { const id = menu.bot; setMenu(undefined); props.onPage({ bot: id }); }}
+          onOpen={() => { const id = menu.bot; setMenu(undefined); go(id); }}
           onPin={(pinned) => { const id = menu.bot; setMenu(undefined); bridge().pinBot(id, pinned); }}
         />
       ) : null}
-      {bots.length > 0 && props.view.botsLoading === true ? <p className="list__empty" data-bots-loading>Loading your other bots…</p> : null}
-      {bots.length === 0 ? <p className="list__empty">{waiting ? "Waiting for the engine's bots." : props.view.botsLoading === true ? "Loading your bots…" : q !== "" ? "No bot matches." : "No bots yet. Make one with +."}</p> : null}
-      <div className="list__bottom">
-        {props.view.notices !== undefined ? <Notices notices={props.view.notices} /> : null}
-        <button type="button" className={`nav-item${"page" in props.page && props.page.page === "plugins" ? " is-on" : ""}`} onClick={() => props.onPage({ page: "plugins" })}>
-          <MossIcon name="grid" size={17} />
-          Plugins
-        </button>
-        <button type="button" className={`nav-item account${"page" in props.page && props.page.page === "settings" ? " is-on" : ""}`} onClick={() => props.onPage({ page: "settings" })}>
-          <span className="account__dot" aria-hidden="true">Y</span>
-          <span className="account__name">You</span>
-          <MossIcon name="gear" className="account__gear" size={17} />
-        </button>
-      </div>
-    </UltraThinMaterial>
+    </nav>
   );
 }
 
 /** A bot's small menu: its settings first, then its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
 function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void; onPin: (pinned: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(props.y);
+  // Whole in the window, for a face at the strip's foot too.
+  useLayoutEffect(() => setTop(Math.max(8, Math.min(props.y, window.innerHeight - (box.current?.offsetHeight ?? 0) - 8))), [props.y]);
   useEffect(() => { box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }, []);
   useEffect(() => {
     const away = (e: Event): void => { if (box.current !== null && !box.current.contains(e.target as Node)) props.onClose(); };
@@ -144,7 +112,7 @@ function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose
     else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus(); }
   };
   return (
-    <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top: props.y }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
+    <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{`${props.bot.name}'s settings`}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>Open conversation</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? "Unpin" : "Pin"}</button>

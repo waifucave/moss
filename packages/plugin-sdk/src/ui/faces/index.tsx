@@ -3,10 +3,10 @@
 // MOSS's lists, conversation and settings draw, and `BotFace` (in `../marks`) is the same canvas over `bot.records`' pins.
 // This entry is its own export (`@waifucave/moss-plugin-sdk/ui/faces`) so a window that draws only faces (MOSS's) takes
 // the kit and this component, not the plugin runtime.
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { contrastRatio } from "../../catalogs/tokens";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
-import { NEUTRAL, type Bot, type Handle, type Mood } from "./living-bots";
+import { FRAME, NEUTRAL, makeBot, type Bot, type BotOptions, type Handle, type Mood } from "./living-bots";
 import { faceMotion, mount } from "./ticker";
 
 export { MATERIALS } from "./materials";
@@ -77,12 +77,21 @@ function surfaceColor(where: "list" | "page" | "header" | undefined): string {
   return v === "" ? fallback : v;
 }
 
+/** How a canvas `size` wide draws this bot `body` long at its longest: the kit draws a body at `FRAME` of its square. */
+export function fitBody(name: string, traits: BotOptions, size: number, body: number): { scale: number; eyesAt: number } {
+  const bot = makeBot(name, traits);
+  return { scale: (body * 1000) / (size * FRAME * 2 * Math.max(bot.ax, bot.ay)), eyesAt: body };
+}
+
 export interface FaceCanvasProps {
   name: string;
   face?: FacePins | undefined;
   mood: Mood;
   size: number;
   surface?: "list" | "page" | "header";
+  /** Draw the bot this long at its longest side, whatever its shape, in the canvas's middle: for bots standing in one column, as
+   *  the iPhone's side panel has them. The rest of the canvas is room to move. Without it a bot fills its share of the canvas. */
+  body?: number;
   /** Override theme darkness (for always-dark surfaces such as the island and the Dispatch pill). */
   dark?: boolean;
 }
@@ -103,13 +112,14 @@ export function FaceCanvas(props: FaceCanvasProps) {
     ...(f?.seed !== undefined ? { seed: f.seed } : {}),
   };
   const key = `${props.name}|${f?.shape ?? ""}|${f?.color ?? ""}|${f?.eyes ?? ""}|${f?.temper ?? ""}|${f?.seed ?? ""}|${f?.material ?? "flat"}`;
-  useEffect(() => {
+  // Before the page is painted, so the face is in the same frame as what stands beside it.
+  useLayoutEffect(() => {
     const c = canvas.current;
     if (c === null) return;
     const d = props.dark ?? dark();
     // The surface behind the face, so a sleeping bot fades toward it.
     const surface = props.dark === true ? "#000000" : surfaceColor(props.surface);
-    const h = mount(c, props.name, { ...traits, mood: props.mood, scale: 1.2, dark: d, surface, ...(faceMotion.calm !== undefined ? { calm: faceMotion.calm } : {}) });
+    const h = mount(c, props.name, { ...traits, mood: props.mood, ...(props.body !== undefined ? fitBody(props.name, traits, props.size, props.body) : { scale: 1.2 }), dark: d, surface, ...(faceMotion.calm !== undefined ? { calm: faceMotion.calm } : {}) });
     handle.current = h;
     const scheme = props.dark === undefined && typeof matchMedia === "function" ? matchMedia("(prefers-color-scheme: dark)") : null;
     const onScheme = () => h.set({ dark: dark(), surface: surfaceColor(props.surface) });
@@ -121,7 +131,7 @@ export function FaceCanvas(props: FaceCanvasProps) {
     };
     // The kit's bot is made once per name and pinned traits; the mood changes below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, props.dark]);
+  }, [key, props.dark, props.size, props.body]);
   useEffect(() => {
     handle.current?.setMood(props.mood);
   }, [props.mood]);

@@ -1799,6 +1799,9 @@ export class BotService {
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
+    // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
+    // opened (a card then named the environment that ran it before).
+    const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
     return {
       ...(level === undefined ? {} : { level }),
       ...(shellMode === undefined ? {} : { shellMode }),
@@ -1814,7 +1817,7 @@ export class BotService {
       botId: live.id,
       sessionId,
       kind,
-      computer,
+      get computer() { return runsOn(); },
       paths,
       caller: { kind: "session", sessionId, sessionKind: kind, bot: live.id },
       current: () => this.#withVisualAnswers(live, kind, this.#current(live, sessionId)),
@@ -1824,7 +1827,7 @@ export class BotService {
         ),
       }),
       // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
-      memoryBlock: (o) => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
+      memoryBlock: (o) => memoryBlock({ paths, computer: runsOn(), ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),
