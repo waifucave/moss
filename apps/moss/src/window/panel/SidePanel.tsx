@@ -42,7 +42,7 @@ function withEnvironment(m: T.PanelTabs, e: EnvironmentTab | undefined): T.Panel
   return e.front ? T.front(has, ENVIRONMENT_SCREEN) : has;
 }
 
-export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed). */ readAgain?: number }) {
+export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed, or a routine changed elsewhere). */ readAgain?: number; }) {
   const [model, setModel] = useState(() => withEnvironment(props.kept?.get(props.bot.id) ?? T.front(T.fromKinds(["screen", "routines"]), "screen"), props.environment));
   const asked = useRef(props.environment?.asked);
   useEffect(() => {

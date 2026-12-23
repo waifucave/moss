@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
 import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
-import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, lateSyncClocks, parseHarnessLate, SYNC_CLOCK_LATE, parseRows, pressTimings, renderHarnessLate, runnerStalls, startHarnessTicker } from "./acceptance-unit";
+import { ENDED_BY_RELAY, ENDED_FROM_OUTSIDE, NAMED_BLOCK_CEILING_S, UNDER_WAY_AT_END, endedInStep, engineBlocks, journalTable, judge, lateSyncClocks, parseHarnessLate, SYNC_CLOCK_LATE, parseRows, pressTimings, renderHarnessLate, runnerStalls, stallReports, startHarnessTicker } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
+import { mkdtempSync as stallDir, writeFileSync as writeStall } from "node:fs";
+import { tmpdir as stallTmp } from "node:os";
+import { join as stallJoin } from "node:path";
 
 const TABLE = `
 MOSS acceptance (source)
@@ -323,4 +326,13 @@ describe("the acceptance unit's verdict", () => {
     expect(v.problems).toContain(late[0]!);
     expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: logs.filter((l) => l.file !== "own/daemon-beta.log") }).ok).toBe(true);
   });
+});
+
+test("the reports of an app that stopped answering are printed in the job's log, with where its threads were", () => {
+  const dir = stallDir(stallJoin(stallTmp(), "stall-reports-"));
+  writeStall(stallJoin(dir, "stall-ui-app-7-1.txt"), "time now\nmemory MemAvailable: 5 kB\n");
+  writeStall(stallJoin(dir, "stall-ui-app-7-1.sample.txt"), "a thread\n");
+  writeStall(stallJoin(dir, "daemon-1.log"), "a line\n");
+  expect(stallReports(dir)).toEqual(["--- stall-ui-app-7-1.sample.txt\na thread\n", "--- stall-ui-app-7-1.txt\ntime now\nmemory MemAvailable: 5 kB\n"]);
+  expect(stallReports(stallJoin(dir, "none"))).toEqual([]);
 });

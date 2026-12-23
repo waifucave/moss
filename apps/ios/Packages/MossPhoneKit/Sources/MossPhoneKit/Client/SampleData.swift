@@ -459,6 +459,21 @@ public enum SampleData {
          "options":[{"id":"book","kind":"approve","label":"Book it"},{"id":"later","kind":"postpone","label":"Ask me on Friday"},{"id":"no","kind":"deny","label":"Not now"}],
          "say":{"ask":"Alpha wants to book a picnic for Saturday","labels":{"title":"Request","spot":"Where","menu":"What to bring","weather":"The forecast","sketch":"A sketch of the spot"},"said":["title"]}}
         """)!
+    /// A change another bot wanted, and a plugin's OK card it wanted, as the engine sends them (`engine-cards.json`).
+    public static let wantedCards: [Card] = [Card.read(json: """
+        {"id":"card_wanted0001","kind":"change","computer":null,"session":"s_alpha","bot":"alpha","origin":"bot","issuedAt":1,"expiresAt":null,"change":"core-setting","hash":"\(String(repeating: "7", count: 64))",
+         "fields":{"title":{"type":"text","text":"Change this setting?"},
+                   "detail":{"type":"rows","rows":[{"label":"Environment","value":"Beta","name":true},{"label":"Setting","value":"Appearance","name":true},{"label":"Now","value":"Match the system","name":true},{"label":"To","value":"Dark","name":true}]},
+                   "reason":{"type":"rows","rows":[{"label":"Wanted by","value":"The bot Luna","name":true}]}},
+         "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
+         "say":{"ask":"Change this setting?","labels":{"title":"Request","detail":"Details","reason":"Why"},"said":["title"]}}
+        """)!, Card.read(json: """
+        {"id":"card_wanted0002","kind":"plugin-ok","computer":null,"pluginId":"notes","origin":"user","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "8", count: 64))",
+         "fields":{"title":{"type":"text","text":"Turn on this plugin?"},"what":{"type":"list","items":["It adds a tool: Add a note.","It reads and keeps its own data."]},
+                   "source":{"type":"text","text":"From the folder you picked"},"reason":{"type":"rows","rows":[{"label":"Wanted by","value":"The bot Luna","name":true}]}},
+         "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
+         "say":{"ask":"Turn on this plugin?","labels":{"title":"Request","what":"What it asks","source":"From","reason":"Why"},"said":["title"]}}
+        """)!]
     /// A small drawing, as a card would carry one (a PNG in base64): a green field under a blue sky.
     static let sketch = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAoCAIAAACO8WhuAAAAjUlEQVR42u3Xuw2DQBBF0VeiC7Eoi5gyHLoSh8SkjhAYs9rPkW4FJ5k3md8f7RQEgAAButj6enwHaE/nrFEG1DlllDF1jhsBAgQIECBXzA6ypP1iAgSoZqDnMt1dM0AFLOpRS3Mihb3SAcqtWOkM5e9Y6dvlulSG0vkhQIAAAQIECBAgQAIECBAgQK21AeILxWqEstfiAAAAAElFTkSuQmCC"
 

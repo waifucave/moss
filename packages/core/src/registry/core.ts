@@ -14,6 +14,7 @@ import {
 import type { CoreEntries, Manifest, PointDecl } from "../contracts/sdk-types";
 import { botNameOf, contributionLabels, pluginParts } from "@waifucave/moss-plugin-sdk";
 import { blocking } from "../loop-watch";
+import { copyOf } from "./copy";
 import type { ChangeKind } from "./changes";
 import type { PluginState as StoredState, RegistryStateFile, RegistryStore } from "./state";
 
@@ -146,22 +147,22 @@ export class RegistryCore implements PluginRegistry {
   }
 
   list(): PluginRecord[] {
-    return [...this.#snap.records.values()].map((r) => structuredClone(r));
+    return blocking("registry: a copy of every record", () => [...this.#snap.records.values()].map((r) => copyOf(r)));
   }
 
   get(id: string): PluginRecord | undefined {
     const r = this.#snap.records.get(id);
-    return r ? structuredClone(r) : undefined;
+    return r ? copyOf(r) : undefined;
   }
 
   entries<P extends keyof CoreEntries>(point: P): Contribution<CoreEntries[P]>[];
   entries(point: string): Contribution[];
   entries(point: string): Contribution[] {
-    return (this.#snap.entries.get(point) ?? []).map((c) => structuredClone(c));
+    return (this.#snap.entries.get(point) ?? []).map((c) => copyOf(c));
   }
 
   points(): RegisteredPoint[] {
-    return this.#snap.points.map((p) => structuredClone(p));
+    return this.#snap.points.map((p) => copyOf(p));
   }
 
   async setEnabled(id: string, enabled: boolean, opts: { part?: "app" } = {}): Promise<SwitchResult> {
@@ -362,7 +363,7 @@ export class RegistryCore implements PluginRegistry {
     }
     this.#state.order = this.#state.order.filter((k) => k !== id && parentOf(k) !== id);
     this.#o.store.saveOk(id, undefined);
-    this.#o.store.save(structuredClone(this.#state));
+    this.#o.store.save(copyOf(this.#state));
   }
 
   /** The plugin host stopped it after crashes (reason), or the user restarted it (null). */
@@ -534,7 +535,7 @@ export class RegistryCore implements PluginRegistry {
     const failed = this.#plugins.get(input.id)?.buildFailed;
     this.#plugins.set(input.id, {
       ...(failed !== undefined && failed.hash === hash ? { buildFailed: failed } : {}),
-      input: structuredClone(input),
+      input: copyOf(input),
       hash,
       enabled: input.enabled ?? prev?.enabled ?? stored?.enabled ?? defaultEnabled,
       approved,

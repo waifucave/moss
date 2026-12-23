@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_UB7_y4ICi0Zb",
+    "session": "agent_8pnhQr8HnjEO",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-stpF7a/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-wsJXb8/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -161,7 +161,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-stpF7a/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-wsJXb8/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -199,7 +199,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_i620vUPpfHT7",
+    "session": "agent_1RO2Uo6H2Now",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -419,7 +419,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "39796c9b5963f984f66db97d945eaaebe6a768ff7eaef54b013ce65a6b407fcf"
+     "params": "a9e5d8bc595b4ab4658d32953106a60868e183ea471f0610726af24f849d4da3"
     },
     "fields": {
      "title": {
@@ -435,11 +435,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "87d5 329c aace 18df 33e7 17c6 60a1 8de4"
+        "value": "9959 db50 ffc4 28f4 9866 4148 fd46 32bc"
        },
        {
         "label": "New key",
-        "value": "0ccf 6787 ed0b 4f80 a773 eb64 9e94 9e62"
+        "value": "9514 d86d 77b1 f3f4 7ea4 31fd d692 d84a"
        },
        {
         "label": "Kept in",
@@ -487,11 +487,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "87d5 329c aace 18df 33e7 17c6 60a1 8de4"
+        "value": "9959 db50 ffc4 28f4 9866 4148 fd46 32bc"
        },
        {
         "label": "New key",
-        "value": "0ccf 6787 ed0b 4f80 a773 eb64 9e94 9e62"
+        "value": "9514 d86d 77b1 f3f4 7ea4 31fd d692 d84a"
        },
        {
         "label": "Kept in",
@@ -854,7 +854,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-mmjBv4"
+        "value": "/tmp/run/lane-c-escape-Cc4pgO"
        }
       ]
      },
@@ -977,7 +977,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-mmjBv4"
+        "value": "/tmp/run/lane-c-escape-Cc4pgO"
        }
       ]
      }
@@ -2663,7 +2663,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-gHDsQZ/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-epD6GB/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -2671,7 +2671,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-gHDsQZ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-epD6GB/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -2683,7 +2683,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Let its file tools change files in …/accept-edits-elsewhere-gHDsQZ/x"
+      "label": "Let its file tools change files in …/accept-edits-elsewhere-epD6GB/x"
      },
      {
       "id": "deny",
@@ -2738,7 +2738,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-gHDsQZ/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-epD6GB/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -2746,7 +2746,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-gHDsQZ/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-epD6GB/x/y.txt"
      }
     }
    ]
@@ -3480,7 +3480,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-B1Y3cP/scratch/alpha"
+        "value": "/tmp/run/moss-d-5nN0Uu/scratch/alpha"
        }
       ]
      },
@@ -3595,7 +3595,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-B1Y3cP/scratch/alpha"
+        "value": "/tmp/run/moss-d-5nN0Uu/scratch/alpha"
        }
       ]
      }
@@ -4560,18 +4560,32 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "Delete this for good?"
+      "text": "Delete this bot?"
      },
      "what": {
       "type": "text",
-      "text": "It can't be brought back."
+      "text": "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead."
      },
      "detail": {
       "type": "rows",
       "rows": [
        {
-        "label": "Name",
-        "value": "Cook"
+        "label": "The bot",
+        "value": "Fern"
+       },
+       {
+        "label": "Its id",
+        "value": "fern"
+       }
+      ]
+     },
+     "reason": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
        }
       ]
      }
@@ -4589,11 +4603,12 @@
      }
     ],
     "say": {
-     "ask": "Delete this for good?",
+     "ask": "Delete this bot?",
      "labels": {
       "title": "Request",
       "what": "What it asks",
-      "detail": "Details"
+      "detail": "Details",
+      "reason": "Why"
      },
      "said": [
       "title"
@@ -4607,7 +4622,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Delete this for good?"
+      "text": "Delete this bot?"
      }
     },
     {
@@ -4615,7 +4630,21 @@
      "label": "What it asks",
      "value": {
       "type": "text",
-      "text": "It can't be brought back."
+      "text": "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead."
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
+       }
+      ]
      }
     },
     {
@@ -4625,8 +4654,12 @@
       "type": "rows",
       "rows": [
        {
-        "label": "Name",
-        "value": "Cook"
+        "label": "The bot",
+        "value": "Fern"
+       },
+       {
+        "label": "Its id",
+        "value": "fern"
        }
       ]
      }
@@ -4642,7 +4675,7 @@
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
-    "change": "home-erase",
+    "change": "bot-delete",
     "fields": {
      "title": {
       "type": "text",
@@ -4728,6 +4761,92 @@
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
+    "change": "home-erase",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Delete this for good?"
+     },
+     "what": {
+      "type": "text",
+      "text": "It can't be brought back."
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Delete this for good?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "detail": "Details"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Delete this for good?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "It can't be brought back."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Name",
+        "value": "Cook"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "deletion/person.ts",
+   "card": {
+    "id": "card_engine0038",
+    "kind": "change",
+    "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
     "change": "session-delete",
     "fields": {
      "title": {
@@ -4808,7 +4927,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0038",
+    "id": "card_engine0039",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -4825,7 +4944,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-kn4iYN/luna"
+        "value": "/tmp/run/moss-b2-dev-kcjJMd/luna"
        }
       ]
      },
@@ -4878,7 +4997,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-kn4iYN/luna"
+        "value": "/tmp/run/moss-b2-dev-kcjJMd/luna"
        }
       ]
      }
@@ -4898,7 +5017,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0039",
+    "id": "card_engine0040",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -4913,7 +5032,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-BgctWl/luna",
+       "/tmp/run/moss-b2-dev-Xp9QVb/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -4957,7 +5076,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-BgctWl/luna",
+       "/tmp/run/moss-b2-dev-Xp9QVb/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -4967,7 +5086,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0040",
+    "id": "card_engine0041",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5046,7 +5165,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0041",
+    "id": "card_engine0042",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5134,7 +5253,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0042",
+    "id": "card_engine0043",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5232,7 +5351,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0043",
+    "id": "card_engine0044",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5307,7 +5426,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0044",
+    "id": "card_engine0045",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5377,7 +5496,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0045",
+    "id": "card_engine0046",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5403,7 +5522,7 @@
        },
        {
         "label": "Key",
-        "value": "armor eject lash foil",
+        "value": "clock crib boss dodge",
         "name": true
        }
       ]
@@ -5464,7 +5583,7 @@
        },
        {
         "label": "Key",
-        "value": "armor eject lash foil",
+        "value": "clock crib boss dodge",
         "name": true
        }
       ]
@@ -5475,7 +5594,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0046",
+    "id": "card_engine0047",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5542,7 +5661,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0047",
+    "id": "card_engine0048",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5644,7 +5763,7 @@
   {
    "site": "local-model/card.ts",
    "card": {
-    "id": "card_engine0048",
+    "id": "card_engine0064",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -6167,6 +6286,113 @@
     "id": "card_engine0054",
     "kind": "plugin-ok",
     "computer": null,
+    "pluginId": "notes",
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Turn on this plugin?"
+     },
+     "what": {
+      "type": "list",
+      "items": [
+       "It adds a tool: Add a note.",
+       "It reads and keeps its own data."
+      ]
+     },
+     "source": {
+      "type": "text",
+      "text": "From the folder you picked"
+     },
+     "reason": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Turn on this plugin?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks",
+      "source": "From",
+      "reason": "Why"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Turn on this plugin?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "list",
+      "items": [
+       "It adds a tool: Add a note.",
+       "It reads and keeps its own data."
+      ]
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "From the folder you picked"
+     }
+    }
+   ]
+  },
+  {
+   "site": "registry/ok-cards.ts",
+   "card": {
+    "id": "card_engine0055",
+    "kind": "plugin-ok",
+    "computer": null,
     "pluginId": "pack",
     "origin": "user",
     "issuedAt": 1000,
@@ -6256,7 +6482,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0055",
+    "id": "card_engine0056",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -6376,7 +6602,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0056",
+    "id": "card_engine0057",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6468,7 +6694,142 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0057",
+    "id": "card_engine0058",
+    "kind": "change",
+    "computer": null,
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "bot",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "core-setting",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Change this setting?"
+     },
+     "detail": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Beta",
+        "name": true
+       },
+       {
+        "label": "Setting",
+        "value": "Appearance",
+        "name": true
+       },
+       {
+        "label": "Now",
+        "value": "Match the system",
+        "name": true
+       },
+       {
+        "label": "To",
+        "value": "Dark",
+        "name": true
+       }
+      ]
+     },
+     "reason": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Change this setting?",
+     "labels": {
+      "title": "Request",
+      "detail": "Details",
+      "reason": "Why"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Change this setting?"
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The bot Luna",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "Details",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Environment",
+        "value": "Beta",
+        "name": true
+       },
+       {
+        "label": "Setting",
+        "value": "Appearance",
+        "name": true
+       },
+       {
+        "label": "Now",
+        "value": "Match the system",
+        "name": true
+       },
+       {
+        "label": "To",
+        "value": "Dark",
+        "name": true
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "settings-list/bot-tools.ts",
+   "card": {
+    "id": "card_engine0059",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -6558,7 +6919,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0058",
+    "id": "card_engine0060",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -6648,7 +7009,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0059",
+    "id": "card_engine0061",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -6658,7 +7019,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "b29264edbc60f6b8ea7ead587b7d0af354a3a6125452b46aeae8f3e3d346e26c"
+     "params": "7a6b6a9491616fcf21efe3759c887ef4f9cb2aa7f3550407c1012c83b89c5752"
     },
     "fields": {
      "title": {
@@ -6679,7 +7040,7 @@
        },
        {
         "label": "New key",
-        "value": "stank cost navy crook"
+        "value": "oat plow those ebony"
        }
       ]
      }
@@ -6728,7 +7089,7 @@
        },
        {
         "label": "New key",
-        "value": "stank cost navy crook"
+        "value": "oat plow those ebony"
        }
       ]
      }
@@ -6738,7 +7099,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0060",
+    "id": "card_engine0062",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -6764,7 +7125,7 @@
        },
        {
         "label": "New key",
-        "value": "hull woozy mull alien"
+        "value": "greet bunny charm brisk"
        }
       ]
      }
@@ -6819,7 +7180,7 @@
        },
        {
         "label": "New key",
-        "value": "hull woozy mull alien"
+        "value": "greet bunny charm brisk"
        }
       ]
      }
@@ -6829,7 +7190,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0061",
+    "id": "card_engine0063",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -6839,7 +7200,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "f1dfc9490dc10b84f6641ce857076795efc7c4223620a1462e09cb7a93dcb2fa"
+     "params": "51d9d2d26ecad770726a4acae94381c03cf745e787d8ef0047b65cbeab305af3"
     },
     "fields": {
      "title": {
@@ -6855,11 +7216,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "1c4a 4a1d 813e bcb3 4d5c 09a5 d032 be46"
+        "value": "e0e9 2009 666f df26 e851 f0c5 2c8d 509a"
        },
        {
         "label": "New key",
-        "value": "37c2 e886 7e04 33a7 a7d4 c50b 70a1 8205"
+        "value": "5240 2f66 2a97 d996 62da fda9 6907 b7db"
        },
        {
         "label": "Kept in",
@@ -6907,11 +7268,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "1c4a 4a1d 813e bcb3 4d5c 09a5 d032 be46"
+        "value": "e0e9 2009 666f df26 e851 f0c5 2c8d 509a"
        },
        {
         "label": "New key",
-        "value": "37c2 e886 7e04 33a7 a7d4 c50b 70a1 8205"
+        "value": "5240 2f66 2a97 d996 62da fda9 6907 b7db"
        },
        {
         "label": "Kept in",

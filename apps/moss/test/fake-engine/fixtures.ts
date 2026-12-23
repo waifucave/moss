@@ -3,6 +3,8 @@
 // plugins with tools, and Settings' data. Made-up data for the tests and the renders only; nothing here is a real
 // person's, and the real engine never sees it.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { noInternetCard } from "../../../../packages/core/src/local-model/card";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
@@ -103,6 +105,15 @@ export function appCardsAt(now: number): Card[] {
     ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
     ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
   ];
+}
+
+/** A card that says who wanted a change, as the engine made it (packages/core/test/approvals/engine-cards.json): MOSS's own for a setting, in
+ *  Juniper's conversation, and the engine's for a plugin nobody has said yes to yet. */
+export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card {
+  const made = JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
+  const kind = which === "wanted" ? "change" : "plugin-ok";
+  const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
+  return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";

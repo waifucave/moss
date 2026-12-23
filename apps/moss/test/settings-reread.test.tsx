@@ -1,0 +1,79 @@
+// What MOSS changed when asked in a chat shows in the page that is open: the app icon and the menu bar's bot in Settings, and a bot's
+// routines in the side panel, each read again when the engine's event moves the window's view.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, expect, test } from "bun:test";
+import type { BotRow } from "../src/shared/view";
+
+GlobalRegistrator.register();
+afterAll(async () => { await GlobalRegistrator.unregister(); });
+
+const { act, render } = await import("@testing-library/react");
+const { createElement: h } = await import("react");
+const { SettingsPage } = await import("../src/window/settings/SettingsPage");
+const { SidePanel } = await import("../src/window/panel/SidePanel");
+const { MossEngine } = await import("../src/main/engine");
+const { SealedFrames } = await import("../src/main/sealed");
+
+const settle = async (ms = 40): Promise<void> => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const SETTINGS = { settings: async () => ({ account: { signedIn: false }, signIns: [], computers: [], devices: [] }) };
+/** The page's bridge: these members, and "waiting" for every other read. */
+const bridge = (own: Record<string, (...a: never[]) => unknown>): void => {
+  (window as unknown as { moss: unknown }).moss = new Proxy(own, { get: (t, k: string) => t[k] ?? (/^on[A-Z]/.test(k) ? () => () => {} : () => Promise.resolve({ waiting: true })) });
+};
+
+test("the engine's events move the window's view: a setting's its settings count, a routine's its routines count", () => {
+  const engine = new MossEngine(new SealedFrames("moss"));
+  engine.notification("core.event", { type: "settings_changed", ts: 1, computer: "Studio", ids: ["neighbours"] });
+  expect([engine.view().settingsRev, engine.view().routinesRev]).toEqual([1, undefined]);
+  engine.notification("core.event", { type: "routines_changed", ts: 1, bot: "juniper" });
+  expect([engine.view().settingsRev, engine.view().routinesRev]).toEqual([1, 1]);
+});
+
+test("the menu bar's bot switched off from a chat shows off in the open Settings", async () => {
+  let enabled = true;
+  bridge({ ...SETTINGS, menuPreferences: async () => ({ enabled, shortcut: "Command+Option+Shift+M", tip: true }), appIcon: async () => "auto" });
+  const page = (settingsRev: number) => h(SettingsPage, { bots: [], section: "menu-bar", settingsRev });
+  const r = render(page(1));
+  await settle();
+  const on = () => r.container.querySelector('[role=switch][aria-label="Show bot in menu bar"]')?.getAttribute("aria-checked");
+  expect(on()).toBe("true");
+  enabled = false;
+  r.rerender(page(2));
+  await settle();
+  expect(on()).toBe("false");
+  r.unmount();
+});
+
+test("the app icon picked from a chat is the one marked in the open Settings", async () => {
+  let icon = "auto";
+  bridge({ ...SETTINGS, appIcon: async () => icon, appearance: async () => ({ theme: "system" }) });
+  const page = (settingsRev: number) => h(SettingsPage, { bots: [], section: "appearance", settingsRev });
+  const r = render(page(1));
+  await settle();
+  const marked = () => r.container.querySelector('[role=radiogroup][aria-label="App icon"] [aria-checked=true]')?.textContent;
+  const before = marked();
+  expect(before).toBeTruthy();
+  icon = "3";
+  r.rerender(page(2));
+  await settle();
+  expect(marked()).toBe("Sideways");
+  expect(marked()).not.toBe(before);
+  r.unmount();
+});
+
+test("a routine paused from a chat shows paused in the open side panel", async () => {
+  let paused = false;
+  bridge({ pictures: async () => [], routines: async () => [{ id: "r_morning", name: "Morning", schedule: "0 9 * * *", state: paused ? "paused" : "active", ...(paused ? { paused: true } : {}) }] });
+  const bot = { id: "juniper", name: "Juniper" } as BotRow;
+  const kept = new Map([["juniper", (await import("../../../plugins/moss/plugins/shell/client/panel-tabs")).fromKinds(["routines"])]]);
+  const panel = (readAgain: number) => h(SidePanel, { bot, kept, readAgain, onClose: () => {} });
+  const r = render(panel(0));
+  await settle();
+  expect(r.container.textContent).toContain("Morning");
+  const before = r.container.querySelector(".routines")!.innerHTML;
+  paused = true;
+  r.rerender(panel(1));
+  await settle();
+  expect(r.container.querySelector(".routines")!.innerHTML).not.toBe(before);
+  r.unmount();
+});

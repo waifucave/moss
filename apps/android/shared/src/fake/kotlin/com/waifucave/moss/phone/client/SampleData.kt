@@ -402,6 +402,19 @@ object SampleData {
         ),
         options = listOf(CardOption("book", CardOption.Kind.approve, "Book it"), CardOption("later", CardOption.Kind.other, "Ask me on Friday"), CardOption("no", CardOption.Kind.deny, "Not now")),
         say = CardSay("Alpha wants to book a picnic for Saturday", mapOf("title" to "Request", "spot" to "Where", "menu" to "What to bring", "weather" to "The forecast", "sketch" to "A sketch of the spot"), said = setOf("title")))
+    /** A change another bot wanted, and a plugin's OK card it wanted, as the engine sends them (`engine-cards.json`). */
+    private val wantedByLuna = "reason" to SealedValue.Rows(listOf(SealedValue.Row("Wanted by", "The bot Luna")))
+    private val approveOrDeny = listOf(CardOption("approve", CardOption.Kind.approve, "Approve"), CardOption("deny", CardOption.Kind.deny, "Deny"))
+    val wantedCards = listOf(
+        Card("card_wanted0001", "change", session = "s_alpha", bot = "alpha", origin = "bot", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Change this setting?"),
+                "detail" to SealedValue.Rows(listOf(SealedValue.Row("Environment", "Beta"), SealedValue.Row("Setting", "Appearance"), SealedValue.Row("Now", "Match the system"), SealedValue.Row("To", "Dark"))), wantedByLuna),
+            options = approveOrDeny, say = CardSay("Change this setting?", mapOf("title" to "Request", "detail" to "Details", "reason" to "Why"), said = setOf("title"))),
+        Card("card_wanted0002", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "8".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Turn on this plugin?"), "what" to SealedValue.ListOf(listOf("It adds a tool: Add a note.", "It reads and keeps its own data.")),
+                "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
+            options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
+    )
     const val START_AGENT_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
 
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */

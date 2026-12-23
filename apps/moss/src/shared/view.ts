@@ -95,6 +95,8 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
+  routinesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
@@ -396,7 +398,6 @@ export interface BotRecordRow {
   name: string;
   model?: string;
   effort?: string;
-  manageSettings?: boolean;
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
@@ -410,7 +411,6 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
-  manageSettings?: boolean | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
   face?: BotFace | null;
