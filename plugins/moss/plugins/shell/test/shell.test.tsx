@@ -1776,13 +1776,14 @@ const STORE = { id: "store", name: "Store" };
 const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
 
 test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
-  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
   const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
   const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], undefined, {}, {
     "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
   const tab = document.querySelector('[data-tab="store"]')!;
   expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  expect(tab.querySelector(".cl-tab__dot")!.getAttribute("data-status")).toBe("needs-you");
   expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
   expect(document.querySelector(".cl-project")).toBeNull();
   const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
@@ -1826,9 +1827,10 @@ test("finishing a project asks first, once, and keeps every session", async () =
 
 test("a new project's welcome says it is looking, then what could come first; a press puts it in the composer and sends nothing", async () => {
   let got: object = { suggestions: [], looking: true };
-  const { ProjectOpening } = await import("../client/ProjectHeader");
+  const { ProjectOpening, useOpening } = await import("../client/ProjectHeader");
+  const Welcome = () => { const opened = useOpening("store"); return opened === undefined ? null : <ProjectOpening opened={opened} onTake={(t) => taken.push(t)} />; };
   const taken: string[] = [], core = fakeCore({ "projects.get": () => ({ project: projectView({ createdAt: new Date(2026, 5, 1, 10, 20).getTime() }), sessions: [], ...got }) });
-  render(<TestLayer runtime={runtimeWith({ core: () => core })}><ProjectOpening project="store" onTake={(t) => taken.push(t)} /></TestLayer>);
+  render(<TestLayer runtime={runtimeWith({ core: () => core })}><Welcome /></TestLayer>);
   await act(() => settle(20));
   expect(document.querySelector(".cl-opening__day")!.textContent).toContain("Jun 1 at 10:20 AM");
   expect(screen.getByText(/^Welcome to Storefront/)).toBeDefined();

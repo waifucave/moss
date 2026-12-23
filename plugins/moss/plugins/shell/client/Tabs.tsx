@@ -1,13 +1,13 @@
 // The tab the shell ships: a session's live tab (`main` keyed `agent`, and `panel` keyed `agent` for a coding agent
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
-import { ProjectOpening, RunWaits } from "./ProjectHeader";
+import { ProjectOpening, RunWaits, useOpening } from "./ProjectHeader";
 import { BotTab } from "./Window";
 
 /** Who speaks in an agent's transcript: its backend, or its bot for a side thread. */
@@ -59,12 +59,16 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   const take = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
   const asked = props.fill;
   useEffect(() => { if (asked !== undefined && asked.session === id) take(asked.text); }, [asked, id, take]);
-  const opening = useCallback(() => (id === undefined ? null : <ProjectOpening project={id} onTake={take} />), [id, take]);
+  const [lead, setLead] = useState<string | undefined>();
+  const opened = useOpening(lead);
+  const opening = useMemo(() => (opened === undefined ? undefined : () => <ProjectOpening opened={opened} onTake={take} />), [opened, take]);
   useEffect(() => {
     if (!initial?.project || initial.id !== id) return;
     return api.sessions?.watch?.((s) => { if (s.id === id) setLatest(s); });
   }, [api, id, initial]);
   const session = latest && latest.id === id ? latest : initial;
+  const leadId = !inPanel && session !== undefined && session.id === id && session.project?.id === id ? id : undefined;
+  useEffect(() => setLead(leadId), [leadId]);
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
   const leads = !inPanel && session.project?.id === session.id;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
@@ -77,7 +81,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.kind === "coding" && session.startedBy?.kind === "routine" && <RunWaits session={session} />}
-        conversation={<Spot name="conversation" props={{ ...at, ...(leads ? { opening } : {}), ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(leads ? { leads: true, ...(opening !== undefined ? { opening } : {}) } : {}), ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}

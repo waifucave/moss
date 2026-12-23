@@ -142,7 +142,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<>{t.picture ?? <SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
+              lead={<>{t.picture !== undefined ? <>{t.picture}{t.mark !== undefined && <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={label} title={label} />}</> : <SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}

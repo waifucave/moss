@@ -16,6 +16,8 @@ test("a started session is a row of its own, with its id once it is there; a sta
   const kinds = (events: object[]) => buildTimeline(itemsOf(events), T).filter((u) => u.type !== "day").map(({ key: _key, ...u }) => u);
   expect(kinds([call])).toEqual([{ type: "session", title: "Read the shop" }] as never);
   expect(kinds([call, answer(JSON.stringify({ member: "agent_1", role: "Read the shop" }))])).toEqual([{ type: "session", title: "Read the shop", session: "agent_1" }] as never);
+  const codex = { ...call, name: "Tool: moss_0123456789abcdef/ProjectCreate", argsJson: JSON.stringify({ invocation: { arguments: { role: "Read the shop" } } }) };
+  expect(kinds([codex])).toEqual([{ type: "session", title: "Read the shop" }] as never);
   expect(kinds([call, answer("No project here.", true)]).map((u) => u.type)).toEqual(["tools"]);
 });
 

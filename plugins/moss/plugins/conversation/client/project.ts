@@ -57,11 +57,14 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
-/** What a project's main agent starts a session with, and the session it got. */
-const STARTS = /(^|__)ProjectCreate$/;
+/** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
+ *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
+const STARTS = /(^|__|[/.: ])ProjectCreate$/;
 const readObject = (json: string | undefined): Record<string, unknown> => {
   try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
+const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
 
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
  *  isn't compared letter by letter, nor drawn again. */
@@ -305,7 +308,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
-        const role = STARTS.test(call.name) ? oneLine(readObject(str(e.argsJson))["role"], 120) : undefined;
+        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : undefined;
         if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;

@@ -43,7 +43,8 @@ export interface ConversationEntryProps {
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
-  /** What stands at the very beginning (the shell's: a project's welcome). It says too that this conversation leads a project. */
+  /** This conversation leads a project; `opening`: what stands at its very beginning (the shell's welcome), once it is known. */
+  leads?: boolean;
   opening?: () => ReactNode;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
@@ -377,7 +378,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return () => { live = false; stop?.(); };
   }, [conv, core, archived, props.session]);
   // The project's own sessions, when this conversation leads one.
-  const leads = props.opening !== undefined;
+  const leads = props.leads === true;
   const [members, setMembers] = useState<Readonly<Record<string, MemberLive>>>({});
   useEffect(() => {
     setMembers({});
@@ -475,7 +476,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { show: goTo } : {})}
         loaded={loadedFor === props.session}
-        {...(props.opening !== undefined ? { opening: props.opening, members } : {})}
+        {...(leads ? { members } : {})}
+        {...(props.opening !== undefined ? { opening: props.opening } : {})}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
         {...(here ? { device: here } : {})}

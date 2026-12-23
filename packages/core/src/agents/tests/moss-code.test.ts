@@ -26,6 +26,7 @@ import { readAgentRecord } from "../records";
 import { stageSessionImage } from "../../agent/stage-image";
 import { receivedRootOf } from "../../bots/staged-files";
 import type { DurableSessionHost } from "../../sessions/durable-host";
+import { acpRecordEvent } from "../../sessions/wire";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -321,6 +322,12 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     });
     await waitFor(() => w.host.history(lead.sessionId).some((r) => r.type === "input" && r.input.from === "task-notification" && r.input.text === "Checked."), "the reviewer's report");
     expect(w.host.list().filter((v) => v.project?.id === lead.sessionId)).toHaveLength(2);
+    // What the lead's conversation draws the started session from: the role it was given, and the id that came back.
+    const events = w.host.history(lead.sessionId).flatMap((r) => (r.type === "driver" ? [acpRecordEvent(r.event) ?? { type: "" }] : []));
+    const call = events.find((e) => e.type === "tool_call" && /__ProjectCreate$/.test(String(e["name"])))!;
+    expect(JSON.parse(String(call["argsJson"]))).toMatchObject({ role: "Review" });
+    const result = events.find((e) => e.type === "tool_result" && e["callId"] === call["callId"])!;
+    expect(w.host.get(JSON.parse(String(result["output"])).member)).toMatchObject({ title: "Review" });
   });
   test("a delegation runs in its root; a write asks through ACP and the level; the bot gets the report", async () => {
     const w = make(spawn);

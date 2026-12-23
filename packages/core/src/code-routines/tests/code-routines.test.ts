@@ -4,6 +4,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CodeRoutineView, RoutineRunView } from "@waifucave/moss-protocol";
+import { promptOf } from "../../agents/manager";
 import { MoveHalves } from "../../agents/move-halves";
 import { AnyPlace, StartPlaces } from "../../agents/places";
 import { SentFiles } from "../../agents/sent-files";
@@ -94,6 +95,10 @@ test("the words for a run: a failure is said, and a long report is cut", () => {
   expect(runWords("Do it.", last)).toContain("ended in a failure");
   expect(runWords("Do it.", last).length).toBeLessThan(2_200);
   expect(runWords("Do it.", undefined).startsWith("Do it.\n\nEnd with")).toBe(true);
+});
+
+test("the agent is given a run's words as the routine's, to be done, not as a report", async () => {
+  expect((await promptOf({ from: "routine", routine: "r_1", name: "Check the shop", text: "Read every page." } as never)).text).toBe('From the routine "Check the shop":\n\nRead every page.');
 });
 
 test("a run that needs an answer says so, no other starts meanwhile, and with the answer it goes on to its end", async () => {

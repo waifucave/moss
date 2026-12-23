@@ -104,20 +104,25 @@ export function ProjectTools({ onTellAll, onEdit }: { onTellAll(): void; onEdit(
   );
 }
 
-/** The top of a project's main conversation. */
-export function ProjectOpening({ project, onTake }: { project: string; onTake(text: string): void }) {
+/** A project as its environment tells it now, read here so that what the conversation draws is plain data. */
+export function useOpening(project: string | undefined): ProjectOpened | undefined {
   const core = useCore();
   const [got, setGot] = useState<ProjectOpened | undefined>();
   useEffect(() => {
-    if (!core) return;
+    setGot(undefined);
+    if (!core || project === undefined) return;
     let live = true;
     const read = () => void (core.call("projects.get", { id: project }) as Promise<ProjectOpened | undefined>).then((r) => { if (live) setGot(r); }, () => undefined);
     read();
     const off = core.on("projects_changed", read);
     return () => { live = false; off(); };
   }, [core, project]);
-  if (got?.project === undefined) return null;
-  const { project: about, suggestions, looking } = got;
+  return got?.project === undefined ? undefined : got;
+}
+
+/** The top of a project's main conversation. */
+export function ProjectOpening({ opened, onTake }: { opened: ProjectOpened; onTake(text: string): void }) {
+  const { project: about, suggestions, looking } = opened;
   return (
     <section className="cl-opening" aria-label={about.name}>
       <p className="cl-opening__day"><span>{runTitle(about.createdAt, Date.now())}</span></p>
