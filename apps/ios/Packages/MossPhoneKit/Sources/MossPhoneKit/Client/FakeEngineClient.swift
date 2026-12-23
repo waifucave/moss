@@ -21,6 +21,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
+        /// Paired; coding sessions with sessions of their own under them, one that asks two questions.
+        case codeNested
         /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
         case botSteps
         /// Not paired yet.
@@ -302,6 +304,10 @@ public actor FakeEngineClient: EngineClient {
             conversations["c1"] = [ChatMessage(id: "tool-read", role: .user, text: "Find the settings view and check its tests.", at: SampleData.ago(40))]
             statusLines["s_alpha"] = "Using the browser"
             statusLines["c1"] = "Reading a file"
+        case .codeNested:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList += SampleData.nestedSessions
         case .midTurn:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             statusLines["s_alpha"] = "Alpha is working"
@@ -1015,6 +1021,7 @@ public actor FakeEngineClient: EngineClient {
         // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
         if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
+        if scenario == .codeNested, session == "c1" { return answeredQuestions.contains(SampleData.nestedQuestion.callId) ? nil : SampleData.nestedQuestion }
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
                 switchArmed = true

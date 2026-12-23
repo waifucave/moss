@@ -5,12 +5,24 @@ struct SessionListRow: View {
     let session: SessionRow
     let waiting: Bool
     let grouped: Bool
+    /// How many steps under the session that started it.
+    var depth = 0
+    /// It started sessions of its own: whether they show. Nil when it has none.
+    var folds: Bool? = nil
+    var onFold: () -> Void = {}
 
     var body: some View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
         let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? "Untitled")
         HStack(spacing: 8) {
             Text(title).font(.body).fadesWhenLong(alwaysFade: true)
+            if let folds {
+                Button(action: onFold) {
+                    MossGlyph(.chevronRight, size: 15).rotationEffect(.degrees(folds ? 90 : 0)).foregroundStyle(Theme.subtle)
+                        .frame(width: 32, height: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).padding(.leading, -8)
+            }
             Spacer(minLength: 0)
             Group {
                 switch state {
@@ -26,11 +38,20 @@ struct SessionListRow: View {
             }.frame(width: 30)
         }
         // 180 px to the title, 156 px between baselines at 3×.
-        .padding(.leading, grouped ? 36 : 0).frame(minHeight: 52).contentShape(Rectangle())
+        .padding(.leading, (grouped ? 36 : 0) + CGFloat(min(depth, 4)) * 24).frame(minHeight: 52).contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([title, state.rawValue, session.computer,
                              AgentLook.of(session.backend).name, session.model ?? ""]
             .filter { !$0.isEmpty }.joined(separator: ", "))
+        .modifier(Folding(folds: folds, onFold: onFold))
+    }
+
+    private struct Folding: ViewModifier {
+        let folds: Bool?
+        let onFold: () -> Void
+        func body(content: Content) -> some View {
+            if let folds { content.accessibilityAction(named: folds ? "Fold its sessions" : "Show its sessions", onFold) } else { content }
+        }
     }
 }
 

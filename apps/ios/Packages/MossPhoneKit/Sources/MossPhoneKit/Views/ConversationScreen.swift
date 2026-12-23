@@ -363,7 +363,8 @@ public struct ConversationScreen: View {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
                             } else if model.kind != .bot, let q = model.question {
-                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) })
+                                CodeQuestionView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                                 onSkip: { drawn in await model.skipQuestion(drawn) })
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {

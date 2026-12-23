@@ -97,4 +97,20 @@ extension SampleData {
         SessionRow(id: "a3", bot: "juniper", computer: computerName, title: "Watch the timetable for changes", status: .prompting, startedAt: ago(5000), updatedAt: ago(60), backend: "opencode"),
         SessionRow(id: "a4", bot: "luna", computer: computerName, title: "Tidy the scans folder", status: .failed, startedAt: ago(30000), updatedAt: ago(18000), backend: "opencode"),
     ]
+
+    /// Sessions that sessions started, and one that asks (`-scenario codeNested`).
+    static let nestedSessions: [SessionRow] = [
+        SessionRow(id: "n1", parent: "c1", computer: computerName, title: "Read every place the words are waited for", status: .prompting, startedAt: ago(1500), updatedAt: ago(30), backend: "claude-code", root: "home/Studio/moss"),
+        SessionRow(id: "n2", parent: "c1", computer: computerName, title: "Run the test fifty times", status: .idle, startedAt: ago(1400), updatedAt: ago(300), backend: "codex", root: "home/Studio/moss"),
+        SessionRow(id: "n3", parent: "n1", computer: computerName, title: "Look at the old helper", status: .idle, startedAt: ago(1200), updatedAt: ago(200), backend: "claude-code", root: "home/Studio/moss"),
+        SessionRow(id: "n4", parent: "c5", computer: computerName, title: "Pick the header picture", status: .idle, startedAt: ago(80000), updatedAt: ago(31000), backend: "gemini", root: "home/Studio/website", needsYou: NeedsYou(cards: 0, questions: 1)),
+    ]
+    static let nestedQuestion = AskQuestion(callId: "ask_nested", questions: [
+        .init(text: "The header can hold one picture or slide between three. Three load slower on a phone. Which one do you want?", options: [
+            .init(label: "One picture (Recommended)", detail: "The page opens fastest, and the title always reads on it."),
+            .init(label: "Three that slide", detail: "Shows more of the place. They change every six seconds."),
+            .init(label: "No picture", detail: "Only the title on the page's own colour."),
+        ]),
+        .init(text: "Where should it also show?", options: [.init(label: "The blog"), .init(label: "The shop"), .init(label: "Mails")], multiSelect: true),
+    ])
 }

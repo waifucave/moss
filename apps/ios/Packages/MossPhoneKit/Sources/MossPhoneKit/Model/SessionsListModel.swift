@@ -46,6 +46,11 @@ public final class SessionsListModel {
         return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }
     }
+    /// The sessions another one started, by that one's id, newest first (a project's own members stand in their project).
+    var started: [String: [SessionRow]] {
+        Dictionary(grouping: sessions.filter { $0.archived != true && $0.bot == nil && $0.parent != nil && $0.parent != $0.id && $0.codingProject == nil }) { $0.parent ?? "" }
+            .mapValues { $0.sorted { $0.updatedAt > $1.updatedAt } }
+    }
     public var needsYouCount: Int { sessions.reduce(0) { $0 + ($1.needsYou?.total ?? 0) } }
 
     func finishProject(_ id: String) async throws {
