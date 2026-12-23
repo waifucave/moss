@@ -7,7 +7,7 @@ import type { Unit } from "./timeline";
 
 /** What a host that keeps it says. Left out, nothing is marked as new. */
 export interface Fresh {
-  /** The event (`seq`) each item came with, by the item's id. */
+  /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
   came: ReadonlyMap<string, number>;
   /** The last event the person has seen, on any device; undefined: they never opened it. */
   seen: number | undefined;
@@ -15,11 +15,12 @@ export interface Fresh {
   onSeen: (upTo: number) => void;
 }
 
-/** The event a row came with: an answer's is the one that finished it, a run of steps' its first step's. */
+/** The event a row came with: an answer's is the one that finished it, a run of steps' its latest step's (one that holds a new step is new). */
 export function cameOf(unit: Unit, came: ReadonlyMap<string, number>): number | undefined {
   if (unit.type === "day") return undefined;
   if (unit.type === "message" && unit.item.kind === "bot" && unit.item.seq !== undefined) return unit.item.seq;
-  return came.get(unit.key.replace(/^(?:work:|edits:)?(?:tools:)?/, ""));
+  if (unit.type === "tools" || unit.type === "work") return unit.calls.reduce<number | undefined>((n, c) => { const at = came.get(c.callId); return at === undefined || (n !== undefined && n > at) ? n : at; }, undefined);
+  return came.get(unit.key.replace(/^edits:tools:/, ""));
 }
 
 const mine = (u: Unit): boolean => u.type === "message" && u.item.kind === "user";

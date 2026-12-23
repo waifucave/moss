@@ -24,7 +24,7 @@ export type CoreEvent = Record<string, unknown>;
 export interface Projection {
   items: ConversationItem[];
   turn: TurnState;
-  /** The event (`seq`) each item came with, by the item's id. */
+  /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
   came: ReadonlyMap<string, number>;
   /** The session's title, once the core gave it one. */
   title?: string;
@@ -175,6 +175,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     items.push(item);
     byId.set(item.id, item);
     if (from !== undefined) came.set(item.id, from);
+    if (from !== undefined && item.kind === "tool") came.set(item.call.callId, from);
     return item;
   };
   let turn: TurnState = { running: false };
