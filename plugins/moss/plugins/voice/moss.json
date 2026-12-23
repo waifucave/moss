@@ -153,7 +153,8 @@
     "conversation.read",
     "sessions.read",
     "microphone",
-    "user.send"
+    "user.send",
+    "shell.control"
   ],
   "settings": {
     "speakReplies": {

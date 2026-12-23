@@ -8,7 +8,7 @@
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useTabTitle, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
@@ -182,6 +182,8 @@ interface ScreenConfig {
   /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
    *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
   pressSend?: string;
+  /** Words typed into the composer the same way and left there: the send button wears the colour of the person's shard. */
+  draft?: string;
   /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
@@ -194,13 +196,28 @@ interface ScreenConfig {
   /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, press it, or press and drag it.
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
-  act?: { kind: "hover" | "press" | "drag" | "focus"; target: string; y?: number; dx?: number };
+  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab"; target: string; y?: number; dx?: number };
   /** A session window (`app.root`'s `session`): the window shows this one session. */
   windowSession?: string;
   /** The sessions in windows of their own, as the app tells the main window's shell. */
   elsewhere?: string[];
 }
 
+const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
+// The plugins' panels are read from their real manifests (id, name, each panel's key, title and icon), so the bar here draws what the app does.
+type PanelManifest = { id?: string; name: string; contributes: { ui: { spot: string; key?: string; title?: string; icon?: string }[] } };
+const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): NonNullable<WorldOptions["extra"]>[number] => ({
+  pluginId,
+  components: { PanelStub },
+  entries: manifest.contributes.ui.filter((e) => e.spot === "panel" && e.key !== undefined && e.title !== undefined).map((e) => ({ id: `panel-${e.key}`, key: e.key!, spot: "panel", component: "PanelStub", pluginName: manifest.name, order, fields: { title: e.title!, ...(e.icon !== undefined ? { icon: e.icon } : {}) }, when: { session: ["coding"] } })),
+});
+/** The window has the browser plugin's panel, as the app has (a stand-in under the stock `browser` key): its button is in the bar, and the picker and
+ *  the + menu list it. */
+const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "moss/browser-view",
+  components: { PanelStub },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
+};
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
 const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS): ScreenConfig => ({ start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items } } } });
 export function CodeConversation({ items }: { items: ConversationItem[] }) {
@@ -210,7 +227,9 @@ export function CodeConversation({ items }: { items: ConversationItem[] }) {
 function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => {
-    const runtime = world(config.world);
+    // Every window has a browser panel, as the app has: the stand-in where the screen brings none of its own.
+    const extra = config.world?.extra ?? [];
+    const runtime = world(extra.some((x) => x.entries.some((e) => e.key === "browser")) ? config.world : { ...config.world, extra: [BROWSER_PLUGIN, ...extra] });
     if (backdrop) runtime.context = { ...runtime.context, material: "vibrancy" };
     return runtime;
   });
@@ -224,8 +243,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     }, ms));
     return () => timers.forEach(clearTimeout);
   }, [config.scrollTabs]);
+  const words = config.pressSend ?? config.draft, send = config.pressSend !== undefined;
   useEffect(() => {
-    const words = config.pressSend;
     if (words === undefined) return;
     let press: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -237,12 +256,12 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
         // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
         box.dispatchEvent(new Event("input", { bubbles: true }));
-        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+        if (send) press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
       }, 200);
     };
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
-  }, [config.pressSend]);
+  }, [words, send]);
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
@@ -283,7 +302,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-ring": ".cl-tab[data-selected]", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -358,10 +377,22 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
 ];
 
+/** A running session with words in the box, in the colour of the person's shard. */
+const shardScreen = (shard: ShardDesign): ScreenConfig => ({
+  draft: "Now the empty room too",
+  start: { route: CODE_TAB, tabs: ["session-panels"] },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS, running: true } }, settings: { "appearance.shard": JSON.stringify(shard) } },
+});
+
 /** At the reference shots' window size: two laid out like them, and the card under the bar. */
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
+  { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
+  { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
+  { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
+  { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
+  { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript scrolled past it",
@@ -429,14 +460,6 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
 ];
 
 // The panels plugins add (the single-panel plugins first, then Creative, then Office, so in a narrow bar the several-panel ones are the ones in Other panels), as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
-const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
-// The plugins' panels are read from their real manifests (id, name, each panel's key, title and icon), so the bar here draws what the app does.
-type PanelManifest = { id?: string; name: string; contributes: { ui: { spot: string; key?: string; title?: string; icon?: string }[] } };
-const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): NonNullable<WorldOptions["extra"]>[number] => ({
-  pluginId,
-  components: { PanelStub },
-  entries: manifest.contributes.ui.filter((e) => e.spot === "panel" && e.key !== undefined && e.title !== undefined).map((e) => ({ id: `panel-${e.key}`, key: e.key!, spot: "panel", component: "PanelStub", pluginName: manifest.name, order, fields: { title: e.title!, ...(e.icon !== undefined ? { icon: e.icon } : {}) }, when: { session: ["coding"] } })),
-});
 const OWN_PANEL_PLUGINS = [
   addedPanels("office", officeManifest, 300),
   addedPanels("creative", creativeManifest, 200),
@@ -557,14 +580,6 @@ const longTabs = (act?: ScreenConfig["act"]): ScreenConfig => ({
 const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
 const SIDEBAR_EDGE = ".cl-sidebar-resizer";
 const PANEL_EDGE_SEL = ".cl-panel-resizer";
-/** The polish screens have the browser plugin's panel too (a stand-in under the stock `browser` key), as the app has: the picker and the
- *  + menu list Terminal, Changes, Files and Browser. */
-const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
-  pluginId: "moss/browser-view",
-  components: { PanelStub },
-  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
-};
-const withBrowser = (c: ScreenConfig): ScreenConfig => ({ ...c, world: { ...c.world, extra: [BROWSER_PLUGIN, ...(c.world?.extra ?? [])] } });
 /** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
  *  open beside it so its cards are narrow. */
 const LONG_COMPUTER = "Studio Mac mini in the back office";
@@ -687,11 +702,11 @@ export const screenStories: Story[] = [
       height: size.height,
       desktop: true,
       subject: subjectOf(s.id),
-      render: () => <Screen config={withBrowser(s.config)} />,
+      render: () => <Screen config={(s.config)} />,
     })),
   ),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
-  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={withBrowser(code(["files"]))} /> },
+  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
   { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, subject: subjectOf("panel-edge-narrow-680"), render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>

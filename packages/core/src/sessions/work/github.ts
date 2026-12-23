@@ -24,7 +24,7 @@ export type AskAnswer =
 export const ASK_MAX = 40;
 const PER_BRANCH = 5;
 
-const FIELDS = "number title url state isDraft createdAt closedAt headRepositoryOwner{login} repository{nameWithOwner} commits(last:1){nodes{commit{statusCheckRollup{state}}}}";
+const FIELDS = "number title url state isDraft createdAt closedAt headRepositoryOwner{login} repository{nameWithOwner} additions deletions commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}";
 
 /** One question for all of `asks`. */
 export function askQuery(asks: readonly BranchAsk[]): { query: string; variables: Record<string, string> } {
@@ -39,10 +39,27 @@ export function askQuery(asks: readonly BranchAsk[]): { query: string; variables
 }
 
 const CHECKS: Record<string, SessionPullRequest["checks"]> = { SUCCESS: "passed", FAILURE: "failed", ERROR: "failed", PENDING: "running", EXPECTED: "running" };
+/** How many of a commit's checks there are, are over and failed, from GitHub's counts by state. */
+const WAITS = new Set(["PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING"]);
+const FAILS = new Set(["FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"]);
+function countsOf(raw: unknown): SessionPullRequest["counts"] {
+  const c = raw as { checkRunCountsByState?: unknown; statusContextCountsByState?: unknown } | null | undefined;
+  const counts = { total: 0, done: 0, failed: 0 };
+  for (const list of [c?.checkRunCountsByState, c?.statusContextCountsByState]) {
+    for (const x of Array.isArray(list) ? list as { state?: unknown; count?: unknown }[] : []) {
+      if (typeof x?.state !== "string" || typeof x.count !== "number" || !Number.isInteger(x.count) || x.count < 0) continue;
+      counts.total += x.count;
+      if (!WAITS.has(x.state)) counts.done += x.count;
+      if (FAILS.has(x.state)) counts.failed += x.count;
+    }
+  }
+  return counts.total === 0 ? undefined : counts;
+}
+const lines = (v: unknown): number | undefined => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : undefined);
 const time = (v: unknown): number | undefined => { const t = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : undefined; };
 
 function prOf(raw: unknown, ask: BranchAsk): FoundPr | undefined {
-  const p = raw as { number?: unknown; title?: unknown; url?: unknown; state?: unknown; isDraft?: unknown; createdAt?: unknown; closedAt?: unknown; headRepositoryOwner?: { login?: unknown } | null; repository?: { nameWithOwner?: unknown }; commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown } | null } }[] } } | null;
+  const p = raw as { number?: unknown; title?: unknown; url?: unknown; state?: unknown; isDraft?: unknown; createdAt?: unknown; closedAt?: unknown; headRepositoryOwner?: { login?: unknown } | null; repository?: { nameWithOwner?: unknown }; additions?: unknown; deletions?: unknown; commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown; contexts?: unknown } | null } }[] } } | null;
   const repo = p?.repository?.nameWithOwner;
   if (p === null || typeof p?.number !== "number" || typeof p.title !== "string" || typeof p.url !== "string" || !p.url.startsWith("https://") || p.url.length > 500 || typeof repo !== "string") return undefined;
   // Another person's fork may have a branch of the same name: its pull requests are theirs.
@@ -53,9 +70,11 @@ function prOf(raw: unknown, ask: BranchAsk): FoundPr | undefined {
   if (typeof head === "string" && !mine(head)) return undefined;
   const state = p.state === "MERGED" ? "merged" : p.state === "CLOSED" ? "closed" : p.state === "OPEN" ? (p.isDraft === true ? "draft" : "open") : undefined;
   if (state === undefined) return undefined;
-  const checks = CHECKS[String(p.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state)];
+  const rollup = p.commits?.nodes?.[0]?.commit?.statusCheckRollup;
+  const checks = CHECKS[String(rollup?.state)], counts = countsOf(rollup?.contexts);
+  const added = lines(p.additions), removed = lines(p.deletions);
   const closedAt = time(p.closedAt);
-  return { number: p.number, repo: repo.slice(0, 200), title: p.title.slice(0, 300), url: p.url, state, ...(checks === undefined ? {} : { checks }), ...(closedAt === undefined ? {} : { closedAt }), createdAt: time(p.createdAt) ?? 0 };
+  return { number: p.number, repo: repo.slice(0, 200), title: p.title.slice(0, 300), url: p.url, state, ...(checks === undefined ? {} : { checks }), ...(counts === undefined ? {} : { counts }), ...(added === undefined || removed === undefined ? {} : { added, removed }), ...(closedAt === undefined ? {} : { closedAt }), createdAt: time(p.createdAt) ?? 0 };
 }
 
 /** Asks about up to `ASK_MAX` branches at once. A repository the person can't see answers none, not a failure. */

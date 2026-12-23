@@ -3,8 +3,8 @@
 // Dictation, in a box that takes words (`insert`, the `composer.action` spot gives it): a click opens the microphone and the words appear where the cursor is,
 // phrase by phrase at each pause (`src/dictation.ts`); another click or Escape stops it. Nothing is sent. It works before there is a session too.
 //
-// Talking: its own entry in the composer's buttons (`composer.action`, key `voice`), shown only
-// while the bot's voice would hear it (`listens`, read again whenever this plugin's settings change, the voice picked in
+// Talking: its own entry in the composer's buttons (`composer.action`, key `voice`), at work only
+// while somebody would hear it; where nobody does for a coding session it stands dimmed, and a press says why and leads to Settings, Voice (`listens`, read again whenever this plugin's settings change, the voice picked in
 // Settings changes, or a provider comes or goes).
 //
 // While a session's answer is said aloud, a click stops the voice instead (`data-voice-talk="speaking"`), and holding it talks over it.
@@ -36,11 +36,14 @@
 // A test or acceptance build marks its counters on the document's root (`data-voice-talk-*`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
-import { MossIcon, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, useOpen, usePluginApi, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import type { BotRef } from "./local";
 import { S } from "./strings";
 import { Dictation } from "../src/dictation";
+import { spokenText } from "../src/plain";
 import { defaultSource, testBuild, type PcmHandle, type PcmSource } from "../src/recorder";
+
+export { spokenText, TALK_TEXT_MAX } from "../src/plain";
 
 /** The device turn a recording holds (P2). */
 export const DEVICE_MICROPHONE = "device/microphone";
@@ -49,22 +52,10 @@ const MODES = "moss.voice.modes";
 /** The host half's TALK_MAX_BYTES (60 s of 16 kHz 16-bit mono). */
 const TALK_LIMIT_BYTES = 60 * 16_000 * 2;
 
-/** The most a transcription sends as the user's message; longer is cut. */
-export const TALK_TEXT_MAX = 2_000;
 /** The host half's limit on a recording (TALK_MAX_BYTES: 60 s of 16 kHz PCM), and the little past it the button waits
  *  before it closes the microphone itself, should the stream not have refused a piece by then. */
 export const TALK_LIMIT_MS = 60_000;
 export const TALK_GRACE_MS = 2_000;
-
-/** A transcription as the message it sends: control, line-break, zero-width and direction characters to one space (the
- *  SDK's `plainLine`), runs of space to one, trimmed, and cut to `max` (never half a surrogate pair). */
-export function spokenText(raw: string, max: number = TALK_TEXT_MAX): string {
-  const line = raw.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim();
-  if (line.length <= max) return line;
-  let cut = line.slice(0, max);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return cut.trimEnd();
-}
 
 let made: PcmSource | undefined;
 /** Test seam: the next recordings' source (undefined: the build's own). */
@@ -139,6 +130,22 @@ export interface TalkProps {
   insert?: (words: string) => void;
 }
 
+/** The button where nobody writes it down: dimmed; a press says why, and from there one more opens Settings, Voice. */
+function Off({ why }: { why: string }) {
+  const api = usePluginApi();
+  const open = useOpen();
+  const [said, setSaid] = useState(false);
+  return (
+    <span className="cl-voice-talk" data-voice-talk="off">
+      <button type="button" className="cl-voice-talk__button" aria-label={S.dictateNot} title={why} aria-expanded={said} onMouseDown={(e) => e.preventDefault()} onClick={() => setSaid(!said)}>
+        <MossIcon name="microphone" size={18} />
+      </button>
+      {said && <span className="cl-voice-talk__note" role="note" title={why}>{why}</span>}
+      {said && <button type="button" className="cl-voice-talk__open" onClick={() => void open({ kind: "settings", section: `${api.plugin.id}#settings` }).catch(() => undefined)}>{S.openVoice}</button>}
+    </span>
+  );
+}
+
 export function TalkButton({ props }: EntryProps<TalkProps>) {
   const api = usePluginApi();
   const send = useUserSend();
@@ -152,7 +159,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const dictation = useRef<Dictation | undefined>(undefined);
   const pressed = useRef<Press | undefined>(undefined);
   const [mode, setMode] = useState<"dictate" | "talk">("talk");
-  const [listens, setListens] = useState(false);
+  const [listens, setListens] = useState<boolean | { why: string }>(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [note, setNote] = useState<string | undefined>(undefined);
   /** Writing it down takes long. */
@@ -194,7 +201,9 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   useEffect(() => {
     let live = true;
     const read = (): void => {
-      void Promise.resolve(api.host.call<boolean>("listens", whom)).then((on) => { if (live) setListens(on === true); }, () => { if (live) setListens(false); });
+      void Promise.resolve(api.host.call<boolean | { why?: unknown }>("listens", whom)).then((on) => {
+        if (live) setListens(on === true ? true : typeof on === "object" && typeof on?.why === "string" ? { why: on.why } : false);
+      }, () => { if (live) setListens(false); });
     };
     // What decides it is this plugin's own: its settings, the voice picked, its providers. No window focus needed.
     // Subscribe first, then read (a change between the read's answer and the subscription taking effect would be lost).
@@ -480,6 +489,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (el !== null) shown.add(el);
   }, []);
 
+  if (typeof listens === "object") return <Off why={listens.why} />;
   if (!listens) return null;
   const says = speaks && phase === "idle";
   const label = !dictates ? S.holdToTalk : says ? S.stopSpeaking : phase === "listening" && mode === "dictate" ? S.dictationStop : session === undefined ? S.dictate : S.dictateOrTalk;

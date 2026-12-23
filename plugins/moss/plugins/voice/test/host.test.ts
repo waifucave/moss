@@ -3,7 +3,7 @@
 // voice or "Speak replies" off; the voice the user picked (the active filler of its own `moss.voice.modes`) is handed the reply
 // instead; the default voice a plugin gives the bot it brings (the user's choice wins; it speaks only with a provider set up);
 // the speak button reads the reply from the log; the player's stops and holds go as whole-state `ui.send` messages.
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as host from "../host/index";
@@ -88,7 +88,7 @@ function fake(o: Fake = {}) {
   };
   host.start(api as never);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
-  return { limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
+  return { api, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -217,7 +217,7 @@ describe("MOSS Voice's host half", () => {
     expect(await host.ui.setOff({ bot: "alpha", off: true })).toEqual({ ok: true });
     expect(f.settings.get("silent@alpha")).toBe(true);
     expect(await host.ui.voiceOf({ bot: "alpha" })).toEqual({ provider: "acceptance-voice", plugin: "acceptance-voice", voice: "tone", from: "user", off: true });
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "Pick who writes down what you say." });
     await host.replies(at("message.out", { text: "Hi." }));
     await host.replies(at("turn.end", { outcome: "completed" }));
     await settle();
@@ -248,7 +248,7 @@ describe("MOSS Voice's host half", () => {
   test("push-to-talk from its own talk button: the recording streamed in is written down by the bot's provider; the player holds meanwhile", async () => {
     const f = fake({ settings: VOICED, providers: [] });
     // The run's tone voice listens once its entry offers `listen`.
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "Nothing here can write down what you say." });
     const g = fake({ settings: { ...VOICED, "providerPlugin@alpha": "acceptance-voice" }, providerListens: true });
     expect(await host.ui.listens({ bot: "alpha" })).toBe(true);
     const chunks = [new Uint8Array(3200), new Uint8Array(3200)];
@@ -267,7 +267,7 @@ describe("MOSS Voice's host half", () => {
     expect(await host.transcribe({ bot: "alpha", audio: new Uint8Array(10) })).toEqual({ ok: true, text: "heard 10 bytes by hear" });
     expect(f.asked.map((a) => [a.point, (a.args as { bot?: string }).bot])).toEqual([[`${host.MODES}#hear`, "alpha"]]);
     fake({ active: { pluginId: "acme-voice", entryId: "acme" }, modes: [{ pluginId: "acme-voice", entryId: "acme", value: { name: "Acme" } }] });
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "The voice picked in Settings doesn't listen." });
   });
 
   test("its held key binding (push-to-talk, Ctrl+Shift+Space): the key's down and up go on to its talk buttons; run with no key it does nothing", async () => {
@@ -279,6 +279,97 @@ describe("MOSS Voice's host half", () => {
     expect(host.pushToTalk({ key: "sideways" })).toEqual({ ok: false });
     expect(host.pushToTalk(null)).toEqual({ ok: false });
     expect(f.sent).toEqual([["talk-down", {}], ["talk-up", {}], ["talk-cancel", {}]]);
+  });
+
+  describe("a hold that names its bot (MOSS's own microphone)", () => {
+    const mac = { pluginId: "mac", entryId: "mac", value: { name: "mac", listen: "listen", ready: "ready", fallback: true } };
+    /** The background part's side: it begins the recording it is told of, and hands it over when it is told he let go. */
+    const part = (f: ReturnType<typeof fake>, o: { asks?: true } = {}) => {
+      const piece = o.asks ? undefined : new Uint8Array(3_200);
+      let end: (() => void) | undefined;
+      const send = f.api.ui.send;
+      f.api.ui.send = (name: string, data: unknown) => {
+        send(name, data);
+        const { id, bot } = data as { id: string; bot: string };
+        if (name === "bot-down") {
+          const queue: ({ done: false; value: Uint8Array } | { done: true; value: undefined })[] = piece === undefined ? [] : [{ done: false, value: piece }];
+          const over = new Promise<void>((r) => { end = r; });
+          f.accepted.get("talk")!({ getReader: () => ({ read: async () => queue.shift() ?? (await over, { done: true, value: undefined }), cancel: async () => undefined }), cancel: async () => undefined }, { bot, utterance: id });
+        }
+        if (name === "bot-down" && !o.asks) host.ui.botHoldOpened({ id });
+        if (name === "bot-up") end?.();
+      };
+    };
+    afterEach(() => { host.setBeginWithin(undefined); host.setAnswerWithin(undefined); });
+
+    test("is recorded for that bot, its words are answered on the release, and no talk button hears of it: a coding session in front in MOSS Code gets nothing", async () => {
+      const f = fake({ providers: [mac] });
+      part(f);
+      expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: true });
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: true, text: "heard 3200 bytes by listen" });
+      expect(f.sent.map(([name]) => name)).toEqual(expect.arrayContaining(["bot-down", "bot-up"]));
+      expect(f.sent.some(([name]) => name.startsWith("talk-"))).toBe(false);
+      expect(f.sent.filter(([name]) => name.startsWith("bot-")).every(([, d]) => (d as { bot: string }).bot === "luna")).toBe(true);
+      // It is over: another release has no words, and another bot never gets these.
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: false });
+    });
+
+    test("whose words take long are waited for by asking again; another bot's release gets nothing of them", async () => {
+      host.setAnswerWithin(20);
+      let done!: () => void;
+      const f = fake({ providers: [mac], listenFor: new Promise<void>((r) => { done = r; }) });
+      part(f);
+      await host.pushToTalk({ key: "down", bot: "luna" });
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: true, waiting: true });
+      expect(await host.pushToTalk({ key: "up", bot: "ada" })).toEqual({ ok: false });
+      done();
+      await settle();
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: true, text: "heard 3200 bytes by listen" });
+    });
+
+    test("says why at once where nobody writes it down, and where nothing can record", async () => {
+      fake({ providers: [] });
+      expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: false, why: "Nothing can write down what you say here. Settings, Voice says why." });
+      host.setBeginWithin(20);
+      const f = fake({ providers: [mac] });
+      expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: false, why: "Nothing can record here right now. Try again in a moment." });
+      expect(f.sent.some(([name]) => name.startsWith("talk-"))).toBe(false);
+    });
+
+    const idOf = (f: ReturnType<typeof fake>): string => (f.sent.findLast(([name]) => name === "bot-down")![1] as { id: string }).id;
+
+    test("that ends because the system asks for the microphone waits for his answer: allowed, he is told to hold again; refused, that and where to change it", async () => {
+      for (const key of ["up", "cancel"]) {
+        let f = fake({ providers: [mac] });
+        part(f, { asks: true });
+        await host.pushToTalk({ key: "down", bot: "luna" });
+        expect(await host.pushToTalk({ key, bot: "luna" })).toEqual({ ok: true, waiting: true, why: "Allow the microphone, then hold to talk." });
+        const answer = host.pushToTalk({ key, bot: "luna" });
+        host.ui.botHoldOpened({ id: idOf(f) });
+        expect({ key, ...(await answer) }).toEqual({ key, ok: false, why: "The microphone is ready now. Hold to talk." });
+        f = fake({ providers: [mac] });
+        part(f, { asks: true });
+        await host.pushToTalk({ key: "down", bot: "luna" });
+        host.ui.botHoldFailed({ id: idOf(f), why: "MOSS may not use the microphone.", denied: true });
+        expect({ key, ...(await host.pushToTalk({ key, bot: "luna" })) }).toEqual({ key, ok: false, why: "MOSS may not use the microphone.", settings: "microphone" });
+        expect(f.asked.filter((a) => a.point.endsWith("#listen"))).toEqual([]);
+      }
+    });
+
+    test("answers with the background part's own reason when the microphone didn't open, and a cancelled one with nothing", async () => {
+      let f = fake({ providers: [mac] });
+      part(f);
+      await host.pushToTalk({ key: "down", bot: "luna" });
+      host.ui.botHoldFailed({ id: idOf(f), why: "The recording stopped." });
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: false, why: "The recording stopped." });
+      await settle();
+      f = fake({ providers: [mac] });
+      part(f);
+      await host.pushToTalk({ key: "down", bot: "luna" });
+      expect(await host.pushToTalk({ key: "cancel", bot: "luna" })).toEqual({ ok: true });
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: false });
+      expect(f.asked.filter((a) => a.point.endsWith("#listen"))).toEqual([]);
+    });
   });
 
   test("each of its points' fills lines warns: a filler is sent what the user says, and what it writes down goes as the user's message unseen", () => {
@@ -351,7 +442,7 @@ describe("what is said to a coding session", () => {
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
     expect(await host.ui.listeners()).toEqual([{ id: "mac#mac", name: "mac", ready: true, used: true }, { id: "keyed#keyed", name: "keyed", ready: true, about }]);
     f = fake({ providers: [listener("keyed", { about })] });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "Pick who writes down what you say." });
     f = fake({ providers: [listener("keyed", { about }), mac], settings: { listener: "keyed#keyed" } });
     await heard(f, { session: "s_1" });
     expect(f.asked.at(-1)).toMatchObject({ plugin: "keyed" });
@@ -447,10 +538,16 @@ describe("what is said to a coding session", () => {
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
   });
 
-  test("the button stays away where nothing can listen, and Settings is told why", async () => {
+  test("where nobody can listen the button and Settings are told why, in one sentence", async () => {
+    fake({ providers: [listener("keyed")], settings: { listener: "keyed#keyed" }, others: { keyed: { ready: false, why: "add your key" } } });
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "keyed can't write it down: add your key." });
+    expect(await host.ui.listens({})).toEqual({ why: "keyed can't write it down: add your key." });
+    fake({ providers: [mac], others: { mac: { ready: false, why: "its program isn't in this copy of MOSS" } } });
+    expect(await host.ui.listens({})).toEqual({ why: "mac can't write it down: its program isn't in this copy of MOSS." });
+    fake({});
+    expect(await host.ui.listens({})).toEqual({ why: "Nothing here can write down what you say." });
     fake({ providers: [listener("keyed")], others: { keyed: { ready: false, why: "add your key" } } });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
-    expect(await host.ui.listens({})).toBe(false);
+    expect(await host.ui.listens({})).toEqual({ why: "Pick who writes down what you say." });
     expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: false, why: "add your key" }]);
   });
 
@@ -478,7 +575,7 @@ describe("what is said to a coding session", () => {
   test("one that doesn't say whether it is set up listens once the person chose it", async () => {
     const quiet = listener("quiet", { ready: undefined });
     fake({ providers: [quiet] });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "Pick who writes down what you say." });
     expect(await host.ui.listeners()).toEqual([{ id: "quiet#quiet", name: "quiet", ready: false, unsaid: true }]);
     const f = fake({ providers: [quiet, mac], settings: { listener: "quiet#quiet" } });
     expect(await host.ui.listens({ session: "s_1" })).toBe(true);

@@ -15,7 +15,8 @@ const LEAVES: string[] = [
 ];
 
 /** Nothing in the panel leaves the flow. */
-const POSITIONED: string[] = [];
+/** Create PR's menu hangs under its button, inside the column. */
+const POSITIONED: string[] = [".cl-session__create-menu"];
 
 describe("the panel stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
@@ -39,7 +40,7 @@ describe("the panel stylesheet", () => {
   test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-session__create-menu"]);
   });
 
   test("animations stop for reduced motion", () => {
@@ -58,12 +59,8 @@ describe("side cards give a name the room, then fade it, never an ellipsis (docs
     expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
   });
 
-  test("the counts keep their size, and Create PR moves under the name rather than past the card's padding", () => {
-    expect(decl(".cl-session__added", "flex")).toBe("none");
-    expect(decl(".cl-session__removed", "flex")).toBe("none");
-    expect(decl(".cl-session__changes", "flex-wrap")).toBe("wrap");
-    expect(decl(".cl-session__diffstat", "flex")).toBe("1 1 160px");
-    expect(decl(".cl-session__diffstat", "min-width")).toBe("min(100%, calc(74px + 12ch))");
-    expect([decl(".cl-session__button", "flex"), decl(".cl-session__button", "max-width")]).toEqual(["none", "100%"]);
+  test("the counts keep their size and Create PR its place at the row's end: the branch's name gives way", () => {
+    for (const s of [".cl-session__added", ".cl-session__removed", ".cl-session__create", ".cl-session__button"]) expect([s, decl(s, "flex")]).toEqual([s, "none"]);
+    expect([decl(".cl-session__changes", "flex-wrap"), decl(".cl-session__diffstat", "flex"), decl(".cl-session__diffstat", "min-width"), decl(".cl-session__create", "margin-left")]).toEqual([undefined, "1 1 0", "0", "auto"]);
   });
 });

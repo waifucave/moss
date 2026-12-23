@@ -812,6 +812,14 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     setText(value);
     bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
+  // What he said and MOSS couldn't send goes into the box, once.
+  const said = props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? props.talk.said : undefined;
+  const taken = useRef(0);
+  useEffect(() => {
+    if (said?.words === undefined || taken.current === said.n) return;
+    taken.current = said.n;
+    edit(text.trim() === "" ? said.words : `${text.trimEnd()} ${said.words}`);
+  }, [said?.n]);
   // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
   useLayoutEffect(() => {
     const el = field.current;
@@ -891,7 +899,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   const release = (): void => {
     if (!holding) return;
     setHolding(false);
-    bridge().talk("up");
+    bridge().talk("up", props.bot.id);
   };
   // Something dropped on the composer: the preload reads each file's path, main keeps it (the window holds names only), and the
   // engine carries the file to the bot (a picture goes as a picture). A refusal is the engine's own sentence, shown as it is.
@@ -904,6 +912,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   return (
     <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
+      {why === undefined && said !== undefined ? <p className="composer__why" role="status">{said.why}{said.settings === true ? <>{" "}<button type="button" className="composer__why-open" onClick={() => void bridge().openMicrophoneSettings?.()}>{navigator.platform.startsWith("Mac") ? "Open System Settings" : "Open Windows Settings"}</button></> : null}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">
           {images.map((i) => (
@@ -944,7 +953,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
           type="button" className={`icon-button mic${holding ? " is-on" : ""}`} aria-label="Hold to talk" aria-pressed={holding}
           // Without a voice plugin's talk command the button stays, dimmed, and says why (voice.ts talkCommandOf).
           title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
-          onPointerDown={() => { setHolding(true); bridge().talk("down"); }} onPointerUp={release} onPointerLeave={release}
+          onPointerDown={() => { setHolding(true); bridge().talk("down", props.bot.id); }} onPointerUp={release} onPointerLeave={release}
         >
           <MossIcon name="microphone" size={17} />
         </button>

@@ -57,16 +57,16 @@ export function mayRunCommand(caller: Caller, owner: string, granted: readonly s
 
 /** Runs `command.run` for `caller`: `not_installed` for an unknown command, `invalid_args` for args that don't fit
  *  its schema (detail: `path`, `keyword`), else the handler's result. */
-export async function runCommand(o: CommandRunnerOptions, params: { name: string; args?: unknown; held?: HoldPhase }, caller: Caller): Promise<{ result: unknown }> {
+export async function runCommand(o: CommandRunnerOptions, params: { name: string; args?: unknown; held?: HoldPhase; bot?: string }, caller: Caller): Promise<{ result: unknown }> {
   const command = o.find(params.name);
   if (command === undefined) throw new ContractError("not_installed", `no command ${params.name}`);
   // A held key binding's command (§5.4 `hold`) runs only from its key: the down, release or cancel the app's main process saw
   // and sends (`held`), never from the CLI, the palette, a session or another plugin, whatever args they give. Its handler
-  // gets `{ key: <held> }` and nothing else.
+  // gets `{ key: <held> }`, with the bot it was held for where it was (MOSS's window), and nothing else.
   if (command.hold === true || params.held !== undefined) {
     if (command.hold !== true) throw new ContractError("refused", `${params.name} is not a held key's command`);
     if (params.held === undefined || !fromTheKey(caller)) throw new ContractError("refused", `${params.name}: a held command runs only from its key`);
-    const result = await o.host.invoke({ pluginId: command.pluginId, handler: command.handler, args: { key: params.held }, caller });
+    const result = await o.host.invoke({ pluginId: command.pluginId, handler: command.handler, args: { key: params.held, ...(params.bot !== undefined ? { bot: params.bot } : {}) }, caller });
     return { result };
   }
   if (caller.kind === "plugin" && !mayRunCommand(caller, command.pluginId, o.grantedOf?.(caller.pluginId))) {
@@ -118,6 +118,6 @@ export function commandMethods(deps: { registry: Pick<PluginRegistry, "entries">
   const M = PLUGINS_METHODS;
   const o: CommandRunnerOptions = { find: (name) => registryCommand(deps.registry, name), host: deps.host, grantedOf: (id) => grantsInForce(deps.registry.get?.(id)), ...(deps.peerRunsBot ? { peerRunsBot: deps.peerRunsBot } : {}) };
   return {
-    [M.commandRun.name]: handler(M.commandRun, (p, ctx) => runCommand(o, { name: p.name, ...(p.args === undefined ? {} : { args: p.args }), ...(p.held === undefined ? {} : { held: p.held }) }, ctx.caller)),
+    [M.commandRun.name]: handler(M.commandRun, (p, ctx) => runCommand(o, { name: p.name, ...(p.args === undefined ? {} : { args: p.args }), ...(p.held === undefined ? {} : { held: p.held }), ...(p.bot === undefined ? {} : { bot: p.bot }) }, ctx.caller)),
   };
 }

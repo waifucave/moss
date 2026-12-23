@@ -52,6 +52,15 @@ def missing(tests, text):
     return [t for t in tests if t not in seen]
 
 
+BEGAN = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' started")
+
+
+def hung(tests, text):
+    """The missing tests that had begun: where a run stopped at its time limit was waiting."""
+    began = {"%s/%s/%s" % m.group(1, 2, 3) for m in BEGAN.finditer(text)}
+    return [t for t in missing(tests, text) if t in began]
+
+
 def times_of(texts):
     best = {}
     for text in texts:
@@ -78,9 +87,13 @@ def main(argv):
         print("\n".join(parts[part - 1]))
     elif len(argv) == 3 and argv[0] == "ran":
         tests = read(argv[1]).split()
-        gone = missing(tests, read(argv[2]))
+        log = read(argv[2])
+        gone, waiting = missing(tests, log), hung(tests, log)
+        for t in waiting:
+            print("::error::%s began and never ended" % t)
         for t in gone:
-            print("::error::%s was dealt to this part and has no result" % t)
+            if t not in waiting:
+                print("::error::%s was dealt to this part and has no result" % t)
         print("ui-parts: %d of %d tests have a result" % (len(tests) - len(gone), len(tests)))
         return 1 if gone or not tests else 0
     elif len(argv) >= 3 and argv[0] == "times":

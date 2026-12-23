@@ -18,6 +18,7 @@
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { markKeyMoves } from "./key-moves";
 import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconSidebar } from "./icons";
@@ -299,6 +300,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
   const sidebarBox = useRef<HTMLDivElement>(null);
   const rootBox = useRef<HTMLDivElement>(null);
   useEffect(() => (rootBox.current ? markScrolling(rootBox.current) : undefined), []);
+  useEffect(() => (rootBox.current ? markKeyMoves(rootBox.current) : undefined), []);
   const panelBox = useRef<HTMLElement>(null);
   const barBox = useRef<HTMLElement>(null);
   const toldBar = useRef<((px: number) => void) | undefined>(onBarHeight);
