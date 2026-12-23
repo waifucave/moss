@@ -181,13 +181,14 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     let now = said(50_000, true);
     let compact: () => Promise<{ retainedCount: number }> = async () => { now = said(6_000, false); return { retainedCount: 2 }; };
     const s = await sizes(undefined, () => ({ contextUsage: async () => now, compact: () => compact() }));
+    const compacts = s.w.host as unknown as DurableSessionHost;
     expect(keptContext(s.w.mossHome, s.sessionId)?.fill).toMatchObject({ tokens: 50_000, measured: true, items: { memoryFiles: [{ name: join("~", "notes", "AGENTS.md"), tokens: 100 }] } });
-    expect(await s.w.host.compact(s.sessionId, "user")).toBe("compacted");
+    expect(await compacts.compact(s.sessionId, "user")).toBe("compacted");
     expect(keptContext(s.w.mossHome, s.sessionId)?.fill).toMatchObject({ tokens: 6_000, measured: false });
     expect(s.w.host.history(s.sessionId).some((r) => r.type === "driver" && r.event.type === CONTEXT_EVENT)).toBe(false);
     // Nothing to make short yet: said as such, and what is kept stays.
     compact = async () => { throw Object.assign(new Error("the whole conversation fits"), { code: "nothing_to_compact" }); };
-    expect(await s.w.host.compact(s.sessionId, "user")).toBe("nothing");
+    expect(await compacts.compact(s.sessionId, "user")).toBe("nothing");
     expect(keptContext(s.w.mossHome, s.sessionId)?.fill.tokens).toBe(6_000);
   });
 
