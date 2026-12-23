@@ -170,11 +170,11 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
     done.push("on the page a session is started from too, and no session began");
 
-    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; the rest can't be picked, and a line says why. The run points Google and OpenAI at fakes of its own (`providers.<id>.baseUrl`); the other three have no key.
+    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; the rest can't be picked yet. The run points Google and OpenAI at fakes of its own (`providers.<id>.baseUrl`); the other three have no key.
     await openSettingsSection(ctx, "Voice");
     const page = async () => {
       for (const d of await treeDocs(cdp)) {
-        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('[role=radio]')].map((r) => [r.textContent, r.getAttribute('aria-checked'), r.disabled, r.parentElement.querySelector('.cl-voice-choice__price').textContent, r.parentElement.querySelector('[data-help-mark] button')?.getAttribute('aria-label') ?? '']), row: g.parentElement.textContent }); })()").catch(() => null);
+        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('.cl-voice-choice__pick')].map((r) => [r.firstChild?.textContent ?? '', r.getAttribute('aria-checked') ?? 'false', r.hasAttribute('data-off'), r.parentElement.querySelector('.cl-voice-choice__price').textContent, r.parentElement.querySelector('[data-help-mark] button')?.getAttribute('aria-label') ?? '']), row: g.parentElement.textContent }); })()").catch(() => null);
         if (typeof got === "string") return JSON.parse(got) as { choices: [name: string, picked: string, off: boolean, price: string, more: string][]; row: string };
       }
       return undefined;
@@ -184,9 +184,25 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await picture(ctx, "listeners");
     if (!list.choices.some(([name, on, off, , more]) => name === "Acceptance live voice" && on === "true" && !off && more === "More about Acceptance live voice")) fail(`the picked one isn't marked, with its sentence behind a question mark: ${JSON.stringify(list.choices)}`);
     if (!waiting.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider that can't yet isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
-    for (const why of ["Fish Audio, OpenRouter and xAI: add your key in Settings first.", "Google and OpenAI: set to an address of your own, which MOSS doesn't use for speech."]) if (!list.row.includes(why)) fail(`it doesn't say "${why}": ${JSON.stringify(list)}`);
+    // A press on one at an address of his own says why; on one without a key, the app's own key dialog opens for it, over this page.
+    const pressed = async (name: string) => {
+      for (const d of await treeDocs(cdp)) {
+        const at = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll('.cl-voice-choice__pick')].find((x) => x.firstChild?.textContent === ${JSON.stringify(name)}); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`).catch(() => null) as { x: number; y: number } | null;
+        if (at !== null) { await cdp.click(d.session, at.x, at.y); return; }
+      }
+      fail(`${name} isn't in the list to press`);
+    };
+    await pressed("OpenAI");
+    const why = "OpenAI is set to an address of your own, which MOSS doesn't use for speech.";
+    await until("why OpenAI can't be picked", 10_000, async () => ((await page())?.row.includes(why) === true ? true : undefined), async () => JSON.stringify(await page()));
+    await pressed("xAI");
+    const root = await until("the app's key dialog", 20_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-moss-key-field]')").catch(() => false)) === true) return d.session; return undefined; });
+    await picture(ctx, "listeners-key");
+    const close = await until("the key dialog's way out", 10_000, () => cdp.centerOf(root, ".moss-page__close"));
+    await cdp.click(root, close.x, close.y);
+    await until("Settings, Voice again, nothing picked anew", 10_000, async () => ((await page())?.choices.some(([name, on]) => name === "Acceptance live voice" && on === "true") === true ? true : undefined), async () => JSON.stringify(await page()));
     await escape(cdp);
-    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked, and says which providers need a key and which stand at an address of his own`);
+    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked; a press on one at an address of his own says why, and on one without a key opens the app's key dialog over the page`);
 
     return done.join("; ");
   } catch (err) {
