@@ -1,3 +1,4 @@
+import { newestFirst } from "../../src/runtime-sdk/model-order";
 import { afterEach, describe, expect, test } from "bun:test";
 import { storeProjectsDir } from "../../src/agent/paths";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -288,7 +289,7 @@ describe("sync.config model catalogue (provider-correctness T3, WS-20)", () => {
 
   function codexOauthTags(): string[] {
     // A Codex faster mode (`variant.accountListed`) is offered only where the account's own model list shows its tier: none read here.
-    return loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key);
+    return newestFirst(loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true), loadCatalog()).map((m) => m.key);
   }
 
   async function boot(over: {
@@ -332,7 +333,7 @@ describe("sync.config model catalogue (provider-correctness T3, WS-20)", () => {
 
     const res = await c.request(METHODS.syncConfig, {});
     expect(res.error).toBeUndefined();
-    // Exactly the catalog's codex-oauth rows, in catalog order — never a hand-kept second list.
+    // Exactly the catalog's codex-oauth rows, newest first (`model-order.ts`) — never a hand-kept second list.
     expect(res.result.models.map((m: { id: string }) => m.id)).toEqual(codexOauthTags());
     expect(res.result.models.every((m: { providerId: string }) => m.providerId === "codex-oauth")).toBe(true);
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-sol");
@@ -677,7 +678,7 @@ describe("sync.config through a real startDaemon (T3 review I1)", () => {
     const c = await TestClient.connect(daemon.socketPath);
     await c.hello(daemon.tokens.harness, "phone");
 
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
+    const codexOauthTags = newestFirst(loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true), loadCatalog()).map((m) => m.key); // a Codex mode only once the account's list is read
 
     const before = await c.request(METHODS.syncConfig, {});
     expect(before.error).toBeUndefined();
@@ -811,7 +812,7 @@ describe("sync.config `provider` through a real startDaemon (whole-branch review
     // THE ASSERTION C1 IS ABOUT: without `liveProvider` wired in daemon.ts this is "none", a value
     // that is legal, meaningful, and wrong — exactly the shape of the `liveEffort` gap above.
     expect(res.result.provider).toBe("codex-oauth");
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
+    const codexOauthTags = newestFirst(loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true), loadCatalog()).map((m) => m.key); // a Codex mode only once the account's list is read
     expect(res.result.models.map((m: any) => m.id)).toEqual(codexOauthTags);
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-terra");
     c.close();

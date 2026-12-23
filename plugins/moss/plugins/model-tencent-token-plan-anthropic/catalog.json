@@ -112,7 +112,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "deepseek-v4-flash-202605",
       "modelFamily": "deepseek",
       "strength": "medium"
@@ -200,6 +200,85 @@
       "strength": "strong"
     },
     {
+      "key": "tencent-token-plan-anthropic/deepseek-v4.1-flash-1214",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "deepseek-v4.1-flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214 (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `deepseek-v4.1-flash-1214`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `deepseek-v4.1-flash-1214`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 384000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `deepseek-v4.1-flash-1214`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `deepseek-v4.1-flash-1214`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "tencent-token-plan-anthropic/glm-5",
       "providerId": "tencent-token-plan-anthropic",
       "upstreamId": "glm-5",
@@ -275,7 +354,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "glm-5",
       "modelFamily": "glm",
       "strength": "strong"
@@ -356,7 +435,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "glm-5.1",
       "modelFamily": "glm",
       "strength": "strong"
@@ -603,6 +682,85 @@
       "strength": "medium"
     },
     {
+      "key": "tencent-token-plan-anthropic/glm-5.4",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "glm-5.4",
+      "displayName": "GLM-5.4 (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `glm-5.4`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `glm-5.4`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `glm-5.4`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `glm-5.4`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
       "key": "tencent-token-plan-anthropic/hy3",
       "providerId": "tencent-token-plan-anthropic",
       "upstreamId": "hy3",
@@ -699,6 +857,192 @@
       "strength": "medium"
     },
     {
+      "key": "tencent-token-plan-anthropic/hy4",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "hy4",
+      "displayName": "Hy4 (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 960000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: Function Calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: Function Calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: 结构化输出",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: Cache 缓存",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "hy4",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "tencent-token-plan-anthropic/hy4-flash",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "hy4-flash",
+      "displayName": "Hy4 Flash (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 960000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: Function Calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: Function Calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: 结构化输出",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: Cache 缓存",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `hy4-flash`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "hy4-flash",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
       "key": "tencent-token-plan-anthropic/hy4-preview",
       "providerId": "tencent-token-plan-anthropic",
       "upstreamId": "hy4-preview",
@@ -786,7 +1130,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "hy4-preview",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -950,6 +1294,85 @@
       "strength": "strong"
     },
     {
+      "key": "tencent-token-plan-anthropic/kimi-k3.1-pro",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `kimi-k3.1-pro`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `kimi-k3.1-pro`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `kimi-k3.1-pro`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `kimi-k3.1-pro`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
       "key": "tencent-token-plan-anthropic/minimax-m2.7",
       "providerId": "tencent-token-plan-anthropic",
       "upstreamId": "minimax-m2.7",
@@ -1025,7 +1448,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -1102,6 +1525,243 @@
       "status": "candidate",
       "canonicalModelId": "minimax-m3",
       "modelFamily": "minimax",
+      "strength": "medium"
+    },
+    {
+      "key": "tencent-token-plan-anthropic/minimax-m4",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "minimax-m4",
+      "displayName": "MiniMax M4 (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m4",
+      "modelFamily": "minimax",
+      "strength": "strong"
+    },
+    {
+      "key": "tencent-token-plan-anthropic/minimax-m4-highspeed",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "minimax-m4-highspeed",
+      "displayName": "MiniMax M4 Highspeed (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4-highspeed`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4-highspeed`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4-highspeed`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `minimax-m4-highspeed`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m4-highspeed",
+      "modelFamily": "minimax",
+      "strength": "strong"
+    },
+    {
+      "key": "tencent-token-plan-anthropic/step-5",
+      "providerId": "tencent-token-plan-anthropic",
+      "upstreamId": "step-5",
+      "displayName": "Step 5 (Token Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `step-5`: context window 1M; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `step-5`: maximum input; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `step-5`: maximum output; k/M expanded as decimal",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130060 (read 2026-12-23) — the plan page documents no image input for its models, so text only, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://cloud.tencent.com/document/product/1823/130070 — the Token Plan's Claude Code guide sets ANTHROPIC_BASE_URL to https://api.lkeap.cloud.tencent.com/plan/anthropic (this row's endpoint); the plan's model list is https://cloud.tencent.com/document/product/1823/130119",
+        "confidence": "inferred",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://cloud.tencent.com/document/product/1823/130051 (read 2026-12-23) — `step-5`: 深度思考",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "step-5",
+      "modelFamily": "other",
       "strength": "medium"
     },
     {

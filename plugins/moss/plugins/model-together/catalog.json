@@ -81,7 +81,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.3,
@@ -96,6 +96,71 @@
       "canonicalModelId": "minimaxai/minimax-m3",
       "modelFamily": "other",
       "strength": "medium"
+    },
+    {
+      "key": "together/MiniMaxAI/MiniMax-M3.1-Flash",
+      "providerId": "together",
+      "upstreamId": "MiniMaxAI/MiniMax-M3.1-Flash",
+      "displayName": "MiniMax M3.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `MiniMaxAI/MiniMax-M3.1-Flash` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `MiniMaxAI/MiniMax-M3.1-Flash` is not in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.015
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.15, output $0.6, cached input $0.015 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m3.1-flash",
+      "modelFamily": "minimax",
+      "strength": "weak"
     },
     {
       "key": "together/Qwen/Qwen3.5-9B",
@@ -285,7 +350,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.14,
@@ -350,7 +415,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 1.32,
@@ -365,6 +430,136 @@
       "canonicalModelId": "deepseek-v4-pro-0813",
       "modelFamily": "deepseek",
       "strength": "strong"
+    },
+    {
+      "key": "together/deepseek-ai/DeepSeek-V4.1-Flash",
+      "providerId": "together",
+      "upstreamId": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "displayName": "DeepSeek V4.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `deepseek-ai/DeepSeek-V4.1-Flash` context length 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `deepseek-ai/DeepSeek-V4.1-Flash` is not in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.3, output $1.2, cached input $0.006 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "together/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "providerId": "together",
+      "upstreamId": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `deepseek-ai/DeepSeek-V4.1-Flash-1214` context length 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `deepseek-ai/DeepSeek-V4.1-Flash-1214` is not in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.24,
+          "outputPerMTokUsd": 0.96,
+          "cacheReadPerMTokUsd": 0.0048
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.24, output $0.96, cached input $0.0048 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
     },
     {
       "key": "together/meta-llama/Llama-3.3-70B-Instruct-Turbo",
@@ -408,7 +603,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 1.04,
@@ -439,6 +634,71 @@
       },
       "canonicalModelId": "llama-3.3-70b-instruct-turbo",
       "modelFamily": "llama",
+      "strength": "weak"
+    },
+    {
+      "key": "together/meta-models/Muse-Spark-Open-816B-A42B",
+      "providerId": "together",
+      "upstreamId": "meta-models/Muse-Spark-Open-816B-A42B",
+      "displayName": "Muse Spark Open",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `meta-models/Muse-Spark-Open-816B-A42B` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `meta-models/Muse-Spark-Open-816B-A42B` is not in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.25,
+          "outputPerMTokUsd": 4.25,
+          "cacheReadPerMTokUsd": 0.15
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $1.25, output $4.25, cached input $0.15 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "muse-spark-open",
+      "modelFamily": "muse",
       "strength": "weak"
     },
     {
@@ -508,6 +768,72 @@
       "strength": "strong"
     },
     {
+      "key": "together/moonshotai/Kimi-K3.1-Pro",
+      "providerId": "together",
+      "upstreamId": "moonshotai/Kimi-K3.1-Pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `moonshotai/Kimi-K3.1-Pro` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `moonshotai/Kimi-K3.1-Pro` is also in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $2, output $10, cached input $0.2 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
       "key": "together/openai/gpt-oss-120b",
       "providerId": "together",
       "upstreamId": "openai/gpt-oss-120b",
@@ -556,7 +882,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.15,
@@ -569,6 +895,204 @@
       },
       "canonicalModelId": "gpt-oss-120b",
       "modelFamily": "gpt-oss",
+      "strength": "medium"
+    },
+    {
+      "key": "together/stepfun-ai/Step-5",
+      "providerId": "together",
+      "upstreamId": "stepfun-ai/Step-5",
+      "displayName": "Step 5",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `stepfun-ai/Step-5` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `stepfun-ai/Step-5` is also in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1,
+          "outputPerMTokUsd": 2.7,
+          "cacheReadPerMTokUsd": 0.1
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $1, output $2.7, cached input $0.1 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "stepfun/step-5",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "together/tencent/Hy4",
+      "providerId": "together",
+      "upstreamId": "tencent/Hy4",
+      "displayName": "Hy4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `tencent/Hy4` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `tencent/Hy4` is also in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.834,
+          "outputPerMTokUsd": 2.501,
+          "cacheReadPerMTokUsd": 0.042
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.834, output $2.501, cached input $0.042 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "together/thinkingmachines/Inkling-2-Small",
+      "providerId": "together",
+      "upstreamId": "thinkingmachines/Inkling-2-Small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `thinkingmachines/Inkling-2-Small` context length 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): `thinkingmachines/Inkling-2-Small` is also in the Vision models table.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23): function calling \"Yes\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $0.3, output $1, cached input $0.03 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
       "strength": "medium"
     },
     {
@@ -623,14 +1147,14 @@
       "status": "candidate",
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 1.4,
-          "outputPerMTokUsd": 4.4,
-          "cacheReadPerMTokUsd": 0.26
+          "inputPerMTokUsd": 1.26,
+          "outputPerMTokUsd": 3.96,
+          "cacheReadPerMTokUsd": 0.234
         },
         "source": "official-doc",
-        "sourceRef": "https://docs.together.ai/docs/serverless-models (read 2026-09-27): \"$1.40|$0.26|$4.40\" — USD 1.4 input / 4.4 output / 0.26 cached input per 1M tokens",
+        "sourceRef": "https://docs.together.ai/docs/serverless/models (read 2026-12-23) — input $1.26, output $3.96, cached input $0.234 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",

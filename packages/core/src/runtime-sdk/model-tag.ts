@@ -32,7 +32,7 @@ const providerIds = (): Set<string> => new Set(loadCatalog().providers.map((p) =
  *  tag, which the runtime resolves to the same row by its key. */
 export function runtimeModelId(tag: string): string {
   const { modelId } = splitTag(tag);
-  return modelId.includes("/") ? tag : modelId;
+  return modelId.includes("/") ? tag : renamedSlot(modelId) ?? modelId;
 }
 
 export function isModelTag(s: string): s is ModelTag {
@@ -47,6 +47,11 @@ export function parseModelTag(s: string): ModelTag {
   return s as ModelTag;
 }
 
+/** Slots the SDK gave another name (agent SDK 0.0.126). MOSS stores full ids, but a routine's or a bot's file written by hand may hold the old one. */
+const RENAMED_SLOTS: Readonly<Record<string, string>> = { contributor: "ember", "m2.7": "flash" };
+/** The name a slot has now. Every provider's own model ids are longer than these two, so nothing else is met by them. */
+const renamedSlot = (name: string): string | undefined => (Object.hasOwn(RENAMED_SLOTS, name.toLowerCase()) ? RENAMED_SLOTS[name.toLowerCase()] : undefined);
+
 /** Case-insensitive: the catalog row for `providerId` whose family slot NAME matches `facingName`
  *  (e.g. `providerId="anthropic"`, `facingName="sonnet"` or `"Sonnet"` → the `anthropic/claude-
  *  sonnet-*` row), or `undefined` when this provider serves no such slot. Distinct from
@@ -54,7 +59,7 @@ export function parseModelTag(s: string): ModelTag {
  *  `providerId` field) — kept as its own local helper rather than changed in place, since
  *  `facingNameToTag` is a stable, already-exported API other callers rely on case-sensitively. */
 export function rowForFacingName(providerId: string, facingName: string, catalog: Pick<WinterCatalog, "families" | "models"> = loadCatalog()): ModelTag | undefined {
-  const wanted = facingName.toLowerCase();
+  const wanted = renamedSlot(facingName) ?? facingName.toLowerCase();
   for (const family of catalog.families ?? []) {
     for (const slot of family.slots) {
       if (slot.name.toLowerCase() !== wanted) continue;
