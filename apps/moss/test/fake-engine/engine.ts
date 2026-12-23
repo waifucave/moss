@@ -297,7 +297,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     talk.set(v.id, events);
     const lastTalk = b.talk[b.talk.length - 1];
-    summaries.set(v.id, { id: v.id, ...(lastTalk !== undefined ? { last: { text: lastTalk[1], from: lastTalk[0], at: now - b.ago * 60_000 } } : {}), unread: b.unread === true });
+    summaries.set(v.id, { id: v.id, ...(lastTalk !== undefined ? { last: { text: lastTalk[1].replace(/^#+ /, ""), from: lastTalk[0], at: now - b.ago * 60_000 } } : {}), unread: b.unread === true });
     feed.set({ subject: { kind: "bots", id: v.id }, state: b.mood, name: b.name, ...(b.tool !== undefined ? { tool: b.tool } : {}), since: now - b.ago * 60_000 });
   }
   // Juniper's browser publishes a live picture of its tab.

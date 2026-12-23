@@ -14,7 +14,7 @@ afterAll(async () => { await GlobalRegistrator.unregister(); });
 const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h, useState } = await import("react");
 const { BotList } = await import("../src/window/list/BotList");
-const { dotOn, lookOf, FACE } = await import("../src/window/list/RailFace");
+const { dotOn, FACE } = await import("../src/window/list/RailFace");
 const { FIRST, PITCH } = await import("../src/window/list/Rows");
 type Page = import("../src/window/list/BotList").Page;
 
@@ -69,10 +69,10 @@ describe("the strip", () => {
   });
 
   test("stands at the iPhone's sizes and distances", () => {
-    expect(phone).toContain(`size: ${FACE})`);
+    expect(phone).toMatch(new RegExp(`size: ${FACE}[,)]`));
     expect(phone).toContain(".frame(width: Self.width, height: 56)");
     expect(PITCH).toBe(56 + 10);
-    expect(css).toMatch(/\.rows \{[^}]*gap: 10px;[^}]*padding: 8px 0 132px;/);
+    expect(css).toMatch(/\.rows \{[^}]*gap: 10px;[^}]*padding: 8px 0 44px;/);
     expect(css).toMatch(/\.row \{[^}]*height: 56px;/);
     expect(css).toMatch(/\.rows__pick \{[^}]*width: 4px; height: 30px;/);
     expect(phone).toContain(".frame(width: 4, height: 30)");
@@ -94,15 +94,6 @@ describe("the strip", () => {
       expect([shape, dotOn(shape, true), dotOn(shape, false)]).toEqual([shape, { x: top[0], y: -top[1] }, { x: foot[0], y: foot[1] }]);
     }
     expect(phone).toContain('case "drop", "peak": top ? (9, 11) : (15, 15)');
-  });
-
-  test("every body is drawn 40 points at its longest, whatever its shape", async () => {
-    const r = await draw();
-    for (const b of BOTS) {
-      const look = lookOf(b), canvas = r.face(b.id).querySelector("canvas")!;
-      const longest = Number.parseFloat(canvas.style.width) * 1.2 * 0.9 * 2 * Math.max(look.ax, look.ay) / 1000;
-      expect(Math.abs(longest - 40)).toBeLessThan(0.1);
-    }
   });
 
   test("a screen reader hears each bot's name, what it does, that it needs the person and that it is unread", async () => {

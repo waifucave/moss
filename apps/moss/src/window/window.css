@@ -7,6 +7,9 @@
   /* The strip's ground and the page that lies on it, with its rim and its soft shadow: the iPhone's (Theme.swift's `drawer`, 0.965
      white in light and 0.075 in dark, `panel` and `drawerRim`; SideDrawer.swift's shadow). */
   --list-bg: #F6F6F6;
+  /* What fills the strip, and the ring round a dot on a face: the ground itself. Another ground is these two and nothing else. */
+  --strip: var(--list-bg);
+  --strip-ring: var(--list-bg);
   --page-rim: rgba(0, 0, 0, 0.08);
   --page-shadow: rgba(0, 0, 0, 0.07);
   --panel-bg: #FFFFFF;
@@ -197,44 +200,43 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 
 /* ---- The left strip: the iPhone's (HostRail.swift), number for number ---- */
-.list { display: flex; flex-direction: column; min-height: 0; background: var(--list-bg); -webkit-app-region: drag; }
+.list { display: flex; flex-direction: column; min-height: 0; background: var(--strip); -webkit-app-region: drag; }
 .list > *, .list__top > *, .list__bottom > * { -webkit-app-region: no-drag; }
 .list__top { -webkit-app-region: drag; }
-/* Neither end is a layer of its own (no z-index): what opens from it lies over the page. */
 .list__top { position: relative; display: grid; justify-items: center; flex: none; }
 /* On a Mac the window's own three buttons stand above the plus. */
 :root[data-os="mac"] .list__top { padding-top: 38px; }
-.list__top::after { content: ""; position: absolute; z-index: 1; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(var(--list-bg), transparent); pointer-events: none; }
 .rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 .rail-button:not(.person):is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -132px; padding: 8px 0 132px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 128px; scrollbar-width: none; }
+/* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops), as a mask, so
+   it holds on any ground. */
+.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px; scrollbar-width: none;
+  mask-image: linear-gradient(transparent, black 12px, black calc(100% - 48px), rgb(0 0 0 / 80%) calc(100% - 36px), rgb(0 0 0 / 38%) calc(100% - 20px), transparent); }
 .rows > li { flex: none; }
 .row { display: grid; place-items: center; width: var(--list-w); height: 56px; padding: 0; border: 0; background: transparent; }
 .row:focus-visible { outline: none; }
 .rail-face { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; }
 .row:focus-visible .rail-face { outline: 1.5px solid var(--focus-ring); outline-offset: -1px; }
 /* A dot sits on the face's own body (RailFace.tsx), with a ring of the ground round it. */
-.rail-dot { position: absolute; top: 50%; left: 50%; box-sizing: content-box; border: 2px solid var(--list-bg); border-radius: 50%; }
+.rail-dot { position: absolute; top: 50%; left: 50%; box-sizing: content-box; border: 2px solid var(--strip-ring); border-radius: 50%; }
 .rail-dot--waiting { width: 9px; height: 9px; margin: -6.5px; background: var(--waiting); }
 .rail-dot--unread { width: 8px; height: 8px; margin: -6px; background: var(--ink); }
 /* The chosen bot's bar at the window's edge, in its colour: it glides to the next one. */
 .rows > .rows__pick { position: absolute; top: 13px; left: 0; width: 4px; height: 30px; margin: 0; border-radius: 0 3px 3px 0; background: var(--bar, var(--ink)); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .rows__pick { transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), background-color 0.25s ease; } }
 .rows__more { width: 40px; height: 40px; margin: 8px auto; border-radius: 50%; background: var(--round); }
-/* The faces fade out above the search and the person: the iPhone's fade, gone where the search begins. */
-.list__bottom { position: relative; display: grid; justify-items: center; gap: 4px; flex: none; padding: 36px 0 12px; pointer-events: none;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--list-bg) 20%, transparent) 9%, color-mix(in srgb, var(--list-bg) 62%, transparent) 21%, var(--list-bg) 34%); }
-.list__bottom > * { pointer-events: auto; }
+.list__bottom { position: relative; display: grid; justify-items: center; gap: 4px; flex: none; padding-bottom: 12px; }
 .person__mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--round); }
 .person:is(:hover, .is-on) .person__mark { background: var(--line-strong); }
-.person__count, .person__bolt { position: absolute; box-sizing: border-box; border: 2px solid var(--list-bg); border-radius: 10px; background: var(--primary); color: var(--on-primary); }
+.person__count, .person__bolt { position: absolute; box-sizing: border-box; border: 2px solid var(--strip-ring); border-radius: 10px; background: var(--primary); color: var(--on-primary); }
 .person__count { top: -3px; right: -3px; min-width: 20px; padding: 0 4px; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 .person__bolt { right: -1px; bottom: -1px; display: grid; place-items: center; width: 19px; height: 19px; background: var(--muted); color: var(--list-bg); }
 
 /* The edges and marks that say something are drawn in full where the person asks for contrast; forced colours leave them theirs. */
 @media (prefers-contrast: more) { :root { --page-rim: var(--muted); } .rail-dot, .rail-button:focus-visible { outline: 1px solid var(--text); } }
 @media (forced-colors: active) {
-  .rail-dot, .rows__pick, .person__mark, .person__count, .person__bolt { forced-color-adjust: none; }
+  :root { --list-bg: Canvas; --ink: CanvasText; }
+  .rail-dot, .rows__pick, .mood--asking::before, .mood--stuck::before { forced-color-adjust: none; }
   .middle, .bot-tabs[data-full] { border-left: 1px solid var(--line); }
 }
 
@@ -351,6 +353,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   --cl-title-layer: 2;
 }
 .conversation[data-floating]:has(> .messages[data-at-start]) > .cl-title-tone { display: none; }
+/* No line behind the bot's head, as on the iPhone: what scrolls under the bar meets its soft edge. A docked bar has none, so there the
+   line comes once something is scrolled past it. */
+.conversation[data-floating]:not(:has(.card)) > .conversation__head,
+.conversation[data-floating]:has(> .messages[data-at-start]) > .conversation__head { border-bottom-color: transparent; }
 .conversation[data-floating]:has(.card) > .conversation__head { margin-bottom: var(--portrait-overhang); }
 .conversation__head {
   display: grid;

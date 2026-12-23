@@ -12,7 +12,7 @@ export { faceMotion };
 export const ACTIVE_FPS = 24;
 faceMotion.activeFps = ACTIVE_FPS;
 
-export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; surface?: "list" | "page" | "header" }) {
+export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; /** Its longest side, for faces in one column. */ body?: number; surface?: "list" | "page" | "header" }) {
   return <FaceCanvas {...props} />;
 }
 

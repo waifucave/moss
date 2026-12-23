@@ -1,14 +1,14 @@
-// A bot's face in the strip, as the iPhone's draws it (FaceAnimator's `fit`): every body, tall or wide, is 40 points at its longest,
-// so ten bots stand in one even column. And where a dot sits on that body, a little over its edge (HostRail's `dot`).
+// A bot's face in the strip, as the iPhone's draws it: every body, tall or wide, is 40 points at its longest, so ten bots stand in one
+// even column; and where a dot sits on that body, a little over its edge (HostRail.swift's `dot`).
 import { useMemo } from "react";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { faceAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { Face } from "../faces/Face";
 import type { BotRow } from "../../shared/view";
 
-/** A face's longest side, and the share of its canvas the kit fills with a 1000-unit body (`FaceCanvas`'s scale by the kit's frame). */
+/** A face's longest side, and its canvas with a little room to move. */
 export const FACE = 40;
-const DRAWN = 1.2 * 0.9;
+const CANVAS = 48;
 
 type Look = Pick<BotRow, "name" | "face">;
 
@@ -34,7 +34,7 @@ export function RailFace(props: { bot: BotRow; waiting: boolean }) {
   const at = (top: boolean) => { const { x, y } = dotOn(look.shape, top); return { transform: `translate(${x}px, ${y}px)` }; };
   return (
     <span className="rail-face" data-shape-drawn={look.shape}>
-      <Face name={b.name} {...(f !== undefined ? { face: f } : {})} mood={b.mood} size={Math.round((FACE * 1000 / (DRAWN * 2 * Math.max(look.ax, look.ay))) * 10) / 10} />
+      <Face name={b.name} {...(f !== undefined ? { face: f } : {})} mood={b.mood} size={CANVAS} body={FACE} />
       {props.waiting ? <span className="rail-dot rail-dot--waiting" data-needs-you style={at(true)} /> : null}
       {b.unread ? <span className="rail-dot rail-dot--unread" data-unread style={at(false)} /> : null}
     </span>

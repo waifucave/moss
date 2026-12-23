@@ -71,6 +71,8 @@ interface FaceEntry extends Handle {
   ctx: CanvasRenderingContext2D | null;
   seen: boolean;
   scale: number;
+  /** The size its eyes are drawn for; its drawn square's by default. */
+  eyesAt: number | undefined;
   dark: boolean;
   surface: string | undefined;
   eye: string | undefined;
@@ -385,6 +387,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
       // When IntersectionObserver exists, wait for its initial delivery so off-screen faces never paint on mount.
       seen: typeof IntersectionObserver !== "function",
       scale: options.scale !== undefined && options.scale > 0 ? options.scale : 1,
+      eyesAt: options.eyesAt,
       dark: Boolean(options.dark),
       surface: options.surface,
       eye: options.eye,
@@ -490,7 +493,7 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
           x: (W - s) / 2,
           y: (H - s) / 2,
           size: s,
-          px: Math.min(w, th) * h.scale,
+          px: h.eyesAt ?? Math.min(w, th) * h.scale,
           dark: h.dark,
           ...(h.surface !== undefined ? { surface: h.surface } : {}),
           ...(h.eye !== undefined ? { eye: h.eye } : {}),
