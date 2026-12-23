@@ -35,6 +35,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextStyle
@@ -143,7 +145,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                     if (links.isNotEmpty()) customActions = links.map { url -> CustomAccessibilityAction("Open ${MarkdownParser.hostOf(url)}") { uri.openUri(url); true } }
                 }
             })
-            for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { }, style = styleOf(row, col),
+            for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { text = cell(row, col); hideFromAccessibility() }, style = styleOf(row, col),
                 color = if (row < 0) ink.copy(alpha = TABLE_HEAD) else ink,
                 textAlign = when (table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
             // The first column's ground, with a soft shade over what goes under it, for its cells and for its head; the lines; the heads' ground.

@@ -613,14 +613,16 @@ struct MessageRow: View {
 
     /// A reply as one bubble (no top-level interface in it).
     private var botReply: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !message.text.isEmpty {
+        // The bars of a table that is only begun are no words.
+        let text = style.hasBubble && message.role == .bot && !message.markdownOnly ? message.withWholeTable.text : message.text
+        return VStack(alignment: .leading, spacing: 4) {
+            if !text.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     // An agent's report names the agent and how it ended ("Codex finished") above its words.
                     if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                    MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
+                    MarkdownText(text, speaker: message.title ?? botName, renderFence: nestedFence).hugging(style.hasBubble).tint(Theme.link)
                 }
-                .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(message.text))))
+                .modifier(ReplyBubble(style: style, wide: ChatRhythm.wide(Markdown.cachedBlocks(text))))
             }
             if let f = message.file { FileCard(file: f) }
             if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile) }

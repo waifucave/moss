@@ -575,7 +575,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
 fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(text, tables) }, modifier, speaker)
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker)
 
 @Composable
 internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null) {

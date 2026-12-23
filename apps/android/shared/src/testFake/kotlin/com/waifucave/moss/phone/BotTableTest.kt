@@ -84,7 +84,7 @@ class BotTableTest {
     private fun words(cell: List<MdInline>) = cell.filter { !it.muted }.joinToString("") { it.text }
     /** The answer as it stands: the words of its bubbles, and its tables. */
     private fun drawn(text: String): Pair<List<String>, List<MdBlock.Table>> {
-        val pieces = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(text)))
+        val pieces = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(MarkdownTables.whole(text), tables = true)))
         return pieces.filterIsInstance<ReplyPiece.Words>().map { MarkdownParser.plainText(it.blocks) } to pieces.filterIsInstance<ReplyPiece.Table>().map { it.table }
     }
 
@@ -115,6 +115,13 @@ class BotTableTest {
             assertFalse(whole.take(n), tables.any { t -> (t.head + t.rows.flatten()).any { words(it).contains('|') || words(it).contains("--") } })
         }
         for (text in listOf("Say `a | b`.", "| one line |\n\nand more", "```\n| a | b |", "a\n---", "x | y", "")) assertEquals(text, MarkdownTables.whole(text))
+    }
+
+    /** An answer that is still one bubble of words, its table only begun. */
+    @Test fun aTablesFirstBarIsNeverDrawn() {
+        compose.setContent { MossTheme { MarkdownText("The fares:\n|", tables = true) } }
+        compose.onNodeWithText("The fares:").assertExists()
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasText("|", substring = true), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     /** MOSS Code reads a reply without tables: its rows stay the lines they were. */

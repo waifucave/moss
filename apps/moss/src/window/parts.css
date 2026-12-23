@@ -225,7 +225,7 @@
 .basic-session:enabled:hover { background: color-mix(in srgb, var(--bot-text) 5%, var(--bot-bg)); }
 .basic-session:enabled:active { background: color-mix(in srgb, var(--bot-text) 10%, var(--bot-bg)); }
 .basic-session:disabled { cursor: default; }
-.basic-session__words { flex: 1; min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+.basic-session__words { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .basic-session__words small { min-height: 1.4em; font-weight: 400; }
 .basic-session__mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
 .basic-session > [data-moss-icon], .basic-session__mark { color: var(--muted); }
