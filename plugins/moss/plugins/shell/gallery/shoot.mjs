@@ -1225,10 +1225,13 @@ if (bars.length > 0) {
       try {
         // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
         // In the middle, so the blur has what lies above and below the bar to work with.
-        await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+        const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+        await centre();
         // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
         // differ by the line alone.
         await real.waitForTimeout(250);
+        // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
+        await centre();
         await real.evaluate(() => {
           for (const a of document.getAnimations()) {
             if (a.timeline !== document.timeline) continue;
