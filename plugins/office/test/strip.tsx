@@ -12,6 +12,6 @@ export function mountStrip(id: string, editor: EditorLike, name: string, appeara
   document.body.appendChild(at);
   const nothing = () => undefined;
   createRoot(at).render(<QuietBar app={app} canvas={editor.canvas} appearance={appearance}
-    view={{ fetched: "ready", size: app.size, editor: "ready", dirty: false, name }}
-    act={{ open: nothing, save: nothing, saveAs: nothing, about: nothing, history: (action) => editor.call("execute", [`edit.${action}`, {}]) }} />);
+    view={{ fetched: "ready", size: app.size, editor: "ready", dirty: false, name, target: { kind: "path", path: name } }}
+    act={{ open: nothing, save: nothing, saveAs: nothing, rename: nothing, about: nothing, history: (action) => editor.call("execute", [`edit.${action}`, {}]) }} />);
 }

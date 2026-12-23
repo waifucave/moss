@@ -3,6 +3,7 @@
 // the panel; what rests on it further down (the bar, the bubble, the cards) the editor draws itself, with the same
 // measures (vendor/craft/quiet/moss_quiet.rs). The Office and Media panels use this file too, at bundle time.
 import { MossIcon, type MossIconName } from "@waifucave/moss-plugin-sdk/ui";
+import { stemOf } from "../shared/rename";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 /** What the editor says shows on its canvas (`data-quiet`). */
@@ -26,6 +27,8 @@ export interface QuietTopProps {
   title?: string;
   dirty: boolean;
   ready: boolean;
+  /** Gives the document's file another name; absent while it has no file here to rename. */
+  rename?: (name: string) => unknown;
   /** The name's menu, in groups. */
   menu: readonly (readonly QuietItem[])[];
   /** The list at the left (layers, slides, sheets, media) and the options at the right; absent when the editor has none. */
@@ -100,7 +103,10 @@ export function QuietTop(p: QuietTopProps) {
   const redoes = p.state.redo ?? undone > 0;
   const opener = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLButtonElement>(null);
+  const [naming, setNaming] = useState(false);
   const share = p.share;
+  const rename = p.rename;
+  const menu = rename === undefined ? p.menu : [[...(p.menu[0] ?? []), { id: "rename", label: "Rename…", run: () => setNaming(true), data: { "data-quiet-rename": "" } }], ...p.menu.slice(1)];
   const kind = p.kind ?? "creative";
   const online: QuietItem[] = p.state.online === undefined || share === undefined ? [] : [{ id: "online", label: "Share a link online", note: `This uploads the file to ${p.state.online}.`, run: share.online, data: { "data-quiet-online": "" } }];
   const label = useRef<HTMLSpanElement>(null);
@@ -128,7 +134,8 @@ export function QuietTop(p: QuietTopProps) {
       <style>{CSS}</style>
       <div className="moss-quiet__name">
         {p.left !== undefined ? button("sidebar", p.left.label, p.left.press, { on: p.state.left }) : null}
-        <button ref={opener} type="button" className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open === "file"} title={p.title ?? p.name} data-quiet-file="" onClick={() => toggle("file")}>
+        {naming && rename !== undefined ? <NameField name={p.name} done={(name) => { setNaming(false); if (name !== undefined) void rename(name); requestAnimationFrame(() => opener.current?.focus()); }} /> : null}
+        <button ref={opener} type="button" hidden={naming && rename !== undefined} className="moss-quiet__button moss-quiet__file" aria-haspopup="menu" aria-expanded={open === "file"} title={p.title ?? p.name} data-quiet-file="" onClick={() => toggle("file")}>
           {/* `<kind>__name`: where the acceptance rows read which file is open. */}
           <span ref={label} className={`moss-quiet__label ${kind}__name`} data-cut={cut || undefined}>{p.name}</span>
           {p.dirty ? <span className="moss-quiet__dot" role="img" aria-label="Unsaved changes" title="Unsaved changes" {...{ [`data-${kind}-dirty`]: "" }} /> : null}
@@ -142,13 +149,30 @@ export function QuietTop(p: QuietTopProps) {
         {p.main !== undefined ? <button type="button" className="moss-quiet__button moss-quiet__main" title={p.main.keys === undefined ? p.main.label : `${p.main.label} (${p.main.keys})`} disabled={!p.ready} data-quiet-main="" {...p.main.data} onClick={() => void p.main?.run()}>{p.main.label}</button> : null}
         {share !== undefined ? <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button> : null}
       </div>
-      {open === "file" ? <Menu label="File" groups={p.menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
+      {open === "file" ? <Menu label="File" groups={menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
       {open === "share" && share !== undefined ? <Menu label="Share" end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
         <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
       ) : null}
     </header>
   );
+}
+
+/** The name, being written anew: Enter gives it, Escape or a press elsewhere leaves it as it was. */
+function NameField({ name, done }: { name: string; done: (name: string | undefined) => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const over = useRef(false);
+  const end = (value: string | undefined) => { if (over.current) return; over.current = true; done(value); };
+  useEffect(() => {
+    field.current?.focus();
+    field.current?.setSelectionRange(0, stemOf(name).length);
+  }, []);
+  return <input ref={field} className="moss-quiet__field" aria-label="Name" defaultValue={name} spellCheck={false} data-quiet-name-field="" onBlur={() => end(undefined)}
+    onKeyDown={(e) => {
+      e.stopPropagation();
+      if (e.key === "Enter" && !e.nativeEvent.isComposing) end(e.currentTarget.value);
+      else if (e.key === "Escape") end(undefined);
+    }} />;
 }
 
 function Menu({ label, groups, end, ready, opener, close }: { label: string; groups: QuietTopProps["menu"]; /** Under the strip's right end. */ end?: boolean; ready: boolean; opener: { current: HTMLButtonElement | null }; close: () => void }): ReactNode {
@@ -209,6 +233,8 @@ const CSS = `
 .moss-quiet button.moss-quiet__file { flex: 0 1 auto; min-width: 0; font-weight: 600; }
 .moss-quiet__label { min-width: 0; overflow: hidden; white-space: nowrap; }
 .moss-quiet__label[data-cut] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
+.moss-quiet button.moss-quiet__file[hidden] { display: none; }
+.moss-quiet input.moss-quiet__field { pointer-events: auto; box-sizing: border-box; height: 30px; width: 220px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--moss-color-hairline, #e8e8e8); border-radius: 8px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); font: inherit; font-weight: 600; user-select: text; }
 .moss-quiet__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 .moss-quiet button.moss-quiet__main, .moss-quiet button.moss-quiet__main[aria-expanded="true"], .moss-quiet button.moss-quiet__main:hover:not(:disabled) { padding: 0 12px; background: var(--quiet-main); color: var(--quiet-main-ink); font-weight: 600; }
 .moss-quiet button.moss-quiet__main:hover:not(:disabled) { opacity: 0.86; }

@@ -48,6 +48,7 @@ export type ToHost =
   | { op: "mine"; nonce: string }
   /** The person's own Open… over unsaved work: the editor restarts to drop it, and this file (it comes as the bytes) waits at the host for the new frame. */
   | { op: "keep"; name: string; at: number }
+  | import("./rename").RenameMsg
   | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } }
   // The library's own backup, kept in the plugin's data folder: written in pieces (begin, each piece at its offset, end), read back in pieces.
   | { op: "backup-begin"; total: number; photos?: number }

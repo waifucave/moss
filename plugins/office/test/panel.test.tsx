@@ -82,6 +82,7 @@ class FakeEditor implements EditorLike {
     if (this.copyFails !== undefined) throw new Error(this.copyFails);
     return { name, bytes: this.copyBytes ?? zip(Math.max(80, this.saveSize)) };
   }
+  renamed(name: string) { this.name = name; this.tell(); }
   saved(name: string) { this.savedNames.push(name); this.name = name; this.dirty = false; this.tell(); }
   hand(f: HeldFile) { for (const fn of [...this.#held]) fn(f); }
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }

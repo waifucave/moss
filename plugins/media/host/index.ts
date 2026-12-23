@@ -14,6 +14,7 @@ import { appById, appForFile, baseName, extOf, kindOf } from "../shared/apps";
 import { beside } from "../shared/fence";
 import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
+import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
 import { runTool, TOOLS } from "./tools";
@@ -34,6 +35,14 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: () =>
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
     if (reply === undefined) return;
+    if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
+      try {
+        await renameFile(files(), m.from, m.to);
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+      return void (await reply({ ok: true }));
+    }
     if (m?.op === "write") {
       if (bytes === undefined) return void reply.fail("no bytes to write");
       const to = m.to.kind === "path" ? m.to.path : m.to.token;

@@ -30,6 +30,7 @@ function fakeFiles(initial: Record<string, Uint8Array> = {}, o: { failBegin?: Er
     writeBegin: async (path: string) => { if (o.failBegin !== undefined) throw o.failBegin; return pieced.writeBegin(path); },
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,
+    move: async (from: string, to: string) => { store.set(to, store.get(from)!); store.delete(from); },
     stat: async (path: string): Promise<FileStat | null> => (store.has(path) ? { path, type: "file", size: store.get(path)!.length, modifiedAt: 0, executable: false } as FileStat : null),
     readBytes: async (path: string, o?: { offset?: number; length?: number }) => {
       reads.push({ path, ...o });
@@ -970,4 +971,15 @@ test("the first claim does not choose a background workbook over the visible one
   await b.tell({ hidden: true, activeAt: 9 });
   await a.tell({ hidden: false, activeAt: 10 });
   expect((await frames.choose("gridcraft"))?.channel.id).toBe(a.host.id);
+});
+
+test("a renamed file keeps what is known of it: a save it was refused stays refused under the new name, and nothing is left for the old one", async () => {
+  const guards = new SaveGuards();
+  const bytes = await makePackage({ format: "xlsx", parts: [] });
+  const opened = await guards.prepare("home/S/A.xlsx", bytes);
+  opened.accept();
+  guards.settle("home/S/A.xlsx", opened.id, { kinds: "charts" });
+  guards.moved("home/S/A.xlsx", "home/S/B.xlsx");
+  expect([guards.has("home/S/A.xlsx"), guards.roundTrip("home/S/B.xlsx")]).toEqual([false, "made"]);
+  expect(await guards.check("home/S/B.xlsx", bytes)).toHaveProperty("refused");
 });

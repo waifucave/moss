@@ -12,6 +12,7 @@ import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
+import { renameFile } from "../shared/rename";
 import { Frames } from "./frames";
 import { Photo } from "./photo";
 import { tmpdir } from "node:os";
@@ -48,6 +49,14 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
         await (reply.fail?.(e instanceof Error ? e.message : String(e)) ?? reply({ error: String(e) }));
       }
       return;
+    }
+    if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
+      try {
+        await renameFile(files(), m.from, m.to);
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+      return void (await reply({ ok: true }));
     }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
