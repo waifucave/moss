@@ -525,7 +525,10 @@ struct ComposerView: View {
     /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
+        let ready = ready
         Task { await model.send() }
+        // Return on an attached keyboard lets go of the field by itself: it takes it back.
+        if ready { Task { try? await Task.sleep(for: .milliseconds(120)); if self.ready { focused = true } } }
     }
 
     // MARK: Pictures

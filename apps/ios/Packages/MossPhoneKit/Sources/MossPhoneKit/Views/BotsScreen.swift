@@ -50,10 +50,11 @@ struct BotSearch: View {
                 if failed { Text("Some messages couldn’t be searched.") }
             }
             .listStyle(.plain)
-            .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .searchable(text: $query, isPresented: $searching, prompt: "Search bots and what was said")
+            .searchable(text: $query, isPresented: $searching, placement: .toolbarPrincipal, prompt: "Search bots and what was said")
+            // Escape on an attached keyboard leaves the field first: with nothing typed that is leaving the search.
+            .onChange(of: searching) { _, on in if !on, query.isEmpty, AttachedKeyboard.shared.here { dismiss() } }
             .task(id: query) { await search(query.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
     }

@@ -162,7 +162,7 @@ public struct ConversationScreen: View {
                     if writing {
                         HStack {
                             if let topBot {
-                                StepBubble(step: model.stepLine ?? "Thinking", accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                                StepBubble(step: model.stepLine ?? "Thinking")
                                     // The words are the one element there is: they are read with the bot's name.
                                     .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
                                     .accessibilityAddTraits(.updatesFrequently)

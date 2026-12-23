@@ -48,22 +48,21 @@ struct StepLine: Equatable {
 /// whole step, never letters.
 struct StepBubble: View {
     let step: String
-    let accent: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scene
     @State private var shown: String
     @State private var line: StepLine?
     @State private var seen = true
 
-    init(step: String, accent: String?) {
-        self.step = step; self.accent = accent
+    init(step: String) {
+        self.step = step
         _shown = State(initialValue: Motion.stillForTests ? step : "")
     }
     private struct Moment: Equatable { let step: String; let moving: Bool; let calm: Bool }
 
     var body: some View {
         let moving = seen && scene != .background && !Motion.stillForTests
-        StepWords(shown: shown, accent: accent)
+        StepWords(shown: shown)
             .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
             .task(id: Moment(step: step, moving: moving, calm: reduceMotion)) {
                 guard moving else { line = nil; shown = step; return }
@@ -83,14 +82,9 @@ struct StepBubble: View {
 /// The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, where it fades.
 struct StepWords: View {
     let shown: String
-    let accent: String?
-    @ScaledMetric(relativeTo: .body) private var cursor: CGFloat = 18
     var body: some View {
-        HStack(spacing: 2) {
-            // An empty text has no height: the line keeps its own while nothing is written.
-            Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
-            Capsule().fill(CardPalette.reply(accent, .figure)).frame(width: 2, height: cursor)
-        }
+        // An empty text has no height: the line keeps its own while nothing is written.
+        Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
         .modifier(ReplyBubble(style: .bubbles, wide: false))
     }
 }

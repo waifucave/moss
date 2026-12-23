@@ -1522,7 +1522,9 @@ public actor FakeEngineClient: EngineClient {
         while !continuations.isEmpty {
             try? await Task.sleep(for: .seconds(1.5))
             try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
-            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
+            for (step, wait) in [("Thinking", 2.2), ("Reading your calendar", 2.0), ("Looking up trains to the coast", 2.4), ("Comparing two timetables", 1.8),
+                                 ("Checking the weather for Friday", 2.4), ("Opening the booking page", 2.0), ("Working out what it costs in all", 2.4),
+                                 ("Listing OpenCode's models", 2.2), ("Starting OpenCode", 1.8), ("Writing it up", 1.8)] {
                 emit(.turnStep(subject: session, text: step))
                 try? await Task.sleep(for: .seconds(wait))
             }

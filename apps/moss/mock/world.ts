@@ -32,6 +32,14 @@ const ANSWERS = [
   "I looked it up: it's open until seven today.",
 ];
 
+/** What a bot says it is doing, and how long each stands (ms). */
+const STEPS: [text: string, ms: number][] = [
+  ["Thinking", 2_200], ["Reading your calendar", 2_000], ["Looking up trains to the coast", 2_400], ["Comparing two timetables", 1_800],
+  ["Checking the weather for Friday", 2_400], ["Opening the booking page", 2_000], ["Working out what it costs in all", 2_400], ["Writing it up", 1_800],
+];
+/** The bots whose sample turn goes on and on, until they are written to. */
+const busy = new Set(["luna"]);
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
@@ -47,6 +55,13 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   client.onNotification((method, params) => engine.notification(method, params));
   engine.setConnection("connected");
   await engine.attach(client);
+  void (async () => {
+    for (let i = 0; busy.has("luna"); i++) {
+      const [text, ms] = STEPS[i % STEPS.length]!;
+      fake.hear("luna", { type: "turn_step", seq: 0, ts: Date.now(), text });
+      await wait(ms);
+    }
+  })();
   return { fake, engine };
 }
 
@@ -58,11 +73,13 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     const name = engine.view().bots.find((b) => b.id === bot)?.name ?? bot;
     const mood = (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
     const mine = ++turn;
+    busy.delete(bot);
     await wait(500);
     mood("thinking");
-    await wait(1_600);
-    mood("working", "Read");
-    await wait(1_800);
+    for (const [text, ms] of STEPS) {
+      fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text });
+      await wait(ms);
+    }
     fake.say(bot, { type: "assistant_message", text: ANSWERS[mine % ANSWERS.length]! });
     mood("done");
   };

@@ -306,7 +306,7 @@ export function Conversation(props: { /** What stands at the top right: the bell
         {timeline}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(accent !== undefined ? { accent } : {})} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
@@ -546,14 +546,13 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
 }
 
 /** What the bot is doing, written out (stepLine.ts). Out of sight nothing runs: back in sight, the step there is stands whole. */
-function StepText({ step, accent }: { step: string; accent?: ReplyAccent }) {
+function StepText({ step }: { step: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [shown, setShown] = useState("");
   const line = useRef<StepLine | undefined>(undefined);
   const newest = useRef(step);
   newest.current = step;
   const look = useRef(() => {});
-  const paint = accent === undefined ? undefined : faceAccentPaint(accent);
   useEffect(() => {
     const el = ref.current;
     if (el === null) return;
@@ -587,13 +586,12 @@ function StepText({ step, accent }: { step: string; accent?: ReplyAccent }) {
   return (
     <span ref={ref} className="step" aria-hidden="true" data-step>
       <span className="step__words" data-step-words>{shown}</span>
-      <span className="cl-conv-ui step__cursor" data-accent={accent} style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} />
     </span>
   );
 }
 
 /** The spoken description is throttled independently of the animation. */
-function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }) {
+function StatusLine(props: { bot: BotRow; phrase: string }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
   useEffect(() => {
@@ -605,7 +603,7 @@ function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
         : <div className="bubble bubble--bot">
-            <StepText step={props.phrase} {...(props.accent !== undefined ? { accent: props.accent } : {})} />
+            <StepText step={props.phrase} />
           </div>}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>

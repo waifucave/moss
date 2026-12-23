@@ -59,6 +59,7 @@ public struct MossKeyCommands: Commands {
         }
         CommandMenu("Bots") {
             Button("Search") { keys?.search?() }.keyboardShortcut("k").disabled(keys?.search == nil)
+            Button("Find") { keys?.search?() }.keyboardShortcut("f").disabled(keys?.search == nil)
             Button("Close") { keys?.close?() }.keyboardShortcut(.escape, modifiers: []).disabled(keys?.close == nil)
             Divider()
             Button("Previous Bot") { keys?.step?(-1) }.keyboardShortcut(.upArrow, modifiers: .option).disabled(keys?.step == nil)

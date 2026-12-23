@@ -1,5 +1,5 @@
 // The window's own keys, the same set as on an iPad with a keyboard: Cmd (Ctrl on Windows and Linux) with 1 to 9 opens the bot at that
-// place, Alt with the arrows the one before or after, N makes a bot, K searches, the comma opens Settings, and Escape closes what is open. Holding
+// place, Alt with the arrows the one before or after, N makes a bot, K or F searches, the comma opens Settings, and Escape closes what is open. Holding
 // Cmd shows the letters on the strip's own buttons. Typing with the focus nowhere goes to the message box. Quit and close stay main's (main/app-menu.ts).
 import { useEffect, useRef, useState } from "react";
 
@@ -46,7 +46,7 @@ export function useWindowKeys(keys: WindowKeys): boolean {
         const id = digit === undefined ? undefined : k.bots[Number(digit) - 1];
         if (id !== undefined) take(() => k.onBot(id));
         else if (e.key.toLowerCase() === "n") take(k.onNew);
-        else if (e.key.toLowerCase() === "k") take(k.onFind);
+        else if (["k", "f"].includes(e.key.toLowerCase())) take(k.onFind);
         else if (e.key === ",") take(k.onSettings);
         return;
       }
