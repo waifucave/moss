@@ -16,7 +16,8 @@ const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar
 
 /** Nothing in the sidebar leaves the flow. */
 /** A row's menu floats over the list it hangs in, inside the sidebar's width. */
-const POSITIONED: string[] = [".cl-sidebar__menu"];
+// The arrow over a row stands on its place after the name, inside that row.
+const POSITIONED: string[] = [".cl-sidebar__fold", ".cl-sidebar__menu"];
 
 describe("the sidebar stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {

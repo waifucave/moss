@@ -26,8 +26,9 @@
   padding: 8px 0;
 }
 
+/* The line between two sections is as wide as their words. */
 .cl-session__section + .cl-session__section {
-  border-top: 1px solid var(--moss-color-hairline);
+  background: linear-gradient(var(--moss-color-hairline), var(--moss-color-hairline)) 8px 0 / calc(100% - 16px) 1px no-repeat;
 }
 
 .cl-session__heading {
@@ -299,6 +300,7 @@ button.cl-session__row[aria-current="true"] {
   display: inline-flex;
   flex: none;
   gap: 1px;
+  margin-right: 8px;
   margin-left: auto;
 }
 
@@ -496,6 +498,11 @@ button.cl-session__row[aria-current="true"] {
 }
 
 /* The folder gives its counts the place right after it. */
+/* The name and its two counts are one line of words. */
+.cl-session__diffstat > :is(.cl-session__added, .cl-session__removed) {
+  margin-left: -8px;
+}
+
 .cl-session__diffstat > .cl-session__name {
   flex: 0 1 auto;
   color: var(--moss-color-text-muted);
