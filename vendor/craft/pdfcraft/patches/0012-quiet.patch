@@ -693,7 +693,7 @@ index cd429c1..ad4a896 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..d1db01f
+index 0000000..88186e0
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1235 @@
@@ -832,7 +832,7 @@ index 0000000..d1db01f
 +/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
 +/// not in the build.
 +pub(crate) fn left_out(id: &str) -> bool {
-+    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.enhance" | "signature.scan")
++    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance" | "signature.scan")
 +}
 +
 +/// Whether shortcuts are written with the Mac's signs.
@@ -1934,7 +1934,7 @@ index 0000000..d1db01f
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..b2e217d
+index 0000000..cdb2512
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
 @@ -0,0 +1,246 @@
@@ -2176,10 +2176,10 @@ index 0000000..b2e217d
 +    p.app().select_tool(&ctx, "scan");
 +    p.frames(6);
 +    assert!(p.h.query_all_by_label_contains("Enhance camera image").next().is_some(), "the card of the scans does not show");
-+    for name in ["In this file", "In multiple files", "Enhance scanned file"] {
++    for name in ["In this file", "In multiple files", "Enhance scanned file", "Correct recognized text"] {
 +        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is still offered");
 +    }
-+    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.enhance"] {
++    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct", "ocr.enhance"] {
 +        let spec = pdfcraft_engine::commands::command(id).unwrap();
 +        assert!(!p.app().command_enabled(spec), "{id} still runs");
 +    }

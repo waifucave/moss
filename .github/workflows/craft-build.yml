@@ -26,6 +26,14 @@ on:
         description: "Build nothing: take the before and after pictures of the web build of this earlier run"
         type: string
         default: ""
+      pictures_on:
+        description: "Where the pictures are taken. macos-latest is a counted macOS run: only once the Linux one is green"
+        type: string
+        default: "ubuntu-24.04"
+      scenes:
+        description: "Only these scenes of vendor/craft/scenes.json, a comma list; empty is every one"
+        type: string
+        default: ""
       quick:
         description: "Only the type check, the web build and its pictures (while a change is being made; the editor's tests are left out)"
         type: boolean
@@ -332,7 +340,7 @@ jobs:
     name: pictures, before and after
     needs: web
     if: ${{ !cancelled() && (needs.web.result == 'success' || inputs.pictures_of != '') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.pictures_on || 'ubuntu-24.04' }}
     timeout-minutes: 45
     permissions:
       actions: read
@@ -355,7 +363,7 @@ jobs:
         run: |
           node plugins/moss/plugins/shell/node_modules/playwright/cli.js install chromium
           # The strip over a Quiet editor is in the system's font: on a runner that is one far wider than a Mac's or Windows's.
-          timeout 120 sudo apt-get install -y -qq fonts-inter
+          if [ "$RUNNER_OS" = Linux ]; then timeout 120 sudo apt-get install -y -qq fonts-inter; fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: craft-${{ env.EDITOR_ID }}-web
@@ -369,6 +377,8 @@ jobs:
           echo "== files a person has today"; (cd "$RUNNER_TEMP/before" && find . -type f | sort)
           echo "== files of the new build"; (cd "$RUNNER_TEMP/after" && find . -type f | sort)
       - name: Pictures of both
+        env:
+          SCENES: ${{ inputs.scenes }}
         run: |
           set -uo pipefail
           status=0

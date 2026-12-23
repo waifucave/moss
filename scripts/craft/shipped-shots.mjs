@@ -6,6 +6,8 @@
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
+// In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
+// for it, whose file has to be a PDF ({save}). A scene with `scan` opens a scanned page in place of the sample.
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -14,6 +16,7 @@ import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } fr
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { extname, join, resolve, sep } from "node:path";
+import { scannedPage, signaturePicture } from "./scanned-page.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("Run the pictures on the CI runner");
 const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
@@ -21,6 +24,8 @@ const [client, dist, out] = process.argv.slice(2, 5).map(p => resolve(p));
 const label = process.argv[5];
 const { id, name, files } = JSON.parse(readFileSync(join(client, "file.json"), "utf8"));
 const scenes = JSON.parse(readFileSync(new URL("../../vendor/craft/scenes.json", import.meta.url), "utf8"))[id] ?? [];
+// SCENES=<name,…> takes only these.
+const only = (process.env.SCENES ?? "").split(",").map(s => s.trim()).filter(Boolean);
 mkdirSync(out, { recursive: true });
 const digest = createHash("sha256").update(readFileSync(join(dist, files.wasm))).digest("hex");
 console.log(`${id} ${label}: ${files.wasm} SHA-256 ${digest}`);
@@ -47,7 +52,7 @@ const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => 
 // editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
 // `mac`: the page is told that it runs on a Mac, whose signs the shortcuts then have to be written in.
 const onMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-async function open(theme, size, mac = false) {
+async function open(theme, size, { mac = false, scan = false } = {}) {
   const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
   const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US", ...(mac ? { userAgent: onMac } : {}) });
   if (mac) await context.addInitScript(() => {
@@ -55,7 +60,12 @@ async function open(theme, size, mac = false) {
     Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ platform: "macOS" }) });
   });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  if (scan) {
+    const body = await scannedPage(context);
+    await context.route(origin + "/sample", route => route.fulfill({ body, contentType: "application/pdf", headers: { "Cross-Origin-Resource-Policy": "same-origin" } }));
+  }
   const page = await context.newPage();
+  page.on("filechooser", async chooser => chooser.setFiles({ name: "signature.png", mimeType: "image/png", buffer: await signaturePicture(context) }));
   const errors = [];
   page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
   page.on("console", m => { if (["warning", "error"].includes(m.type()) && !m.text().includes("GL Driver Message")) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
@@ -85,7 +95,35 @@ async function picture(page, file) {
   console.log(`${file} ${colours} colours`);
 }
 
+const shown = (page, query) => page.evaluate(async ([id, query]) => (await globalThis[id].request("ui.inspect", { query, limit: 40 })).widgets ?? [], [id, query]);
+
 async function step(page, size, s, base) {
+  if (s.at) {
+    const found = (await shown(page, s.at)).filter(w => w.label === s.at && Array.isArray(w.rect))[s.nth ?? 0];
+    if (!found) throw new Error(`${s.at} does not show`);
+    const [x0, y0, x1, y1] = found.rect;
+    return step(page, size, s.drag ? { x: x0 + (x1 - x0) * 0.2, y: (y0 + y1) / 2, drag: (x1 - x0) * 0.5 } : { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, base);
+  }
+  if (s.gone) {
+    for (const name of s.gone) if ((await shown(page, name)).some(w => w.label === name)) throw new Error(`${name} is still offered`);
+    return;
+  }
+  if (s.save) {
+    const data = await page.evaluate(id => new Promise((done, failed) => {
+      const late = setTimeout(() => failed(new Error("nothing was saved in 30 s")), 30000);
+      document.querySelector("canvas").addEventListener(`${id}:save`, e => {
+        clearTimeout(late);
+        let text = ""; for (const b of new Uint8Array(e.detail.bytes)) text += String.fromCharCode(b);
+        done(btoa(text));
+      }, { once: true });
+      globalThis[id].request("ui.command", { id: "file.save" }).catch(failed);
+    }), id);
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("what was saved is no PDF");
+    writeFileSync(join(out, `${base}.pdf`), bytes);
+    console.log(`${base}.pdf saved, ${bytes.length} bytes`);
+    return;
+  }
   if (s.key) await page.keyboard.press(s.key);
   else if (s.type) await page.keyboard.type(s.type);
   else if (s.press) await page.locator(s.press).click();
@@ -129,10 +167,10 @@ async function step(page, size, s, base) {
 async function quietShots() {
   const sizes = { wide: { width: 1286, height: 698 }, panel: { width: 470, height: 698 } };
   const jobs = ["light", "dark"].flatMap(theme => Object.entries(sizes).flatMap(([width, size]) =>
-    [{ name: "", steps: [] }, ...scenes].filter(s => (!s.sizes || s.sizes.includes(width)) && (!s.themes || s.themes.includes(theme))).map(scene => ({ theme, width, size, scene }))));
+    [{ name: "", steps: [] }, ...scenes].filter(s => (only.length === 0 || only.includes(s.name)) && (!s.sizes || s.sizes.includes(width)) && (!s.themes || s.themes.includes(theme))).map(scene => ({ theme, width, size, scene }))));
   // One at a time: a runner draws in software, and an editor sharing it is too slow to open its document.
   for (const { theme, width, size, scene } of jobs) {
-    const { browser, page, errors } = await open(theme, size, scene.mac);
+    const { browser, page, errors } = await open(theme, size, scene);
     page.setDefaultTimeout(45000);
     try {
       const base = [id, width, scene.name, theme, label].filter(Boolean).join("-");
