@@ -18,5 +18,18 @@ const look = () => {
   requestAnimationFrame(look);
 };
 window.addEventListener("DOMContentLoaded", look);
+// A window that opens or wakes gives the keyboard to its first button by itself, with the ring round it. Only the person's Tab or press
+// may do that: otherwise the field has it, or nothing while the window sleeps.
+if (over) {
+  let byHand = 0;
+  const hand = (e) => { if (e.type === "pointerdown" || e.key === "Tab") byHand = performance.now(); };
+  window.addEventListener("pointerdown", hand, true);
+  window.addEventListener("keydown", hand, true);
+  window.addEventListener("focusin", (e) => {
+    const field = document.querySelector(".composer__box textarea");
+    if (e.target === field || performance.now() - byHand < 300) return;
+    if (document.hasFocus() && field) field.focus(); else e.target.blur();
+  }, true);
+}
 ipcRenderer.on("bot", (_e, id) => { const go = () => { const row = document.querySelector(`[data-bot-row="${id}"]`); if (row) row.click(); else setTimeout(go, 100); }; go(); });
 ipcRenderer.on("height", (_e, h) => { document.documentElement.style.setProperty("--glass-box", `${h}px`); });

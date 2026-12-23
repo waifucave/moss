@@ -44,9 +44,21 @@ app.whenReady().then(async () => {
   await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 }");
   await over.webContents.insertCSS("html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }");
   win.show();
-  void over.webContents.executeJavaScript("document.activeElement?.blur()");
   lay();
   setTimeout(() => { if (bot) over.webContents.send("bot", bot); lay(); console.log("window", win.getMediaSourceId()); }, 1500);
+  // GLASS_FOCUS: wakes the small window as the system does, then a Tab as the person would, and says what holds the keyboard each time.
+  if (process.env.GLASS_FOCUS) {
+    const who = () => over.webContents.executeJavaScript("(() => { const a = document.activeElement; return [a.tagName, a.getAttribute('aria-label'), a.matches(':focus-visible')].join(' '); })()");
+    setTimeout(async () => {
+      console.log("opened:", await who());
+      over.focus(); over.webContents.focus();
+      setTimeout(async () => {
+        console.log("woken:", await who());
+        for (const type of ["keyDown", "keyUp"]) over.webContents.sendInputEvent({ type, keyCode: "Tab", modifiers: ["shift"] });
+        setTimeout(async () => { console.log("after a Tab:", await who()); app.quit(); }, 250);
+      }, 400);
+    }, 2200);
+  }
   // Something under the box from the start, to see the glass by.
   setTimeout(() => void win.webContents.executeJavaScript("(() => { const m = document.querySelector('.messages'); m.scrollTop = m.scrollHeight - m.clientHeight - 150; document.activeElement?.blur(); })()"), 1800);
 });
