@@ -24,7 +24,8 @@ export interface SearchProps {
   actions: readonly WindowAction[];
   /** A read of the engine; undefined with none. */
   ask?: (method: string, params: unknown) => Promise<unknown>;
-  onSession(id: string): void;
+  /** `seq`: at this message, when its words were found. */
+  onSession(id: string, seq?: number): void;
   /** A session of the previous app, in the Archive. */
   onOld(id: string): void;
   /** A file on its page beside the others; without one there are no files here. */
@@ -35,7 +36,8 @@ export interface SearchProps {
 }
 
 interface Item extends Thing { icon: ReactNode; side?: string; waits?: true; off?: true; run(): void }
-interface Library { id: string; name: string; at: number; session: string; title?: string; computer: string; project?: { name: string }; off?: true }
+/** `session`: what made it; without one it is the person's own, made in the library. */
+interface Library { id: string; name: string; at: number; session?: string; title?: string; computer: string; project?: { name: string }; off?: true }
 
 /** How long after a key the engine is asked, and how long until the same is asked again while it still reads. Seams for the tests. */
 export const PACE = { typedMs: 120, againMs: 400 };
@@ -103,8 +105,8 @@ export function SearchWindow(p: SearchProps) {
     ...(said?.old ?? []).map((o): Item => ({ id: `old:${o.id}`, kind: "session", title: o.title?.trim() ? o.title : S.untitled, detail: S.beforeMoss, words: asked, at: o.at, icon: <IconFindSession />, side: when(o.at, now), run: () => onOld(o.id) })),
     ...projectThings(p.sessions).map((t): Item => ({ ...t, icon: <IconProject />, side: when(t.at!, now), run: () => onSession(t.id) })),
     ...(library?.items ?? []).map((f): Item => ({
-      id: f.id, kind: "file", title: f.name, detail: [f.project?.name ?? f.title, f.off === true ? S.isOffline(f.computer) : undefined].filter((x) => x !== undefined).join(" · "), at: f.at,
-      icon: documentIcon(f.name), side: when(f.at, now), run: () => (f.off === true ? onSession(f.session) : onFile?.(f.id)),
+      id: f.id, kind: "file", title: f.name, detail: [f.session === undefined ? S.yours : f.project?.name ?? f.title, f.off === true ? S.isOffline(f.computer) : undefined].filter((x) => x !== undefined).join(" · "), at: f.at,
+      icon: documentIcon(f.name), side: when(f.at, now), run: () => (f.off === true && f.session !== undefined ? onSession(f.session) : onFile?.(f.id)),
     })),
     ...actions.filter((a) => a.unavailable === undefined && a.takes === undefined).map((a): Item => ({
       id: a.id, kind: a.setting === true ? "setting" : "action", title: a.title, ...(a.setting === true ? { detail: a.about } : {}), words: (a.words ?? []).join(" "),
@@ -120,7 +122,8 @@ export function SearchWindow(p: SearchProps) {
   const pick = (row: (typeof rows)[number] | undefined) => {
     if (row === undefined) return;
     p.onClose();
-    row.thing.run();
+    if (row.said !== undefined) onSession(row.thing.id, row.said.seq);
+    else row.thing.run();
   };
   const move = (to: number) => {
     setMarked(to);

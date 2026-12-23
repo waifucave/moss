@@ -30,14 +30,15 @@ const session = (dir: string, id: string, log: string, more: Partial<SaidSession
 describe("words said in sessions", () => {
   test("the person's messages and the agent's answers are found, the newest of each session, the lately used session first", async () => {
     const dir = folder();
+    const first = seq;
     const s = words([
       session(dir, "a", asked("Make the lantern brighter", 10) + answered("The lantern is brighter now.", 20), { updatedAt: 5 }),
       session(dir, "b", asked("Where is the LANTERN drawn?", 30), { updatedAt: 9 }),
       session(dir, "c", asked("Nothing of the kind"), { updatedAt: 7 }),
     ]);
     expect((await s.search("lantern", 10)).hits).toEqual([
-      { session: "b", at: 30, by: "person", text: "Where is the LANTERN drawn?" },
-      { session: "a", at: 20, by: "agent", text: "The lantern is brighter now." },
+      { session: "b", seq: first + 2, at: 30, by: "person", text: "Where is the LANTERN drawn?" },
+      { session: "a", seq: first + 1, at: 20, by: "agent", text: "The lantern is brighter now." },
     ]);
   });
 
@@ -53,10 +54,10 @@ describe("words said in sessions", () => {
     expect((await s.search("lantern", 5)).hits).toEqual([]);
   });
 
-  test("a side chat's words are its main session's", async () => {
+  test("a side chat's words are its main session's, with no message of it to open", async () => {
     const dir = folder();
     const s = words([session(dir, "main", asked("lantern one")), session(dir, "side", asked("lantern two"), { under: "main", updatedAt: 4 })]);
-    expect((await s.search("lantern", 5)).hits.map((h) => [h.session, h.text])).toEqual([["main", "lantern two"]]);
+    expect((await s.search("lantern", 5)).hits.map((h) => [h.session, h.seq, h.text])).toEqual([["main", undefined, "lantern two"]]);
   });
 
   test("a log that grew is read on, one that is another file is read anew, and a deleted session is found no more", async () => {
@@ -103,6 +104,8 @@ describe("words said in sessions", () => {
     expect(text.indexOf("lantern")).toBeLessThan(80);
     expect(text.length).toBeLessThanOrEqual(200);
     expect(snippetOf("Lantern first", ["lantern"])).toBe("Lantern first");
+    // Where the words stand together, not where the first of them does; and as a line reads, without its marks.
+    expect(snippetOf(`${"The menu is still drawn the old way. ".repeat(6)}\n\n## Left\n- **Still open:** the \`cart\` page`, ["still", "open"])).toBe("drawn the old way. Left Still open: the cart page");
     expect(plainWords("ÉTÉ")).toBe("ete");
   });
 
