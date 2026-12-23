@@ -30,6 +30,7 @@ export const TARGETS: readonly Target[] = [
   { file: "fedora-mount.yml" },
   { file: "local-ports-apparmor.yml" },
   { file: "services-dry-run.yml" },
+  { file: "screen-joined.yml" },
 ];
 
 export interface ManualRun { path: string; display_title: string; head_sha: string; status: string; conclusion: string | null; created_at: string }
