@@ -24,6 +24,8 @@ const KEEP: RegExp[] = [
   /^[a-z ]{1,20}: refused by the press check \([a-z' ]{1,80}(?:, \d+ ms past its bound)?(?:; the process itself was not running for \d+ ms)?\)(?: \(\d+ like it left out\))?$/,
   /^voice: (?:talk held \(\w{1,12}\)|the talk command didn't run \(no voice plugin's talk command, or the engine didn't take it\))$/,
   /^updater: the engine was still answering after 15 s; installing anyway$/,
+  // CI's acceptance only (xvfb-visible.ts, folded out of a release build): which display the window is shown on, or why it isn't.
+  /^window: visible-on-xvfb(?:: :\d{1,9} is served by Xvfb; the windows are real visible ones| asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them)$/,
   /^window: (?:shown while headless|the test seam says MOSS's window is (?:in front|not in front))$/,
   /^window: refused a request off MOSS's own schemes \([a-z][a-z0-9+.-]{0,20}\)$/,
   /^sealed: refusing a sealed load \(no channel\)$/,

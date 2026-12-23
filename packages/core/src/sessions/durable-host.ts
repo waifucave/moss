@@ -449,6 +449,8 @@ class FoldChannel {
 }
 
 interface Running {
+  /** What its model has written so far, in tokens. */
+  written?: number;
   /** A member whose driver answered while another completion was being committed. */
   completed?: TurnEnd;
   origin: TurnOrigin;
@@ -3039,6 +3041,11 @@ export class DurableSessionHost implements SessionHost {
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
       record: (event) => this.#recordDriver(s, running, event),
+      written: (tokens) => {
+        if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
+        running.written = tokens;
+        this.#emitView(s);
+      },
       inputsTaken: (count) => {
         if (!running.acks || typeof count !== "number" || !Number.isFinite(count)) return;
         // After a release or an engine stop recorded the turn's end: what the model took meanwhile comes back out of line.
@@ -4006,9 +4013,9 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, ...view } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, ...view } = structuredClone(s.view);
     const icon = this.icons.get(s.meta.id);
-    return { ...view, ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...graph, ...(icon === undefined ? {} : { icon }) };
+    return { ...view, ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

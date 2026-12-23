@@ -224,6 +224,8 @@ export type AgentEvent =
    *  `file`: the file itself; `patch` absent: too large to keep. They never go into the session's record. */
   | { type: "edit_lines"; id: string; lines: { path: string; file: string; patch?: string }[] }
   | { type: "usage"; inputTokens: number; outputTokens: number }
+  /** The tokens the running turn's model has written so far; shown while it runs, never kept. */
+  | { type: "written"; tokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; id: string; name: string; model?: string }

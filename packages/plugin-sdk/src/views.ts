@@ -74,6 +74,7 @@ export type SessionView = {
   transcript?: "short" | "all";
   unread?: true;
   awake?: true;
+  turnTokens?: number;
   startedBy?: {
     kind: "user";
   } | {

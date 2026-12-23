@@ -853,7 +853,8 @@ public actor FakeEngineClient: EngineClient {
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
         var all = conversations[session] ?? []
         if let before { all = all.filter { $0.at < before } }
-        if scenario == .botStepsLong { return MessagePage(session: session, messages: all, hasMore: false) }
+        // `-paged YES`: the long sample conversation comes a page at a time, as an engine gives it.
+        if scenario == .botStepsLong, !UserDefaults.standard.bool(forKey: "paged") { return MessagePage(session: session, messages: all, hasMore: false) }
         let hasMore = all.count > limit
         return MessagePage(session: session, messages: Array(all.suffix(limit)), hasMore: hasMore)
     }
