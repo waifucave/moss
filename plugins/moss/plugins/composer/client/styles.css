@@ -584,7 +584,7 @@
 }
 
 /* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
-   second beside it with its foot on the composer's, as in the owner's reference (2026-12-23). A menu's own look is choice-menu.css. */
+   second beside the row that opened it (`standBeside`). A menu's own look is choice-menu.css. */
 .cl-slash {
   position: absolute;
   z-index: 2;
@@ -612,7 +612,7 @@
 
 /* Beside the first, all but at its edge; where the page ends before it does, over the first one's end. */
 .cl-menu.cl-slash__second {
-  bottom: 0;
+  bottom: calc(100% + var(--moss-space-xs));
   left: max(0px, min(262px, var(--cl-slash-room, 100vw) - 248px));
   width: 240px;
 }
@@ -632,14 +632,10 @@
   border-color: light-dark(var(--moss-color-hairline), var(--cl-menu-row));
 }
 
-/* What is set stands on its name's own line. */
+/* Its name, what is set and its sign stand on one middle line. */
 .cl-menu__item.cl-slash__row {
   box-sizing: border-box;
-  align-items: baseline;
-}
-
-.cl-slash__row > .cl-menu__end {
-  align-self: center;
+  align-items: center;
 }
 
 .cl-slash__row[data-on] {

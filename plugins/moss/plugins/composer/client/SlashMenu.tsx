@@ -109,6 +109,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     row?.scrollIntoView?.({ block: "nearest" });
     const n = note.current;
     const box = place.current;
+    if (box) standBeside(box);
     if (!row || !n || !box) return;
     const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
     // Level with its row, never past the menu's own end. The menus stand over the box, so this is mostly above it.
@@ -170,6 +171,21 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
       ...(marked !== undefined ? { "aria-activedescendant": inside >= 0 ? `${id}-b-${inside}` : `${id}-a-${at}` } : {}),
     } : {},
   };
+}
+
+/** The second menu stands beside the row that opened it: its first row level with that one, moved up only as far as it must to end where the first
+ *  menu does, above the box. */
+function standBeside(box: HTMLElement): void {
+  const first = box.querySelector(".cl-slash__first");
+  const second = box.querySelector<HTMLElement>(".cl-slash__second");
+  const from = first?.querySelector('[aria-expanded="true"]')?.getBoundingClientRect();
+  const row = second?.querySelector('[role="option"]')?.getBoundingClientRect();
+  if (!first || !second || !from || !row) return;
+  const s = second.getBoundingClientRect();
+  // How far its first row stands under its top, wherever its list is scrolled to.
+  const inset = row.top - s.top + (second.querySelector(".cl-slash__list")?.scrollTop ?? 0);
+  const foot = Math.min(from.top - inset + s.height, first.getBoundingClientRect().bottom);
+  second.style.bottom = `${box.getBoundingClientRect().bottom - foot}px`;
 }
 
 /** The two menus' widths with the gap after each, and the least a note needs beside them. */

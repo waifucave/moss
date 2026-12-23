@@ -333,6 +333,30 @@ describe("the menu over the box", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  test("a row's own menu stands beside it: level with it where there is room, else moved up to end above the box", () => {
+    // The box from 600 to 650; the first menu ends at 596, its Model row 28 high from 400. The second menu's first row is 7 under its top.
+    let height = 120;
+    const was = HTMLElement.prototype.getBoundingClientRect;
+    const at = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.matches(".cl-slash")) return at(600, 650);
+      if (this.matches(".cl-slash__first")) return at(300, 596);
+      if (this.matches(".cl-slash__second")) return at(100, 100 + height);
+      if (this.closest(".cl-slash__second") !== null) return at(107, 135);
+      return at(400, 428);
+    };
+    try {
+      const model = { model: "b", models: [{ id: "a", label: "Opus" }, { id: "b", label: "Haiku" }], onChange: () => undefined };
+      render(<Box entries={[]} model={model} />);
+      const foot = () => { type("/"); fireEvent.keyDown(box(), { key: "ArrowDown" }); fireEvent.keyDown(box(), { key: "ArrowRight" }); return 650 - parseFloat(document.querySelector<HTMLElement>(".cl-slash__second")!.style.bottom); };
+      // Its top at 393, so its first row is at 400, the row's own height.
+      expect(foot()).toBe(393 + 120);
+      type("");
+      height = 300;
+      expect(foot()).toBe(596);
+    } finally { HTMLElement.prototype.getBoundingClientRect = was; }
+  });
+
   test("the marked row says what it does, and only it", () => {
     render(<Box entries={[{ id: "copy", name: "copy", about: "Copy the last answer", run: () => undefined }, { id: "export", name: "export", about: "Save it", run: () => undefined }]} />);
     type("/copy");
