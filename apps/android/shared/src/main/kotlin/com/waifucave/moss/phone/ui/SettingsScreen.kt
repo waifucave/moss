@@ -192,7 +192,7 @@ fun SettingsScreen(
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
-                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version")
+                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
@@ -444,7 +444,10 @@ fun SettingsScreen(
                 SettingsGroup {
                     PhoneTarget(focus, "Version")
                     FadingDetailRow("Version", model.version)
-                    model.built?.let { FadingDetailRow("Built", it) }
+                    model.built?.let {
+                        PhoneTarget(focus, "Built")
+                        Box(Modifier.testTag("settings-built")) { FadingDetailRow("Built", it) }
+                    }
                 }
             }
         }
