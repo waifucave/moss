@@ -1086,6 +1086,16 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "back", "button[aria-label=Back]");
     await press(cdp, "forward", "button[aria-label=Forward]");
     await until("that session again", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    const key = async (name: string, code: number) => { for (const type of ["keyDown", "keyUp"] as const) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, at.session); };
+    // The words as a new session's first message, in the window itself, and back.
+    await open();
+    await cdp.send("Input.insertText", { text: "Give the orders page a search field" }, at.session);
+    await key("Tab", 9);
+    await until("the box for a message", 10_000, () => docWith(cdp, ".cl-search[data-compose] .cv-start__in"));
+    await shoot(cdp, "08", "look-search-compose", undefined, ...LOOK);
+    await key("Tab", 9);
+    await until("the search again", 10_000, () => docWith(cdp, ".cl-search__field"));
+    await key("Escape", 27);
     const look = async () => ((await rpc.request<{ appearance?: string }>("ui.settings", {})).appearance ?? "system");
     const before = await look();
     await open();

@@ -1128,7 +1128,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             <Spot name="main" spotKey="new" props={{ route: "new", params: {}, compose: { words, onWords }, navigate: (to: ShellRoute) => { closeSearch(); navigate(to); } }} />
           ) } : {})}
           {...(props.start?.composing === true ? { composing: true } : {})}
-          onOld={(id) => navigate({ route: "archive", params: { session: id } })}
+          onOld={(id, title) => navigate({ route: "archive", params: { session: id, ...(title?.trim() ? { title } : {}) } })}
           {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}
         />

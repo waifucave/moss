@@ -232,7 +232,7 @@ describe("the search window", () => {
     expect(box()!.textContent).toContain("You: put the lantern by the water");
     expect(box()!.textContent).toContain("From before MOSS");
     await key("Enter");
-    expect(shows()).toBe('archive:{"session":"o1"}');
+    expect(shows()).toBe('archive:{"session":"o1","title":"Before it all"}');
   });
 
   test("words found in a session open it at that message, each press anew; from anywhere else it opens as ever", async () => {

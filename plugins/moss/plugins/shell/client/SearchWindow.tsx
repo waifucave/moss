@@ -30,7 +30,7 @@ export interface SearchProps {
   /** `seq`: at this message, when its words were found. */
   onSession(id: string, seq?: number): void;
   /** A session of the previous app, in the Archive. */
-  onOld(id: string): void;
+  onOld(id: string, title?: string): void;
   /** A file on its page beside the others; without one there are no files here. */
   onFile?: (id: string) => void;
   /** A file in the person's own app, or in its folder. Inside the press. */
@@ -87,7 +87,9 @@ export function SearchWindow(p: SearchProps) {
   const [filtering, setFiltering] = useState<string | undefined>(undefined);
   const [marked, setMarked] = useState(0);
   const [menu, setMenu] = useState<string | undefined>(undefined);
-  const [composing, setComposing] = useState(p.composing === true && p.compose !== undefined);
+  const [wantsBox, setComposing] = useState(p.composing === true);
+  // The box comes from another part, which may arrive a moment after the window.
+  const composing = wantsBox && p.compose !== undefined;
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -135,7 +137,7 @@ export function SearchWindow(p: SearchProps) {
   }, [p.sessions, waits, off, here, now, canWindow, canOrganize]); // eslint-disable-line react-hooks/exhaustive-deps
   const things = useMemo((): Item[] => [
     ...sessions,
-    ...(said?.old ?? []).map((o): Item => ({ id: `old:${o.id}`, kind: "session", title: o.title?.trim() ? o.title : S.untitled, detail: S.beforeMoss, words: asked, at: o.at, icon: <IconFindSession />, side: when(o.at, now), run: () => onOld(o.id) })),
+    ...(said?.old ?? []).map((o): Item => ({ id: `old:${o.id}`, kind: "session", title: o.title?.trim() ? o.title : S.untitled, detail: S.beforeMoss, words: asked, at: o.at, icon: <IconFindSession />, side: when(o.at, now), run: () => onOld(o.id, o.title) })),
     ...projectThings(p.sessions).map((t): Item => ({ ...t, icon: <IconProject />, side: when(t.at!, now), tags: [`in:${t.title}`], run: () => onSession(t.id) })),
     ...(library?.items ?? []).map((f): Item => {
       const session = f.session;

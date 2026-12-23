@@ -209,6 +209,32 @@ describe("the new session page", () => {
     expect(Object.keys(d.of("agent.start")[0]).sort()).toEqual(["backend", "effort", "model", "prompt", "root"]);
   });
 
+  test("in the search window it is only the box: it says where it starts, takes files by a key, and sends as the page does", async () => {
+    const d = door();
+    const { started } = show(d, { compose: { onPage: () => undefined } });
+    const words = screen.getByRole("textbox", { name: "Write a message" });
+    expect(await screen.findByText("in web-app")).toBeTruthy();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Folder:/ })).toBeNull();
+    let chose = 0;
+    const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+    input.click = () => { chose++; };
+    fireEvent.keyDown(words, { key: "u", metaKey: true });
+    expect(chose).toBe(1);
+    fireEvent.change(words, { target: { value: "Draw the harbour" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Draw the harbour" });
+  });
+
+  test("with no folder yet it leads to the page where one is chosen", async () => {
+    let page = 0;
+    show(door({ "agent.folders": () => ({ home: true, folders: [], recent: [], more: false }) }), { compose: { onPage: () => { page++; } } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a folder" }));
+    expect(page).toBe(1);
+  });
+
   test("a project has a name before it starts", async () => {
     const d = door({ "agent.backends": () => ({ backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: true })) }) });
     show(d);
