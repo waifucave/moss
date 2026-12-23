@@ -1,7 +1,7 @@
 // The one settings list's methods (G1) on the person's connections, and its two link methods. The server has already
 // applied the role's list (app, cli, remote) and `userOnly`; each handler finds the settings caller again (who.ts) and
 // refuses anything that isn't one of the person's own places.
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { LINK_FEATURE_SETTINGS, MOSS_ERR, SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -40,7 +40,7 @@ export function settingsListMethods(list: () => SettingsList | undefined, file?:
     }),
     [M.settingsOpenFile.name]: handler(M.settingsOpenFile, async (_p, ctx) => {
       requireUser(ctx, "open the settings file");
-      if (file === undefined || !existsSync(file.path)) throw new ContractError("not_found", "Nothing is set on this environment yet, so there is no file.");
+      if (file === undefined || !(await access(file.path).then(() => true, () => false))) throw new ContractError("not_found", "Nothing is set on this environment yet, so there is no file.");
       try { await (file.open ?? osOpen)(file.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open the settings file here."); }
       return { ok: true as const };
     }),

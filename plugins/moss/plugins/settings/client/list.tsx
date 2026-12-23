@@ -43,13 +43,16 @@ export const PICK_SHOWN = 12;
 
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string) => void; children: (now: string, change: ReactNode) => ReactNode }) {
-  const [all, setAll] = useState<{ value: string; title: string }[] | undefined>(undefined);
+  const [read, setAll] = useState<{ value: string; title: string }[] | undefined>(undefined);
+  // The entry's own choices, or the list it names.
+  const all = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Read again with the list: a provider added a moment ago brings its models.
   useEffect(() => {
+    if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choices(computer, entry.choicesFrom!).then((c) => { if (live) setAll(c); }, () => { if (live) setAll([]); });
+    void door.choices(computer, entry.choicesFrom).then((c) => { if (live) setAll(c); }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
@@ -154,7 +157,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "toggle":
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
-      if (entry.choicesFrom !== undefined) {
+      if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>
             {(now, button) => row(<>{failed}<span className="cl-settings__value">{now}</span>{button}</>)}

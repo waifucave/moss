@@ -140,7 +140,7 @@ describe("the Plugins page: what is installed", () => {
   const names = (group: string) => within(screen.getByRole("list", { name: group })).getAllByRole("listitem").map((li) => li.querySelector(".cl-plugin-index__name")?.textContent);
 
   test("the list narrows to what a plugin brings; what the person added comes before what came with the app", async () => {
-    const p = (id: string, labels: string[], bundled = false): InstalledPlugin => ({ id, name: id, state: "running", enabled: true, source: "", children: [], labels, ...(bundled ? { bundled } : {}) }) as InstalledPlugin;
+    const p = (id: string, labels: string[], bundled = false): InstalledPlugin => ({ id, name: id, state: "running", enabled: true, source: "", children: [], labels, ...(bundled ? { bundled } : {}) }) as unknown as InstalledPlugin;
     const all = [p("a-moss", ["Tools", "Theme"], true), p("tarot", ["Tools", "App page"]), p("paint", ["Theme"])];
     const ids = (kind?: string) => groupInstalled(all, "", kind).flatMap((g) => g.plugins.map((x) => x.id));
     expect([kindsOf(all), ids(), ids("Theme"), ids("App page")]).toEqual([["Theme", "Tools", "App page"], ["paint", "tarot", "a-moss"], ["paint", "a-moss"], ["tarot"]]);

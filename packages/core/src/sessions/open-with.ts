@@ -1,6 +1,6 @@
 // The programs on this environment a session's folder opens in: the editors and terminals people have, those that are installed.
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -35,19 +35,26 @@ export interface OpenWithDeps {
 const appsOf = (d: OpenWithDeps): readonly string[] => d.apps ?? ["/Applications", join(homedir(), "Applications"), "/System/Applications/Utilities"];
 
 /** A Mac's app, or the command's own file; undefined: not installed. */
-function placeOf(p: (typeof PROGRAMS)[number], d: OpenWithDeps): string | undefined {
-  if ((d.platform ?? process.platform) === "darwin") return p.app === undefined ? undefined : appsOf(d).map((dir) => join(dir, `${p.app}.app`)).find((path) => existsSync(path));
+async function placeOf(p: (typeof PROGRAMS)[number], d: OpenWithDeps): Promise<string | undefined> {
+  if ((d.platform ?? process.platform) === "darwin") {
+    for (const dir of p.app === undefined ? [] : appsOf(d)) {
+      const path = join(dir, `${p.app}.app`);
+      if (await access(path).then(() => true, () => false)) return path;
+    }
+    return undefined;
+  }
   return p.command === undefined ? undefined : (d.which ?? ((c: string) => Bun.which(c)))(p.command) ?? undefined;
 }
 
-export function programsHere(d: OpenWithDeps = {}): { id: string; name: string }[] {
-  return PROGRAMS.filter((p) => placeOf(p, d) !== undefined).map(({ id, name }) => ({ id, name }));
+export async function programsHere(d: OpenWithDeps = {}): Promise<{ id: string; name: string }[]> {
+  const places = await Promise.all(PROGRAMS.map((p) => placeOf(p, d)));
+  return PROGRAMS.filter((_p, i) => places[i] !== undefined).map(({ id, name }) => ({ id, name }));
 }
 
 /** Opens `folder` in it; false: it isn't installed. */
 export async function openWith(id: string, folder: string, d: OpenWithDeps = {}): Promise<boolean> {
   const program = PROGRAMS.find((p) => p.id === id);
-  const place = program === undefined ? undefined : placeOf(program, d);
+  const place = program === undefined ? undefined : await placeOf(program, d);
   if (place === undefined) return false;
   if ((d.platform ?? process.platform) === "darwin") await (d.start ?? (async (file, args) => { await run(file, args); }))("/usr/bin/open", ["-a", place, folder]);
   else await (d.start ?? started)(place, [folder]);

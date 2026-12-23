@@ -42,6 +42,8 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       values={paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
       onChange={noop}
       onOpenLanguage={noop}
+      onOpenFile={noop}
+      onOpenSetup={noop}
       onOpenPluginManager={noop}
       onOpenPluginLogs={noop}
       {...(fixedLevels ? {} : { onRequestLevel })}
@@ -88,6 +90,20 @@ function CodingDemo({ open }: { open?: boolean }) {
   return <div ref={page} style={{ display: "contents" }}><SettingsModal section="coding" onSection={noop} onClose={noop} values={VALUES} onChange={noop} door={door} /></div>;
 }
 
+/** Appearance with what MOSS Code alone has: the key for a new session, which another program holds, and how code looks. */
+function CodeLookDemo() {
+  const [door] = useState(() => {
+    const entry = (id: string, title: string, kind: string, value: unknown, more: object = {}) => ({ id, section: "appearance", title, kind, value, change: "yes", ...more });
+    return settingsDoor(async () => ({}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+      entry("ui.newSessionKey", "Key for a new session", "choice", "N", { help: "Hold Command, Option and Shift and press the letter, wherever you are.", choices: ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k })) }),
+      entry("ui.newSessionKeyTaken", "Another program has this key", "state", "Pick another letter", { change: "no" }),
+      entry("ui.codeTheme", "Colours of code", "choice", "warm", { choices: Object.entries({ theme: "The theme's", warm: "Warm", cool: "Cool", strong: "Strong", plain: "No colours" }).map(([value, title]) => ({ value, title })) }),
+      entry("ui.codeFont", "Font of code", "text", "JetBrains Mono", { help: "The name of a font on this environment." }),
+    ] }] });
+  });
+  return <SettingsModal section="appearance" onSection={noop} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop} door={door} />;
+}
+
 function shardStory(id: string, title: string, value: ShardDesign): Story {
   return { id, title, width: 1060, height: 820, render: () =>
     <div className="cl-settings" style={{ padding: 24 }}><small>Settings　 /　 MOSS Code</small>
@@ -99,6 +115,7 @@ export const settingsStories: Story[] = [
   shardStory("settings/shard", "Your shard", DEFAULT_SHARD),
   shardStory("settings/shard-saved", "Your shard with a saved design", { seed: "Garden", shape: "lozenge", pieces: 5, seam: "#59B98C" }),
   { id: "settings/appearance", title: "Settings: Appearance", notes: "Light or dark, the theme (themes are plugins), text size, and the language, which opens the chooser.", width: 1060, height: 820, render: () => <SettingsDemo start="appearance" /> },
+  { id: "settings/appearance-code", title: "Settings: Appearance (MOSS Code)", notes: "The key for a new session, held by another program here, and the colours and font of code.", width: 1060, height: 820, render: () => <CodeLookDemo /> },
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
   { id: "settings/bots", title: "Settings: Bots", notes: "Each bot, opening in the bot editor.", width: 1060, height: 820, render: () => <SettingsDemo start="bots" /> },

@@ -103,7 +103,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
 
     [M.sessionPrograms.name]: handler(M.sessionPrograms, async (_p, ctx) => {
       requireUser(ctx, "open a folder");
-      return { programs: programsHere(deps.programs) };
+      return { programs: await programsHere(deps.programs) };
     }),
 
     [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id, program }, ctx) => {

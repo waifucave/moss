@@ -215,6 +215,20 @@ describe("the rows", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: "a/m17" }]);
   });
 
+  test("a choice with many of its own opens the same search: a letter is found and picked", async () => {
+    const letters = ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k }));
+    const { of } = mount("appearance", { entries: [entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: letters, value: "N" })] });
+    await settle();
+    const row = document.querySelector<HTMLElement>("[data-item='ui.newSessionKey']")!;
+    expect(row.textContent).toContain("N");
+    fireEvent.click(within(row).getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find: Key for a new session" }), { target: { value: "j" } });
+    fireEvent.click(screen.getByRole("radio", { name: "J" }));
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "ui.newSessionKey", value: "J" }]);
+    expect(of("settings.choices")).toEqual([]);
+  });
+
   test("two models of one name each say their id; the others don't", async () => {
     mount("models", { answers: { "settings.choices": () => ({ choices: [{ value: "a/one", title: "One · Alpha" }, { value: "a/two-1", title: "Two · Alpha" }, { value: "a/two-2", title: "Two · Alpha" }] }) } });
     await settle();
