@@ -40,6 +40,9 @@ on:
         type: string
         default: ""
 
+# A run by hand says which it is: a push to the lane's branch ends an older quick run, never a full one (.github/workflows/push-ends-older.yml).
+run-name: ${{ github.event_name == 'workflow_dispatch' && (inputs.quick && 'iOS apps · quick' || 'iOS apps · full') || '' }}
+
 permissions:
   contents: read
 

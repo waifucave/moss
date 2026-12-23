@@ -1,0 +1,47 @@
+name: a push ends the lane's older runs
+
+# A push to a lane's branch ends that branch's older ordinary runs, the ones in progress too: an own run of ci.yml and a quick iPhone run on a head that
+# is no longer the branch's. A full, scoped or single-area run, a full iPhone run and an own run started with `keep` were started on purpose for their
+# head and go on (scripts/ci/lane-runs.ts end-older says which is which). It starts nothing, checks nothing and is in no gate. main, lane-int/* and the
+# merge queue are not lane branches, so their runs are never touched.
+on:
+  push:
+    branches: ["lane/**"]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: push-ends-older-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  end-older:
+    name: end the older runs
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: End the branch's older ordinary runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          created="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .created_at 2>/dev/null || true)"
+          bun scripts/ci/lane-runs.ts end-older --ref "$REF_NAME" --sha "$SHA" --created-at "$created" --repo "$REPO"

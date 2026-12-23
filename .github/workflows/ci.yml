@@ -52,6 +52,11 @@ on:
         description: "true: also run the parked areas (swift, cowork), whatever changed"
         type: boolean
         default: false
+      # A push to a lane's branch ends its older own runs (.github/workflows/push-ends-older.yml); this one goes on.
+      keep:
+        description: "true: a newer push to the branch does not end this own run (started for this very head on purpose)"
+        type: boolean
+        default: false
       # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is try 31.
       from:
         description: "with only=acceptance-upgrade: the old build the pair starts from (a commit or tag after the rename); empty is 4afa0b0a3 (try 31)"
@@ -66,7 +71,7 @@ on:
 
 # A manual run says what it is in its title (`CI · all · all` is a full run), so the twice-a-day workflow and the lane gate can tell a
 # full run from a scoped or single-area one; every other event keeps GitHub's own title.
-run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}
 
 # One run per branch: a new push to a pull request, or a new manual run on a branch, cancels the run it supersedes (a merge-queue
 # group's run is never cancelled; two manual runs of different `only` don't meet). A push to an integration branch is the exception:
@@ -169,6 +174,10 @@ jobs:
       windows_fence: ${{ steps.areas.outputs.windows_fence }}
       parity_rows: ${{ steps.areas.outputs.parity_rows }}
       corelinux_reads: ${{ steps.areas.outputs.corelinux_reads }}
+      # What an own run takes on Macs (scripts/ci/mac-jobs.ts): the Mac jobs left out, and the acceptance units a Mac runs. Empty in every other run,
+      # and an empty one leaves nothing out.
+      mac_off: ${{ steps.areas.outputs.mac_off }}
+      mac_units: ${{ steps.areas.outputs.mac_units }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -345,10 +354,8 @@ jobs:
       # macOS and Linux: the job runs in the merge queue and on a manual run only (a
       # pull request takes none of them).
       matrix:
-        include:
-          - { target: darwin-arm64, runner: macos-latest }
-          - { target: linux-x64, runner: ubuntu-24.04 }
-          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+        # (the first list: an own run that leaves this job's Mac leg out, scripts/ci/mac-jobs.ts)
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'machine') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
     env: &machine-env
       WORKSPACES: ${{ needs.changes.outputs.workspaces }}
       DAEMON: ${{ needs.changes.outputs.daemon }}
@@ -629,10 +636,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { target: darwin-arm64, runner: macos-latest }
-          - { target: linux-x64, runner: ubuntu-24.04 }
-          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+        # (the first list: an own run that leaves this job's Mac leg out, scripts/ci/mac-jobs.ts)
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'sealed-core') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
     steps: &sealed-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -1229,7 +1234,7 @@ jobs:
     name: installers · ${{ matrix.os }} (${{ matrix.what }})
     needs: [changes, typecheck]
     # Not on a pull request: the merge queue and a manual run.
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (github.event_name != 'pull_request' && needs.changes.outputs.installers == 'true' && !contains(needs.changes.outputs.mac_off, 'installers')) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -1822,7 +1827,7 @@ jobs:
   # proofs, legs 2 and 3 the link sidecar's build and tests (`parts` says which, `link` which of the link tests: scripts/ci/link-tests.ts). A leg whose parts this change doesn't take
   # still installs and takes its third of the core's tests when the core changed.
   macos:
-    name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/3
+    name: macOS (core, cli, scripts, verify, link) ${{ matrix.shard }}/${{ matrix.of }}
     needs: [changes, typecheck]
     # Not on a pull request: the lane runs it on its own Mac (the local gate); the merge queue runs it here.
     # (an own run: only when a changed file names macOS, or the compiled gates' own sources changed)
@@ -1832,17 +1837,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { shard: 1, parts: "cli scripts verify" }
-          - { shard: 2, parts: "link", link: "two-engines rest" }
-          - { shard: 3, parts: "link", link: "back-soon" }
+        # An own run without the link's tests takes everything in one leg (the first list): one Mac for about 20 minutes, not three for ten each.
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'macos-legs') && '[{"shard":1,"of":1,"parts":"cli scripts verify adapters helper"}]' || '[{"shard":1,"of":3,"parts":"cli scripts verify"},{"shard":2,"of":3,"parts":"link","link":"two-engines rest"},{"shard":3,"of":3,"parts":"link adapters helper","link":"back-soon"}]') }}
     env:
       CORE: ${{ needs.changes.outputs.core }}
       CLI: ${{ needs.changes.outputs.cli == 'true' && contains(matrix.parts, 'cli') }}
       SCRIPTS: ${{ needs.changes.outputs.scriptsmac == 'true' && contains(matrix.parts, 'scripts') }}
       VERIFY: ${{ needs.changes.outputs.verify == 'true' && contains(matrix.parts, 'verify') }}
       LINK: ${{ needs.changes.outputs.link == 'true' && contains(matrix.parts, 'link') }}
-      ADAPTERS: ${{ needs.changes.outputs.adapters == 'true' && matrix.shard == 3 }}
+      ADAPTERS: ${{ needs.changes.outputs.adapters == 'true' && contains(matrix.parts, 'adapters') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -1903,12 +1906,12 @@ jobs:
         env:
           MOSS_RUNTIME_EXECUTABLE: ${{ github.workspace }}/dist/winter
           MOSS_RUNTIME_REQUIRE_BINARY: "1"
-        run: bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/3 --timeout 20000 --slowest 10
+        run: bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/${{ matrix.of }} --timeout 20000 --slowest 10
 
       # These two files normally run only in the Linux shards. Exercise the
       # real macOS temp-folder spellings with the same throwaway-home preload.
       - name: Core · session roots and agent sandbox on macOS
-        if: ${{ !cancelled() && env.CORE == 'true' && matrix.shard == 3 }}
+        if: ${{ !cancelled() && env.CORE == 'true' && contains(matrix.parts, 'helper') }}
         working-directory: packages/core
         env:
           MOSS_RUNTIME_EXECUTABLE: ${{ github.workspace }}/dist/winter
@@ -1922,7 +1925,7 @@ jobs:
       # real supervisor, and the test plugin's Bun stdio server under the real plugin fence connecting to its socket. The
       # proof refuses to run without MOSS_TEST_PLUGIN_HELPER_APP, which only this step sets, and prints its evidence lines.
       - name: Plugin helper · started through Launch Services, reached from the fence
-        if: ${{ !cancelled() && env.CORE == 'true' && matrix.shard == 3 }}
+        if: ${{ !cancelled() && env.CORE == 'true' && contains(matrix.parts, 'helper') }}
         working-directory: packages/core
         run: |
           app="$RUNNER_TEMP/EchoHelper.app"
@@ -2309,9 +2312,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { what: "cargo test (linux launcher)", runner: ubuntu-24.04, os: linux }
-          - { what: "go test (macOS helper)", runner: macos-latest, os: macos }
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'mount') && '[{"what":"cargo test (linux launcher)","runner":"ubuntu-24.04","os":"linux"}]' || '[{"what":"cargo test (linux launcher)","runner":"ubuntu-24.04","os":"linux"},{"what":"go test (macOS helper)","runner":"macos-latest","os":"macos"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -2432,7 +2433,7 @@ jobs:
   acceptance:
     name: acceptance · ${{ matrix.unit }}
     needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true') }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && needs.changes.outputs.mac_units != '[]') }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -2441,7 +2442,8 @@ jobs:
         # The units this run needs (scripts/ci-changes.ts: every unit in a merge-queue group and in a full or acceptance-only
         # manual run, the units the change touches on a scoped one). THE list a new unit is added to is `ON_GITHUB` in
         # scripts/ci/acceptance-units.ts (which also says what stays off it, and why).
-        unit: ${{ fromJSON(needs.changes.outputs.acceptance_units) }}
+        # An own run's Mac units are fewer (`mac_units`, scripts/ci/mac-jobs.ts): `acceptance-linux` runs every unit it needs.
+        unit: ${{ fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units) }}
     env:
       MOSS_PINNED_BUN: "0"
       # Row 37 counts a hidden page's 100 ms ticks over 3 s (30 on a free machine, about 3 when throttled; the bar is 20): a shared runner
@@ -2601,7 +2603,7 @@ jobs:
   acceptance-packaged:
     name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
     needs: [changes, typecheck]
-    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')) }}
+    if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && ((github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && github.event.inputs.only != 'acceptance-upgrade' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units), 'computers')) }}
     runs-on: macos-latest
     timeout-minutes: 60
     env:
@@ -3833,11 +3835,12 @@ jobs:
             echo "- acceptance units: ${UNITS:-none}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # A full run of an integration branch (a manual run with only=all and scope=all, the twice-a-day one): the merges this run covers since the branch's last completed full run (success or failure,
-      # not cancelled; the newest one started before this run, so a late re-run of an older run is not measured against a newer
-      # tip), so a red names the merges it could be. Read only (the runs list and the compare API); it never fails the gate.
-      - name: Merges this run covers
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && github.event.inputs.scope == 'all' && startsWith(github.ref_name, 'lane-int/') }}
+      # A full run of an integration branch (a manual run with only=all and scope=all, the twice-a-day one): the merges since the branch's last GREEN full run
+      # (older than this run, on another head), so a red names the merges it could be; with no green one in the last 100 manual runs, since the last
+      # completed one, and it says so. A red is an error annotation with the red jobs and those merges, and `scripts/ci/lane gate` shows it before every
+      # landing until a full run is green again. Read only (the runs list and the compare API); it never fails the gate.
+      - name: Merges since the last green full run
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && github.event.inputs.scope == 'all' && startsWith(github.ref_name, 'lane-int/') }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -3845,14 +3848,18 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           HEAD_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          prev=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$BRANCH&event=workflow_dispatch&status=completed&per_page=50" \
-            --jq "[.workflow_runs[] | select(.display_title == \"CI · all · all\" and (.conclusion == \"success\" or .conclusion == \"failure\") and .id < $RUN_ID and .head_sha != \"$HEAD_SHA\")][0] | select(. != null) | \"\(.head_sha) \(.id)\"" || true)
-          if [ -z "$prev" ]; then
-            echo "merges covered: no earlier completed full run on $BRANCH in the last 50 runs"
+          red="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(", ")')"
+          gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=$BRANCH&event=workflow_dispatch&status=completed&per_page=100" \
+            --jq "[.workflow_runs[] | select(.display_title == \"CI · all · all\" and (.conclusion == \"success\" or .conclusion == \"failure\") and .id < $RUN_ID and .head_sha != \"$HEAD_SHA\")] | (map(select(.conclusion == \"success\"))[0] // .[0]) | select(. != null) | \"\(.head_sha) \(.id) \(.conclusion)\"" > prev.txt || true
+          read -r base run concl < prev.txt || true
+          if [ -z "${base:-}" ]; then
+            echo "merges: no earlier completed full run on $BRANCH in the last 100 manual runs"
+            [ -z "$red" ] || echo "::error title=the full run of $BRANCH is red::red (the Windows jobs aside): $red"
             exit 0
           fi
-          base="${prev%% *}"; run="${prev##* }"
+          what="the last green full run"; [ "$concl" = success ] || what="the last completed full run (it was red too; none of the last 100 was green)"
           gh api "repos/$REPO/compare/$base...$HEAD_SHA" --jq '.status' > status.txt 2>/dev/null || echo unknown > status.txt
           # The branch's own line only: from this head back along each commit's first parent to the base, newest first. A lane's
           # merge of the branch into itself (inside a merged lane) is not one of the branch's merges.
@@ -3861,13 +3868,17 @@ jobs:
           awk -v head="$HEAD_SHA" '{ c = $1; p[c] = $2; k[c] = $3; sub(/^[^ ]+ [^ ]+ [^ ]+ ?/, ""); s[c] = $0 }
             END { c = head; while (c in p) { print substr(c, 1, 10) " " s[c] (k[c] > 1 ? "" : " (a direct commit)"); c = p[c] } }' commits.txt > merges.txt
           n=$(grep -c . merges.txt || true)
-          echo "merges covered: $n since ${base:0:10} (run $run, the last completed full run; this head is $(cat status.txt) of it)"
+          echo "merges: $n since ${base:0:10} (run $run, $what; this head is $(cat status.txt) of it)"
           head -60 merges.txt
-          echo "::notice title=merges covered::$n merge(s) since ${base:0:10} (run $run, the last completed full run on $BRANCH)"
+          if [ -n "$red" ]; then
+            echo "::error title=the full run of $BRANCH is red::red (the Windows jobs aside): $red. $n merge(s) since ${base:0:10} (run $run, $what), newest first: $(head -12 merges.txt | cut -c1-90 | paste -sd ';' - | sed 's/;/; /g')"
+          else
+            echo "::notice title=merges covered::$n merge(s) since ${base:0:10} (run $run, $what)"
+          fi
           {
-            echo "### Merges this run covers"
+            if [ -n "$red" ]; then echo "### The full run of $BRANCH is RED: $red"; else echo "### Merges this run covers"; fi
             echo
-            echo "$n since \`${base:0:10}\` (run $run, the last completed full run on $BRANCH; this head is $(cat status.txt) of it)"
+            echo "$n since \`${base:0:10}\` (run $run, $what; this head is $(cat status.txt) of it)"
             echo
             head -60 merges.txt | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
