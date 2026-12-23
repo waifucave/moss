@@ -693,8 +693,8 @@ async function ready(): Promise<void> {
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
       // A large repository's worktree takes a while to write, and GitHub's list or another environment a moment.
-      if (method === "agent.start") return client.request(method, params ?? {}, 5 * 60_000);
-      if (method === "agent.repositories" || carries) return client.request(method, params ?? {}, 90_000);
+      if (method === "agent.start" || method === "session.branch") return client.request(method, params ?? {}, 5 * 60_000);
+      if (method === "agent.repositories" || method === "session.sideChat" || carries) return client.request(method, params ?? {}, 90_000);
       // Only our bundled Settings part can read settings.list. Include just the holder's
       // display information, keeping device IDs and the rest of the lease in main.
       if (method === "settings.list") {
@@ -2159,6 +2159,8 @@ function makePair(): Pair {
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
+      // The window's colour may be another one now: the bell's dot wears it.
+      if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);

@@ -125,6 +125,14 @@ export interface ToolDiff {
   diffId: string;
 }
 
+/** One file a coding agent's call changed, as the engine counted it. No numbers: its lines couldn't be counted. */
+export interface FileEdit {
+  path: string;
+  added?: number;
+  removed?: number;
+  change?: "added" | "deleted" | "renamed";
+}
+
 export interface ToolDisplay {
   kind: string;
   label: string;
@@ -156,6 +164,8 @@ export interface ToolCall {
   /** The result text, already capped by the core. */
   output?: string;
   diff?: ToolDiff;
+  /** The files it changed (a coding agent's call). */
+  edits?: FileEdit[];
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];
@@ -405,6 +415,8 @@ export interface ConversationActions {
    *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
+  /** Open the session's changes at these files, or at one of them. */
+  onOpenChanges?: (files: readonly string[], file?: string) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */
@@ -412,6 +424,12 @@ export interface ConversationActions {
   onCopy?: (text: string) => void;
   /** Runs a plugin's message action for one message from the log (its `seq`), by the user's click. */
   onMessageAction?: (action: MessageAction, item: { seq?: number }) => Promise<ActionOutcome | void>;
+  /** Asks about a reply, by its words, beside the session (a side chat). */
+  onSideChat?: (text: string) => void;
+  /** Goes on from a reply, by its `seq`, in a new session. */
+  onBranch?: (seq: number) => void;
+  /** In a side chat: puts words of it into the session it stands beside, as the person's message. Rejects with the reason. */
+  onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
   onTryAgain?: () => Promise<unknown>;

@@ -339,6 +339,9 @@
               "$ref": "#/$defs/__schema28"
             }
           },
+          "choices": {
+            "$ref": "#/$defs/__schema29"
+          },
           "min": {
             "type": "number"
           },
@@ -371,7 +374,7 @@
       "maxItems": 32,
       "type": "array",
       "items": {
-        "$ref": "#/$defs/__schema29"
+        "$ref": "#/$defs/__schema30"
       }
     },
     "addons": {
@@ -566,7 +569,7 @@
                 }
               },
               "url": {
-                "$ref": "#/$defs/__schema32"
+                "$ref": "#/$defs/__schema33"
               },
               "headers": {
                 "type": "object",
@@ -1277,6 +1280,14 @@
       ]
     },
     "__schema29": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
+      "format": "handler",
+      "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+    },
+    "__schema30": {
       "oneOf": [
         {
           "type": "object",
@@ -1286,14 +1297,14 @@
               "const": "api-key"
             },
             "secret": {
-              "$ref": "#/$defs/__schema30"
+              "$ref": "#/$defs/__schema31"
             },
             "help": {
               "type": "string",
               "maxLength": 2000
             },
             "placement": {
-              "$ref": "#/$defs/__schema31"
+              "$ref": "#/$defs/__schema32"
             }
           },
           "required": [
@@ -1310,10 +1321,10 @@
               "const": "oauth-pkce"
             },
             "authorizeUrl": {
-              "$ref": "#/$defs/__schema32"
+              "$ref": "#/$defs/__schema33"
             },
             "tokenUrl": {
-              "$ref": "#/$defs/__schema32"
+              "$ref": "#/$defs/__schema33"
             },
             "clientId": {
               "type": "string",
@@ -1324,14 +1335,14 @@
               "maxItems": 64,
               "type": "array",
               "items": {
-                "$ref": "#/$defs/__schema33"
+                "$ref": "#/$defs/__schema34"
               }
             },
             "secret": {
-              "$ref": "#/$defs/__schema30"
+              "$ref": "#/$defs/__schema31"
             },
             "placement": {
-              "$ref": "#/$defs/__schema31"
+              "$ref": "#/$defs/__schema32"
             }
           },
           "required": [
@@ -1351,10 +1362,10 @@
               "const": "custom"
             },
             "handler": {
-              "$ref": "#/$defs/__schema34"
+              "$ref": "#/$defs/__schema29"
             },
             "placement": {
-              "$ref": "#/$defs/__schema31"
+              "$ref": "#/$defs/__schema32"
             }
           },
           "required": [
@@ -1379,7 +1390,7 @@
               ]
             },
             "placement": {
-              "$ref": "#/$defs/__schema31"
+              "$ref": "#/$defs/__schema32"
             }
           },
           "required": [
@@ -1390,7 +1401,7 @@
         }
       ]
     },
-    "__schema30": {
+    "__schema31": {
       "type": "string",
       "minLength": 1,
       "maxLength": 64,
@@ -1403,7 +1414,7 @@
         }
       ]
     },
-    "__schema31": {
+    "__schema32": {
       "oneOf": [
         {
           "type": "object",
@@ -1441,7 +1452,7 @@
         }
       ]
     },
-    "__schema32": {
+    "__schema33": {
       "type": "string",
       "minLength": 1,
       "maxLength": 4096,
@@ -1449,18 +1460,10 @@
       "format": "url",
       "description": "An http or https URL."
     },
-    "__schema33": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 512
-    },
     "__schema34": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$",
-      "format": "handler",
-      "description": "An export of `host.entry`: a function, or for a service (a `webhook.ingress` entry, a notifier) an object of functions, whose caller names the one it calls."
+      "maxLength": 512
     },
     "__schema35": {
       "$ref": "#/$defs/__schema11"
@@ -1497,7 +1500,7 @@
           "maxItems": 16,
           "type": "array",
           "items": {
-            "$ref": "#/$defs/__schema29"
+            "$ref": "#/$defs/__schema30"
           }
         },
         "endpoint": {
@@ -1512,7 +1515,7 @@
               ]
             },
             "baseUrl": {
-              "$ref": "#/$defs/__schema32"
+              "$ref": "#/$defs/__schema33"
             }
           },
           "required": [
@@ -1522,7 +1525,7 @@
           "additionalProperties": false
         },
         "adapter": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "declares": {
           "$ref": "#/$defs/__schema35"
@@ -1747,7 +1750,7 @@
           }
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "quirks": {
           "$ref": "#/$defs/__schema1"
@@ -1805,7 +1808,7 @@
           }
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "command": {
           "$ref": "#/$defs/__schema38"
@@ -1874,7 +1877,7 @@
           "$ref": "#/$defs/__schema13"
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "key": {
           "type": "string",
@@ -1914,7 +1917,7 @@
           "$ref": "#/$defs/__schema13"
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "declares": {
           "$ref": "#/$defs/__schema35"
@@ -1959,11 +1962,11 @@
           "maxItems": 16,
           "type": "array",
           "items": {
-            "$ref": "#/$defs/__schema29"
+            "$ref": "#/$defs/__schema30"
           }
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "declares": {
           "$ref": "#/$defs/__schema35"
@@ -1987,7 +1990,7 @@
           "$ref": "#/$defs/__schema0"
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "runsOn": {
           "$ref": "#/$defs/__schema10"
@@ -2015,7 +2018,7 @@
           "$ref": "#/$defs/__schema0"
         },
         "handler": {
-          "$ref": "#/$defs/__schema34"
+          "$ref": "#/$defs/__schema29"
         },
         "runsOn": {
           "$ref": "#/$defs/__schema10"
@@ -2175,7 +2178,7 @@
           "type": "object",
           "properties": {
             "url": {
-              "$ref": "#/$defs/__schema32"
+              "$ref": "#/$defs/__schema33"
             },
             "entry": {
               "$ref": "#/$defs/__schema1"

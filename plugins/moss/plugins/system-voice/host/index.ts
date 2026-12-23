@@ -17,10 +17,10 @@ const program: Run = (args, input, signal) => {
 };
 let run: Run = program;
 let there = (): boolean => existsSync(PROGRAM);
-/** Test seam: what stands for the program (undefined: the program). */
-export function setProgram(r: Run | undefined): void {
+/** Test seam: what stands for the program (undefined: the program; null: a copy of MOSS without one). */
+export function setProgram(r: Run | null | undefined): void {
   run = r ?? program;
-  there = r === undefined ? () => existsSync(PROGRAM) : () => true;
+  there = r === null ? () => false : r === undefined ? () => existsSync(PROGRAM) : () => true;
   fetching.clear();
   older = false;
 }

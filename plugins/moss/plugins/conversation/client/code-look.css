@@ -162,6 +162,19 @@
   visibility: hidden;
 }
 
+/* The way from a side chat to the main conversation keeps its words and is always there. */
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on {
+  width: auto;
+  /* Its drawing starts where a small button's does: at the words' edge. */
+  padding: 0 6px 0 4px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on:hover {
+  color: var(--moss-color-text);
+}
+
 /* What was just copied says so, wherever the pointer went. */
 .cl-conv__column :is(.cl-conv-user, .cl-conv-bot) .cl-conv-copy[data-copied] {
   color: var(--moss-color-text);
@@ -224,8 +237,10 @@
 .cl-conv-tools__pictures > img {
   display: block;
   width: auto;
+  box-sizing: border-box;
   max-width: 48px;
-  height: 23px;
+  height: 24px;
+  border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
   object-fit: cover;
 }
@@ -963,4 +978,153 @@ button.cl-conv-working__beside:hover {
   padding: 14px 16px;
   border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
   background: var(--moss-color-raised);
+}
+
+/* The lines a run of steps added and removed, before its chevron, and in the box under it. */
+.cl-conv-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-counts {
+  margin-left: 2px;
+}
+
+.cl-conv__column .cl-conv-call__head > .cl-conv-diff:has(> .cl-conv-counts) {
+  font-family: inherit;
+}
+
+/* The files a stretch of steps changed: one box over the column's width, on the page's own ground (the owner's picture of 2026-12-23). */
+.cl-conv-edits {
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+
+.cl-conv-edits__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 8px 0 17px;
+  border-bottom: 1px solid var(--moss-color-hairline);
+}
+
+.cl-conv-edits__title,
+.cl-conv-edits__view {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-conv-edits__view {
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-edits__view:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-edits__files {
+  margin: 0;
+  padding: 5px 4px;
+  list-style: none;
+}
+
+.cl-conv-edits__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.cl-conv-edits__file {
+  cursor: pointer;
+}
+
+button.cl-conv-edits__file:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-edits__file > .cl-conv-icon {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+/* A long name gives way in its middle: its start fades, its end stays. */
+.cl-conv-edits__name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.cl-conv-edits__head {
+  --cl-fade: 16px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-conv-edits__tail,
+.cl-conv-edits__change {
+  flex: none;
+}
+
+.cl-conv-edits__change,
+.cl-conv-edits__more {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-edits__more {
+  padding-left: 35px;
+}
+
+.cl-conv-edits__push {
+  flex: 1 1 0;
+}
+
+/* Two bars at the row's end, the red one ending at the same place in every row; the green is a little thicker. */
+.cl-conv-edits__bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.cl-conv-edits__bars > span {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-diff-added);
+}
+
+.cl-conv-edits__bars > .cl-conv-edits__removed {
+  height: 3px;
+  background: var(--moss-color-diff-removed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-conv .cl-conv-edits__head {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
 }

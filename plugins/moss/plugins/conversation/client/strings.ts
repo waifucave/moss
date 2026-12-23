@@ -14,6 +14,7 @@ export const S = {
 
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
+  earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
   turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
@@ -46,6 +47,12 @@ export const S = {
   copy: "Copy",
   copied: "Copied",
   copyMessage: "Copy message",
+  /** Beside a reply: a side chat about it, and a new session that goes on from it. */
+  askBeside: "Ask about this in a side chat",
+  branch: "Go on from here in a new session",
+  /** In a side chat: a reply, or the words marked in it, to the session it stands beside. */
+  sendOn: "Send to the main conversation",
+  sentOn: "Sent to the main conversation",
   copyCode: "Copy code",
   copyCommand: "Copy command",
   copyOutput: "Copy output",
@@ -178,6 +185,19 @@ export const S = {
   deliveryNotRun: "Not run: you pressed Stop before it ran",
   /** A bot's agent start MOSS refused: "Codex wasn't started: <the refusal>". */
   agentNotStarted: (backend: string, reason: string) => `${backend} wasn't started: ${reason}`,
+
+  // The files a coding session's steps changed.
+  editTitle: {
+    edited: (n: number) => (n === 1 ? "Edited 1 file" : `Edited ${n} files`),
+    created: (n: number) => (n === 1 ? "Created 1 file" : `Created ${n} files`),
+    deleted: (n: number) => (n === 1 ? "Deleted 1 file" : `Deleted ${n} files`),
+    renamed: (n: number) => (n === 1 ? "Renamed 1 file" : `Renamed ${n} files`),
+  } as const,
+  editView: "View changes",
+  editMore: (n: number) => `Show ${n} more`,
+  editChange: { added: "New", deleted: "Deleted", renamed: "Renamed" } as const,
+  editUncounted: "Not counted",
+  editLines: (added: number, removed: number) => `${added === 1 ? "1 line" : `${added} lines`} added, ${removed} removed`,
 
   // Sealed cards with no UI runtime under them.
   sealedUnavailable: "This approval card can only show in MOSS's own window.",

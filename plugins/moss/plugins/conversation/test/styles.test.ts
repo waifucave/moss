@@ -22,13 +22,14 @@ const LEAVES = [
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
+  ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
   ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {

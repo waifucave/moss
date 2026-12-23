@@ -2066,6 +2066,48 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 90_000);
 
+  test("a command the sandbox stopped: the driver hands on what the runtime reported, and once the folder is open the same host turn goes on under the new sandbox; the command ran once", async () => {
+    const home = tempHome();
+    let roots = ["/granted/none"];
+    const sandbox = () => ({ enabled: false, filesystem: { allowWrite: [...roots] } }) as never;
+    const opened: unknown[] = [];
+    const tap = tappedQuery();
+    const stopped = [{ operation: "file-write-create", path: "/granted/folder/out.txt" }];
+    const query: typeof sdkQuery = (args) => {
+      const o = args.options!;
+      opened.push(o.sandbox);
+      // The runtime's own field, as macOS's sandbox report fills it.
+      const failed = (o.hooks!.PostToolUseFailure ?? []).map((m) => ({ ...m, hooks: m.hooks.map((h): typeof h => (raw, id, o) => h({ ...raw, sandbox_stopped_writes: stopped } as typeof raw, id, o)) }));
+      return tap.query({ ...args, options: { ...o, hooks: { ...o.hooks, PostToolUseFailure: failed } } });
+    };
+    const seen: unknown[] = [];
+    let turns = 0, opens = 0;
+    const driver = new BotSessionDriver(context(home, "winter-test/calls"), deps(home, spawn, {
+      sandbox, query,
+      stoppedWrites: () => ({
+        failed: async (call, writes) => {
+          seen.push([call.command, call.description, call.canGoOn, writes]);
+          roots = ["/granted/none", "/granted/folder"];
+          return { say: "Your shell commands can write to /granted/folder now.", goOn: "Go on from where you were." };
+        },
+        noted: () => {}, before: async () => undefined, opened: () => { opens++; }, turnStarted: () => { turns++; },
+      }),
+    }));
+    try {
+      const end = await driver.turn(user(`CALL Bash ${JSON.stringify({ command: "echo x; exit 3", description: "Writes the report" })}`), control());
+      expect(end.reason).toBe("end_turn");
+      expect(seen).toEqual([["echo x; exit 3", "Writes the report", true, stopped]]);
+      // The command's own result, once: the driver never ran it a second time.
+      expect(tap.frames.filter((f) => JSON.stringify(f.msg).includes("tool_use_id") && JSON.stringify(f.msg).includes("[exit 3]") && f.msg.type === "user")).toHaveLength(1);
+      const results = tap.frames.map((f) => f.msg).filter((m) => m.type === "result");
+      expect(results.map((r) => r.terminal_reason ?? "end")).toEqual(["hook_stopped", "end"]);
+      expect(opened.map((o) => (o as { filesystem: { allowWrite: string[] } }).filesystem.allowWrite)).toEqual([["/granted/none"], ["/granted/none", "/granted/folder"]]);
+      expect([turns, opens]).toEqual([1, 2]);
+    } finally {
+      await driver.stop();
+    }
+  }, 90_000);
+
   test("Glob and Grep start on-demand; Glossary finds and loads them, and returns a skill's instructions", async () => {
     const home = tempHome();
     const ctx = context(home, "winter-test/calls");

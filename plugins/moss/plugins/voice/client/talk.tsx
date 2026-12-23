@@ -200,10 +200,13 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
 
   useEffect(() => {
     let live = true;
+    // The newest question's answer counts: a no takes longer than a yes, as every provider is asked why, and may come after the yes of a later one.
+    let turn = 0;
     const read = (): void => {
-      void Promise.resolve(api.host.call<boolean | { why?: unknown }>("listens", whom)).then((on) => {
-        if (live) setListens(on === true ? true : typeof on === "object" && typeof on?.why === "string" ? { why: on.why } : false);
-      }, () => { if (live) setListens(false); });
+      const mine = ++turn;
+      const say = (on: typeof listens): void => { if (live && mine === turn) setListens(on); };
+      void Promise.resolve(api.host.call<boolean | { why?: unknown }>("listens", whom)).then(
+        (on) => say(on === true ? true : typeof on === "object" && typeof on?.why === "string" ? { why: on.why } : false), () => say(false));
     };
     // What decides it is this plugin's own: its settings, the voice picked, its providers. No window focus needed.
     // Subscribe first, then read (a change between the read's answer and the subscription taking effect would be lost).
