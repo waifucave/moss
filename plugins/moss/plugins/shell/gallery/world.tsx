@@ -21,6 +21,7 @@ import characterManifest from "../../character/moss.json";
 import * as characterClient from "../../character/client/index";
 import composerManifest from "../../composer/moss.json";
 import * as composerClient from "../../composer/client/index";
+import { SampleMicrophone } from "../../canvas/gallery/microphone";
 import { MODELS } from "../../composer/gallery/stories";
 import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
@@ -76,6 +77,8 @@ const PARTS: { dir: string; manifest: Manifest; client: Record<string, unknown> 
   { dir: "settings", manifest: settingsManifest as Manifest, client: settingsClient },
   { dir: "plugin-index", manifest: pluginIndexManifest as Manifest, client: pluginIndexClient },
   { dir: "archive", manifest: archiveManifest as Manifest, client: archiveClient },
+  // The voice plugin's microphone, which every session's box has in the app, and its button under an answer; the sample only draws them.
+  { dir: "voice", manifest: { contributes: { ui: [{ spot: "composer.action", key: "voice", id: "talk", component: "TalkButton" }, { spot: "conversation.message.action", id: "speak", title: "Speak", icon: "assets/speak.svg", call: "speak", on: "assistant" }] } }, client: { TalkButton: SampleMicrophone } },
 ];
 
 /** A `ui` entry's own keys; the rest are its spot's fields (title, icon, opens…). */
@@ -358,7 +361,7 @@ const coreHandlers: Handlers = {
   "session.interrupt": () => ({ ok: true }),
   "session.stop": () => ({ ok: true }),
   "session.setModel": () => ({ ok: true }),
-  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}) })) } : null),
+  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}) })) } : null),
   "session.diff": () => ({ base: "main", target: "working tree", targets: ["last commit"], files: FILES, notice: "Large files start folded. Open one to see it whole." }),
   "session.diffLines": ({ from, to }: { from: number; to: number }) => ({ lines: Array.from({ length: Math.min(to, 400) - from + 1 }, (_, i) => `// line ${from + i}`), total: 400 }),
   "session.markSeen": () => ({ ok: true }),
@@ -563,6 +566,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
     sessionKind: (id) => sessions.find((s) => s.id === id)?.kind,
     api,
     core: () => core,
+    // The models a session's box knows by name.
+    composerHost: () => ({ models: async () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
     sealedText,

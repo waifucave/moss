@@ -40,6 +40,7 @@ import { USES_LAUNCHES, USES_PROGRAMS, diffSnapshots, guardShim, readSpent, real
 import { newToken } from "./control-lib";
 import { devBundledBuildSource, stageDevPluginFetches } from "../dev-plugin-stage";
 import { hostShipTarget } from "../../packages/core/src/registry/ship";
+import { installElectron } from "../acceptance/electron-install";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
@@ -233,8 +234,7 @@ function electronExe(): string {
   const pkgDir = dirname(req.resolve("electron/package.json"));
   if (!existsSync(join(pkgDir, "path.txt"))) {
     say("fetching the Electron binary (electron/install.js)");
-    const r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    installElectron(pkgDir, say);
   }
   return join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
 }

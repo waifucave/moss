@@ -14,6 +14,7 @@ import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { Cdp } from "./cdp";
 import { MossClient, hello } from "./client";
+import { seedNotice } from "./notices-seed";
 import { resolveEndpoint } from "../../packages/core/src/platform/transport";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 
@@ -61,6 +62,8 @@ async function main(): Promise<void> {
   const before = spawnSync("security", ["list-keychains", "-d", "user"], { encoding: "utf8" }).stdout;
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
+  // A notice from the start, for the pictures that show its bell.
+  if (process.env.PROBE_NOTICE === "1") seedNotice(home);
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n" });
   writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, providers: { anthropic: { baseUrl: fake.url } } })}\n`, { mode: 0o600 });
   const built = spawnSync(process.execPath, ["-e", `

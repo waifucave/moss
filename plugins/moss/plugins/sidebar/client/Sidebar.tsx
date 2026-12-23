@@ -125,6 +125,8 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
+  // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
+  const waits = (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
   const finished = FINISHED.has(session.status);
   const derived = sessionShardState({ status: session.status, needsYou: session.needsYou });
   const mood = session.mood ?? derived.mood;
@@ -198,9 +200,11 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
       )}
       {menu && does !== undefined && (
         <SessionMenu
-          opener={dots} row={{ title: session.title, ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}) }} ownWindow={own} onClose={closeMenu}
+          opener={dots} row={{ title: session.title, ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
+          {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id) } : {})}
+          {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),

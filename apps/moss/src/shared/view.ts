@@ -77,7 +77,7 @@ export interface MossView {
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
-  talk?: { ready: true; speaking?: boolean } | { ready: false; why: string };
+  talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`). */ said?: { bot: string; why: string; words?: string; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
@@ -524,8 +524,8 @@ export interface MossBridge {
   onCardHeight(fn: (cardId: string, height: number) => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
-  /** The microphone button: held down and let go (main runs the voice plugin's talk command). */
-  talk(phase: "down" | "up"): void;
+  /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */
+  talk(phase: "down" | "up", bot: string): void;
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */

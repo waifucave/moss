@@ -857,6 +857,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
       bars.push([theme, id]);
+      // The text and the box under it are one column: they start and end on the same line, whatever stands beside them.
+      const aligned = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const main = story?.querySelector(".cl-window__content");
+        const [text, box] = [main?.querySelector(".cl-conv__column"), main?.querySelector(".cl-composer__box")].map((e) => e?.getBoundingClientRect());
+        return !text?.width || !box?.width ? undefined : { left: text.left - box.left, right: text.right - box.right };
+      }, id);
+      if (aligned !== undefined && (Math.abs(aligned.left) > 1 || Math.abs(aligned.right) > 1)) problems.push(`${theme}/${id}: the text's column is ${aligned.left.toFixed(1)} px from the box's left and ${aligned.right.toFixed(1)} px from its right`);
     }
     if (TAB_RULE.has(id)) {
       const rule = await checkTabRule(page, id);
@@ -907,13 +915,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     if (focusEdges.has(id)) {
       try {
-        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
-        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: press Tab (a window marks its focus only once
+        // the person moves with keys), focus the edge, and look again until the edge still holds it.
         const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
         let held = false;
         let who = "";
         for (let i = 0; i < 10 && !held; i++) {
-          await page.keyboard.press("Shift");
+          // From the edge itself: a Tab in a card's frame never reaches the window, and one in an open menu closes it.
+          await edge.evaluate((e) => e.focus());
+          await page.keyboard.press("Tab");
           // Focused and checked in one step, with no wait after: the shot follows at once.
           const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
           held = r.held;
@@ -942,6 +952,10 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "tab") {
+          if (!(done.ring.width > 0)) problems.push(`${theme}/${id}: Tab moved to ${done.ring.on} and no ring is drawn there`);
+          else console.log(`  ${theme}/${id}: Tab moved to ${done.ring.on}, a ring of ${done.ring.width} px in ${done.ring.colour}`);
+        }
         if (act.kind === "focus") {
           const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
           const max = Math.max(r, g, b), min = Math.min(r, g, b);
@@ -1039,6 +1053,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
+    // The windows after this one are drawn as after a press again: no marks of the keyboard's focus.
+    if (focusEdges.has(id) || act?.kind === "tab") await page.evaluate(() => { for (const w of document.querySelectorAll(".cl-window[data-keys]")) w.removeAttribute("data-keys"); });
     if (id === browserDeviceStory) {
       // Keep the normal tabs picture. Also show the controls a person sees after
       // pressing Device, using the active page and the panel's own toggle.
@@ -1225,10 +1241,13 @@ if (bars.length > 0) {
       try {
         // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
         // In the middle, so the blur has what lies above and below the bar to work with.
-        await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+        const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+        await centre();
         // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
         // differ by the line alone.
         await real.waitForTimeout(250);
+        // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
+        await centre();
         await real.evaluate(() => {
           for (const a of document.getAnimations()) {
             if (a.timeline !== document.timeline) continue;

@@ -346,8 +346,15 @@ export function registerMossHomeWin(dir: string, home: string, deps: HomeRegistr
   const sid = deps.userSid ?? null;
   if (!win32.isAbsolute(home) || sid === null) return false;
   try { mkdirSync(dir, { recursive: true }); } catch { /* the lock below says */ }
-  if ((deps.run ?? runDisk)([icaclsOf(deps), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "/L"]) !== 0) return false;
-  const named = (): boolean => { const s = registryStateWin(dir); return s.kind === "ok" && s.homes.some((h) => homeKey(h) === homeKey(home)); };
+  // Every start but a home's first finds all of it as it should be: the folder and the list with lists of their own (looked at in place, as the home's items are),
+  // the home named. Nothing is set or written then: the two icacls runs held a start up for 5.4 s while Windows was busy with the disk.
+  const listOf = deps.listOf ?? listOfDisk;
+  const own = (path: string): boolean => { const v = listOf(path); return v !== null && v.own && v.unknown.length === 0; };
+  const isNamed = (s: RegistryState): boolean => s.kind === "ok" && s.homes.some((h) => homeKey(h) === homeKey(home));
+  const folderOwn = own(dir);
+  if (folderOwn && isNamed(registryStateWin(dir)) && own(mossHomesRegistryFile(dir))) return true;
+  if (!folderOwn && (deps.run ?? runDisk)([icaclsOf(deps), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "/L"]) !== 0) return false;
+  const named = (): boolean => isNamed(registryStateWin(dir));
   for (let i = 0; i < 5; i++) {
     const wrote = withRegistryLock(dir, deps, (mine) => {
       const s = registryStateWin(dir);
@@ -357,8 +364,8 @@ export function registerMossHomeWin(dir: string, home: string, deps: HomeRegistr
         try { renameSync(mossHomesRegistryFile(dir), `${mossHomesRegistryFile(dir)}.damaged-${when}`); } catch { return false; }
         return writeList(dir, [win32.normalize(home)], sid, deps, mine);
       }
-      // Written again even when it is named (once a start): a list an earlier build wrote takes its own list here.
-      const homes = s.homes.some((h) => homeKey(h) === homeKey(home)) ? s.homes : [...s.homes, win32.normalize(home)];
+      // Written again even when it is named: a list an earlier build wrote takes its own list here.
+      const homes = isNamed(s) ? s.homes : [...s.homes, win32.normalize(home)];
       return writeList(dir, homes, sid, deps, mine);
     });
     if (wrote && named()) return true;

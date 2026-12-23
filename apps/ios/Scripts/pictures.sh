@@ -156,7 +156,7 @@ for line in top: print(f"IW LEAF {sys.argv[2]} {line.strip()[:170]}")
 PY
 }
 if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-frames | grep -Eq "$PICTURES_ONLY"; then
-  for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -farRows; done
+  for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -allRows; done
 fi
 
 picture_failure=0

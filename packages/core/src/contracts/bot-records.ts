@@ -12,7 +12,7 @@
 //   digits and single hyphens, a letter first, as a plugin id; `bot` when the name gives none), made unique with `-2`,
 //   `-3`…; an id is never reused while a bot or an archived bot holds it.
 // * A bot makes a bot through the `MakeBot` tool (`proposeByBot`): nothing exists until the person's yes on an OK card that
-//   names the maker (`answerProposal`); the maker sets name, instructions and face; the model defaults to the maker's and
+//   names the maker (`answerProposal`); the maker sets the new bot's fields; the model defaults to the maker's and
 //   must be one the person has set up.
 // * `edit` is the user's: a field set to `null` goes back to what the name or the user's default gives.
 // * Instructions follow `instructionsEditRule`: the bot itself and a bot that made it write with no card, another bot
@@ -62,7 +62,7 @@ export interface BotProposal {
 export interface BotRecords {
   list(): BotRecordView[];
   get(id: string): BotRecordView | undefined;
-  create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView>;
+  create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView>;
   /** The `MakeBot` tool: `setUp` is the models the person has set up. */
   proposeByBot(maker: string, input: MakeBotInput, setUp: readonly string[]): Promise<{ proposal: BotProposal; card: true } | Extract<MakeBotResult, { outcome: "refused" }>>;
   proposals(): BotProposal[];

@@ -44,7 +44,7 @@ export {
   parseSrtStatus, filtersAsExpected, filtersUnreadFromHere, statusText, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
   winCallerRules, winLaunchPlan, principalResetPlan, sessionResetPlan, setupProfileSteps,
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
-  setDescriptionArgs, getDescriptionArgs, descriptionMatches, parseWhoamiSid,
+  setDescriptionArgs, getDescriptionArgs, descriptionMatches, principalOwner, parseWhoamiSid,
   warmUpArgs, profileQueryArgs, parseProfileImagePath as sandboxProfileImagePath, startupFolders,
   mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, icaclsRemoveDenyArgs, isTemporaryProfile,
   installerTargetSid, psEncodedArgs, knownFolderArgs,

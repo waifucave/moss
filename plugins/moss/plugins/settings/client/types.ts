@@ -262,7 +262,7 @@ export interface SettingsModalProps {
 
 /** How MOSS's own agent does the same when asked in a chat, for each of the callbacks above (the shape is the protocol's `ChatReach`; this page imports no
  *  package of the engine's). The type asks for a line for every callback; packages/core/test/settings-list/chat-reach.test.ts checks that each way is there. */
-export type PageReach = { readonly action: string } | { readonly setting: string } | { readonly tool: "Secrets" | "EditBotInstructions" } | { readonly hand: string } | { readonly not: string };
+export type PageReach = { readonly action: string } | { readonly setting: string } | { readonly tool: "Secrets" | "EditBot" } | { readonly hand: string } | { readonly not: string };
 export const PAGE_CHAT: { readonly [K in Exclude<Extract<keyof SettingsModalProps, `on${Capitalize<string>}`>, "onChange">]: PageReach } = {
   onEditShard: { setting: "plugin:moss/shell.appearance.shard" },
   onSection: { not: "Moves between the pages." },
