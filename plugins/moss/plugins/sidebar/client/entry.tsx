@@ -11,7 +11,8 @@ import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMoveSession } from "./MoveSession";
+import { createPortal } from "react-dom";
+import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -191,7 +192,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       setLink(linkOf(all));
       setHere(all.find((c) => c.link === "self")?.name);
       setLevels(new Map(all.map((c) => [c.name, c.level])));
-      setReachable(all.filter((c) => c.link !== "self" && c.state === "online").map((c) => c.name));
+      setReachable(all.filter((c) => c.link !== "self" && c.kind !== "phone" && c.state === "online").map((c) => c.name));
       setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
     };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
@@ -393,10 +394,11 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const move = useMoveSession({ call: core ? call : undefined, aside: asks, onOpen: (id) => go({ kind: "agent", agentId: id }) });
 
-  if (collapsed) return move.page;
+  const page = move.page === null ? null : createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body);
+  if (collapsed) return page;
   return (
     <>
-    {move.page}
+    {page}
     <Sidebar
       route={toSidebarRoute(props.route)}
       onNavigate={go}

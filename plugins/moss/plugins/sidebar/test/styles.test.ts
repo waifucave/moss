@@ -16,8 +16,7 @@ const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar
 
 /** Nothing in the sidebar leaves the flow. */
 /** A row's menu floats over the list it hangs in, inside the sidebar's width. */
-// The page that moves a session lies over the whole window, in its own box, and is not drawn while a request waits there (entry.tsx).
-const POSITIONED: string[] = [".cl-sidebar__menu", ".cl-move"];
+const POSITIONED: string[] = [".cl-sidebar__menu"];
 
 describe("the sidebar stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {

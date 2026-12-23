@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
-import { MovePage, type MoveStand } from "../client/MoveSession";
+import { MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
 import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";

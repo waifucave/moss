@@ -148,6 +148,8 @@ export interface ComposerProps {
   plugins?: { list: { id: string; name: string; needSignIn: boolean }[]; onOpen: (id?: string) => void };
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
+  /** The person's other environments, for a session that can go on in them: `off` says why one can't be had now. None: the environment's name alone. */
+  environments?: { others: { name: string; kind?: string; hasDisplay?: boolean; off?: string }[]; onContinue: (name: string) => void };
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */
@@ -168,7 +170,7 @@ export interface ComposerProps {
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */
-  initialMenu?: "model" | "level";
+  initialMenu?: "model" | "level" | "environment";
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */
   controlsInside?: boolean;
