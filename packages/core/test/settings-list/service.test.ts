@@ -284,7 +284,8 @@ describe("this environment's list", () => {
     await w.sources.setAttach("by-folder");
     const [changed] = await w.list.list(app);
     expect(changed!.entries.find((e) => e.id === "computers.mode")?.value).toBe("by-folder");
-    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(2);
+    // The mode is read at every look; what tells of its own changes is not asked again for it.
+    expect(w.calls.filter((c) => c.method === "ui.settings")).toHaveLength(1);
   });
 
   test("a refresh needs only appearance choices, the default model and stored permissions", async () => {
@@ -618,7 +619,8 @@ describe("Settings from the conversation", () => {
   test("only the default record or a grant offers settings", () => {
     expect(managesSettings({ madeBy: { kind: "default" } })).toBe(true);
     expect(managesSettings({ madeBy: { kind: "user" } })).toBe(false);
-    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true })).toBe(true);
+    // A record an earlier version gave the tools to has them no more.
+    expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
   test("Agents per bot changes with no card in the person's own turn, and in no other", async () => {
     let origin: TurnOrigin = "user";

@@ -1,0 +1,30 @@
+// Who wanted a change that a card asks about, when it wasn't the person: another bot, an agent's report, a plugin. MOSS's settings tools
+// run a change under this, and whichever part of the engine raises the change's one card says it there, so no second card is needed.
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { ApprovalRequest } from "../contracts/approval-broker";
+
+const wanted = new AsyncLocalStorage<string>();
+export const underWish = <T>(who: string | undefined, run: () => T): T => (who === undefined ? run() : wanted.run(who, run));
+
+export const WANTED_BY = "Wanted by";
+/** The request saying who wanted it: a row of its own in `reason`, which every screen shows at first look (the rest of a card can sit behind
+ *  "Show everything"). A card with a reason already gets the row among its other rows. */
+export function wantedBy<R extends Pick<ApprovalRequest, "fields">>(req: R, who: string): R {
+  const row = { label: WANTED_BY, value: who, name: true as const };
+  const { detail, source, reason } = req.fields;
+  if (reason === undefined) return { ...req, fields: { ...req.fields, reason: { type: "rows", rows: [row] } } };
+  for (const [at, field] of [["reason", reason], ["detail", detail], ["source", source]] as const) {
+    if (field?.type !== "rows") continue;
+    return field.rows.some((r) => r.label === WANTED_BY) ? req : { ...req, fields: { ...req.fields, [at]: { type: "rows", rows: [...field.rows, row] } } };
+  }
+  if (detail === undefined) return { ...req, fields: { ...req.fields, detail: { type: "rows", rows: [row] } } };
+  if (source === undefined) return { ...req, fields: { ...req.fields, source: { type: "rows", rows: [row] } } };
+  return detail.type === "list" ? { ...req, fields: { ...req.fields, detail: { type: "list", items: [...detail.items, `${WANTED_BY}: ${who}`] } } } : req;
+}
+
+/** The same for a request raised under a wish: a change's or a plugin's card; any other, and a card another environment already sealed, as
+ *  it is. */
+export function withWish(req: ApprovalRequest): ApprovalRequest {
+  const who = wanted.getStore();
+  return who === undefined || (req.kind !== "change" && req.kind !== "plugin-ok") || req.boundCard !== undefined || req.binds !== undefined ? req : wantedBy(req, who);
+}

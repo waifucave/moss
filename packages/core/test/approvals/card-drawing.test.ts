@@ -18,6 +18,7 @@ import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
+import { underWish, withWish } from "../../src/approvals/wanted-by";
 import { confirmChange } from "../../src/settings-list/bot-tools";
 
 const FILE = join(import.meta.dir, "engine-cards.json");
@@ -48,11 +49,11 @@ function raised(req: Omit<MossApprovalRequest, "origin"> & { origin?: MossApprov
   return b.get(b.raiseHeld({ origin: "user", ...req } as MossApprovalRequest, () => {})!)!.card as unknown as AnyCard;
 }
 /** The card a bot's call raises, through the real approval check. */
-async function called(tool: string, input: Record<string, unknown>, opts: Parameters<typeof botApprovalCheck>[1] = {}): Promise<AnyCard> {
+async function called(tool: string, input: Record<string, unknown>, opts: Parameters<typeof botApprovalCheck>[1] = {}, over: Partial<MossApprovalRequest> = {}): Promise<AnyCard> {
   let req: MossApprovalRequest | undefined;
   const check = botApprovalCheck({ request: async (r) => { req = r as MossApprovalRequest; return { allowed: false, by: "card" }; } }, opts);
   await check({ kind: "bot", botId: "cook", sessionId: "s_cook", computer: "Beta", level: "ask-risky", paths: { scratch: "/tmp/cook" }, caller: {} } as never, () => "user")(tool, input, { signal: new AbortController().signal, toolUseID: "t1" } as never);
-  return raised(req!);
+  return raised({ ...req!, ...over });
 }
 export const startCard = (backend: string, name?: string, model?: AgentStartModel): Promise<AnyCard> => called("Agent", {}, {
   hostTools: () => ["Agent"],
@@ -68,12 +69,19 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("approvals/bot-check.ts", await startCard("moss-code", undefined, { id: "acme/nova-ember-2", key: { provider: "acme" } }));
   add("approvals/bot-check.ts", await called("Bash", { command: "git status" }));
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }));
+  // The same edit where no answer is kept (a place that asks each time): allow or not, and nothing about "always".
+  add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }, {}, { ruleKey: undefined }));
   add("approvals/bot-check.ts", await called("mcp__notes__add", { title: "Pasta", tags: ["food", "fast"], when: { day: 3, repeat: true } }));
   add("approvals/bot-check.ts", await called("mcp__browser__Browser", { action: "click", ref: "e1" }, { bundledTool: () => "browser" as never, toolPlugin: () => "browser", browserHost: async () => "example.com" }));
   add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
   for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
+  // The same in a turn another bot started, and two of the engine's own cards raised for it: each says who wanted it.
+  await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }), nameOf: () => "Luna", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Environment: "Beta", Setting: "Appearance", Now: "Match the system", To: "Dark" });
+  const wished = (r: MossApprovalRequest) => raised(underWish("The bot Luna", () => withWish(r as never)) as MossApprovalRequest);
+  add("deletion/person.ts", wished(deletionCard({ change: "bot-delete", title: "Delete this bot?", what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.", rows: [{ label: "The bot", value: "Fern" }, { label: "Its id", value: "fern" }] }) as MossApprovalRequest));
+  add("registry/ok-cards.ts", wished({ kind: "plugin-ok", origin: "user", computers: [], effect: "other", pluginId: "notes", fields: { title: { type: "text", text: "Turn on this plugin?" }, what: { type: "list", items: ["It adds a tool: Add a note.", "It reads and keeps its own data."] }, source: { type: "text", text: "From the folder you picked" } } } as never));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);
@@ -98,7 +106,7 @@ const COLLECTED = [
   "src/devices/tests/main-methods.test.ts", "src/devices/tests/peer-program-keys.test.ts", "src/devices/tests/program-key-card.test.ts",
   "src/links/tests/group.test.ts", "src/registry/tests/ok-cards.test.ts", "src/plugin-host/tests/registry-methods.test.ts",
   "src/plugin-host/tests/layer-confirm-install.test.ts", "src/surfaces/tests/answers.test.ts", "src/surfaces/tests/key-loss.test.ts",
-  "test/approvals/answer-key-rotation.test.ts", "test/approvals/ask-less.test.ts", "test/approvals/browser-classing.test.ts",
+  "test/approvals/answer-key-rotation.test.ts", "test/approvals/app-access.test.ts", "test/approvals/ask-less.test.ts", "test/approvals/browser-classing.test.ts",
   "test/approvals/cloud-cards.test.ts", "test/approvals/edit-folder-offer.test.ts", "test/approvals/outside-sandbox.test.ts",
   "test/approvals/own-cards.test.ts", "test/approvals/shell-access.test.ts", "test/computers/ask-user.test.ts", "test/computers/node-parts.test.ts",
 ];
@@ -187,7 +195,8 @@ describe("the engine's cards, as every screen draws them", () => {
       const say = (card as unknown as Card).say!;
       expect(say.ask).not.toBe("");
       expect(Object.keys(say.labels).sort()).toEqual(Object.keys(card.fields).sort());
-      expect(say.always !== undefined).toBe(card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined);
+      // One line for "always": the saved rule's, or on a card about an app how far that answer reaches.
+      expect(say.always !== undefined).toBe((card as { access?: string }).access !== undefined || (card.options.some((o) => (o as { remember?: string }).remember === "always") && card.fields.rule !== undefined));
       // No sentence speaks the machine's language.
       expect(`${say.ask} ${say.always ?? ""}`).not.toMatch(/\bkind\b|\btarget\b|agent-start:|builtin:|undefined|\[object/);
     }

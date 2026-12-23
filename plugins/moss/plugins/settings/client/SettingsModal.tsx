@@ -7,7 +7,7 @@ import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -20,12 +20,12 @@ import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
-export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"];
+export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"];
 
 const groups = S.groups;
 const sectionGroup: Record<SettingsSection, string> = {
   account: groups.account, keys: groups.account, models: groups.account, appearance: groups.app, notifications: groups.app,
-  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, privacy: groups.privacy, levels: groups.coding,
+  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, opensky: groups.integrations, privacy: groups.privacy, levels: groups.coding,
 };
 
 /** The settings each page holds, for the search box. */
@@ -39,6 +39,7 @@ const INDEX: Record<SettingsSection, string[]> = {
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
+  opensky: ["computer use", "apps", "mouse and keyboard"],
   levels: [S.levels],
 };
 
@@ -672,7 +673,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             </Row>
           ) : null}
           <SandboxRow call={props.sandboxCall} />
-          <TerminalRow call={props.terminalCall} />
+          <TerminalRow call={props.terminalCall} changes={props.changes} />
           {props.onDeleteAccount ? (
             <Row label={S.deleteAccount} help={`${S.deleteAccountDetail} ${S.deleteAccountHelp}`}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
@@ -764,6 +765,8 @@ function Page({ props }: { props: SettingsModalProps }) {
       return <EntryRows door={props.door} app={props.app ?? "code"} page="models" item={props.item} />;
     case "privacy":
       return <PrivateFilesPage door={props.door} />;
+    case "opensky":
+      return <AppsPage door={props.door} app={props.app ?? "code"} item={props.item} />;
     case "tools":
       return <ToolsPage tools={props.tools} onSet={props.onSetTool} onSetAvailability={props.onSetAvailability} onTakeBack={props.onTakeBackRule} item={props.item} />;
     case "levels":
@@ -828,7 +831,7 @@ export function SettingsModal(input: SettingsModalProps) {
     render: () => <AttachRow entry={toolType} onPick={input.onSetToolType} path="coding.toolType" />,
   }] } : input;
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy") || props.door !== undefined).filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
+  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "opensky") || props.door !== undefined).filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
   const [editing, setEditing] = useState(false);
@@ -941,7 +944,7 @@ export function SettingsModal(input: SettingsModalProps) {
         <>
           {title}
           {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
-          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : extras.get(section)?.help !== undefined ? <HelpMark text={extras.get(section)!.help!} /> : null}
+          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : section === "opensky" ? <HelpMark text={S.appsHelp} /> : extras.get(section)?.help !== undefined ? <HelpMark text={extras.get(section)!.help!} /> : null}
         </>
       }
     >

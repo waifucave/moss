@@ -194,9 +194,10 @@ enum Records {
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }
-            return .message(ChatMessage(id: i.id, role: .question, text: first.question, at: i.at,
+            // (Only drawn, never sent back: a hidden character reads as its escape. The answer's own key stays as it came, `question(_:)`.)
+            return .message(ChatMessage(id: i.id, role: .question, text: Sealed.visible(first.question), at: i.at,
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
-                                            AskedQuestion.Part(header: $0.header, text: $0.question, options: $0.options.map(\.label))
+                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label))
                                         })))
         case .questionResolved(let callId, _, _, _, _, let end):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.

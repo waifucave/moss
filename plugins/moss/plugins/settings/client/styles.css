@@ -299,6 +299,26 @@
   }
 }
 
+/* An app's icon, or the tile that stands for one, before its name. */
+.cl-settings__app {
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.cl-settings__app[data-tile] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  font-weight: 600;
+}
+
 .cl-settings__text {
   display: flex;
   flex: 1 1 auto;

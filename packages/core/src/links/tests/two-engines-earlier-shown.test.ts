@@ -9,7 +9,6 @@
 // Windows. Self-contained: its harness is its own copy of `daemon-two-engines.test.ts`'s.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { createSocket } from "node:dgram";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
@@ -84,20 +83,12 @@ const until = async <T>(what: string, f: () => Promise<T | undefined> | T | unde
   }
 };
 
-async function freePort(): Promise<number> {
-  const sock = createSocket("udp4");
-  await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));
-  const port = sock.address().port;
-  await new Promise<void>((r) => sock.close(() => r()));
-  return port;
-}
-
 const LEASE_TIMINGS: NonNullable<MainComputerOptions["timings"]> = {
   ttlMs: 12_000, ttlSec: 12, marginMs: 3_000, renewEveryMs: 4_000, readEveryMs: 4_000, takeoverDelayMs: 1_000, nudgeWaitMs: 1_000, reachTimeoutMs: 2_000, retryMs: 1_000,
 };
 
 type Name = "Alpha" | "Beta";
-interface Slot { name: Name; port: number; keys: MossSecretStore; drivers: Drivers }
+interface Slot { name: Name; keys: MossSecretStore; drivers: Drivers }
 
 /** An engine on `root/<name>` whose bots are records, its sessions on the slot's drivers; started again on the same slot it
  *  comes back as the same paired device (its contract secrets are kept in memory across the restart). */
@@ -112,7 +103,7 @@ async function engine(root: string, slot: Slot, handshake: FakeHandshake): Promi
     daemon = await startDaemon({
       home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none", contractSecrets: slot.keys,
       links: {
-        binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${slot.port}` }, publicTime: null,
+        binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: "127.0.0.1:0" }, publicTime: null,
         handshake: new HandshakeClient({ baseUrl: handshake.url, clock: { now: () => Date.now() } }),
         mainComputer: { watchSleep: false, monotonic: () => performance.now(), timings: LEASE_TIMINGS }, watch: () => () => {}, self: { name: slot.name, os: process.platform === "linux" ? "linux" : "macos" },
       },
@@ -196,8 +187,8 @@ async function pairWithHistory(prefix: string, runnerName: Name, own: { Alpha: s
   const hs = startFakeHandshake({ registrationsPerMinute: 100 });
   services.push(hs);
   const slots: Record<Name, Slot> = {
-    Alpha: { name: "Alpha", port: await freePort(), keys: new MossSecretStore({ home: join(root, "Alpha"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
-    Beta: { name: "Beta", port: await freePort(), keys: new MossSecretStore({ home: join(root, "Beta"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
+    Alpha: { name: "Alpha", keys: new MossSecretStore({ home: join(root, "Alpha"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
+    Beta: { name: "Beta", keys: new MossSecretStore({ home: join(root, "Beta"), values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } }), drivers: new Drivers() },
   };
   const engines: Record<Name, Engine> = { Alpha: await engine(root, slots.Alpha, hs), Beta: await engine(root, slots.Beta, hs) };
   for (const n of ["Alpha", "Beta"] as const) for (const t of own[n]) await chat(engines[n], t);

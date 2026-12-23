@@ -27,7 +27,7 @@ import {
   coreBinaryFile, coreFeedFile, formatCoreFeed, packTarball, parseCoreFeed, parsePluginBunFeed, parsePluginsFeed, pluginBunBinaryFile, pluginBunFeedFile, pluginsFeedFile,
   pluginsTarballFile, type CoreTarget, type TarballFile,
 } from "../../packages/update-feed/src/index";
-import { PLUGIN_BUN, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../bundled-binaries";
+import { GUIDE_FILE, GUIDE_IDENTIFIER, PLUGIN_BUN, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../bundled-binaries";
 import { carriesTestBuild, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
 import { CHANNELS, CORE_TARGET, channelsServed, feedFile, installersOf, type Channel, type ReleaseOs } from "./artifacts";
 
@@ -337,6 +337,8 @@ export const RESOURCE_BINARIES = [
   // user's other processes and makes dyld ignore DYLD_* (the security review of 12-02), so restrict adds nothing here.
   // scripts/try/verify.sh holds the signed helper to having no get-task-allow; its CI job runs it signed so.
   { file: "moss-mount", identifier: "com.waifucave.moss.core.mount", entitlements: undefined, restrict: false },
+  // The permission window inside the screen helper's app, signed before the app around it: it holds no permission and needs no entitlement.
+  { file: `${SCREEN_APP_FILE}/${GUIDE_FILE}`, identifier: GUIDE_IDENTIFIER.dist, entitlements: undefined, restrict: false },
   // The screen helper's app (native/screen/macos), a FOLDER: codesign on its path signs the whole bundle, the executable inside under this
   // identifier. It holds the two macOS screen grants and nothing else: the hardened runtime and no entitlements at all (so no get-task-allow),
   // never the core's identity. Signed after the files beside it; the packed app lists it as `MOSS Screen.app/**/*` (the filter's name form).

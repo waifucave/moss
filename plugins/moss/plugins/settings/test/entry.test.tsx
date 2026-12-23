@@ -38,7 +38,7 @@ const sandboxCalls: string[] = [];
 let terminalNow: { available: boolean; on: boolean; say: string } | undefined;
 const terminalSets: boolean[] = [];
 /** MOSS Screen's two macOS grants as the engine answers them (`screen.permissions`); undefined: an engine that has no answer. `screen.ask` gives `afterAsk`. */
-let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland" } | undefined;
+let screenNow: { available: boolean; reason?: string; screenRecording: boolean; accessibility: boolean; os?: "windows" | "linux"; session?: "x11" | "wayland"; limited?: true } | undefined;
 let screenAfterAsk: typeof screenNow;
 const screenCalls: string[] = [];
 /** The account as `account.status` answers it, and what `account.signIn` does next (a refusal's sentence, or the page main opens). */
@@ -259,14 +259,14 @@ describe("settings on the runtime", () => {
     await act(() => settle());
     const row = document.querySelector("[data-screen]") as HTMLElement;
     expect(row.querySelector(".cl-settings__label")?.textContent).toBe("Screen viewing");
-    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Screen Recording is off");
+    expect(row.querySelector("[data-screen-state]")?.textContent).toBe("Not allowed yet");
     // Opening the page only read: nothing asked macOS.
     expect(screenCalls).toEqual(["permissions"]);
     fireEvent.click(row.querySelector("[data-screen-button]") as HTMLElement);
     await act(() => settle());
     expect(screenCalls.filter((c) => c === "ask")).toHaveLength(1);
     const after = document.querySelector("[data-screen]") as HTMLElement;
-    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Accessibility is off: viewing works, control doesn't");
+    expect(after.querySelector("[data-screen-state]")?.textContent).toBe("Follow the small MOSS Screen window.");
     expect(after.querySelector("[data-screen-button]")?.textContent).toBe("Allow…");
     screenNow = { available: true, screenRecording: true, accessibility: true };
     await act(async () => { window.dispatchEvent(new Event("focus")); await settle(); });
@@ -286,6 +286,13 @@ describe("settings on the runtime", () => {
     expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Not available on this environment yet: screen control isn't on Windows yet");
     expect(document.querySelector("[data-screen-button]")).toBeNull();
     expect(screenCalls.filter((c) => c === "ask")).toEqual([]);
+    cleanup();
+    // macOS 27.3: control for some apps is not said as "Allowed", and Allow… stays.
+    screenNow = { available: true, screenRecording: true, accessibility: true, limited: true };
+    await mount({ section: "devices" });
+    await act(() => settle());
+    expect(document.querySelector("[data-screen-state]")?.textContent).toBe("Watching is allowed. Control may be limited to some apps.");
+    expect(document.querySelector("[data-screen-button]")).not.toBeNull();
     cleanup();
     screenNow = undefined;
     await mount({ section: "devices" });

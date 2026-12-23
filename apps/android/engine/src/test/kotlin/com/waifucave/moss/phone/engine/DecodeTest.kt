@@ -49,6 +49,15 @@ class DecodeTest {
     }
 
     @Test
+    fun aQuestionAboutAnAppKeepsItsMarks() {
+        val json = """{"id":"card_123456","kind":"tool","access":"app","accessRow":"opensky:com.apple.TextEdit","issuedAt":1,"fields":{"title":{"type":"text","text":"Allow Alpha to use TextEdit?"}},"options":[{"id":"always","kind":"approve","label":"Always allow"},{"id":"refuse","kind":"deny","label":"Refuse","more":true}]}"""
+        val c = Decode.card(json, "x")!!
+        assertEquals("app" to "opensky:com.apple.TextEdit", c.access to c.accessRow)
+        assertEquals(listOf(false, true), c.options.map { it.more })
+        assertEquals("its marks are no fields", setOf("title"), c.fields.keys)
+    }
+
+    @Test
     fun aShapeOrAnAnswerThePhoneHasNeverHeardOfIsReadAllTheSame() {
         val json = """{"id":"card_123456","kind":"tool","issuedAt":1,"fields":{"title":{"type":"hologram"},"newfield":[1,true]},"options":[{"id":"a_b","kind":"maybe"}]}"""
         val c = Decode.card(json, "x")!!

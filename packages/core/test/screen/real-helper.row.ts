@@ -113,13 +113,13 @@ try {
   check("engine_stop_ended_frame", viewer.lastEnded()?.reason === "stopped" && viewer.ended);
   check("engine_no_session_left", host.sessions().length === 0);
 
-  // A relayed viewer: no video, JPEG stills at half the picture, the answer and the stream's meta saying so.
+  // A relayed viewer: a smaller H.264, the answer and the stream's meta saying relayed.
   const RELAYED = "r".repeat(32);
   transport.paths.set(RELAYED, "relay");
   const relayed = await host.watch({ device: RELAYED, display: display.id });
-  check("engine_relay_answer_stills", relayed.relayed === true && relayed.mode === "stills");
+  check("engine_relay_answer", relayed.relayed === true && relayed.mode === undefined);
   const rv = transport.streams[1]!;
-  check("engine_relay_meta_stills", (rv.meta as { relayed?: boolean; mode?: string }).relayed === true && (rv.meta as { mode?: string }).mode === "stills");
+  check("engine_relay_meta", (rv.meta as { relayed?: boolean; mode?: string }).relayed === true && (rv.meta as { mode?: string }).mode === undefined);
   let racked = 0;
   const rtimer = setInterval(() => {
     for (const c of rv.chunks().slice(racked)) {
@@ -129,23 +129,16 @@ try {
   }, 20);
   const rPicture = await until(() => rv.chunks().some((c) => c.kind === "frame"), 15_000);
   const rConfig = rv.chunks().find((c) => c.kind === "config");
-  check("engine_relay_jpeg_config_then_picture", rPicture && rConfig?.kind === "config" && rConfig.codec === "jpeg" && rv.kinds()[0] === "config");
-  const firstPicture = rv.chunks().find((c) => c.kind === "frame");
-  if (firstPicture?.kind === "frame") {
-    const d = firstPicture.data;
-    check("engine_relay_picture_is_a_jpeg", d[0] === 0xff && d[1] === 0xd8 && d[d.length - 2] === 0xff && d[d.length - 1] === 0xd9 && firstPicture.key);
-    row("engine_relay_picture_bytes", d.length);
-  }
+  check("engine_relay_config_then_picture", rPicture && rConfig?.kind === "config" && rv.kinds()[0] === "config");
   if (rConfig?.kind === "config") {
-    const full = Math.round(display.width * display.scale);
-    row("engine_relay_config_size", `${rConfig.width}x${rConfig.height} of ${full}x${Math.round(display.height * display.scale)}`);
-    check("engine_relay_half_picture", Math.abs(rConfig.width - full / 2) <= 2);
+    row("engine_relay_config_size", `${rConfig.width}x${rConfig.height} ${rConfig.codec}`);
+    check("engine_relay_at_most_1280_wide", rConfig.width <= 1280);
   }
   await sleep(4000);
   clearInterval(rtimer);
-  const rFrames = rv.chunks().filter((c) => c.kind === "frame").length;
-  row("engine_relay_pictures_in_4s_plus", rFrames);
-  check("engine_relay_no_h264", rv.chunks().every((c) => c.kind !== "config" || c.codec === "jpeg"));
+  const rBytes = rv.chunks().reduce((n, c) => n + (c.kind === "frame" ? c.data.length : 0), 0);
+  row("engine_relay_pictures_in_4s_plus", rv.chunks().filter((c) => c.kind === "frame").length);
+  row("engine_relay_kbytes_in_4s_plus", Math.round(rBytes / 1000));
   check("engine_relay_stays_up", host.sessions().length === 1 && !rv.ended);
   host.stop({ device: RELAYED, stream: relayed.stream });
   await sleep(200);

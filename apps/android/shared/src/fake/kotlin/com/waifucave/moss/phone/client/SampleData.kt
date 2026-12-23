@@ -346,6 +346,21 @@ object SampleData {
         options = listOf(CardOption("deny", CardOption.Kind.deny, "No"), CardOption("approve", CardOption.Kind.approve, "Yes")),
     )
 
+    /** Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard. */
+    private fun accessCard(n: Int, app: String, row: String, note: String? = null, access: String = "app"): Card {
+        val ask = "Allow Alpha to use $app?"
+        return Card("card_access000$n", "tool", computer = computerName, session = "s_alpha", bot = "alpha", origin = "bot", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "$n".repeat(64),
+            fields = listOfNotNull("title" to SealedValue.Text(ask), "computer" to SealedValue.Text(computerName), note?.let { "reason" to SealedValue.Text(it) }).toMap(),
+            options = listOf(CardOption("always", CardOption.Kind.approve, "Always allow"), CardOption("session", CardOption.Kind.approve, "Allow until MOSS restarts", more = true),
+                CardOption("once", CardOption.Kind.approve, "Allow once", more = true), CardOption("refuse", CardOption.Kind.deny, "Refuse", more = true)),
+            say = CardSay(ask, mapOf("title" to "Request", "computer" to "Environment", "reason" to "Good to know"), "Always allow counts for all bots and agents.", setOf("title", "computer")),
+            access = access, accessRow = row)
+    }
+    val accessCards = listOf(accessCard(1, "Notebook", "opensky:com.example.notebook"), accessCard(2, "Shell", "opensky:com.example.shell", "This app can run commands."),
+        accessCard(3, "your mouse and keyboard", "opensky:foreground", access = "foreground"))
+    /** A made-up app's icon: a page with lines, 64 px. */
+    const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
+
     /**
      * A bot asks to start a coding agent (`approvals/bot-check.ts`), as an engine from before the cards had words sends it: what it
      * asks comes as code, and what "Always" would keep as a table.
@@ -378,6 +393,19 @@ object SampleData {
         ),
         options = listOf(CardOption("book", CardOption.Kind.approve, "Book it"), CardOption("later", CardOption.Kind.other, "Ask me on Friday"), CardOption("no", CardOption.Kind.deny, "Not now")),
         say = CardSay("Alpha wants to book a picnic for Saturday", mapOf("title" to "Request", "spot" to "Where", "menu" to "What to bring", "weather" to "The forecast", "sketch" to "A sketch of the spot"), said = setOf("title")))
+    /** A change another bot wanted, and a plugin's OK card it wanted, as the engine sends them (`engine-cards.json`). */
+    private val wantedByLuna = "reason" to SealedValue.Rows(listOf(SealedValue.Row("Wanted by", "The bot Luna")))
+    private val approveOrDeny = listOf(CardOption("approve", CardOption.Kind.approve, "Approve"), CardOption("deny", CardOption.Kind.deny, "Deny"))
+    val wantedCards = listOf(
+        Card("card_wanted0001", "change", session = "s_alpha", bot = "alpha", origin = "bot", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "7".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Change this setting?"),
+                "detail" to SealedValue.Rows(listOf(SealedValue.Row("Environment", "Beta"), SealedValue.Row("Setting", "Appearance"), SealedValue.Row("Now", "Match the system"), SealedValue.Row("To", "Dark"))), wantedByLuna),
+            options = approveOrDeny, say = CardSay("Change this setting?", mapOf("title" to "Request", "detail" to "Details", "reason" to "Why"), said = setOf("title"))),
+        Card("card_wanted0002", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "8".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Turn on this plugin?"), "what" to SealedValue.ListOf(listOf("It adds a tool: Add a note.", "It reads and keeps its own data.")),
+                "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
+            options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
+    )
     const val START_AGENT_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
 
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */

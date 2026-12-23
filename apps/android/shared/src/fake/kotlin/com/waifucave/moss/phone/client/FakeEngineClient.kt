@@ -50,6 +50,11 @@ class FakeEngineClient(
         startAgent,
         /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
         inventedCard,
+        /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
+        wantedBy,
+        /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
+        appAccess,
+        appAccessAll,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
@@ -132,6 +137,10 @@ class FakeEngineClient(
         value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
     private fun field(id: String, title: String, kind: String, value: SettingValue, help: String? = null, change: SettingChange = SettingChange.yes, choices: List<SettingChoice>? = null) =
         SettingsEntry("plugin:$id", "plugin:${id.substringBefore('.')}", title, help, listOf("moss", "moss-code"), kind, choices, value = value, belongs = SettingBelongs.Person, change = change)
+    /** One row of OpenSky's list in Settings. */
+    private fun app(id: String, title: String, answer: String) = SettingsEntry("opensky:$id", "opensky", title, apps = listOf("moss", "moss-code"), kind = "choice",
+        choices = listOf("always" to "Always allow", "ask" to "Ask", "refuse" to "Refuse").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) },
+        value = SettingValue.Text(answer), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
         if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
@@ -150,6 +159,7 @@ class FakeEngineClient(
             // It decides what the plugin reaches: the engine asks on its card.
             field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
             field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
@@ -211,6 +221,9 @@ class FakeEngineClient(
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
+            Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
+            Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
+            Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }

@@ -64,7 +64,6 @@ export interface SyncedBotFields {
   name: BotRecord["name"];
   model?: string;
   effort?: string;
-  manageSettings?: boolean;
   visualAnswers?: boolean;
   greeting?: string;
   face?: BotFace;
@@ -480,7 +479,7 @@ export class BotRecordStore implements BotRecords {
     this.#checkFields(p);
     const next: BotRecord = { ...held.record };
     if (p.name !== undefined) next.name = p.name;
-    for (const k of ["model", "effort", "manageSettings", "visualAnswers", "greeting", "face"] as const) {
+    for (const k of ["model", "effort", "visualAnswers", "greeting", "face"] as const) {
       const v = p[k];
       if (v === null) delete next[k];
       else if (v !== undefined) (next as Record<string, unknown>)[k] = v;

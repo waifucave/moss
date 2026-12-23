@@ -74,30 +74,11 @@ extension View {
     }
 }
 
-/// Match the visible page's controls, even when larger text changes the composer.
-struct RailMetrics: PreferenceKey {
-    static let defaultValue: [String: CGFloat] = [:]
-    static func reduce(value: inout [String: CGFloat], nextValue: () -> [String: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
-    }
-}
-
-extension View {
-    func railBaseline(_ name: String) -> some View {
-        background {
-            GeometryReader { geo in
-                Color.clear.preference(key: RailMetrics.self, value: [name: geo.frame(in: .global).midY])
-            }
-        }
-    }
-}
-
 struct HostRail: View {
     @Environment(\.colorScheme) private var scheme
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
-    let metrics: [String: CGFloat]
     let onPick: (Bot) -> Void
     let onBotSettings: (Bot) -> Void
     let onNew: () -> Void
@@ -140,6 +121,18 @@ struct HostRail: View {
         }
     }
 
+    /// Where a dot sits on a face of 40 points, from its middle: a little over the edge of that shape.
+    static func dot(on shape: String?, top: Bool) -> CGSize {
+        let (x, y): (CGFloat, CGFloat) = switch shape {
+        case "drop", "peak": top ? (9, 11) : (15, 15)
+        case "gem": (12, 12)
+        case "pill": (16, 10)
+        case "ball": (14, 14)
+        default: (16, 16)
+        }
+        return CGSize(width: x, height: top ? -y : y)
+    }
+
     private func face(_ row: BotRow) -> some View {
         let waiting = needsAttention(row)
         let state = row.bot.state ?? .idle
@@ -149,10 +142,13 @@ struct HostRail: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40)
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
-                .overlay(alignment: .topTrailing) {
-                    if waiting { Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.panel, lineWidth: 2)) }
+                .overlay {
+                    if waiting {
+                        Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))
+                            .offset(Self.dot(on: row.bot.face?.shape, top: true))
+                    }
                 }
-                .overlay(alignment: .bottomTrailing) { if row.unread { UnreadDot(size: 10) } }
+                .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
                 .frame(width: Self.width, height: 56)
                 // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
                 .overlay(alignment: .leading) {
@@ -198,7 +194,9 @@ struct HostRail: View {
                             }
                             .scrollIndicators(.hidden)
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
-                            .safeAreaInset(edge: .bottom, spacing: 0) {
+                            // A bar, not an inset: the faces fade out under it, as the system does at a list's edge.
+                            .safeAreaBar(edge: .bottom, spacing: 0) {
+                                // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
                                     Button(action: onSearch) { MossGlyph(.search) }
                                         .buttonStyle(.plain)
@@ -208,18 +206,28 @@ struct HostRail: View {
                                         .railButton("Settings", id: "rail-settings")
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.top, 6)
-                                .padding(.bottom, min(frame.height * 0.2, max(0, frame.maxY - (metrics["question-actions"] ?? metrics["bottom"] ?? frame.maxY - 22) - 22)))
-                                .background(Theme.panel)
+                                .padding(.top, 36)
+                                // The system's soft edge only blurs here; at the top its bar fades the faces as well. The same
+                                // fade by hand: half gone at the search button, gone at the person.
+                                .background {
+                                    LinearGradient(stops: [.init(color: Theme.drawer.opacity(0), location: 0), .init(color: Theme.drawer.opacity(0.2), location: 0.14),
+                                                           .init(color: Theme.drawer.opacity(0.62), location: 0.33), .init(color: Theme.drawer, location: 0.56)],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .ignoresSafeArea(.container, edges: .bottom)
+                                        .allowsHitTesting(false)
+                                }
                             }
                         }
-                        .containerBackground(Theme.panel, for: .navigation)
+                        .containerBackground(Theme.drawer, for: .navigation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .principal) {
                                 Button("New bot", moss: .plus, action: onNew)
                                     .labelStyle(.iconOnly)
                                     .accessibilityIdentifier("new")
+                                    // Level with the round buttons of the page beside it, which start a little lower than the
+                                    // system's bar. The bar itself stays: moved off the safe area it would sink further.
+                                    .offset(y: BotTopBar.buttonTop)
                             }
                         }
                     }
@@ -279,7 +287,7 @@ struct FirstScreenBar: ViewModifier {
             .toolbar {
                 if let onDrawer {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(action: onDrawer) { MossGlyph(.sidebar, size: 22) }
+                        Button(action: onDrawer) { RailChevrons() }
                             .accessibilityLabel("Open the side panel")
                             .accessibilityIdentifier("drawer-open")
                     }

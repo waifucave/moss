@@ -81,14 +81,33 @@ final class CardDrawingTests: XCTestCase {
         // The same card from an engine that has no words for it: answered here all the same, its table one line.
         let old = SampleData.startAgentOldCard
         XCTAssertNil(old.broken)
-        XCTAssertEqual(old.always, "Always: Alpha may start opencode, on Beta")
+        XCTAssertEqual(old.always, "Always: Alpha may start opencode on Beta")
         XCTAssertFalse(old.bodyFields.contains("rule"))
         XCTAssertTrue(old.bodyFields.contains("what"), "what it asks is on the card, though it came as code")
     }
 
+    /// The phone's own line for a card without the engine's words says what the engine's says, or there is none and the table is shown.
+    func testThePhonesOwnAlwaysLineIsTheEngines() throws {
+        var composed = 0, tables = 0
+        for e in try entries("engine") {
+            var card = try XCTUnwrap(Card.read(json: e.json))
+            guard let engines = card.say?.always, case .rows(let rule)? = card.fields["rule"] else { continue }
+            card.say = nil
+            let target = try XCTUnwrap(rule.first { $0.label == "target" }).value
+            if let own = card.always {
+                composed += 1
+                // (The engine shortens a path and knows an agent's proper name.)
+                let file = rule.contains { $0.label == "kind" && $0.value == "file" }
+                XCTAssertEqual(file ? own.replacingOccurrences(of: target, with: "").lowercased() : own.lowercased(),
+                               file ? engines.replacingOccurrences(of: #"…\S+"#, with: "", options: .regularExpression).lowercased() : engines.lowercased())
+            } else { tables += 1; XCTAssertTrue(card.bodyFields.contains("rule"), engines) }
+        }
+        XCTAssertGreaterThan(composed, 3); XCTAssertGreaterThan(tables, 1)
+    }
+
     @MainActor
     func testABrokenCardSaysWhatIsWrongAndCanBePutAway() async throws {
-        let noAnswers = try XCTUnwrap(Card.read(json: #"{"id":"card_broken01","kind":"tool","fields":{"title":{"type":"text","text":"T"}},"options":[]}"#))
+        let noAnswers = try XCTUnwrap(Card.read(json: #"{"id":"card_broken01","kind":"tool","bot":"alpha","fields":{"title":{"type":"text","text":"T"}},"options":[]}"#))
         XCTAssertEqual(noAnswers.broken, "It came without any answers.")
         let halfAnswer = try XCTUnwrap(Card.read(json: #"{"id":"card_broken02","kind":"tool","fields":{},"options":[{"kind":"approve","label":"Yes"},{"id":"deny","kind":"deny","label":"No"}]}"#))
         XCTAssertEqual(halfAnswer.broken, "One of its answers came without a name.")
@@ -98,6 +117,16 @@ final class CardDrawingTests: XCTestCase {
         try await eventually { model.settling.isEmpty }
         model.seenOnScreen(halfAnswer)
         XCTAssertFalse(model.mayAnswer(halfAnswer)); XCTAssertTrue(model.mayAnswer(halfAnswer, with: halfAnswer.options[0]), "its no still goes to the engine")
+        // One with no answers at all: "Not now" puts it away, and it stays away when the cards are read again.
+        let fake = FakeEngineClient(scenario: .quiet)
+        await fake.raise(noAnswers)
+        let other = CardsModel(client: fake, app: .moss, now: { SampleData.now }, settleWait: .zero)
+        await other.load()
+        XCTAssertTrue(other.cards.contains(noAnswers))
+        other.dismiss(noAnswers)
+        await other.load()
+        await other.apply(.cardRequested(noAnswers))
+        XCTAssertFalse(other.cards.contains(noAnswers))
         XCTAssertNil(Card.read(json: "[1]")); XCTAssertNil(Card.read(json: "{}"))
     }
 }

@@ -330,7 +330,7 @@ data class CardSay(
  * A sealed button. The label is a plain string or a map by language on the wire; the phone keeps the one it shows. An answer of a
  * kind this phone has never heard of (`other`) is held back like an approval until the card was read, and answers with its own id.
  */
-data class CardOption(val id: String, val kind: Kind, val label: String, val rememberAlways: Boolean = false) {
+data class CardOption(val id: String, val kind: Kind, val label: String, val rememberAlways: Boolean = false, /** Behind the card's "More options". */ val more: Boolean = false) {
     enum class Kind { approve, deny, other }
 }
 
@@ -356,6 +356,10 @@ data class Card(
     val say: CardSay? = null,
     /** Something of the card that couldn't be read at all, said in a few words; the card then can't be approved. */
     val unreadable: String? = null,
+    /** The card asks whether an app ("app"), or the person's mouse and keyboard ("foreground"), may be used, and the app's row in Settings
+     *  (`AccessCard`). */
+    val access: String? = null,
+    val accessRow: String? = null,
 ) {
     /**
      * Why this card can't be approved here, in one line, or null. Only a card that is broken: no answer to give, an answer or a box

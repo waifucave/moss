@@ -10,7 +10,7 @@ import { CHILD_PALETTES, PALETTES } from "./model/plume";
 import { turnPreview } from "./model/preview";
 import { springAt } from "./model/spring";
 import { t } from "./strings";
-import { AGENTS, ALPHA, APPROVAL, APPROVAL_ALWAYS, EXCHANGES, LINK, MANY_AGENTS, QUESTION, QUESTIONS, SEALED, TARGETS, THROWS } from "./fixtures";
+import { AGENTS, ALPHA, APP_ACCESS, APPROVAL, APPROVAL_ALWAYS, EXCHANGES, LINK, MANY_AGENTS, QUESTION, QUESTIONS, SEALED, TARGETS, THROWS } from "./fixtures";
 import { Bar, BarMenus, type BarMenu, type PillTarget } from "./ui/Bar";
 import { pillTargets } from "./model/targets";
 import { CardBody } from "./ui/Card";
@@ -112,12 +112,14 @@ interface CardFrameProps {
   hoverAccept?: boolean;
   error?: string;
   inFlight?: boolean;
+  /** "More options" as if pressed. */
+  open?: boolean;
   /** A moment of the morph from the compact pill: seconds after the old content began fading. */
   at?: number;
 }
 
 /** The pill grown into a card: its height measured from the card's own content, as the pill does. */
-function CardFrame({ card, presentation = "compact", draft = emptyDraft(), waiting = 0, hover, hoverOption, hoverAccept, error, inFlight, at }: CardFrameProps): ReactElement {
+function CardFrame({ card, presentation = "compact", draft = emptyDraft(), waiting = 0, hover, hoverOption, hoverAccept, error, inFlight, open, at }: CardFrameProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
   const [measured, setMeasured] = useState(0);
   useLayoutEffect(() => {
@@ -145,7 +147,7 @@ function CardFrame({ card, presentation = "compact", draft = emptyDraft(), waiti
       <Shell size={size} target={target} visibility={visibility}>
         <Bar presentation={presentation} target={ALPHA} draft="" working={false} circle="voice" placeholder={null} covered />
         <div ref={ref} style={{ position: "absolute", left: "50%", top: 0, width: target.width, marginLeft: -target.width / 2 }}>
-          <CardBody card={card} draft={draft} waiting={waiting} hover={hover} hoverOption={hoverOption} hoverAccept={hoverAccept} error={error} inFlight={inFlight} />
+          <CardBody card={card} draft={draft} waiting={waiting} hover={hover} hoverOption={hoverOption} hoverAccept={hoverAccept} error={error} inFlight={inFlight} open={open} />
         </div>
       </Shell>
     </div>
@@ -284,6 +286,8 @@ export const PILL_STORIES: Story[] = [
   { id: "pill/card-approval", title: "Card: an approval, its words and buttons sealed", width: W, height: 260, sealed: { visible: 6 }, render: () => <Desk width={W} height={260}><CardFrame card={APPROVAL} waiting={1} /></Desk> },
   { id: "pill/card-approval-hovered", title: "Card: an approval, ✓ under the pointer", width: W, height: 260, sealed: { visible: 6 }, render: () => <Desk width={W} height={260}><CardFrame card={APPROVAL} hover="accept" /></Desk> },
   { id: "pill/card-approval-always", title: "Card: an approval whose answers include \"Always allow\" (one sealed button per option)", width: W, height: 230, sealed: { visible: 5 }, render: () => <Desk width={W} height={230}><CardFrame card={APPROVAL_ALWAYS} /></Desk> },
+  { id: "pill/card-app", title: "Card: whether a bot may use an app", width: W, height: 200, sealed: { visible: 2 }, render: () => <Desk width={W} height={200}><CardFrame card={APP_ACCESS} /></Desk> },
+  { id: "pill/card-app-more", title: "Card: whether a bot may use an app, More options open", width: W, height: 240, sealed: { visible: 5 }, render: () => <Desk width={W} height={240}><CardFrame card={APP_ACCESS} open /></Desk> },
   { id: "pill/card-link", title: "Card: a sign-in link", width: W, height: 230, sealed: { visible: 5 }, render: () => <Desk width={W} height={230}><CardFrame card={LINK} /></Desk> },
   { id: "pill/card-question", title: "Card: a question, an option under the pointer (choosing never sends)", width: W, height: 360, render: () => <Desk width={W} height={360}><CardFrame card={QUESTION} draft={{ visible: 0, selections: { 0: [1] }, others: {} }} hoverOption={0} hoverAccept /></Desk> },
   { id: "pill/card-questions", title: "Card: the first of two questions, multiple choice", width: W, height: 360, render: () => <Desk width={W} height={360}><CardFrame card={QUESTIONS} presentation="expanded" draft={{ visible: 0, selections: { 0: [0, 1] }, others: {} }} waiting={2} /></Desk> },

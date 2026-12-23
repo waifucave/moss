@@ -98,8 +98,8 @@ export function readableValue(v: unknown): ReadableValue {
 }
 
 /** The parts of a card and of its answers this build reads by name. */
-export const CARD_KEYS = ["id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say"] as const;
-const OPTION_KEYS = ["id", "kind", "label", "remember"] as const;
+export const CARD_KEYS = ["id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say", "access", "accessRow"] as const;
+const OPTION_KEYS = ["id", "kind", "label", "remember", "more"] as const;
 const CHILD_KEYS = ["id", "label", "checked"] as const;
 const wordsOf = (t: unknown, or: string): string => (typeof t === "string" && t.trim() !== "" ? t
   : t !== null && typeof t === "object" && typeof (t as { en?: unknown }).en === "string" ? (t as { en: string }).en : humanLabel(or));

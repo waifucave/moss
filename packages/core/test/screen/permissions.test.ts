@@ -7,6 +7,8 @@ import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers } from "../../src/ipc/moss";
 import { ScreenHost, ScreenError, mountScreen } from "../../src/screen";
+import { grantsNow, openGuide } from "../../src/screen/binary";
+import type { HelperIo, ScreenHelperStart } from "../../src/screen/helper";
 import { ACCESSIBILITY_OFF, PERMISSION_STOPPED, SCREEN_RECORDING_OFF } from "../../src/screen/permissions";
 import { FakeTransport, configFrame, flush, until } from "./fakes";
 import { grantingHelper } from "./permissions-fake";
@@ -66,8 +68,7 @@ describe("Screen Recording is off", () => {
     const s = setup({ grants: { screenRecording: false, accessibility: true } });
     const listed = await s.host.displays();
     expect(listed).toEqual({ displays: [], reason: SCREEN_RECORDING_OFF });
-    expect(SCREEN_RECORDING_OFF).toContain("Screen Recording");
-    expect(SCREEN_RECORDING_OFF).toContain("MOSS Screen");
+    expect(SCREEN_RECORDING_OFF).toContain("press Allow");
     expect(s.helper.ops("displays")).toEqual([]);
   });
 
@@ -100,8 +101,7 @@ describe("Accessibility is off", () => {
     c.send({ kind: "down", button: "left", x: 5, y: 5 }, { kind: "text", text: "hi" });
     await flush();
     expect(c.lines().filter((l) => l.ev === "notice")).toEqual([{ ev: "notice", text: ACCESSIBILITY_OFF }]);
-    expect(ACCESSIBILITY_OFF).toContain("Accessibility");
-    expect(ACCESSIBILITY_OFF).toContain("MOSS Screen");
+    expect(ACCESSIBILITY_OFF).toContain("press Allow");
     expect(s.helper.ops("input")).toEqual([]);
     expect(s.host.sessions()).toHaveLength(1);
   });
@@ -162,6 +162,29 @@ describe("Accessibility is off", () => {
     c.send({ kind: "move", x: 7, y: 7 });
     expect(m.g.helper.ops("input")).toHaveLength(3);
     expect(m.g.helper.ops("permissions")).toHaveLength(2);
+    expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
+  });
+
+  test("while input comes the grants are read again beside it, so the next input goes at once; a withdrawal seen there refuses it", async () => {
+    const m = midSession();
+    m.state.grants.accessibility = true;
+    await m.host.watch({ device: A, display: 1 });
+    const c = m.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "move", x: 1, y: 1 });
+    expect(m.g.helper.ops("permissions")).toHaveLength(1);
+    m.clock.t += 1_500;
+    m.g.helper.event({ ev: "stats", captured: 1, busy: 0 });
+    await until(() => m.g.helper.ops("permissions").length === 2);
+    await flush();
+    m.clock.t += 1_500;
+    c.send({ kind: "move", x: 2, y: 2 });
+    expect(m.g.helper.ops("input")).toHaveLength(2);
+    m.state.grants.accessibility = false;
+    m.g.helper.event({ ev: "stats", captured: 2, busy: 0 });
+    await until(() => m.g.helper.ops("permissions").length === 3);
+    await flush();
+    c.send({ kind: "move", x: 3, y: 3 });
+    expect(m.g.helper.ops("input")).toHaveLength(2);
     expect(c.lines().filter((l) => l.ev === "notice")).toHaveLength(1);
   });
 
@@ -276,7 +299,7 @@ describe("screen.permissions and screen.ask", () => {
     expect(allowedMethods("remote").has("secret.submit")).toBe(true);
     expect(allowedMethods("remote").has("phone.push")).toBe(true);
     expect(allowedMethods("remote").has("agent.finishProject")).toBe(true);
-    expect(allowedMethods("remote").size).toBe(97); // The prior 79, and the eighteen Settings calls a paired phone makes (docs/phone-doors.md): plugins, notifications, tools, reads, saved secrets and a provider's key.
+    expect(allowedMethods("remote").size).toBe(98); // The prior 79, the eighteen Settings calls a paired phone makes (docs/phone-doors.md): plugins, notifications, tools, reads, saved secrets and a provider's key; and an app's own icon (settings.icon).
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {
@@ -289,6 +312,96 @@ describe("screen.permissions and screen.ask", () => {
     expect(asked).toEqual({ available: true, screenRecording: true, accessibility: false });
     expect(s.helper.ops("ask")).toHaveLength(1);
     expect(s.helper.ops("permissions")).toHaveLength(3);
+  });
+
+  function onAMac(first: { screenRecording: boolean; accessibility: boolean; limited?: true }) {
+    const m = { now: first, reads: 0, guides: 0, starts: 0, t: 1_000_000 };
+    let says: Parameters<NonNullable<ScreenHelperStart["guide"]>>[0] | undefined;
+    const ends: (() => void)[] = [];
+    const g = grantingHelper({ grants: first });
+    const host = new ScreenHost({ transport: new FakeTransport(), now: () => m.t, helper: {
+      spawn: (io) => { m.starts++; return g.spawn(io); }, grants: async () => { m.reads++; return m.now; }, guide: async (s) => { m.guides++; says = s; return { ended: new Promise<void>((r) => { ends.push(r); }) }; },
+    } });
+    closers.push(() => host.close());
+    return { m, host, helper: g.helper, says: () => says!, end: async () => { for (const e of ends.splice(0)) e(); await Promise.resolve(); await Promise.resolve(); } };
+  }
+
+  test("on a Mac the press opens the guide once and answers what holds; with both permissions on nothing is opened", async () => {
+    const { m, host, end } = onAMac({ screenRecording: false, accessibility: false });
+    expect(await host.ask()).toEqual({ available: true, screenRecording: false, accessibility: false });
+    expect([m.guides, m.starts]).toEqual([1, 0]);
+    await end();
+    m.now = { screenRecording: true, accessibility: true, limited: true };
+    expect(await host.ask()).toEqual({ available: true, screenRecording: true, accessibility: true, limited: true });
+    expect(m.guides).toBe(2);
+    await end();
+    m.now = { screenRecording: true, accessibility: true };
+    await host.ask();
+    expect(m.guides).toBe(2);
+  });
+
+  test("the settings list, read every few seconds, starts nothing for five minutes; a reader that needs this moment's state asks", async () => {
+    const { m, host } = onAMac({ screenRecording: false, accessibility: false });
+    for (let i = 0; i < 29; i++) { await host.permissions({ kept: true }); m.t += 10_000; }
+    expect([m.reads, m.starts]).toEqual([1, 0]);
+    m.now = { screenRecording: true, accessibility: true };
+    expect((await host.permissions()).screenRecording).toBe(true);
+    expect((await host.permissions({ kept: true })).screenRecording).toBe(true);
+    expect(m.reads).toBe(2);
+  });
+
+  test("while the permission window is open no copy of MOSS Screen is started beside it: its readings are the answer, and afterwards the engine reads itself", async () => {
+    const { m, host, says, end } = onAMac({ screenRecording: false, accessibility: false });
+    await host.ask();
+    const before = m.reads;
+    for (let i = 0; i < 40; i++) { expect((await host.permissions()).screenRecording).toBe(false); m.t += 3_000; }
+    expect((await host.displays()).reason).toBe(SCREEN_RECORDING_OFF);
+    expect([m.reads - before, m.starts]).toEqual([0, 0]);
+    says().grants({ screenRecording: true, accessibility: false });
+    expect(await host.permissions()).toEqual({ available: true, screenRecording: true, accessibility: false });
+    expect(m.reads).toBe(before);
+    await end();
+    m.now = { screenRecording: true, accessibility: true };
+    expect((await host.permissions()).accessibility).toBe(true);
+    expect(m.reads).toBe(before + 1);
+  });
+
+  test("a helper that runs with no one watching is put away before the window opens", async () => {
+    const { m, host, helper } = onAMac({ screenRecording: false, accessibility: false });
+    await host.displays();
+    const before = helper.ops("shutdown").length, starts = m.starts;
+    await host.ask();
+    expect([helper.ops("shutdown").length, m.starts]).toEqual([before + 1, starts]);
+  });
+
+  test("a second press starts the window again, which brings the first to the front; the first one's end alone doesn't end the wait", async () => {
+    const { m, host, end } = onAMac({ screenRecording: false, accessibility: false });
+    await host.ask();
+    await host.ask();
+    expect(m.guides).toBe(2);
+    const before = m.reads;
+    await host.permissions();
+    expect(m.reads).toBe(before);
+    await end();
+    await host.permissions();
+    expect(m.reads).toBe(before + 1);
+  });
+
+  test("the guide is a program of its own inside the helper's app; its lines come in any pieces, and what it did goes to the log", async () => {
+    const grants: unknown[] = [], did: string[] = [];
+    const says = { grants: (g: unknown) => { grants.push(g); }, did: (l: string) => { did.push(l); } };
+    let exe = "", io: HelperIo | undefined;
+    const { ended } = await openGuide("/a/MOSS Screen.app/Contents/MacOS/moss-screen", says, (e, i) => { exe = e; io = i; });
+    expect(exe).toBe("/a/MOSS Screen.app/Contents/Helpers/moss-guide");
+    const text = '{"accessibility":false,"ev":"permissions","limited":false,"screenRecording":true}\nnot json\n{"did":"clear","ev":"guide","ok":true,"permission":"screen"}\n';
+    for (const part of [text.slice(0, 30), text.slice(30, 100), text.slice(100)]) io!.data(new TextEncoder().encode(part));
+    expect(grants).toEqual([{ screenRecording: true, accessibility: false }]);
+    expect(did).toEqual(['{"did":"clear","ev":"guide","ok":true,"permission":"screen"}']);
+    io!.exit({ code: 0 });
+    await ended;
+    expect(openGuide("/a/MOSS Screen.app/Contents/MacOS/moss-screen", says, () => { throw new Error("no such file"); })).rejects.toThrow("couldn't be opened");
+    expect(await grantsNow(async () => '{"ev":"permissions","screenRecording":true,"accessibility":true,"limited":true}\n')).toEqual({ screenRecording: true, accessibility: true, limited: true });
+    expect(grantsNow(async () => "")).rejects.toThrow("didn't say");
   });
 
   test("ask is refused to anyone who is not the user, and the helper is not asked", async () => {

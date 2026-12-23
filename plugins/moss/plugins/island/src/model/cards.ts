@@ -50,6 +50,8 @@ interface CardBase {
 
 export interface ApprovalCard extends CardBase {
   kind: "approval";
+  /** It asks whether an app, or the mouse and keyboard, may be used: the small card, its other answers behind "More options". */
+  access?: "app" | "foreground";
   /** A tool call (not a plugin's OK or a provider's): the app says it in a line and a preview, which the card places. */
   tool?: boolean;
   /** Its answers' ids and kinds; absent, one approve and one deny. */
@@ -67,6 +69,8 @@ export interface CardOptionMeta {
   kind: "approve" | "deny";
   /** The "always allow" answer: its sealed label says so. */
   remember?: "always";
+  /** One of the answers behind "More options". */
+  more?: true;
 }
 
 /** A sealed button to place: which answer, and how it looks. */
@@ -75,6 +79,13 @@ export interface SealedButtonPlan {
   /** The option's id; absent, the first option of its kind. */
   option?: string;
   look: "label" | "check" | "cross" | "open";
+}
+
+/** An access card's buttons, each on its own sealed label, in the engine's order: the ones in view, and the ones behind "More options". */
+export function accessButtons(card: { options?: readonly CardOptionMeta[] }): { shown: SealedButtonPlan[]; more: SealedButtonPlan[] } {
+  const plan = (o: CardOptionMeta): SealedButtonPlan => ({ approve: o.kind === "approve", option: o.id, look: "label" });
+  const options = card.options ?? [];
+  return { shown: options.filter((o) => o.more !== true).map(plan), more: options.filter((o) => o.more === true).map(plan) };
 }
 
 /**

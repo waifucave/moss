@@ -28,6 +28,9 @@ class CardsModel(
     /** A monotonic clock for the wait below (milliseconds); tests pass their own. */
     private val tick: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
+    /** The icons of the apps its cards ask about. */
+    val icons = AppIcons(client)
+
     /** The cards in arrival order. Every change goes through [show], which arms the cards that moved. */
     var cards by mutableStateOf<List<Card>>(emptyList())
         private set
@@ -73,7 +76,10 @@ class CardsModel(
     /** Milliseconds until `card` takes a press (0: it does now). */
     fun waitLeft(card: Card): Long = maxOf(0L, (armedAt[card.id] ?: 0L) - tick())
 
-    private fun show(next: List<Card>, rearm: Set<String> = emptySet()) {
+    /** Broken cards the person put away (by id and content): no answer can settle them, so they would come back with every read. */
+    private val putAway = mutableSetOf<String>()
+    private fun show(listed: List<Card>, rearm: Set<String> = emptySet()) {
+        val next = listed.filter { it.id + "#" + it.hash !in putAway }
         val before = cards.mapIndexed { i, c -> c.id to i }.toMap()
         val at = tick() + ARM_MS
         val moved = next.withIndex().filter { (i, c) -> before[c.id] != i || c.id in rearm }.map { it.value.id }
@@ -214,6 +220,7 @@ class CardsModel(
 
     /** Takes a settled card off the screen. */
     fun dismiss(card: Card) {
+        if (card.broken != null) putAway += card.id + "#" + card.hash
         show(cards.filter { it.id != card.id })
         notes = notes - card.id
     }

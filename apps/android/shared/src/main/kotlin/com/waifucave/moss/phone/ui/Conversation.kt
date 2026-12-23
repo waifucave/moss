@@ -245,6 +245,13 @@ fun ConversationScreen(
             seenAnswer = model.answerRevision
         } finally { jumping = false }
     }
+    /** A card whose other answers were opened stands wholly over the composer. */
+    suspend fun showWhole(id: String) {
+        val layout = list.layoutInfo
+        val at = layout.visibleItemsInfo.firstOrNull { it.key == "c-$id" } ?: return
+        val hidden = at.offset + at.size + layout.afterContentPadding - layout.viewportEndOffset
+        if (hidden > 0) list.scrollBy(hidden.toFloat())
+    }
     LaunchedEffect(scrollTo, model.messages.firstOrNull()?.id, model.hasEarlier) {
         if (scrollTo != null && botRow != null && model.hasEarlier && model.messages.none { it.id == scrollTo }) {
             model.loadEarlier()
@@ -397,7 +404,7 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
-                                modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
@@ -516,7 +523,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
+                        RoundButton(MossIcon.ChevronsRight.vector, "Open the side panel", onClick = onBack)
                     }
                 },
                 actions = {

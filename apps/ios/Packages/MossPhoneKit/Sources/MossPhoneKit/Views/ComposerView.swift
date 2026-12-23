@@ -50,6 +50,7 @@ enum ComposerMetrics {
 /// visual only and hidden from VoiceOver until there is voice.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
+/// Either way the keyboard stays as it was.
 struct ComposerView: View {
     /// Posted by the conversation when the person taps it.
     static let closeRequest = Notification.Name("moss.composer.close")
@@ -177,7 +178,8 @@ struct ComposerView: View {
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -476,14 +478,12 @@ struct ComposerView: View {
         Circle().fill(Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
     }
 
+    /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
+    /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
+    /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
-        Task {
-            if await model.send() {
-                focused = false
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
-        }
+        Task { await model.send() }
     }
 
     // MARK: Pictures
@@ -646,7 +646,6 @@ struct QuestionComposerView: View {
                 // waiting label to a grey the contrast audit fails.
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
-            .railBaseline("question-actions")
         }
         .padding(16)
         // The computer's words read on a solid ground, whatever the conversation behind the glass shows.

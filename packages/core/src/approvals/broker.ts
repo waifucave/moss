@@ -11,6 +11,7 @@
 //   * resolved cards are kept for `card.get` for a day, at most 2,000 of them, then dropped oldest first;
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
+import { withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
@@ -18,7 +19,7 @@ declare const __MOSS_TEST_BUILD__: string | false | undefined;
 /** A test-marked build: whether the harness has answered a card as the app's origin yet (logged once per run). */
 let harnessAnswered = false;
 import {
-  type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Text,
+  type AccessKind, type Card, type CardMeta, type CardOption, type CardOutcome, type Level, type Text,
   DEFAULT_LEVEL, UNATTENDED_CARD_TIMEOUT_MS, answerTimeOk, cardHashInput,
 } from "@waifucave/moss-protocol";
 import {
@@ -84,6 +85,11 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  the bot side: the user layer's name over the plugin's), never from the request; the request's own `what` is not
    *  shown. */
   headlineByBot?: string;
+  /** A question whether the asker may use an app, or the person's mouse and keyboard (`app-access.ts`): the card's mark, the
+   *  app's row in Settings, and its one question, which the broker words with the bot's name as the user sees it ("Allow Alpha
+   *  to use TextEdit?"). `who`: the asker's name where it is no bot; `on`: the app's environment, when it isn't the conversation's. Never from a
+   *  requester outside the core. */
+  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string };
 }
 
 /** A bot's name as the user sees it: in the app's language when the name has one, else its English, the usual
@@ -211,7 +217,8 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   #closed = false;
 
-  async request(req: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
+  async request(asked: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
+    const req = withWish(asked);
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
     if (auto) return auto;
@@ -412,16 +419,26 @@ export class MossApprovalBroker implements ApprovalBroker {
       card, effect: req.effect, computers: req.computers, ...(req.paths === undefined ? {} : { paths: req.paths }),
       ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }),
       ...(shape === undefined ? {} : { rule: { kind: shape.kind, target: shape.kind === "file" ? shortFolder(ruleDisplay(shape.target)) : ruleDisplay(shape.target) } }),
-      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.words === undefined ? {} : { words: req.words }),
+      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.access !== undefined ? { words: { labels: { reason: "Good to know" }, ...req.words, ask: this.#accessQuestion(req, req.access), said: ["title", "computer"] } } : req.words === undefined ? {} : { words: req.words }),
     });
+  }
+
+  /** The bot's name as the user sees it (the bot side's), its id where it isn't known here. */
+  #botName(id: string): string {
+    let name: Text | undefined;
+    try { name = id === "" ? undefined : this.#botNames?.(id); } catch { name = undefined; }
+    return botDisplayName(name, id);
   }
 
   /** The card's headline for a request with `headlineByBot`: the bot's name as the user sees it, then MOSS's words. */
   #headlineOf(req: MossApprovalRequest): string {
-    const id = req.bot ?? "";
-    let name: Text | undefined;
-    try { name = id === "" ? undefined : this.#botNames?.(id); } catch { name = undefined; }
-    return plainOf(`${botDisplayName(name, id)} ${req.headlineByBot}`);
+    return plainOf(`${this.#botName(req.bot ?? "")} ${req.headlineByBot}`);
+  }
+
+  /** "Allow Alpha to use TextEdit?", or "… on Laptop?" for an app on another environment: the whole question of a card about an app. */
+  #accessQuestion(req: ApprovalRequest, access: NonNullable<MossApprovalRequest["access"]>): string {
+    const who = access.who ?? (req.bot === undefined ? "MOSS Code" : this.#botName(req.bot));
+    return plainOf(`Allow ${who.toWellFormed()} to use ${access.name.toWellFormed()}${access.on === undefined ? "" : ` on ${access.on.toWellFormed()}`}?`);
   }
 
   #saveRule(ruleKey: string, computers: readonly string[], cardId: string, bot: string | undefined): void {
@@ -480,6 +497,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     // A held card (`raiseHeld`) never does: nothing waits on it, and the person answers whenever they like.
     const expires = held ? false : req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined; // rules 1 and 9
+    const access = (req as MossApprovalRequest).access;
     const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
     const options = folderOffer !== undefined
       ? [
@@ -505,6 +523,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       issuedAt,
       expiresAt: expires ? issuedAt + UNATTENDED_CARD_TIMEOUT_MS : null,
       ...(req.change === undefined ? {} : { change: req.change }),
+      ...(access === undefined ? {} : { access: access.kind, accessRow: access.row }),
       ...(req.binds === undefined ? {} : { binds: callBindingOf(req.binds, (t) => createHash("sha256").update(t).digest("hex")) }),
       fields: {
         ...(this.#unresolved(req)
@@ -523,6 +542,7 @@ export class MossApprovalBroker implements ApprovalBroker {
           })()),
         // A headline that names the bot: written here, from the bot side's name, never from the requester.
         ...((req as MossApprovalRequest).headlineByBot === undefined ? {} : { what: { type: "code" as const, code: this.#headlineOf(req as MossApprovalRequest) } }),
+        ...(access === undefined ? {} : { title: { type: "text" as const, text: this.#accessQuestion(req, access) } }),
         // The reach of an "always" on this card, from the same key, bot and computers `#saveRule` would store and the match in
         // `#decide` compares (the app words it; it never guesses it). Written here, never taken from the requester.
         ...(options.some((o) => o.remember === "always") && req.ruleKey !== undefined ? { rule: ruleFieldOf(req) } : {}),

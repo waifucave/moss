@@ -2,7 +2,7 @@
 // Linux helper gets, what the grants answer on each OS (nothing to allow on Windows and X11), and `os` on the display list. Fake
 // helpers and fake session text only: no screen, no real desktop, no user manager.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION } from "@waifucave/moss-protocol";
@@ -356,5 +356,35 @@ describe("os on the display list", () => {
 
   test("an environment with no helper still says what kind it is", async () => {
     expect(await answer("win32", "the screen helper isn't installed with this program")).toEqual({ displays: [], reason: "the screen helper isn't installed with this program", os: "windows" });
+  });
+});
+
+describe("what is copied on the other environment goes on this one's clipboard", () => {
+  const dirs: string[] = [];
+  afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+  // A stand-in for the helper's `--copy`: it keeps what came, its arguments and its environment beside itself.
+  const standIn = (): { dir: string; binary: string } => {
+    const dir = mkdtempSync(join(tmpdir(), "moss-copy-"));
+    dirs.push(dir);
+    const binary = join(dir, "moss-screen");
+    writeFileSync(binary, `#!/bin/sh\ncat > "${dir}/came"\necho "$1 $2 $DISPLAY" > "${dir}/how"\n`, { mode: 0o755 });
+    return { dir, binary };
+  };
+  const clip = { type: "text" as const, data: Buffer.from("žlutý").toString("base64") };
+
+  test("on Linux with X11 it goes through the helper, in the person's session; a Wayland desktop says it can't", async () => {
+    // The stand-in is a shell script.
+    if (process.platform === "win32") return;
+    const { dir } = standIn();
+    const on = (type: "x11" | "wayland") => screenHelperFor({ platform: "linux", execPath: join(dir, "moss-core"), realpath: (p) => p, exists: () => true, desktop: async () => ({ type, env: { DISPLAY: ":7" } }) }) as ScreenHelperStart;
+    await on("x11").copy!(clip);
+    expect(readFileSync(join(dir, "came"), "utf8")).toBe("žlutý");
+    expect(readFileSync(join(dir, "how"), "utf8")).toBe("--copy text :7\n");
+    await expect(on("wayland").copy!(clip)).rejects.toThrow("the clipboard couldn't be written");
+  });
+
+  test("Windows has it too", () => {
+    const w = screenHelperFor({ platform: "win32", execPath: "C:\\a\\moss-core.exe", realpath: (p) => p, exists: () => true }) as ScreenHelperStart;
+    expect(w.copy).toBeDefined();
   });
 });

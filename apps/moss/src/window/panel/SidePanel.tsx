@@ -17,6 +17,7 @@ import type { Attachment, BotHomeView } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
 import type { BotRow, ModelRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
+import { HostSlot } from "./EnvironmentScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
 
 /** Only an image's pixels are drawn: a data URL of one of the three image types a picture may carry, nothing else. */
@@ -24,8 +25,34 @@ export function inertFrame(url: string): string | undefined {
   return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url) ? url : undefined;
 }
 
-export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed). */ readAgain?: number }) {
-  const [model, setModel] = useState(() => props.kept?.get(props.bot.id) ?? T.front(T.fromKinds(["screen", "routines"]), "screen"));
+/** The tab of another environment's screen. The window has one, for all bots (`EnvironmentScreen`): open for one bot, it is there for the next. */
+export const ENVIRONMENT_SCREEN = "environment-screen";
+export interface EnvironmentTab {
+  /** Whether the tab is open, and whether it is the one in front. */
+  open: boolean;
+  front: boolean;
+  /** Changes when the person asks for it elsewhere (Settings' Watch): it comes to the front. */
+  asked: number;
+  host: HTMLElement;
+  onChange(to: { open: boolean; front: boolean }): void;
+}
+function withEnvironment(m: T.PanelTabs, e: EnvironmentTab | undefined): T.PanelTabs {
+  if (e?.open !== true) return T.keepKinds(m, (k) => k !== ENVIRONMENT_SCREEN);
+  const has = m.tabs.some((t) => t.id === ENVIRONMENT_SCREEN) ? m : { ...m, tabs: [...m.tabs, { id: ENVIRONMENT_SCREEN, kind: ENVIRONMENT_SCREEN }] };
+  return e.front ? T.front(has, ENVIRONMENT_SCREEN) : has;
+}
+
+export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; kept?: Map<string, T.PanelTabs>; files?: readonly Attachment[]; blocked?: boolean; onClose: () => void; onSettings?: () => void; /** Changes when the window's cards do: an OK pressed changes a routine's state. */ cardsKey?: string; /** Changes when the routines are to be read again (the bot panel over it closed, or a routine changed elsewhere). */ readAgain?: number; }) {
+  const [model, setModel] = useState(() => withEnvironment(props.kept?.get(props.bot.id) ?? T.front(T.fromKinds(["screen", "routines"]), "screen"), props.environment));
+  const asked = useRef(props.environment?.asked);
+  useEffect(() => {
+    if (asked.current === props.environment?.asked) return;
+    asked.current = props.environment?.asked;
+    setModel(m => T.openTab(m, ENVIRONMENT_SCREEN));
+  }, [props.environment?.asked]);
+  useEffect(() => {
+    props.environment?.onChange({ open: model.tabs.some(t => t.id === ENVIRONMENT_SCREEN), front: model.front === ENVIRONMENT_SCREEN });
+  }, [model]);
   useEffect(() => { props.kept?.set(props.bot.id, T.setFull(model, false)); }, [props.kept, props.bot.id, model]);
   const files = props.files ?? [];
   const fileKey = (f: Attachment) => `reply-${f.seq}-${f.n}`;
@@ -135,10 +162,11 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
       </section>
   );
   const types = [
-    { id: "screen", title: "Screen", icon: <IconScreen /> },
+    { id: "screen", title: `${name}'s screen`, icon: <IconGlobe /> },
     { id: "routines", title: "Routines", icon: <IconClock /> },
     { id: "bot-files", title: "Files", icon: <IconFolder /> },
     { id: "memory", title: "Memory", icon: <IconMemory /> },
+    ...(props.environment !== undefined ? [{ id: ENVIRONMENT_SCREEN, title: "Screen", icon: <IconScreen /> }] : []),
     ...available.map(p => ({ id: pageKey(p), title: titles[p.id] ?? p.publisherName ?? p.publisher, icon: <IconGlobe /> })),
     ...files.map(f => ({ id: fileKey(f), title: f.name, icon: documentIcon(f.name) })),
   ];
@@ -149,6 +177,7 @@ export function SidePanel(props: { bot: BotRow; kept?: Map<string, T.PanelTabs>;
   const views = model.tabs.map(t => {
     const file = files.find(f => fileKey(f) === t.kind);
     const content = t.kind === "screen" || t.kind.startsWith("picture-") ? (t.id === model.front ? screen : null)
+      : t.kind === ENVIRONMENT_SCREEN ? (props.environment !== undefined && <HostSlot host={props.environment.host} />)
       : t.kind === "routines" ? <Routines front={model.front === t.id} bot={props.bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} {...(props.readAgain !== undefined ? { readAgain: props.readAgain } : {})} />
       : t.kind === "memory" ? <Memory bot={id} name={name} />
       : t.kind === "bot-files" ? <section className="panel-files">

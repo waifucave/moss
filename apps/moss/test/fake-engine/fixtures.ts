@@ -3,6 +3,8 @@
 // plugins with tools, and Settings' data. Made-up data for the tests and the renders only; nothing here is a real
 // person's, and the real engine never sees it.
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
 export interface FixtureBot {
@@ -76,6 +78,34 @@ export const MEMORY: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
+}
+
+/** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */
+export function appCardsAt(now: number): Card[] {
+  const ask = (bot: string, row: string, title: string, over: Record<string, unknown> = {}, note?: string): Card => sealedCard({
+    id: `card_${bot}_app`, kind: "tool", access: "app", accessRow: row, computer: "Studio", session: `bot:${bot}`, bot, origin: "user", issuedAt: now - 30_000, expiresAt: null,
+    fields: { title: { type: "text", text: title }, computer: { type: "text", text: "Studio" }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) },
+    options: [
+      { id: "always", kind: "approve", label: "Always allow" }, { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
+      { id: "once", kind: "approve", label: "Allow once", more: true }, { id: "refuse", kind: "deny", label: "Refuse", more: true },
+    ],
+    say: { ask: title, labels: { title: "Request", computer: "Environment", ...(note === undefined ? {} : { reason: "Good to know" }) }, always: "Always allow counts for all bots and agents.", said: ["computer", "title"] },
+    ...over,
+  } as Omit<Card, "hash">);
+  return [
+    ask("juniper", "opensky:com.example.notebook", "Allow Juniper to use Notebook?"),
+    ask("kite", "opensky:com.example.shell", "Allow Kite to use Shell?", {}, "This app can run commands."),
+    ask("cobalt", "opensky:foreground", "Allow Cobalt to use your mouse and keyboard?", { access: "foreground" }),
+  ];
+}
+
+/** A card that says who wanted a change, as the engine made it (packages/core/test/approvals/engine-cards.json): MOSS's own for a setting, in
+ *  Juniper's conversation, and the engine's for a plugin nobody has said yes to yet. */
+export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card {
+  const made = JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
+  const kind = which === "wanted" ? "change" : "plugin-ok";
+  const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
+  return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
