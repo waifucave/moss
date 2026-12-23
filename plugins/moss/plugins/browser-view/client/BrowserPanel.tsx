@@ -21,7 +21,7 @@
 // The header. Lane F's panel host hands each panel its header row (`header`); the tab row is drawn there, inside
 // `.cl-panel__head-own`, and the host's title steps aside. Without a host row (the gallery, another host) the panel
 // draws the row itself, above the toolbar.
-import { usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
+import { useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
@@ -30,6 +30,7 @@ import { deviceViewport, FIT, type DeviceChoice, type DeviceKind } from "./devic
 import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
 import { usePresenting } from "./presenting";
+import type { Found } from "./Servers";
 import { S } from "./strings";
 import type { BrowserApi, BrowserEntryProps, BrowserTab, TabOwner, TabView, Viewport } from "./types";
 import { normalizeAddress, tabName } from "./url";
@@ -61,7 +62,11 @@ function describe(lead: string, error: unknown): string {
 export function BrowserPanel({ props }: BrowserEntryProps) {
   // A component's browser: its panel's members too (`show`, `hide`, `watch`, `onCdpEvent`, which the SDK serves a
   // component), though the SDK's `PluginApi` types them absent, as for a host half.
-  const api = usePluginApi()?.browser as unknown as BrowserApi | undefined;
+  const plugin = usePluginApi();
+  const api = plugin?.browser as unknown as BrowserApi | undefined;
+  const core = useCore();
+  const menu = useMenu();
+  const openLink = useOpenLink();
   const bot = props?.bot;
   const session = props?.session;
   const header = props?.header ?? null;
@@ -378,6 +383,24 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
+  /** The session's web servers, looked for on the environment that runs it: only one of this environment is this browser's `localhost`. */
+  const detect = core === undefined || session === undefined ? undefined : async (): Promise<Found> => {
+    const [found, all] = await Promise.all([core.call("session.servers", { id: session }), Promise.resolve(plugin?.computers?.list?.()).catch(() => undefined)]);
+    const here = all?.find((c) => c.link === "self")?.name;
+    return {
+      servers: found.servers.map((s) => ({ url: s.url, title: s.title, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.inside === true ? { inside: true } : {}) })),
+      ...(found.notice !== undefined ? { notice: found.notice } : {}),
+    };
+  };
+
+  /** What can be done with the page, in the system's own menu: one drawn here would lie under the live view. */
+  const more = async (tab: TabView, at: { x: number; y: number }) => {
+    const pick = await menu([{ id: "copy", label: S.copyAddress }, { id: "outside", label: S.openOutside }, { id: "reload", label: S.reloadAll }], at).catch(() => null);
+    if (pick === "copy") void navigator.clipboard?.writeText(tab.url);
+    else if (pick === "outside") void openLink(tab.url);
+    else if (pick === "reload") devtools(S.failed.reload, "Page.reload", { ignoreCache: true });
+  };
+
   const rows: BrowserTab[] = tabs.map((t) => ({
     id: t.id,
     title: tabName(t.title, t.url) || S.newTab,
@@ -409,6 +432,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
         onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
         onNavigate={navigate}
+        who={bot !== undefined ? "bot" : session !== undefined ? "agent" : "none"}
+        onDetect={detect}
+        onMore={current !== undefined && current.url !== "" && active !== undefined ? (at) => void more(active, at) : undefined}
         onGiveBack={active !== undefined && api?.giveBack !== undefined ? () => void giveBack(active.id) : undefined}
       />
     </div>

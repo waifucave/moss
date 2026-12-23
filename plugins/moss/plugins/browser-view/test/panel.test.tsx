@@ -1,4 +1,4 @@
-import { bridgeCalls, runtimeWith, TestLayer, type TestRuntime } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeCore, runtimeWith, TestLayer, type TestRuntime } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -727,5 +727,40 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
   test("with no host the panel keeps its own row of tabs", async () => {
     await mount(fakeBrowser([A, B]));
     expect(screen.getByRole("tablist")).toBeTruthy();
+  });
+});
+
+describe("a session's empty page and a page's menu", () => {
+  const COMPUTERS = [{ name: "Studio", link: "self" }, { name: "Notebook", link: "direct" }];
+  const layer = (api: FakeBrowser, o: { servers?: object; menu?: string } = {}) => runtimeWith({
+    api: () => ({ browser: api, computers: { list: async () => COMPUTERS } }) as never,
+    core: () => fakeCore({ "session.servers": () => o.servers ?? { servers: [] } } as never),
+    menu: () => o.menu ?? null,
+  });
+
+  test("the session's servers are asked of the engine; one on this environment is this browser's localhost, one on another says where it is", async () => {
+    const api = fakeBrowser([]);
+    const servers = { servers: [{ url: "http://localhost:5173/", computer: "Studio", title: "bun run dev" }, { url: "http://localhost:3000/", computer: "Notebook", title: "vite" }] };
+    render(<TestLayer runtime={layer(api, { servers })}><BrowserPanel props={{ app: "browser", session: "s_1", pages: { tab: "t1", page: undefined, taken: [], onPage: () => {}, onList: () => {}, onInfo: () => {}, control: { current: null } } } as never} /></TestLayer>);
+    await flush();
+    expect(screen.getByText("Browse with your agent")).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
+    await flush();
+    expect([...document.querySelectorAll(".cl-browser__server")].map((e) => [e.tagName, e.textContent])).toEqual([["BUTTON", "localhost:5173bun run dev"], ["DIV", "localhost:3000Runs on Notebook, so it can't be opened here yet"]]);
+    await act(async () => { fireEvent.click(document.querySelector("button.cl-browser__server")!); });
+    await flush();
+    expect((await api.tabs()).map((t) => t.url)).toEqual(["http://localhost:5173/"]);
+  });
+
+  test("the page's menu reloads it without the cache", async () => {
+    const api = fakeBrowser([A]);
+    const calls: unknown[][] = [];
+    const cdp = api.cdp.bind(api);
+    api.cdp = ((tab: string, method: string, params?: Record<string, unknown>) => { calls.push([tab, method, params]); return cdp(tab, method, params); }) as typeof api.cdp;
+    render(<TestLayer runtime={layer(api, { menu: "reload" })}><BrowserPanel props={{ app: "browser", bot: "alpha" }} /></TestLayer>);
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect(calls).toContainEqual(["a", "Page.reload", { ignoreCache: true }]);
   });
 });
