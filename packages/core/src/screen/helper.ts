@@ -109,6 +109,7 @@ export class HelperClient {
   private responsible: boolean | undefined;
   private note: unknown;
   private clips = false;
+  private sounds = false;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
@@ -116,6 +117,7 @@ export class HelperClient {
       const said = (ev as { responsible?: unknown }).responsible;
       this.responsible = typeof said === "boolean" ? said : undefined;
       this.clips = (ev as { clipboard?: unknown }).clipboard === true;
+      this.sounds = (ev as { sound?: unknown }).sound === true;
       // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
       const video = (ev as { video?: unknown }).video;
       const note = typeof video === "object" && video !== null ? (video as { note?: unknown }).note : undefined;
@@ -143,6 +145,11 @@ export class HelperClient {
   /** Whether this helper reads and writes the clipboard (`clipboard`, `clipboardRead`). */
   get knowsClipboard(): boolean {
     return this.clips;
+  }
+
+  /** Whether this helper can send what the computer plays (`sound`). */
+  get knowsSound(): boolean {
+    return this.sounds;
   }
 
   /** The plain line the helper's `ready` carried about its video (`video.note`: stills for want of an encoder, and what gives video), if any. */

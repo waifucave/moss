@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
@@ -39,6 +40,8 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
+  short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
   small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
@@ -184,6 +187,8 @@ export interface SetupRow {
   recommended?: Record<string, { model: string; effort?: string }>;
   /** The local servers that answered, each one the person has, with how many models it lists (0: none pulled yet). */
   local?: Record<string, number>;
+  /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
+  localModel?: { model: string; name: string };
   dismissed: boolean;
 }
 
@@ -298,11 +303,15 @@ export interface RoutineRow {
   /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
   model?: string;
   effort?: string;
+  /** What a run does with no internet; absent: as Settings says. */
+  offline?: "wait" | "local" | "skip";
+  /** A run of it waits for the internet now. */
+  waitsForInternet?: true;
   nextRunAt?: number;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
- *  a string sets it, null takes it out (the bot's own model runs it then). */
+ *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
@@ -310,6 +319,7 @@ export interface RoutineEdit {
   paused?: boolean;
   model?: string | null;
   effort?: string | null;
+  offline?: "wait" | "local" | "skip" | null;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
@@ -438,6 +448,17 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 
 /** The window's look: light, dark, or the system's. */
 export type Theme = "light" | "dark" | "system";
+
+/** A coding session a bot points to, as it is now. */
+export interface CodingSessionNow {
+  id: string;
+  title?: string;
+  /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
+  computer: string;
+  state?: string;
+  /** The coding agent it runs on, as its mark is drawn. */
+  agent?: AgentMarkProps["backend"];
+}
 
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
@@ -581,6 +602,8 @@ export interface MossBridge {
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
   openCodingSession?(id: string): Promise<boolean>;
+  /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
+  codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder

@@ -404,6 +404,8 @@ export class ScreenRemote {
     const head = peekFrame(frame);
     if (head === undefined) return;
     if (head.kind === FRAME_KIND.config) s.config = frame;
+    // Sound that waits is worth nothing.
+    if (head.kind === FRAME_KIND.sound && (s.port === undefined || s.backlog > 1024 * 1024)) return;
     if (s.port === undefined) {
       this.hold(s, frame, head.kind, head.key);
       return;

@@ -124,7 +124,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "access": {
@@ -248,7 +249,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "binds": {
@@ -656,7 +658,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "access": {
@@ -780,7 +783,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "binds": {
@@ -1203,7 +1207,8 @@
                     "account-delete",
                     "session-delete",
                     "bot-delete",
-                    "home-erase"
+                    "home-erase",
+                    "local-model"
                   ]
                 },
                 "access": {
@@ -1631,7 +1636,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "access": {
@@ -1754,7 +1760,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "binds": {
@@ -2148,7 +2155,8 @@
                   "account-delete",
                   "session-delete",
                   "bot-delete",
-                  "home-erase"
+                  "home-erase",
+                  "local-model"
                 ]
               },
               "access": {

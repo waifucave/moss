@@ -7,11 +7,13 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
+import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
@@ -48,7 +50,8 @@ let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
-const screens = process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
+const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
+const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
 const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
 const steps = process.env.MOSS_RENDER_SCENES === "bot-steps";
 const meals = [
@@ -89,6 +92,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 }
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet: CardSet = "default";
+let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -116,7 +120,15 @@ const cardSetWatch = setInterval(() => {
   let want = "default";
   try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
   const set = CARD_SETS.find((x) => x === want);
-  if (set !== undefined && set !== cardSet) { cardSet = set; engine.setCardSet(set); }
+  if (set !== undefined && set !== cardSet) {
+    cardSet = set;
+    engine.setCardSet(set);
+    if (set === "offline" && !offlineSaid) {
+      offlineSaid = true;
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
+      engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_internet", text: WAITING_TEXT });
+    }
+  }
 }, 100);
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.
@@ -261,6 +273,17 @@ if (basic) {
       n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
     })) : undefined;
     engine.say(bot, { type: "assistant_message", text: "type" in block ? fenced(block) : block.map((x) => typeof x === "string" ? x : fenced(x)).join("\n\n"), files });
+  }
+}
+if (tables) {
+  Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
+  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: says });
   }
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };

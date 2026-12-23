@@ -111,9 +111,12 @@ struct HostRail: View {
     private func prepare(_ keys: [Portrait]) async {
         let wanted = Set(keys)
         portraits = portraits.filter { wanted.contains($0.key) }
-        for key in keys where portraits[key] == nil {
+        for key in keys {
             guard !Task.isCancelled else { return }
             let look = BotFaceView.look(name: key.name, face: key.face)
+            // One that lived in the panel comes back as it stood.
+            if let pose = LivingFaces.shared.pose(.init(look: look, dark: key.dark), size: 40) { portraits[key] = pose; continue }
+            guard portraits[key] == nil else { continue }
             let pose = await FaceAnimator.shared.portrait(name: key.name, face: key.face, look: look,
                                                           mood: key.mood.rawValue, dark: key.dark)
             guard !Task.isCancelled else { return }
@@ -139,7 +142,9 @@ struct HostRail: View {
         let key = portrait(row, waiting: waiting)
         let selected = current == row.id
         return Button { onPick(row.bot) } label: {
-            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40)
+            // The list itself keeps only the rows near the screen. A face is not asked whether it is in view: the first rows are
+            // told they are not while the list settles under its bar, and nothing tells them otherwise until it is scrolled.
+            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
                 .overlay {

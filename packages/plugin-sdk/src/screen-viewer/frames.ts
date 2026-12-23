@@ -9,7 +9,7 @@ export const FRAME_VERSION = 1;
 export const FRAME_HEADER_BYTES = 16;
 /** A frame's payload is at most this: a longer one is a broken stream. */
 export const FRAME_PAYLOAD_MAX = 16 * 1024 * 1024;
-export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: 5, input: 6 } as const;
+export const FRAME_KIND = { config: 1, frame: 2, ended: 3, ack: 4, event: 5, input: 6, sound: 7 } as const;
 /** What a viewer says while the session is relayed (`SCREEN_RELAY_NOTICE`). */
 export const RELAY_NOTICE = "Less detail: the connection goes through a relay";
 /** The most text one `text` input carries, in UTF-16 code units (`SCREEN_TEXT_MAX`). */
@@ -30,6 +30,8 @@ export type ScreenFrame =
   | { kind: "config"; config: Config }
   | { kind: "frame"; key: boolean; timestamp: bigint; data: Uint8Array }
   | { kind: "ended"; ended: Ended }
+  /** One Opus packet of what the computer plays (`SCREEN_FRAME_SOUND`). */
+  | { kind: "sound"; timestamp: bigint; data: Uint8Array }
   | { kind: "event"; event: ScreenControlEvent }
   /** The computer's one plain line for the person (`ScreenControlNotice`): control needs Accessibility there. */
   | { kind: "notice"; text: string; brief?: true }
@@ -68,6 +70,7 @@ export class FrameReader {
 
 function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Array): ScreenFrame | undefined {
   if (kind === FRAME_KIND.frame) return { kind: "frame", key: (flags & FLAG_KEYFRAME) !== 0, timestamp, data: payload };
+  if (kind === FRAME_KIND.sound) return { kind: "sound", timestamp, data: payload };
   if (kind === FRAME_KIND.config) {
     const c = json(payload) as Partial<Config> | undefined;
     if (c === undefined || (c.codec !== "h264" && c.codec !== "vp8" && c.codec !== "jpeg")) throw new Error("a screen config this viewer can't read");
@@ -87,7 +90,7 @@ function parse(kind: number, flags: number, timestamp: bigint, payload: Uint8Arr
       const path = PATHS.find((p) => p === body.path);
       const limit = LIMITS.find((l) => l === body.limit);
       return path !== undefined && num(body.fps) && num(body.kbps) && num(body.maxKbps)
-        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}), ...(body.clip === true ? { clip: true as const } : {}) } }
+        ? { kind: "stats", stats: { ev: "stats", path, fps: body.fps, kbps: body.kbps, maxKbps: body.maxKbps, ...(limit !== undefined ? { limit } : {}), ...(body.locked === true ? { locked: true as const } : {}), ...(body.otherUser === true ? { otherUser: true as const } : {}), ...(body.clip === true ? { clip: true as const } : {}), ...(body.sound === true ? { sound: true as const } : {}) } }
         : undefined;
     }
     if (body !== undefined && body !== null && body.ev === "mark") return num(body.id) && num(body.at) ? { kind: "mark", mark: { ev: "mark", id: body.id, at: body.at } } : undefined;
