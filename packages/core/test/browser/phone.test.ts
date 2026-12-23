@@ -437,7 +437,7 @@ describe("a tab follows the session's attach (the owner's ruling of 12-18)", () 
     expect(app.tabs.has(onPhone.id)).toBe(false);
     expect((await call("browser.tabs", alpha)).map((t: TabView) => `${t.id}@${t.computer}`).sort()).toEqual([`${onPhone.id}@${PLACE}`, `${here.id}@Studio`].sort());
     // A call that names a place other than the attached one is refused in one line.
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/the Browser tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/a tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
   });
 
   test("a phone is an environment, online only while its link is up", () => {

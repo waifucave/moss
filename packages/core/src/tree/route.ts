@@ -68,7 +68,7 @@ export interface TreeRouteDeps {
   phones?(): readonly PhoneEnvironment[];
 }
 
-/** A paired phone as an environment: its place name (the Browser's name for it), its device id, whether its app is open and
+/** A paired phone as an environment: its place name (the browser's name for it), its device id, whether its app is open and
  *  connected now, and its OS. */
 export interface PhoneEnvironment {
   name: string;
@@ -82,7 +82,7 @@ export interface PhoneEnvironment {
 /** The one line a shell or file call answers while the session is attached to a phone: what a phone has, the tool to use,
  *  and how to come back. */
 export function phoneOnlyLine(phone: string, self: string): string {
-  return `The shell and the file tools don't run on ${phone}: a phone has a browser only (use the Browser tool there); to use them again, call attach_environment with ${self}.`;
+  return `The shell and the file tools don't run on ${phone}: a phone has MOSS's built-in browser only; to use them again, call attach_environment with ${self}.`;
 }
 
 /** The one line a tool that follows the attachment (a built-in that acts on its machine's screen: computer use) answers when
@@ -191,7 +191,7 @@ export class TreeRouter {
    *  home itself), so a rename of the computer keeps it; undefined: its home. */
   #folderRest: string | undefined;
   /** Attached mode: the phone the session is attached to (`attachPhone`), by its device id and its place name as last known.
-   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the Browser opens its tabs there. */
+   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the built-in browser opens its tabs there. */
   #phone: { device: string; name: string } | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts
