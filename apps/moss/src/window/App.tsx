@@ -255,7 +255,11 @@ export function App() {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
   return (
-    <div inert={waiting && !settings} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    <div inert={waiting && !settings} onMouseDown={(e) => {
+      // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
+      // box): a button that kept it wore the keyboard's ring once the window was left and came back.
+      if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .places button, .row") !== null) e.preventDefault();
+    }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setPlaces({ bot: id, place: "chat" }); setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
