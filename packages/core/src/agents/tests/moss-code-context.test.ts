@@ -67,25 +67,6 @@ describe("MOSS's own agent's context", () => {
     ]);
   });
 
-  test("what the model has written is counted over the turn's requests, a subagent's left out, and told as an update with no context count", async () => {
-    const step = (type: string, output_tokens?: number, parent: string | null = null) => ({ type: "stream_event", parent_tool_use_id: parent, event: { type, ...(output_tokens === undefined ? {} : { usage: { output_tokens } }) } });
-    async function* gen() {
-      yield step("message_start"); yield step("message_delta", 40); yield step("message_delta", 70);
-      yield step("message_start", undefined, "t1"); yield step("message_delta", 500, "t1");
-      yield step("message_start"); yield step("message_delta"); yield step("message_delta", 5);
-      yield { type: "result" };
-      yield step("message_start"); yield step("message_delta", 8);
-    }
-    const seen: number[] = [];
-    for await (const _ of reportingContext(gen() as never, () => undefined, undefined, (n) => seen.push(n)) as AsyncIterable<unknown>);
-    expect(seen).toEqual([40, 70, 75, 8]);
-    const u = contextUpdates();
-    const lines: string[] = [];
-    u.writer((l) => lines.push(l))(`${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { sessionId: "acp-1" } })}\n`);
-    u.spent(70);
-    expect(JSON.parse(lines.at(-1)!).params).toEqual({ sessionId: "acp-1", update: { sessionUpdate: "usage_update", _meta: { moss: { written: 70 } } } });
-  });
-
   test("the query's messages pass through unchanged, a report that throws among them", async () => {
     async function* gen() {
       yield { type: "result", context_tokens: 7 };

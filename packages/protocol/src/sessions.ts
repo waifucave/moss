@@ -271,8 +271,6 @@ export const SessionView = z.object({
   unread: z.literal(true).optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
   awake: z.literal(true).optional(),
-  /** The tokens the running turn's model has written so far, where its agent says so. Gone when the turn ends. */
-  turnTokens: z.number().int().positive().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */

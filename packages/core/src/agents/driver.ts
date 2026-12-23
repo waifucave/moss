@@ -376,7 +376,7 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
+    const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();

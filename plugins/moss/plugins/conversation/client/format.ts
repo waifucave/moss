@@ -90,11 +90,6 @@ export function formatElapsed(ms: number): string {
   return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** A count of tokens: "840 tokens", "5.2k tokens". */
-export function formatTokens(n: number): string {
-  return S.tokens(n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 100_000 ? 1 : 0).replace(/\.0$/, "")}k`);
-}
-
 /** Whole minutes from `now` until `at`, never below zero. */
 export function minutesUntil(at: SharedTime, now: SharedTime): number {
   return Math.max(0, Math.ceil((at - now) / MINUTE));
