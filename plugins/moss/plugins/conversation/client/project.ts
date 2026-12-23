@@ -13,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { readEdits } from "./edits";
 import { S } from "./strings";
-import { knownTool, splitPluginTool } from "./tool-phrases";
+import { isComputerUse, knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -85,7 +85,7 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
-  const about = shell ? oneLine(args.description, 120) : undefined;
+  const about = shell ? oneLine(args.description, 120) : isComputerUse(name) ? oneLine(args.title, 80) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
     ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),

@@ -5,6 +5,7 @@ import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom
 import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
 import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { buildTimeline, streamingText } from "../client/timeline";
+import { toolFacts } from "../client/project";
 import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
@@ -89,6 +90,15 @@ describe("tool phrases", () => {
     expect(toolFragment("mcp__mcp-figma__Export", 2)).toBe("used Export (mcp-figma) 2 times");
     expect(toolFragment("mcp__alpha__set_scene", 1)).toBe("used set scene (alpha)");
     expect(toolFragment("Mystery", 1)).toBe("used Mystery");
+  });
+
+  test("computer use says what it is for, or that the computer was used; never the name of the program behind it", () => {
+    const js = (over: Partial<ToolCall> = {}) => call("mcp__opensky__js", over);
+    expect(toolSentence([js()])).toBe("Used the computer");
+    expect(toolSentence([js(), js()])).toBe("Used the computer 2 times");
+    expect(toolSentence([js({ status: "running" })])).toBe("Using the computer");
+    expect(toolFacts("mcp__opensky__js", JSON.stringify({ code: "x", title: "open the releases page" }))).toEqual({ about: "open the releases page" });
+    expect(toolSentence([js({ about: "open the releases page" })])).toBe("Open the releases page");
   });
 
   test("a run reads as one sentence, each kind of call counted once", () => {

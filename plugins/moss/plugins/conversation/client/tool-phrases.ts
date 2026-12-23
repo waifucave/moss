@@ -42,7 +42,13 @@ const PHRASES: Record<string, Phrase> = {
   mcp__moss__WebSearch: p("searched", "searching", "search", "the web", "the web # times"),
   mcp__moss__WebFetch: p("fetched", "fetching", "fetch", "a page", "# pages"),
   mcp__moss__Browser: p("used", "using", "use", "the browser", "the browser # times"),
+  // Computer use: apps, the person's own browser and MOSS's, all through one tool whose own name says nothing to them.
+  mcp__opensky__js: p("used", "using", "use", "the computer", "the computer # times"),
+  mcp__opensky__js_reset: p("started", "starting", "start", "over on the computer", "over on the computer # times"),
 };
+
+/** Whether a call is computer use, whose tool is named after the program behind it. */
+export const isComputerUse = (name: string): boolean => name === "mcp__opensky__js" || name === "mcp__opensky__js_reset";
 
 /** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
 export function knownTool(name: string): string | undefined {

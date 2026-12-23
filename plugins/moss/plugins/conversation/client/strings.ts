@@ -80,6 +80,8 @@ export const S = {
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */
+  /** The name of a computer use call, where a tool's own name would stand. */
+  computerUse: "Computer",
   toolLines: (count: number) => n(count, "1 line", "# lines"),
   toolMoreLines: (count: number) => n(count, "1 more line", "# more lines"),
   toolMore: (count: number) => n(count, "1 more", "# more"),

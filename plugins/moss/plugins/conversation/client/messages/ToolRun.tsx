@@ -12,7 +12,7 @@ import { S } from "../strings";
 import { countsOf, editedFiles } from "../edits";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { callWords, isComputerUse, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -97,6 +97,7 @@ function resultMeta(call: ToolCall): string | undefined {
 function callName(call: ToolCall, botId: string): string {
   const plugin = splitPluginTool(call.name);
   if (!plugin) return call.name;
+  if (isComputerUse(call.name)) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).
   return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${plugin.namespace})`;
 }

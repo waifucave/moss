@@ -10,14 +10,18 @@
 // * An answer, or an end, that can't be sent waits in memory until that environment is reached again: a laptop that slept loses
 //   nothing. An answer to a question the app's environment no longer has open (its MOSS restarted) is not kept, and the conversation
 //   hears that it must ask again.
+// * **A browser that can't be used there** (browser-choice.ts) shows its card here in the same way (`access.offer`, closed with
+//   `access.unoffer`); the person's choice goes back (`access.chose`) and is carried out there. `access.word` is what the
+//   conversation hears later, in this environment's own words. Only where both ends name `LINK_FEATURE_BROWSER_CHOICE`.
 // * Both ends name `LINK_FEATURE_APP_ACCESS`; with an older one on either end both keep the cards they had. Only the person's own
 //   paired environments are heard, as for every other link method (`mayCall`).
 import { z } from "zod";
-import { LINK_FEATURE_APP_ACCESS } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { accessChoiceOf, accessRequest, lateAnswerText, toldName, type AccessAsker, type AccessChoice, type AppAccess } from "./app-access";
 import type { MossApprovalBroker } from "./broker";
+import { BLOCKED_WHYS, BROWSER_CHOICES, blockedRequest, browserChoiceOf, browserWord, type BrowserChoice, type BrowserChoiceId } from "./browser-choice";
 
 /** How many unsent messages are held for an environment that is away; the oldest goes first. */
 const OWED_MAX = 200;
@@ -31,6 +35,10 @@ const Ask = z.string().regex(/^[0-9a-f]{24}$/);
 const WhoParams = z.object({ session: Session });
 const WhoResult = z.object({ bot: z.string().min(1).max(256).optional(), waits: z.boolean() });
 const AskParams = z.object({ ask: Ask, session: Session, kind: z.enum(["app", "foreground"]), id: z.string().min(1).max(512), name: z.string().max(512), note: z.boolean() });
+const OfferParams = z.object({ ask: Ask, session: Session, id: z.string().min(1).max(512), name: z.string().max(512), why: z.enum(BLOCKED_WHYS) });
+const UnofferParams = z.object({ ask: Ask });
+const ChoseParams = z.object({ ask: Ask, session: Session, choice: z.enum(BROWSER_CHOICES).nullable() });
+const WordParams = z.object({ session: Session, what: z.enum(["builtin", "ready", "again", "free"]), id: z.string().min(1).max(512), name: z.string().max(512) });
 const CloseParams = z.object({ ask: Ask, how: z.enum(["always", "session", "once", "refuse", "cancel"]), tell: z.boolean() });
 const AnswerParams = z.object({ ask: Ask, session: Session, choice: z.enum(["always", "session", "once", "refuse"]).nullable() });
 const AnswerResult = z.object({ open: z.boolean(), tell: z.boolean() });
@@ -54,6 +62,8 @@ export interface AccessLinkOptions {
   features(device: string): readonly string[] | undefined;
   /** This environment's own answers, for the questions about apps here. */
   access: Pick<AppAccess, "answered" | "dropped" | "turnEnded" | "sessionEnded" | "botGone">;
+  /** The browsers here that can't be used, for another environment's conversations. */
+  choice?: Pick<BrowserChoice, "answered" | "turnEnded" | "sessionEnded" | "botGone">;
   /** A session of this environment that is still running, for the questions about apps elsewhere. */
   conversation(session: string): AccessConversation | undefined;
   /** An environment's name, as this environment knows it. */
@@ -83,6 +93,8 @@ interface Shown {
   id: string;
   name: string;
   cardId?: string;
+  /** A card about a browser that can't be used: its answer goes back another way. */
+  offer?: true;
 }
 
 export class AccessLink {
@@ -117,6 +129,13 @@ export class AccessLink {
     });
     serve("access.ask", AskParams, (p, from) => this.#show(p, from));
     serve("access.close", CloseParams, (p, from) => this.#close(p, from));
+    serve("access.offer", OfferParams, (p, from) => this.#offer(p, from));
+    serve("access.unoffer", UnofferParams, (p, from) => this.#unshow(`${from} ${p.ask}`));
+    serve("access.chose", ChoseParams, (p, from) => { o.choice?.answered(peerSession(from, p.session), p.ask, p.choice ?? undefined); });
+    serve("access.word", WordParams, (p, from) => {
+      this.#conversation(p.session);
+      o.tell(p.session, browserWord(p.what, `${toldName(p.id, p.name)} on ${o.nameOf(from) ?? "that environment"}`));
+    });
     serve("access.answer", AnswerParams, (p, from) => {
       const session = peerSession(from, p.session);
       if (p.choice === null) { o.access.dropped(session, p.ask); return { open: false, tell: false }; }
@@ -127,12 +146,13 @@ export class AccessLink {
       return r;
     });
     serve("access.ended", EndedParams, (p, from) => {
-      if (p.bot !== undefined) o.access.botGone(p.bot);
+      if (p.bot !== undefined) { o.access.botGone(p.bot); o.choice?.botGone(p.bot); }
       if (p.session === undefined) return;
       const session = peerSession(from, p.session);
-      if (p.turn === true) return { left: o.access.turnEnded(session) };
+      if (p.turn === true) { o.choice?.turnEnded(session); return { left: o.access.turnEnded(session) }; }
       this.#who.delete(session);
       o.access.sessionEnded(session);
+      o.choice?.sessionEnded(session);
     });
     this.#off.push(t.watch((v) => { if (v.up) void this.#flush(v.peer); }));
   }
@@ -167,6 +187,11 @@ export class AccessLink {
       there: {
         ask: async (q) => { await this.#request(device, "access.ask", { ...q, session }); },
         close: (ask, how, tell) => void this.#send(device, "access.close", { ask, how, tell }),
+        ...((this.#o.features(device) ?? []).includes(LINK_FEATURE_BROWSER_CHOICE) ? {
+          offer: async (q) => { await this.#request(device, "access.offer", { ...q, session }); },
+          unoffer: (ask) => void this.#send(device, "access.unoffer", { ask }),
+          word: (what, id, name) => void this.#send(device, "access.word", { session, what, id, name }),
+        } : {}),
       },
     };
   }
@@ -199,6 +224,35 @@ export class AccessLink {
     shown.cardId = cardId;
   }
 
+  /** The card about a browser there that can't be used: what the person chooses is done there. */
+  #offer(p: z.infer<typeof OfferParams>, device: string): void {
+    const key = `${device} ${p.ask}`;
+    if (this.#shown.has(key)) return;
+    const who = this.#conversation(p.session);
+    const on = this.#o.nameOf(device);
+    const broker = this.#o.broker();
+    if (on === undefined || broker === undefined) throw new ContractError("busy", "no card can be shown here yet");
+    const shown: Shown = { device, ask: p.ask, session: p.session, ...(who.bot === undefined ? {} : { bot: who.bot }), id: p.id, name: p.name, offer: true };
+    this.#shown.set(key, shown);
+    add(this.#asked, p.session, device);
+    if (who.bot !== undefined) add(this.#asked, `bot:${who.bot}`, device);
+    const cardId = broker.raiseHeld(blockedRequest(p, { session: p.session, ...who }, on, on), (d) => {
+      if (this.#shown.get(key) !== shown) return;
+      this.#shown.delete(key);
+      const choice: BrowserChoiceId | undefined = browserChoiceOf(d);
+      void this.#send(device, "access.chose", { ask: p.ask, session: p.session, choice: choice ?? null });
+    });
+    if (cardId === undefined) { this.#shown.delete(key); throw new ContractError("busy", "no card can be shown here now"); }
+    shown.cardId = cardId;
+  }
+
+  #unshow(key: string): void {
+    const shown = this.#shown.get(key);
+    if (shown?.offer !== true) return;
+    this.#shown.delete(key);
+    if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
+  }
+
   /** The person's answer goes to where the app is and is kept there; only then is the conversation told. */
   #answer(shown: Shown, choice: AccessChoice | undefined): void {
     const { device, ask, session } = shown;
@@ -215,7 +269,7 @@ export class AccessLink {
   #close(p: z.infer<typeof CloseParams>, device: string): void {
     const key = `${device} ${p.ask}`;
     const shown = this.#shown.get(key);
-    if (shown === undefined) return;
+    if (shown === undefined || shown.offer === true) return;
     this.#shown.delete(key);
     if (shown.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: shown.cardId });
     if (p.tell && p.how !== "cancel") this.#o.tell(shown.session, lateAnswerText(this.#named(shown), p.how !== "refuse", p.how, shown.bot !== undefined));
