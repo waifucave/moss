@@ -392,12 +392,13 @@ jobs:
   galleries:
     name: pictures · galleries (pretend world) ${{ matrix.shard }} of 6
     if: ${{ !inputs.readme_only && inputs.scenes == '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
         shard: [1]
+        os: [ubuntu-24.04, macos-26]
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -415,6 +416,7 @@ jobs:
 
       # Playwright's browser install runs apt-get update as root: the image's third-party sources (Microsoft's answers 403 at times) are set aside first, as in ci.yml's gallery job.
       - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
+        if: runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq
 
       - name: Build and render every gallery

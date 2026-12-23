@@ -1336,73 +1336,77 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 }
 await browser.close();
 
-// PROBE, not for joining: does the blur of the title bar end where something small under or in it was drawn anew?
+// PROBE, not for joining: the window put away and shown, photographed at once; which part of it, turned off, ends the fault.
 const cause = async (label, args) => {
-  const browser2 = await chromium.launch({ args: [...args, "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+  const browser2 = await chromium.launch({ args });
   const page = await openGallery(undefined, "windows", browser2);
-  await page.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; } .cl-window__bar > :not([data-spot]) , .cl-window__bar > :not([data-spot]) * { visibility: hidden !important; }" });
+  await page.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; } .cl-window__bar * { visibility: hidden !important; }" });
   await page.setViewportSize({ width: 1600, height: 360 });
-  for (const theme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme: theme });
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    const id = ids.filter((i) => /^screen\/.*-1440$/.test(i));
-    let story;
-    for (const i of id) { const bar = page.locator(`[data-story="${i}"] .cl-window__bar`); if ((await bar.count()) > 0) { story = i; break; } }
-    if (story === undefined) { console.log(`CAUSE ${label} ${theme}: no window here`); continue; }
-    await showWindow(page, story, "var(--moss-color-text)");
-    const box = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox();
-    const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-    await page.waitForTimeout(1500);
-    const right = await page.screenshot({ clip, caret: "hide" });
-    printPicture(`${label}_${theme}_right.png`, right);
-    // How far a photograph is from the right one: the most any pixel differs, where, and between which rows and columns more than 4 differ.
-    const off = (shot, without) => page.evaluate(async ([a, b, skip]) => {
-      const load = async (b64) => { const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; }); const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height); };
-      const x = await load(a), y = await load(b), w = x.width; let most = 0, at = "", top = 1e9, foot = -1, left = 1e9, end = -1;
-      for (let i = 0; i < x.data.length; i += 4) {
-        const px = (i / 4) % w, py = Math.floor(i / 4 / w);
-        if (skip && px >= skip[0] - 2 && px < skip[2] + 2 && py >= skip[1] - 2 && py < skip[3] + 2) continue;
-        const by = Math.abs(x.data[i] - y.data[i]);
-        if (by > most) { most = by; at = `${px},${py}`; }
-        if (by > 4) { top = Math.min(top, py); foot = Math.max(foot, py); left = Math.min(left, px); end = Math.max(end, px); }
-      }
-      const mid = Math.round(w * 0.575), jump = (r) => Math.abs((y.data[((r - 1) * w + mid) * 4] - x.data[((r - 1) * w + mid) * 4]) - (y.data[((r + 1) * w + mid) * 4] - x.data[((r + 1) * w + mid) * 4]));
-      return { most, at, rows: foot < 0 ? "" : `${top}-${foot}`, columns: end < 0 ? "" : `${left}-${end}`, share: [jump(12), jump(40)] };
-    }, [right.toString("base64"), shot.toString("base64"), without]);
-    // What is drawn anew: [name, in the bar or under it, left %, top, width, height] in points. Its colour goes between two that differ by 1 of 255.
-    const things = [["foot 12", "under", 50, 4, 60, 8], ["foot 20", "under", 50, 6, 60, 14], ["foot 30", "under", 50, 20, 60, 10], ["foot 38.5", "under", 50, 7.5, 60, 31], ["left half", "under", 5, 6, 60, 30], ["tab in the bar", "in", 20, 7, 14, 14], ["mark over the line", "in", 55, 7, 14, 14], ["wide, foot 38.5", "under", 0, 7.5, 440, 31]];
-    for (const [name, where, left, top, width, height] of things) {
-      const worst = []; let bad = 0; const n = 60;
-      const rect = [box.width * 2 * left / 100, top * 2, (box.width * left / 100 + width) * 2, (top + height) * 2].map(Math.round);
-      for (let k = 0; k < n; k++) {
-        await page.evaluate(([story, where, left, top, width, height, k]) => {
-          const bar = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === story).querySelector(".cl-window__bar"), into = where === "in" ? bar : bar.parentElement;
-          let d = into.querySelector(":scope > [data-spot]");
-          if (!d) { document.querySelectorAll("[data-spot]").forEach((e) => e.remove()); d = document.createElement("div"); d.setAttribute("data-spot", ""); into.append(d); }
-          d.style.cssText = `position:absolute;z-index:${where === "in" ? 1 : 0};pointer-events:none;left:${left}%;top:${top}px;width:${width}px;height:${height}px;background:${where === "in" ? `rgb(128 128 128 / ${k % 2 ? 0.5 : 0.496})` : `rgb(128 128 128 / ${k % 2 ? 0.004 : 0.008})`}`;
-        }, [story, where, left, top, width, height, k]);
-        const shot = await page.screenshot({ clip, caret: "hide" }), d = await off(shot, where === "in" ? rect : undefined);
-        if (d.most > 4) { bad++; if (worst.length < 4) worst.push(d); if (bad === 1) printPicture(`${label}_${theme}_${name.replaceAll(/[ ,.]+/g, "-")}.png`, shot); }
-      }
-      console.log(`CAUSE ${label} ${theme} ${story} "${name}" (rows ${rect[1]}-${rect[3]}, columns ${rect[0]}-${rect[2]}): ${bad} of ${n} differ from the right picture; ${JSON.stringify(worst)}`);
-    }
-    // The window put away and shown, photographed at once, and after the time the check waits.
-    for (const wait of [0, 100, 350]) {
-      let bad = 0; const worst = [];
-      for (let k = 0; k < 25; k++) {
-        await page.evaluate(async (story) => { const e = [...document.querySelectorAll("[data-story]")].find((x) => x.getAttribute("data-story") === story), frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); document.querySelectorAll("[data-spot]").forEach((x) => x.remove()); e.removeAttribute("data-shown"); await frames(); e.setAttribute("data-shown", ""); e.querySelector(".cl-window__bar").scrollIntoView({ block: "center", behavior: "instant" }); }, story);
-        if (wait > 0) await page.waitForTimeout(wait);
-        const b = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox();
-        const shot = await page.screenshot({ clip: { ...clip, x: b.x, y: b.y }, caret: "hide" }), d = await off(shot);
-        if (d.most > 4) { bad++; if (worst.length < 4) worst.push(d); if (bad === 1) printPicture(`${label}_${theme}_shown-${wait}.png`, shot); }
-      }
-      console.log(`CAUSE ${label} ${theme} ${story} "shown, after ${wait} ms": ${bad} of 25 differ; ${JSON.stringify(worst)}`);
-    }
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  console.log(`CAUSE ${label} drawn by ${await page.evaluate(() => { const g = document.createElement("canvas").getContext("webgl"), x = g?.getExtension("WEBGL_debug_renderer_info"); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : "no graphics"; })}`);
+  let story;
+  for (const i of ids.filter((i) => /^screen\/polish-panel-open-1440$|^screen\/panel-.*-1440$/.test(i))) if ((await page.locator(`[data-story="${i}"] .cl-window__bar`).count()) > 0) { story = i; break; }
+  await showWindow(page, story, "var(--moss-color-text)");
+  console.log(`CAUSE ${label} ${story} frosted: ${JSON.stringify(await page.evaluate((story) => { const root = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === story); return [...root.querySelectorAll("*")].flatMap((e) => { const c = getComputedStyle(e); if (c.backdropFilter === "none" && !/filter|transform|opacity/.test(c.willChange)) return []; const r = e.getBoundingClientRect(); return [`${String(e.className?.baseVal ?? e.className).slice(0, 60)} ${c.backdropFilter} will-change ${c.willChange} [${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`]; }); }, story))}`);
+  const variants = {
+    "as it is": "",
+    "bar without will-change": ".cl-window__bar { will-change: auto !important; }",
+    "panel's tab row solid": ".cl-panel-tabs { backdrop-filter: none !important; background: var(--moss-color-surface) !important; }",
+    "only the bar frosted": "[data-story] *:not(.cl-window__bar) { backdrop-filter: none !important; will-change: auto !important; }",
+    "bar blurred by 8": ".cl-window__bar { backdrop-filter: blur(8px) !important; }",
+    "no panel": ".cl-window__panel { display: none !important; }",
+  };
+  const sheet = await page.addStyleTag({ content: "/* a variant */" });
+  const put = (css) => sheet.evaluate((e, css) => { e.textContent = css; }, css);
+  const place = async () => { const b = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
+  const show = () => page.evaluate(async (story) => { const e = [...document.querySelectorAll("[data-story]")].find((x) => x.getAttribute("data-story") === story), frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); e.removeAttribute("data-shown"); await frames(); e.setAttribute("data-shown", ""); e.querySelector(".cl-window__bar").scrollIntoView({ block: "center", behavior: "instant" }); }, story);
+  const right = {}, seen = {};
+  for (const [name, css] of Object.entries(variants)) {
+    await put(css); await show(); await page.waitForTimeout(1200);
+    // The right picture is the one that three separate showings agree on.
+    const shots = [];
+    for (let k = 0; k < 3; k++) { await show(); await page.waitForTimeout(400); shots.push(await page.screenshot({ clip: await place(), caret: "hide" })); }
+    right[name] = shots.find((a, k) => shots.some((b, l) => l !== k && a.equals(b))) ?? shots[0];
+    seen[name] = { shown: 0, off: 0, kinds: {} };
   }
+  const far = (a, b) => page.evaluate(async ([a, b]) => {
+    const load = async (b64) => { const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; }); const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height); };
+    const x = await load(a), y = await load(b); if (x.width !== y.width) return { most: 255, at: `width ${x.width} and ${y.width}` };
+    let most = 0, at = "", n = 0;
+    for (let i = 0; i < x.data.length; i += 4) { const by = Math.abs(x.data[i] - y.data[i]); if (by > 4) n++; if (by > most) { most = by; at = `${(i / 4) % x.width},${Math.floor(i / 4 / x.width)}`; } }
+    return { most, at, n };
+  }, [a.toString("base64"), b.toString("base64")]);
+  const until = Date.now() + Number(process.env.CAUSE_MINUTES ?? 4) * 60_000;
+  let round = 0;
+  while (Date.now() < until) {
+    round++;
+    for (const [name, css] of Object.entries(variants)) {
+      await put(css); await show();
+      const shot = await page.screenshot({ clip: await place(), caret: "hide" }), s = seen[name];
+      s.shown++;
+      if (shot.equals(right[name])) continue;
+      const d = await far(right[name], shot);
+      if (d.most <= 4) continue;
+      s.off++;
+      const kind = `${d.most} at ${d.at}, ${d.n} px`;
+      if (s.kinds[kind] === undefined) printPicture(`${label}_${name.replaceAll(/[ ']+/g, "-")}_${Object.keys(s.kinds).length}.png`, shot);
+      s.kinds[kind] = (s.kinds[kind] ?? 0) + 1;
+    }
+    if (round % 20 === 0) console.log(`CAUSE ${label} after ${round} rounds ${JSON.stringify(seen)}`);
+  }
+  console.log(`CAUSE-SUM ${label} ${story} ${JSON.stringify(seen)}`);
   await browser2.close();
 };
-await cause("plain", []);
-await cause("whole", ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap"]);
+const whole = ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap"];
+if (process.platform === "darwin") {
+  await cause("mac graphics", ["--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]);
+  await cause("mac graphics, whole frames", [...whole, "--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]);
+} else {
+  const software = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
+  await cause("software", software);
+  await cause("software, whole frames", [...whole, ...software]);
+}
 const expected = 0; // PROBE
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 

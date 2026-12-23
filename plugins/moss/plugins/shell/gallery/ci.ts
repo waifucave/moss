@@ -28,7 +28,7 @@ function run(cmd: string[]): void {
 run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
 // Encode only the gallery's synthetic conversations, on the hosted runner.
-run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--no-install-recommends", "ffmpeg"]);
+if (process.platform === "linux") run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--no-install-recommends", "ffmpeg"]);
 // Keep the runner's evidence even if one of the checked stories fails. The
 // original exit status still fails the gallery after the pictures are printed.
 const shot = spawnSync("node", ["gallery/shoot.mjs", join(out, "site"), join(out, "png")],
