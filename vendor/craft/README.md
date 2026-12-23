@@ -412,8 +412,8 @@ in, lines of words with their boxes back, "stop" at Cancel), and the plugin's ha
 (`plugins/creative/host/read.ts`; on a Mac Vision, `mac/read-page.swift`). Where a computer has none, Recognize Text is not offered
 (`quiet::left_out`). "In multiple files" is never offered (the panel reads only the document that is open), and "Correct recognized
 text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
-owner, one job a pass (`tools/fill_sign/scan.rs`), the second cleans one image a frame (`ScanCleanJob::steps`), so the page keeps
-answering, the card counts, and Cancel takes hold between two images.
+owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it,
+its edges, its paper, its specks, write it), so the card moves and Cancel takes hold also within one large page.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
