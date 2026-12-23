@@ -1,4 +1,4 @@
-// Winter for Chrome — the CDP guard, one per attached tab. It is where Winter's CDP allowlist and world rules are
+// OpenSky for Chrome — the CDP guard, one per attached tab. It is where Winter's CDP allowlist and world rules are
 // ENFORCED: this extension is the last hop before the browser. `cdp-allowlist.ts` is the daemon's pinned file, bundled
 // in at build time, so the two can never disagree.
 //

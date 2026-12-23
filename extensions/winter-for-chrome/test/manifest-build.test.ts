@@ -6,7 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ALLOWED_EXACT_CALLS, build, devKey, FORBIDDEN_IN_BUNDLE, forbiddenHits } from "../scripts/build";
 import { extensionManifest, FLAVORS, HOST_NAME, MINIMUM_CHROME_VERSION, OPENSKY_HOST_NAME, PRODUCT_NAMES } from "../src/manifest";
-import { drawOverlay, OVERLAY_TAG } from "../src/overlay";
+import { OPENSKY_CLIENT, WINTER_CLIENT } from "../src/controller";
+import { groupTitle } from "../src/groups";
+import { drawOverlay, OVERLAY_TAG, WAITING_LABEL } from "../src/overlay";
 
 const idFromKey = (key: string): string =>
   [...createHash("sha256").update(Buffer.from(key, "base64")).digest("hex").slice(0, 32)].map((c) => String.fromCharCode(97 + Number.parseInt(c, 16))).join("");
@@ -22,7 +24,7 @@ describe("the manifest", () => {
       // 1.1.0: the optional permissions, asked for in the popup only (an update from 1.0.0 carries no new warning).
       expect(m.optional_permissions).toEqual(["history", "bookmarks", "downloads"]);
       expect(m.incognito).toBe("not_allowed");
-      expect(m.version).toBe("1.2.0");
+      expect(m.version).toBe("1.3.0");
       expect(m.minimum_chrome_version).toBe(MINIMUM_CHROME_VERSION);
     }
     expect(MINIMUM_CHROME_VERSION).toBe("125");
@@ -38,14 +40,36 @@ describe("the manifest", () => {
     expect(OPENSKY_HOST_NAME).toEqual({ dev: "com.opensky.browser.dev", store: "com.opensky.browser", edge: "com.opensky.browser" });
   });
 
-  test("the name the user sees: Winter for Chrome, and Winter for Edge on Edge Add-ons", () => {
-    expect(PRODUCT_NAMES).toEqual({ dev: "Winter for Chrome", store: "Winter for Chrome", edge: "Winter for Edge" });
-    expect(extensionManifest("dev", devKey()).name).toBe("Winter for Chrome (Dev)");
+  test("the name the user sees: OpenSky for Chrome, and OpenSky for Edge on Edge Add-ons", () => {
+    expect(PRODUCT_NAMES).toEqual({ dev: "OpenSky for Chrome", store: "OpenSky for Chrome", edge: "OpenSky for Edge" });
+    expect(extensionManifest("dev", devKey()).name).toBe("OpenSky for Chrome (Dev)");
     for (const flavor of ["store", "edge"] as const) {
       const m = extensionManifest(flavor);
       expect(m.name).toBe(PRODUCT_NAMES[flavor]);
       expect((m.action as { default_title: string }).default_title).toBe(PRODUCT_NAMES[flavor]);
+      // The stores take at most 132 characters, and Edge's no other browser's name.
+      expect(String(m.description).length).toBeLessThanOrEqual(132);
+      expect(String(m.description)).toContain("MOSS");
+      expect(JSON.stringify([m.short_name, m.description])).not.toMatch(/Chrome|Edge/);
     }
+  });
+
+  test("the two privacy texts say the same, and Edge's names no other browser", () => {
+    const [chrome, edge] = ["PRIVACY.md", "PRIVACY-EDGE.md"].map((file) => readFileSync(join(import.meta.dir, "..", file), "utf8")) as [string, string];
+    const parts = (text: string) => text.split(/^## /m).slice(1);
+    expect(edge).not.toMatch(/Chrome|Google/i);
+    expect(parts(edge).map((p) => p.split("\n")[0])).toEqual(parts(chrome).map((p) => p.split("\n")[0]));
+    // Word for word but for the browser's own debugging interface's name and the other store's own rule.
+    const plain = (text: string) => text.replace(" (`chrome.debugger`)", "").replace(/The use of information received[^]*?requirements\.\s*/, "").replace(/\s+/g, " ").trim();
+    expect(parts(edge).map(plain)).toEqual(parts(chrome).map(plain));
+  });
+
+  test("nothing the user reads names the app it was first made for", () => {
+    const src = join(import.meta.dir, "..", "src");
+    for (const file of ["popup.html", "page.html", "words.ts", "status.ts"]) expect({ file, named: /winter/i.test(readFileSync(join(src, file), "utf8")) }).toEqual({ file, named: false });
+    expect(JSON.stringify([extensionManifest("store"), extensionManifest("edge"), WAITING_LABEL])).not.toMatch(/winter/i);
+    expect(drawOverlay.toString()).toContain("An agent is working");
+    expect([groupTitle("Fix it", WINTER_CLIENT.group), groupTitle("Fix it", OPENSKY_CLIENT.group)]).toEqual(["Agent · Fix it", "OpenSky · Fix it"]);
   });
 });
 
@@ -55,20 +79,20 @@ describe("the build", () => {
     try {
       const [devDir, storeDir, edgeDir] = await build(["dev", "store", "edge"], out);
       for (const [dir, host, sky] of [[devDir!, HOST_NAME.dev, OPENSKY_HOST_NAME.dev], [storeDir!, HOST_NAME.store, OPENSKY_HOST_NAME.store], [edgeDir!, HOST_NAME.edge, OPENSKY_HOST_NAME.edge]] as const) {
-        expect(readdirSync(dir).sort()).toEqual(["background.js", "icons", "manifest.json", "popup.html", "popup.js"]);
+        expect(readdirSync(dir).sort()).toEqual(["background.js", "icons", "look.css", "manifest.json", "page.html", "page.js", "popup.html", "popup.js"]);
         expect(readdirSync(join(dir, "icons")).sort()).toEqual(["128.png", "16.png", "32.png", "48.png"]);
         const bundle = readFileSync(join(dir, "background.js"), "utf8");
         expect(bundle).toContain(JSON.stringify(host));
         expect(bundle).toContain(JSON.stringify(sky));
         expect(bundle).not.toContain("__OPENSKY_HOST_NAME__");
-        for (const file of ["background.js", "popup.js"]) {
+        for (const file of ["background.js", "popup.js", "page.js"]) {
           const text = readFileSync(join(dir, file), "utf8");
           expect({ file, hits: forbiddenHits(text).map((f) => f.why) }).toEqual({ file, hits: [] });
         }
         // Each allowed exact call is in the service worker once (never stale), and not in the popup.
         for (const a of ALLOWED_EXACT_CALLS) {
           expect({ call: a.text, count: bundle.split(a.text).length - 1 }).toEqual({ call: a.text, count: 1 });
-          expect(readFileSync(join(dir, "popup.js"), "utf8")).not.toContain(a.text);
+          for (const file of ["popup.js", "page.js"]) expect(readFileSync(join(dir, file), "utf8")).not.toContain(a.text);
         }
         // The allowlist is the daemon's own, bundled from source.
         expect(bundle).toContain("Emulation.setFocusEmulationEnabled");
@@ -89,10 +113,10 @@ describe("the build", () => {
       expect(files(edgeDir!)).toEqual(files(storeDir!));
       const storeManifest = JSON.parse(readFileSync(join(storeDir!, "manifest.json"), "utf8")) as Record<string, unknown>;
       const edgeManifest = JSON.parse(readFileSync(join(edgeDir!, "manifest.json"), "utf8")) as Record<string, unknown>;
-      expect(edgeManifest.name).toBe("Winter for Edge");
-      expect((edgeManifest.action as { default_title: string }).default_title).toBe("Winter for Edge");
+      expect(edgeManifest.name).toBe("OpenSky for Edge");
+      expect((edgeManifest.action as { default_title: string }).default_title).toBe("OpenSky for Edge");
       // Everything else in the manifest — permissions, hosts, version, description, icons — is the store build's.
-      const renamed: Record<string, unknown> = { ...edgeManifest, name: storeManifest.name, action: { ...(edgeManifest.action as object), default_title: "Winter for Chrome" } };
+      const renamed: Record<string, unknown> = { ...edgeManifest, name: storeManifest.name, action: { ...(edgeManifest.action as object), default_title: "OpenSky for Chrome" } };
       expect(renamed).toEqual(storeManifest);
       for (const file of files(storeDir!)) {
         if (file === "manifest.json") continue;
@@ -104,11 +128,11 @@ describe("the build", () => {
         }
         const edgeText = edge.toString("utf8");
         // The Edge build never calls itself the Chrome one, and differs from it in nothing but that name.
-        expect({ file, chromeName: edgeText.includes("Winter for Chrome") }).toEqual({ file, chromeName: false });
-        expect({ file, text: edgeText.replaceAll("Winter for Edge", "Winter for Chrome") }).toEqual({ file, text: store.toString("utf8") });
-        if (file !== "background.js") expect(edgeText).toContain("Winter for Edge");
+        expect({ file, chromeName: edgeText.includes("OpenSky for Chrome") }).toEqual({ file, chromeName: false });
+        expect({ file, text: edgeText.replaceAll("OpenSky for Edge", "OpenSky for Chrome") }).toEqual({ file, text: store.toString("utf8") });
+        if (file.endsWith(".html")) expect(edgeText).toContain("OpenSky for Edge");
       }
-      expect(readFileSync(join(edgeDir!, "background.js"), "utf8")).toContain("Winter for Edge");
+      expect(readFileSync(join(edgeDir!, "background.js"), "utf8")).toContain("OpenSky for Edge");
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
@@ -123,7 +147,7 @@ describe("the build", () => {
     expect(forbiddenHits("chrome.tabs.update(tabId, { muted })")).toEqual([]);
     expect(forbiddenHits("chrome.tabs.update(tabId, { muted, active: true })").length).toBeGreaterThan(0);
     expect(forbiddenHits("chrome.tabs.update(tabId, { muted }); chrome.tabs.update(1, {})").length).toBeGreaterThan(0);
-    expect(readFileSync(join(import.meta.dir, "..", "scripts", "build.ts"), "utf8")).toContain('for (const file of ["background.js", "popup.js"])');
+    expect(readFileSync(join(import.meta.dir, "..", "scripts", "build.ts"), "utf8")).toContain('for (const file of ["background.js", "popup.js", "page.js"])');
   });
 
   test("the sources never call what would move the user's view or read a site's data — the allowed exact calls only in background.ts", () => {

@@ -384,6 +384,10 @@ export class FakeChrome implements ChromeApi {
     onMessage: this.runtimeOnMessage,
   };
 
+  /** How often the extension's own page was opened; `pageFails`: there is no window for it. */
+  pages = 0;
+  pageFails = false;
+  async openPage(): Promise<void> { if (this.pageFails) throw new Error("No current window"); this.pages += 1; }
   randomUUID(): string { this.uuid += 1; return `00000000-0000-4000-8000-${String(this.uuid).padStart(12, "0")}`; }
 
   // ── the optional permissions (history, bookmarks, downloads) ────────────────────────────────────────────────────
