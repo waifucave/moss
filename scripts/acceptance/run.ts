@@ -4451,7 +4451,7 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     installFixture: (c, cdp, appLog) => installFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
     removeFixture: (c, cdp, appLog) => removeFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-      ...baseEnv(), ...shownWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
+      ...baseEnv(), ...shownWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront, MOSS_TEST_SEALED_PRESS: "1",
     }),
     // One app in front at a time, as on a person's screen: MOSS Code in front puts MOSS's window back (its seam is "front" from the
     // unit's start), else the router moves a card placed in MOSS Code's conversation to MOSS's strip (run 49048490434).
