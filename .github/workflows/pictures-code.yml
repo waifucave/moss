@@ -29,12 +29,17 @@ on:
         type: boolean
         default: false
 
+      glass_windows:
+        description: "Only the glass on Windows (acrylic)"
+        type: boolean
+        default: false
+
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.glass_windows && 'windows' || 'mac' }}
   cancel-in-progress: true
 
 env:
@@ -67,6 +72,7 @@ env:
 jobs:
   moss-code:
     name: pictures · moss-code (${{ matrix.mode }})
+    if: ${{ !inputs.glass_windows }}
     runs-on: macos-latest
     timeout-minutes: 80
     strategy:
@@ -212,3 +218,49 @@ jobs:
           [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"
+
+  # The same photographs on Windows, whose own material is acrylic. The image is Windows Server on Windows 11's build: whether it draws
+  # acrylic at all is what the pictures say.
+  glass-windows:
+    name: pictures · the glass on Windows
+    if: ${{ inputs.glass_windows }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Windows Defender off the work folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-quiet.ps1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: Photograph the glass (MOSS Code in a real window)
+        timeout-minutes: 25
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$(cygpath -m "$RUNNER_TEMP/pc-logs")" PICTURES_OUT="$(cygpath -m "$RUNNER_TEMP/pc-out")" PROBE_REAL_WINDOW=1
+          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' //v EnableTransparency //t REG_DWORD //d 1 //f
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
+      - name: The pictures, printed
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code

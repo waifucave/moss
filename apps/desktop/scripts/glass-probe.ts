@@ -6,7 +6,6 @@
 // the ground they stand on, the bar beside and over a white block scrolled beneath it, and what scrolling costs with the bar as it is and
 // with a plain one. It fails when the sidebar isn't tinted by the desktop, when words fall under 4.5:1, or when the bar shows nothing or
 // too much. All words and pictures are invented.
-import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Cdp } from "../../../scripts/acceptance/cdp";
@@ -59,8 +58,17 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   const problems: string[] = [];
   // Built by the workflow before the app starts (apps/desktop/scripts/desktop-picture.swift).
   const setter = process.env.DESKTOP_PICTURE ?? "";
+  const windows = process.platform === "win32";
+  const ps = (...args: string[]) => ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(import.meta.dir, "desktop-picture.ps1"), ...args];
+  /** The runner's whole screen, as a PNG. */
+  const photograph = async (file: string): Promise<ReturnType<typeof readPng>> => {
+    const p = Bun.spawn(windows ? ps("-Shot", file) : ["screencapture", "-x", "-t", "png", file], { stdout: "ignore", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(p.stderr).text(), p.exited]);
+    if (code !== 0) throw new Error(`the screen couldn't be photographed: ${err.slice(0, 200)}`);
+    return readPng(Buffer.from(await Bun.file(file).arrayBuffer()));
+  };
   const setDesktop = async (file: string): Promise<void> => {
-    const p = Bun.spawn([setter, file], { stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn(windows ? ps("-Set", file) : [setter, file], { stdout: "pipe", stderr: "pipe" });
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     say(`desktop ${file.split("/").pop()}: ${(out + err).trim().slice(0, 300)}`);
     if (code !== 0) throw new Error("the desktop picture couldn't be set");
@@ -133,9 +141,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         v.scrollTop += b.getBoundingClientRect().top - (bar.bottom - 110); return true; })()`);
       await sleep(2_500);
       const shot = join(OUT, `glass-${name}.png`);
-      const taken = spawnSync("screencapture", ["-x", "-t", "png", shot], { encoding: "utf8", timeout: 30_000 });
-      if (taken.status !== 0) throw new Error(`the screen couldn't be photographed: ${taken.stderr.slice(0, 200)}`);
-      const img = readPng(Buffer.from(await Bun.file(shot).arrayBuffer()));
+      const img = await photograph(shot);
       const g = await page<{ bar: { bottom: number; h: number; right: number }; block: { x: number; w: number }; side: { x: number; w: number; h: number }; rows: { y: number; h: number; x: number; selected: boolean }[]; screen: number; ink: Record<string, string> }>(`(() => {
         const r = (e) => { const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, bottom: b.bottom, right: b.right }; };
         const s = getComputedStyle(document.querySelector('.cl-window'));
@@ -179,8 +185,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         const hover = join(OUT, `glass-${name}-hover.png`);
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: plain.x + 40, y: plain.y + plain.h / 2 }, at.session);
         await sleep(600);
-        spawnSync("screencapture", ["-x", "-t", "png", hover], { timeout: 30_000 });
-        const h = readPng(Buffer.from(await Bun.file(hover).arrayBuffer()));
+        const h = await photograph(hover);
         const row = h.rows[Math.round((place.y + plain.y + plain.h / 2) * wide)]!, i = Math.round((place.x + plain.x + 5) * wide) * h.bpp;
         const under: Rgb = [row[i]!, row[i + 1]!, row[i + 2]!], rest = px(plain.x + 5, plain.y + plain.h / 2);
         const reads = contrast(rgb(g.ink.text!), under);
