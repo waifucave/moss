@@ -26,6 +26,25 @@ export const S = {
   addressHint: "Type an address",
   emptyTabTitle: "No page yet",
   emptyTabText: "Type an address above to open one.",
+  /** A page that didn't load: this line, the reason (`whyFailed`), and the button that asks for it again. */
+  failedTitle: "This page didn't load",
+  tryAgain: "Try again",
+  tryingAgain: "Trying again…",
+  why: {
+    name: "There is no site with this name.",
+    offline: "This environment isn't connected to the internet.",
+    refused: "Nothing answers at this address.",
+    slow: "The site took too long to answer.",
+    unreachable: "This address can't be reached from here.",
+    ended: "The site ended the connection.",
+    changed: "The network changed while the page was loading.",
+    blocked: "Pages at this address aren't allowed in this tab.",
+    proxy: "The proxy in Settings couldn't be reached, or it refused.",
+    certificate: "The site couldn't prove who it is, so the page was not opened.",
+    secure: "A secure connection to the site couldn't be made.",
+    redirects: "The site keeps sending the page in a circle.",
+    other: "The browser couldn't open it.",
+  },
   /** A tab the user holds in the view: the bot's commands on it wait. */
   held: "You are using this tab. The bot can see this page, and is paused from clicking and typing in it until you let go.",
   /** The explicit release of a held tab: the bot is told in its conversation and goes on. */

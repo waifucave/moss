@@ -946,9 +946,8 @@ button.cl-conv-working__beside:hover {
   padding: 4px 10px;
 }
 
-/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top. Only paint and the split of the
-   same height change here (the strip is as tall as the title and the gap over it were), so every measure of the stack
-   (styles.css: what folds, when, and how tall) holds. A card folded to one line has no strip. */
+/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top, 48 high as in the reference. The
+   stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   border-color: var(--moss-color-hairline);
@@ -961,7 +960,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
   margin: -14px -16px 0;
-  padding: 7px 16px;
+  padding: 14px 16px;
   border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
   background: var(--moss-color-raised);
 }

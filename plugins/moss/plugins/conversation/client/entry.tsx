@@ -17,6 +17,7 @@
 // from the core's `archive.history` (the `moss` layer's call), follows nothing and answers nothing. That history runs
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
+import { S } from "./strings";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
@@ -137,6 +138,8 @@ export function pressRefusal(err: unknown): string {
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
 }
 
+interface NamedFile { exists?: boolean; size?: number; why?: string }
+
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
@@ -147,6 +150,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // A refused press says why, under the conversation, until the next press or another session.
   const [pressNotice, setPressNotice] = useState<string | undefined>(undefined);
   useEffect(() => setPressNotice(undefined), [props.session]);
+  /** A file the conversation names, opened by the engine's own door wherever it lies; why it can't be now is said under the
+   *  conversation. The same functions from one drawing to the next: a chip asks after its file again when they change. */
+  const openNamed = useCallback(async (name: { seq: number; n: number } | { path: string }, action: "open" | "reveal" | "stat"): Promise<NamedFile> => {
+    if (action === "stat") return (await core!.call("session.replyFileOpen", { id: props.session, ...name, action })) as NamedFile;
+    setPressNotice(undefined);
+    const got = await (core!.call("session.replyFileOpen", { id: props.session, ...name, action }) as Promise<NamedFile>).catch((err: unknown): NamedFile => {
+      if ("path" in name) return { exists: false };
+      throw err;
+    });
+    if (got.why !== undefined) setPressNotice(got.why);
+    else if ("path" in name && got.exists === false) setPressNotice(S.fileGone);
+    return got;
+  }, [core, props.session]);
+  const openReplyFile = useCallback((seq: number, n: number, action: "open" | "reveal" | "stat") => openNamed({ seq, n }, action), [openNamed]);
+  const openPath = useCallback((path: string) => void openNamed({ path }, "open"), [openNamed]);
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
   // previous app's, whose kind isn't kept) is read with both reads (`archive.history`), so the part keeps
@@ -391,10 +409,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
-        onOpenFile={props.onOpenFile}
+        onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
-          : { onReplyFile: (seq: number, n: number, action: "open" | "reveal" | "stat") => core.call("session.replyFileOpen", { id: props.session, seq, n, action }) as Promise<{ exists?: boolean; size?: number }> })}
+          : { onReplyFile: openReplyFile })}
         onCopy={(text) => void navigator.clipboard?.writeText(text)}
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.

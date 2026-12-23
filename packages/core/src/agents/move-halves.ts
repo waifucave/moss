@@ -18,6 +18,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { isFetched } from "../sessions/named-files";
 import type { SessionRecord } from "../contracts/session-host";
 import { receivedRootOf } from "../bots/staged-files";
 import { diffDirPath } from "../diffs/store";
@@ -49,7 +50,9 @@ export const Piece = z.object({ file: z.number().int().nonnegative(), data: z.st
 export type Piece = z.infer<typeof Piece>;
 
 export interface Looked { items: MoveItem[]; ignored: MoveItem[]; name: string; size: number; repository?: string; scratch?: string }
-export interface Packed { pack: string; /** None: the folder stays. */ carried?: Carried; files: MoveFile[]; total: number; spoke: boolean; /** Each file from elsewhere: where it lay, and its place among them. */ outside: { path: string; rel: string }[] }
+export interface Packed { pack: string; /** None: the folder stays. */ carried?: Carried; files: MoveFile[]; total: number; spoke: boolean; /** Each file from elsewhere: where it lay, and its place among them. */ outside: { path: string; rel: string }[]; /** Where what goes along lies here (`Lies`). */ lies?: Lies }
+/** On one side of a move, on its disk: the session's folder and the one that was copied, the home, and what MOSS keeps beside it. */
+export interface Lies { root: string; top: string; home: string; beside: { received: string; outputs: string }; scratch?: string }
 
 export interface MoveHalvesOptions {
   self(): string;
@@ -151,7 +154,7 @@ export class MoveHalves {
         if (files.length > FILES_MAX) throw refuse("There are too many files in what goes along. Take fewer.");
       }
       this.#leaving.set(id, { dir, files, same: folder.same, at: this.#now() });
-      return { pack: id, carried: folder.carried, files: files.map(({ path: _p, ...f }) => f), total: files.reduce((n, f) => n + f.size, 0), spoke: memory.spoke, outside };
+      return { pack: id, carried: folder.carried, files: files.map(({ path: _p, ...f }) => f), total: files.reduce((n, f) => n + f.size, 0), spoke: memory.spoke, outside, lies: await this.#lies(p.session, root, folder.top, home, p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), root, p.agentSession)) };
     } catch (err) {
       await rm(dir, { recursive: true, force: true }).catch(() => {});
       throw err;
@@ -160,7 +163,7 @@ export class MoveHalves {
 
   /** What MOSS keeps beside a session here. */
   async *#kept(session: string): AsyncGenerator<Leaving["files"][number]> {
-    for (const [name, at] of Object.entries(this.#beside(session))) for await (const f of plainFiles(at)) yield { kind: "session", rel: `${name}/${relative(at, f.path).split(sep).join("/")}`, ...f };
+    for (const [name, at] of Object.entries(this.#beside(session))) for await (const f of plainFiles(at)) if (name !== "received" || !isFetched(relative(at, f.path).split(sep)[0]!)) yield { kind: "session", rel: `${name}/${relative(at, f.path).split(sep).join("/")}`, ...f };
   }
 
   /** The next pieces, from byte `at` of file `file` on. */
@@ -246,7 +249,7 @@ export class MoveHalves {
 
   /** Everything to its place: the folder, the agent's memory, the files. Answers the session's folder and where the files from
    *  elsewhere lie. */
-  async place(raw: unknown): Promise<{ root: string; path: string; branch?: string; files?: string; scratch?: string; sent?: string }> {
+  async place(raw: unknown): Promise<{ root: string; path: string; branch?: string; files?: string; scratch?: string; sent?: string; lies?: Lies }> {
     const c = this.#of(z.object({ move: z.string() }).parse(raw).move);
     if (c.next !== c.files.length || (c.stays === undefined && c.files[0]?.kind !== "pack")) throw refuse("The copy isn't whole yet.");
     if (c.stays !== undefined || c.carried === undefined) return this.#placeBeside(c);
@@ -294,7 +297,8 @@ export class MoveHalves {
       }
       c.root = this.#tree(at.path, home);
       const sent = c.session !== undefined && c.files.some((f) => f.kind === "session" && f.rel.startsWith("received/")) ? this.#beside(c.session).received : undefined;
-      return { root: c.root, path: real, ...(sent === undefined ? {} : { sent }), ...(at.branch === undefined ? {} : { branch: at.branch }), ...(files === undefined ? {} : { files }), ...(c.sid === undefined ? {} : { scratch: await scratchIn(dirs, real, c.sid) }) };
+      const scratch = c.sid === undefined ? undefined : await scratchIn(dirs, real, c.sid);
+      return { root: c.root, path: real, ...(c.session === undefined ? {} : { lies: await this.#lies(c.session, real, at.top, home, scratch) }), ...(sent === undefined ? {} : { sent }), ...(at.branch === undefined ? {} : { branch: at.branch }), ...(files === undefined ? {} : { files }), ...(scratch === undefined ? {} : { scratch }) };
     } catch (err) {
       await this.#undo(c);
       throw (err as { code?: string }).code === "ENOSPC" ? refuse(`The disk of ${this.o.self()} is full.`) : err;
@@ -328,6 +332,11 @@ export class MoveHalves {
   #beside(session: string): { received: string; outputs: string; diffs: string; agent: string } {
     const home = this.o.mossHome;
     return { received: join(receivedRootOf(home), session), outputs: outdirPath(home, session), diffs: diffDirPath(home, session), agent: transcriptPaths(home, session).dir };
+  }
+
+  async #lies(session: string, root: string, top: string, home: string, scratch: string | undefined): Promise<Lies> {
+    const { received, outputs } = this.#beside(session);
+    return { root, top: await realpath(top), home, beside: { received, outputs }, ...(scratch === undefined ? {} : { scratch }) };
   }
 
   /** A session that comes back finds its own files from before: the one that is there steps aside until the move is done. */

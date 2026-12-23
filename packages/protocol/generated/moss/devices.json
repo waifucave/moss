@@ -2890,7 +2890,8 @@
               "move.settle",
               "session.act",
               "session.told",
-              "session.begin"
+              "session.begin",
+              "session.file"
             ]
           },
           "params": {

@@ -123,7 +123,7 @@ const CARD_LONG_ITEMS: ConversationItem[] = [
 const CARDS_TWO_ITEMS: ConversationItem[] = [
   ...LONG_ITEMS,
   ...APPROVAL_PENDING,
-  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  approval(at(0, 16, 2), { cardId: THIRD_CARD, computer: "Studio", options: LONG_OPTIONS }),
   ...AFTER_CARDS,
 ];
 const CARDS_THREE_ITEMS: ConversationItem[] = [
@@ -287,6 +287,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "browser-did-not-load": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
   "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
@@ -341,9 +342,9 @@ const SIZES = [
 
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "card-long", title: "The longest waiting card, the transcript scrolled past it", notes: "The longest card the stock card draws, pinned below the bar. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "card-long", title: "The longest waiting card", notes: "The longest card the stock card draws, at the conversation's end. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
   { id: "cards-three", title: "Three waiting cards: the oldest keeps its words, the others fold", notes: "Three cards wait at once. The oldest shows its title, what it asks and its buttons; when the room cannot hold every card whole, the later ones fold to their title, their buttons and a press, Show what it asks, that gives that card the words and folds the first. The gallery job presses it.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_THREE_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
-  { id: "cards-two", title: "Two waiting cards, the transcript scrolled past them", notes: "Two cards wait at once, each pinned below the bar as the transcript scrolls under it; each shows its buttons and a faded edge.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "cards-two", title: "Two waiting cards", notes: "Two cards wait at once, one after the other at the conversation's end; each shows its buttons, and the transcript fades under the first.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the environment and its level), context, connectors, outputs, changes.", config: code(["session"]) },
   {
     id: "agent-ends",
@@ -371,6 +372,19 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
+  {
+    id: "browser-did-not-load",
+    title: "The browser panel, a page that didn't load",
+    notes: "In the look of a tab with no page: that it didn't load, the reason in plain words, and a button that asks for the page again.",
+    config: {
+      start: { route: CODE_TAB, panels: ["browser"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        browserTabs: [{ url: "https://docs.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" }],
+        extra: [REAL_BROWSER_PLUGIN],
+      },
+    },
+  },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the environment that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
@@ -409,8 +423,8 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-level", title: "A session with a level of its own", notes: "1512 × 950. Its environment is at Ask before risky actions, the session at Edits allowed: the words stand in a box in the warning colour, with the cross that follows the environment again.", config: { start: { route: { route: "agent", params: { session: "session-own" } }, tabs: ["session-own"] }, world: { transcripts: { "session-own": { items: CODE_ITEMS } }, extraSessions: [{ id: "session-own", kind: "coding", computer: "Studio", backend: "Codex", title: "Orders page", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/shop", branch: "main", model: "anthropic/claude-opus-5-5", effort: "medium", level: "accept-edits" }] } } },
   {
     id: "card-under-bar",
-    title: "A waiting card, the transcript scrolled past it",
-    notes: "1512 × 950. The card pins just below the translucent title bar instead of scrolling under it. The gallery job scrolls this transcript and checks that the card's top stays at or below the bar and that every sealed button is what a click at its centre reaches.",
+    title: "A waiting card, the transcript read back to its start",
+    notes: "1512 × 950. The card stands at the conversation's end; read back, it stays at the view's lower edge, whole, and the transcript scrolls under it. The gallery job scrolls this transcript and checks that the card is never under the bar and that every sealed button is what a click at its centre reaches.",
     config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_UNDER_BAR_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
 ];

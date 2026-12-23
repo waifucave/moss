@@ -16,7 +16,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import {
+import { REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -34,7 +34,8 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
-import { fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { findFile, namedFilesDeps, openNamed, pieceOf, type FileAsk, type Found, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
@@ -61,6 +62,8 @@ export interface SessionsMethodsDeps {
   /** The person opened a session (`SessionMoves.opened`). */
   opened?(id: string): void;
   /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
+  /** Asks `computer` about a file a session's conversation names (the link's `session.file`). */
+  askFile?(computer: string, q: FileAsk): Promise<unknown>;
   /** Takes a file that lies here to `computer`, which keeps the session (the link's `file.put`); answers its place there. */
   fileThere?(computer: string, session: string, file: { path: string; name: string }): Promise<string>;
   pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
@@ -103,6 +106,8 @@ export interface SessionsMethodsDeps {
   userHome?: string;
   /** Where the file door's sweep timer registers its stop, so the bot side's close ends it. */
   onClose?: (stop: () => void) => void;
+  /** TEST SEAM: opens a reply's file, in place of the system's opener. */
+  openPath?: ReplyFileDoorDeps["open"];
   /** TEST SEAM: the file door's limits, smaller than the real ones so a test can reach them. */
   stageLimits?: Partial<StageLimits>;
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
@@ -201,8 +206,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     mossHome: deps.home,
     userHome: deps.userHome ?? homedir(),
     computer: deps.computer,
+    ...(deps.openPath === undefined ? {} : { open: deps.openPath }),
     ...(deps.replyRefusal === undefined ? {} : { refusal: deps.replyRefusal }),
   });
+  /** A coding session's named file, wherever it lies (sessions/named-files.ts). */
+  const namedDeps = (): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, deps.askFile);
+  const found = new Map<string, { at: number; file: Found }>();
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
     const v = view(id);
@@ -335,7 +344,22 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       refuseWhileUpdating(deps.updateGate);
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a reply's file is fetched from a paired phone");
       requirePairedPhone(caller, deps.phoneMay, "fetch a file");
-      reachable(p.id);
+      if (reachable(p.id).kind === "coding") {
+        const d = namedDeps(), name = { seq: p.seq, n: p.n }, key = `${p.id} ${p.seq} ${p.n}`, offset = p.offset ?? 0;
+        const entry = listedFile(d, p.id, p.seq, p.n);
+        for (const [k, f] of found) if (deps.clock.now() - f.at > 60_000) found.delete(k);
+        if (entry?.state === "too_large") throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
+        // Only where it lies is remembered between pieces, and only of another environment's file, which that one judges at every piece.
+        const file = (offset > 0 ? found.get(key)?.file : undefined) ?? await findFile(d, p.id, name);
+        if (file === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
+        if (file.size > REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
+        if (offset > file.size) throw new ContractError("invalid", "that offset is past the end of the file");
+        if ("computer" in file) found.set(key, { at: deps.clock.now(), file });
+        const piece = await pieceOf(d, p.id, name, file, offset, STAGE_FILE_CHUNK_BYTES);
+        const next = offset + piece.length;
+        if (piece.length === 0 || next >= file.size) found.delete(key);
+        return { name: file.name, size: file.size, dataBase64: piece.toString("base64"), offset: next, done: next >= file.size };
+      }
       return fetchReplyChunk(replyDoorDeps(), p.id, p.seq, p.n, p.offset ?? 0);
     }),
 
@@ -344,7 +368,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionReplyFileOpen.name]: handler(M.sessionReplyFileOpen, async (p, ctx) => {
       const caller = requireUser(ctx, "open a file");
       if (!isLocal(caller)) throw new ContractError("refused", "a reply's file is opened from the app on this computer");
-      reachable(p.id);
+      if (reachable(p.id).kind === "coding") return openNamed(namedDeps(), p.id, "path" in p ? { path: p.path } : { seq: p.seq, n: p.n }, p.action);
+      if ("path" in p) throw new ContractError("refused", "only a coding session's file is opened by its path");
       return openReplyFile(replyDoorDeps(), p.id, p.seq, p.n, p.action);
     }),
 

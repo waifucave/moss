@@ -108,14 +108,12 @@ export function Waiting({ sessions, open, onOpen, onSession }: {
               <Card key={card.id} id={card.id} className="cl-waiting__card">
                 {card.access !== undefined ? <Field name="summary" /> : (
                   <>
-                    <Field name="title" />
-                    <Field name="summary" />
-                    <Field name="preview" />
-                    <Field name="computer" />
-                    <Field name="risk" />
+                    {card.kind === "tool" || card.kind === "agent-permission" ? <Field name="summary" /> : <><Field name="title" /><Field name="computer" /></>}
                     <Field name="reason" />
+                    <Field name="risk" />
+                    <Field name="preview" />
                     <Field name="always" />
-                    <Field name="expires" />
+                    {card.expiresAt !== null ? <Field name="expires" /> : null}
                   </>
                 )}
                 <Choices card={card} lead={goes} />

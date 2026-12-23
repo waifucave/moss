@@ -2,7 +2,7 @@
 // stream and are drawn, a tap and a swipe on the picture as points of the picture, typing, and the beat of release on close.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, beforeEach, jest, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fitScreen } from "../client/screen";
@@ -486,6 +486,8 @@ describe("touch and typing", () => {
   test("a stream that fails for another reason than its framing stops the screen with the plain stopped text and the reason, not 'garbled'", async () => {
     const f = await ready();
     await f.fail(new Error("the link closed"));
+    // The panel hears of it through the stream's reader: how soon is the machine's matter (a busy Mac runner took more than the 10 ms the fake waits).
+    await waitFor(() => expect(status()).not.toBeNull(), { timeout: 3_000 });
     expect(status()?.textContent).toBe(text("preview.endedReason").replace("{reason}", "the link closed"));
     expect(status()?.textContent).not.toContain(text("preview.garbled"));
     expect(document.querySelector("canvas")).toBeNull();
