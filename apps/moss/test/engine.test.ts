@@ -366,6 +366,33 @@ describe("placements: an event always wins over a snapshot", () => {
   });
 });
 
+describe("opening a conversation misses nothing", () => {
+  test("an empty one is followed first and read once more: a first message written in between is in the page", async () => {
+    const calls: string[] = [];
+    const nova = { id: "nova", name: "Nova", mainSession: "b_nova", madeBy: { kind: "user" }, createdAt: 1, instructionsBytes: 0 };
+    let events: Record<string, unknown>[] = [];
+    const client = {
+      request: async <T,>(method: string, params?: unknown): Promise<T> => {
+        if (method === "session.attach") {
+          calls.push(`attach ${String((params as { since?: number }).since ?? "from now")}`);
+          // Written after the first read and before the follow: neither would have it.
+          if (events.length === 0) events = [{ type: "assistant_message", text: "Hello.", seq: 0, ts: 1, sessionId: "b_nova" }];
+          return { lastSeq: 0 } as T;
+        }
+        if (method === "bot.conversation") { calls.push(`read ${events.length}`); return { session: "b_nova", events, hasMore: false } as T; }
+        const plain: Record<string, unknown> = { "bot.records": { bots: [nova] }, "bot.summaries": { summaries: [] }, "activity.list": { activity: [] }, "card.list": { cards: [] }, "card.placement": { placements: [] } };
+        return (plain[method] ?? {}) as T;
+      },
+    };
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    const page = await engine.conversation("nova");
+    if ("waiting" in page) throw new Error("waiting");
+    expect(page.messages.map((m) => m.text)).toEqual(["Hello."]);
+    expect(calls).toEqual(["read 0", "attach from now", "read 1", "attach 0"]);
+  });
+});
+
 describe("a bot's record: an event always wins over an answer taken before it", () => {
   function heldRecords() {
     const answers: ((v: unknown) => void)[] = [];

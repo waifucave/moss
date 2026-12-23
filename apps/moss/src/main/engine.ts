@@ -1265,9 +1265,18 @@ export class MossEngine {
   // What the window asks
   // ---------------------------------------------------------------------------------------------
 
-  async conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }> {
+  async conversation(bot: string, before?: number, followed = false): Promise<ConversationPage | { waiting: true }> {
     const r = await this.read<{ session: string; events: Record<string, unknown>[]; hasMore: boolean }>("bots", "bot.conversation", { id: bot, limit: 100, ...(before !== undefined ? { before } : {}) });
     if (r === undefined) return { waiting: true };
+    // An empty conversation has no event to follow from: followed from now and read once more, so a first message written in between is in the page.
+    if (before === undefined && r.events.length === 0 && !followed && this.client !== undefined) {
+      const client = this.client;
+      if (this.attached !== undefined && this.attached !== r.session) void client.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
+      this.attached = r.session;
+      this.attachedSeq = undefined;
+      await client.request("session.attach", { id: r.session }, 10_000).catch(() => undefined);
+      return this.conversation(bot, undefined, true);
+    }
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
     const log = this.deliveryOf(r.session);

@@ -29,11 +29,13 @@ export interface MoveSessionDeps {
   fail(detail: string): never;
 }
 
-type View = { status: string; computer: string; root?: string };
+type View = { status: string; computer: string; root?: string; title?: string; model?: string; level?: string };
 type Named = { n: number; path: string };
 const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 export const ON_ALPHA = "ACCEPTANCE-TAG-MOVE-ON-ALPHA";
 export const ON_BETA = "ACCEPTANCE-TAG-MOVE-ON-BETA";
+/** The provider holds this turn until it is stopped. */
+export const HELD = "ACCEPTANCE-SLOW-MOVED";
 export const FROM_ALPHA = "ACCEPTANCE-TAG-MOVE-FROM-ALPHA";
 
 export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
@@ -103,5 +105,20 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
     const at = new RegExp(`\\[${what} #1: ([^\\]]+)\\]`).exec(last.said)?.[1];
     if (at === undefined || !at.startsWith(d.home("Beta")) || !existsSync(at) || readFileSync(at).toString("base64") !== holds) d.fail(`the agent on Beta was told the ${what.toLowerCase()} is at ${at ?? "no place"}, where it isn't`);
   }
-  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie`;
+  // Used from Alpha: a stop ends the turn on Beta; its name, model and level are set there and shown on both.
+  await d.request("Alpha", "session.send", { id, message: { text: HELD, clientMessageId: crypto.randomUUID() } }, 60_000);
+  await d.until("the held turn at the provider", 120_000, () => d.sent().find((r) => r.said.includes(HELD)));
+  await d.request("Alpha", "session.interrupt", { id }, 60_000);
+  await d.until("the turn stopped from Alpha to end on Beta", 60_000, async () => ((await view("Beta", id))?.status === "idle" ? true : undefined));
+  const set = { title: "Named on Alpha", model: "anthropic/claude-sonnet-5-5", level: "ask-risky" };
+  await d.request("Alpha", "session.organize", { id, edit: { title: set.title } });
+  await d.request("Alpha", "session.setModel", { id, model: set.model }, 60_000);
+  await d.request("Alpha", "session.setLevel", { id, level: set.level }, 60_000);
+  let shown = "";
+  await d.until("the name, model and level on both", 60_000, async () => {
+    const both = await Promise.all((["Alpha", "Beta"] as const).map(async (who) => { const v = await view(who, id); return JSON.stringify({ title: v?.title, model: v?.model, level: v?.level }); }));
+    shown = both.join(" and ");
+    return both.every((v) => v === JSON.stringify(set)) ? true : undefined;
+  }).catch((e: unknown) => d.fail(`${e instanceof Error ? e.message : String(e)} (they show ${shown})`));
+  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie; stopped, named and set from Alpha`;
 }

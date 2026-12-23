@@ -862,6 +862,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
       bars.push([theme, id]);
+      // The text and the box under it are one column: they start and end on the same line, whatever stands beside them.
+      const aligned = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const main = story?.querySelector(".cl-window__content");
+        const [text, box] = [main?.querySelector(".cl-conv__column"), main?.querySelector(".cl-composer__box")].map((e) => e?.getBoundingClientRect());
+        return !text?.width || !box?.width ? undefined : { left: text.left - box.left, right: text.right - box.right };
+      }, id);
+      if (aligned !== undefined && (Math.abs(aligned.left) > 1 || Math.abs(aligned.right) > 1)) problems.push(`${theme}/${id}: the text's column is ${aligned.left.toFixed(1)} px from the box's left and ${aligned.right.toFixed(1)} px from its right`);
     }
     if (TAB_RULE.has(id)) {
       const rule = await checkTabRule(page, id);

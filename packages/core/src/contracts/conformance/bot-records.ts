@@ -133,8 +133,8 @@ export function runBotRecordsConformance(make: BotRecordsFactory): void {
       expect(await bots.answerProposal(no.proposal.id, false)).toEqual({ outcome: "declined" });
       expect(bots.get("maybe")).toBeUndefined();
       expect(bots.proposals()).toEqual([]);
-      // The maker sets name, instructions, face and model, nothing else.
-      expect(isContractError(await bots.proposeByBot("alpha", { name: "X", effort: "max" } as never, ["acme/large"]).catch((e: unknown) => e), "invalid")).toBe(true);
+      // The maker sets the new bot's own fields, and never who made it.
+      expect(isContractError(await bots.proposeByBot("alpha", { name: "X", madeBy: { kind: "user" } } as never, ["acme/large"]).catch((e: unknown) => e), "invalid")).toBe(true);
     });
 
     test("the move: each plugin bot becomes a record of the same id, the user's layer over its plugin's; a settled entry is final", async () => {

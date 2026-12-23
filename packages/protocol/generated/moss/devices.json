@@ -2887,7 +2887,9 @@
               "move.drop",
               "move.session",
               "move.take",
-              "move.settle"
+              "move.settle",
+              "session.act",
+              "session.told"
             ]
           },
           "params": {
