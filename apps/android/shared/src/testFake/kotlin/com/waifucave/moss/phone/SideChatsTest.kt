@@ -61,6 +61,9 @@ class SideChatScreensTest {
         }
     }
 
+    /** The sheet has come to rest: a tap goes where it stands. */
+    private fun settled() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+
     @Test fun theOneThatAsksIsOpenedFromItsSessionAndTheRestFromTheMenu() {
         val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
         val client = launch.client()
@@ -71,12 +74,15 @@ class SideChatScreensTest {
         compose.onNodeWithTag("side-chat-waits").assertIsDisplayed().performClick()
         shows(hasText("Which runs do you mean?"))
         compose.onNodeWithContentDescription("All side chats").performClick()
+        settled()
         compose.onNodeWithTag("side-chat-side2").assertIsDisplayed().performClick()
         shows(hasContentDescription("You: Why does the test wait at all?"))
         compose.onNodeWithContentDescription("All side chats").performClick()
+        settled()
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("Session actions").performClick()
         compose.onNodeWithText("Side chats").performClick()
+        settled()
         compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
     }
 }

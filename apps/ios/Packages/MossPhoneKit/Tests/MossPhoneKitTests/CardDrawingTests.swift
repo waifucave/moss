@@ -142,8 +142,8 @@ final class CardDrawingTests: XCTestCase {
     func testTheCardForRemovingAnEnvironmentThatIsOffSaysWhatHappensInItsOwnLine() {
         let card = SampleData.awayCard
         XCTAssertEqual(card.heading, "Revoke this device?")
-        XCTAssertEqual(card.lines, [card.what].compactMap { $0 })
-        XCTAssertEqual(card.lines.first?.hasPrefix("It is off now: it loses access at once"), true)
+        XCTAssertEqual(card.lines, ["what"])
+        XCTAssertEqual(card.what?.hasPrefix("It is off now: it loses access at once"), true)
         XCTAssertEqual(card.bodyFields, ["detail"])
     }
 }

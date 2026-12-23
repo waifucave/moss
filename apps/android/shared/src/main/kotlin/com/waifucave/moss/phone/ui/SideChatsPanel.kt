@@ -23,22 +23,16 @@ import com.waifucave.moss.phone.vm.SessionsListModel
 import com.waifucave.moss.phone.vm.badge
 
 /** A session's side chats: the list, and one of them read and answered as any conversation. [chat]: the one it opens at. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards: CardsModel, chat: String?, close: () -> Unit) {
     val c = MossTheme.colors
     var shown by remember(session, chat) { mutableStateOf(chat) }
+    // The list stays under a chat opened from it; one opened straight away has it once the person goes back.
+    var listed by remember(session, chat) { mutableStateOf(chat == null) }
     val chats = sessions.beside.of(session)
     val open = chats.firstOrNull { it.id == shown }
-    if (open != null) {
-        val model = remember(open.id) { sessions.conversation(open) }
-        val back = { shown = null }
-        Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            ConversationScreen(model, cards, onBack = back)
-        }
-        return
-    }
-    @OptIn(ExperimentalMaterial3Api::class)
-    ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.background) {
+    if (listed || open == null) ModalBottomSheet(onDismissRequest = close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.background) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("side-chats")) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NameText("Side chats", MossType.title, c.text, Modifier.weight(1f))
@@ -48,6 +42,13 @@ internal fun SideChatsPanel(session: String, sessions: SessionsListModel, cards:
             LazyColumn {
                 items(chats, key = { it.id }) { row -> SideChatRow(row, Modifier.testTag("side-chat-" + row.id)) { shown = row.id } }
             }
+        }
+    }
+    if (open != null) {
+        val model = remember(open.id) { sessions.conversation(open) }
+        val back = { listed = true; shown = null }
+        Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            ConversationScreen(model, cards, onBack = back)
         }
     }
 }
