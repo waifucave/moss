@@ -50,7 +50,7 @@
       "notes": {
         "type": "host",
         "tools": {
-          "*": "preload"
+          "*": "on-demand"
         },
         "instructions": "server/instructions.md",
         "contained": [

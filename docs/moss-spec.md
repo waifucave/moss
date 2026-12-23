@@ -820,7 +820,7 @@ interface McpServer {
   type: "host" | "stdio" | "http";           // host = the plugin's own code, served as an MCP server
   command?: string; args?: string[]; env?: Record<string, string>;   // stdio
   url?: string; headers?: Record<string, string>;                     // http
-  tools?: Record<string, "preload" | "on-demand">;                    // "*" sets the default for the rest
+  tools?: Record<string, "preload" | "on-demand">;                    // "*" sets the default for the rest; preload counts only in MOSS's own tree
   readOnly?: string[];                       // [P] tools that only read: named on the OK card, and only as OK'd,
                                              // they run without an approval card at the default level; a change asks again.
                                              // Never on a server that can reach the network (http, a network: grant in
@@ -910,7 +910,7 @@ interface Ui {
 
 * **The harness owns the system prompt.** It enforces fixed blocks (tools, safety, memory, devices…). A bot supplies only its **`<bot-instructions>`** block: who the bot is, how it talks, what it cares about.
 * **Every tool is every bot's.** Every bot sees every installed plugin, MCP server and skill scoped to bots (§5.1). No tool is kept inside one bot: the `own-bot` scope is retired with the plugin-made bot (item 101). Alpha's stage tools and her `/scene`, `/mood` and `/outfit` came with her plugin and the stage; they move to her avatar pack (item 122).
-* **[D] MCP server instructions go into the system prompt.** The instructions every enabled MCP server gives (in `initialize`, or from `server/discover` under MCP 2026-07-28) are always included, whether its tools are preloaded or on-demand, in a harness-owned block.
+* **[D] MCP server instructions go into the system prompt.** The instructions every enabled MCP server gives (in `initialize`, or from `server/discover` under MCP 2026-07-28) are in a harness-owned block when one of its tools is always loaded. Any other plugin has one short line there, and its text comes with the first load of one of its tools through `Glossary`, once in a conversation and again after a compaction with their next use (the owner, 2026-12-23). A coding session is told the same way.
   * **[D] The block is rebuilt only at compaction,** so the prompt cache is not thrown away every time something changes. It lists installed and enabled servers, not only connected ones: a server on a sleeping computer stays listed, and its tools answer "computer offline". Servers added between compactions, and a repo's own servers, arrive as an appended note in the conversation at the next turn and move into the system prompt at the next compaction.
   * **[P] When the cache has already expired,** the next turn rebuilds the MCP block, the devices block and the `computer` lists without compacting, since there is no cache left to save. A conversation under the compaction threshold would otherwise never rebuild.
   * **[P] Labelled and capped:** each server's text is labelled with its plugin and server name and capped in size (about 4 KB), since it is third-party text.
@@ -1036,7 +1036,7 @@ interface Ui {
 | `mcp__moss__Browser` [P] | a bundled plugin, until opensky covers browsers | Drives the MOSS Browser through its API (§12.1). On two or more computers it takes a `computer` field |
 | any other plugin tool | plugins | Named `mcp__<plugin>__<Tool>` |
 
-* **[P] Winter's other tools:** the to-do list (`TaskCreate` and the rest), `TaskOutput` and `Monitor` stay core, for the bot's own task list and its background commands. The MCP resource tools stay core, since MCP is on the 1.111.1 floor. `NotebookEdit` and worktrees go to the coding agents, and the advisor returns later as a plugin.
+* **[P] Winter's other tools:** the to-do list (`TaskCreate` and the rest) and `TaskOutput` are the coding agents' alone; a bot reads a background command's output with `Read`, and `Monitor` comes through `Glossary` (the owner, 2026-12-23). A bot has no `send_file`: it names a file in its message, in the files form (`bots/file-forms.ts`), and a tool a bot had once is answered with what to use instead (`gone-tools.ts`). The MCP resource tools stay core, since MCP is on the 1.111.1 floor. `NotebookEdit` and worktrees go to the coding agents, and the advisor returns later as a plugin.
 * **[D] Plugin tools are named `mcp__<plugin>__<Tool>`.** `mcp__moss__…` belongs to the plugins we ship (`mcp__moss__WebSearch`, `mcp__moss__Browser`); every other plugin uses its own name, as in `mcp__blender__Render`. **[P]** The separator is a double underscore, as in Claude Code: model APIs allow only letters, digits, `_` and `-` in tool names, so `mcp__plugin:tool` would be rejected, and a single underscore would be ambiguous because plugin and tool names can contain one.
 * **[P] Tool names are unique.** The registry refuses a plugin whose tool name is already taken, and a name longer than 64 characters gets a short digest form, as in Winter. An MCP tool name with characters model APIs refuse (MCP allows `.`) has each of them turned into `-` first.
 * **[P] Where the names come from:**
@@ -1048,10 +1048,10 @@ interface Ui {
   * A duplicate name written in a manifest refuses the plugin; one that shows up only when a server connects refuses just that tool.
 * **[D] Local tools on more than one computer take a `computer` field, and remote tools take a `saveTo` folder** (§9.1).
 * **[D] Every tool is `preload` or `on-demand`.**
-  * Plugin tools declare it in their manifest.
-  * Among the core tools, `Glob` and `Grep` are on-demand and the rest are preloaded.
+  * Plugin tools are on-demand. Only MOSS's own tree may ask for `preload`, and only computer use, `WebSearch` and `WebFetch` do (the owner, 2026-12-23).
+  * Among the core tools, a bot finds through `Glossary` what an ordinary chat doesn't need: `Glob`, `Grep`, `Monitor`, the MCP resource tools, building plugins, making and changing bots, and `run_tool`. The rest are preloaded.
   * Preloaded tools are always visible; on-demand tools are found and loaded through `Glossary`.
-* **[D] The user sets each plugin tool off, on demand or always on** (the owner, 2026-11-16, item 103). **[P]** (G10) The default is what the plugin declares: preloaded is always on, on-demand is on demand. On demand means behind `Glossary` for bots and MOSS's own agent, and behind an ACP agent's own tool search when it has one; the bridge already gives agents `Glossary` (§9.3), so an agent with none uses it (item 123 is closed). The engine half of the setting, the list and its default, comes in Split 1; MOSS and MOSS Code only show it (§13). The setting sits beside the per-tool permission (always block, ask, always allow), in one list (`tools.permissions`, §5.4); MOSS shows a simple form of it on its Plugins page (§6.10).
+* **[D] The user sets each plugin tool off, on demand or always on** (the owner, 2026-11-16, item 103). **[P]** (G10) The default is on demand, but for the tools of MOSS's own tree that ask to be preloaded, which are always on. The person's own choice wins. On demand means behind `Glossary` for bots and MOSS's own agent, and behind an ACP agent's own tool search when it has one; the bridge already gives agents `Glossary` (§9.3), so an agent with none uses it (item 123 is closed). The engine half of the setting, the list and its default, comes in Split 1; MOSS and MOSS Code only show it (§13). The setting sits beside the per-tool permission (always block, ask, always allow), in one list (`tools.permissions`, §5.4); MOSS shows a simple form of it on its Plugins page (§6.10).
 * **[D] `Skill` and `ToolSearch` are retired;** `Glossary` replaces both.
 
 ### 6.8 Glossary

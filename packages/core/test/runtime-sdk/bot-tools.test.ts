@@ -117,13 +117,11 @@ async function engine() {
 
 /** What a request carries loaded: its tools not held back, by name. */
 const loaded = (a: Asked): string[] => (a.body.tools ?? []).filter((t) => t.defer_loading !== true).map((t) => t.name).sort();
-const chars = (a: Asked): number => JSON.stringify((a.body.tools ?? []).filter((t) => t.defer_loading !== true)).length;
 
 test("a bot carries what an ordinary chat needs, and finds the rest", async () => {
   const w = await engine();
   await w.turn(w.bot, "hello-there");
   const first = w.api.asked.find((a) => a.text.includes("hello-there") && a.body.tools !== undefined)!;
-  if (process.env.MEASURE) console.log("BOT", loaded(first).length, chars(first), JSON.stringify(first.body.system).length, loaded(first).join(" "));
   const mine = loaded(first);
   for (const name of ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput", "send_file"]) expect(first.text.includes(`"name":"${name}"`)).toBe(false);
   for (const name of ["ListMcpResourcesTool", "ReadMcpResourceTool", "PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "Monitor", "Glob", "Grep"]) expect(mine).not.toContain(name);
@@ -179,6 +177,5 @@ test("a coding session keeps its task list and send_file", async () => {
   expect(started).toBeDefined();
   await w.until("the agent's turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
   const first = w.api.asked.find((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined)!;
-  if (process.env.MEASURE) console.log("CODE", loaded(first).length, chars(first), JSON.stringify(first.body.system).length, loaded(first).join(" "));
   for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file"]) expect(loaded(first)).toContain(name);
 });

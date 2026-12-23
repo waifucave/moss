@@ -28,7 +28,7 @@ import type { HereJudgeOp } from "../tree/here-judge";
 import { ContractError } from "../contracts/common";
 import { toolOffMessage } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import { NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
+import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
 import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
@@ -504,7 +504,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       const servers = all.filter(textInPrompt);
       const about = (id: string) => pluginLine((d.registry.get(id)?.manifest as { description?: unknown } | undefined)?.description);
       const lines = pluginLines(all.filter((s) => !textInPrompt(s)).map((s) => ({ plugin: s.plugin, about: about(s.plugin) })));
-      if (lines.length > 0) parts.push([NOT_LOADED_LEAD, ...lines].join("\n"));
+      if (lines.length > 0) parts.push([session.exposure === "list" || session.exposure === "host-search" ? NOT_LOADED_LEAD : LISTED_LEAD, ...lines].join("\n"));
       const listed = [...bridgeToolsOf(servers).values()];
       for (const s of servers) {
         if (s.instructions === undefined || s.instructions.trim() === "" || seen.has(s.server)) continue;

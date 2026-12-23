@@ -62,4 +62,6 @@ export function pluginLines(servers: readonly { plugin: string; about?: string }
   });
 }
 
+/** The same for an agent whose tools MOSS can't hold back: they are on its list already. */
+export const LISTED_LEAD = "The plugins whose tools you have. How to use one's tools comes with their first use, or when you load the plugin by its name with Glossary.";
 export const NOT_LOADED_LEAD = "Plugins that are there but not loaded. When a task needs one, load it by its name with Glossary: its tools, and how to use them, come with that.";

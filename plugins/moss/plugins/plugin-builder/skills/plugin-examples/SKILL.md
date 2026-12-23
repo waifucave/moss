@@ -41,10 +41,7 @@ File `moss.json`:
   "contributes": {
     "mcpServers": {
       "tools": {
-        "type": "host",
-        "tools": {
-          "hello": "preload"
-        }
+        "type": "host"
       }
     }
   }
