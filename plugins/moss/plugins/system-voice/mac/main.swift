@@ -3,6 +3,7 @@
 //   moss-voice listen [--language <id>]                  16 kHz 16-bit mono PCM on its input, what was said on its output, as JSON
 //   moss-voice speak [--language <id>] [--voice <id>]    words on its input, 24 kHz 16-bit mono PCM on its output, as it is made
 //   moss-voice install [--language <id>]                 has macOS fetch a language's model (Apple's, kept and updated by macOS)
+// `--with dictation` leaves the newer recogniser out: the plugin asks so when that one didn't work. Every answer says which one it was (`with`).
 // Nothing said or heard leaves the Mac, and nothing is written down anywhere. It opens no microphone: the sound comes from the plugin.
 import AVFoundation
 import Foundation
@@ -48,14 +49,20 @@ enum Recogniser {
     }
 }
 
+/// Which one is at work, for an answer that says what went wrong.
+nonisolated(unsafe) var with = ""
+func chosen(_ r: Recogniser) -> Recogniser { with = r.name; return r }
+
 /// For the language asked for, else for the first of the person's own that can be written down.
 func recogniser() async -> (Recogniser, Locale)? {
     let wanted = (option("--language").map { [$0] } ?? Locale.preferredLanguages).map { Locale(identifier: $0) }
-    for l in wanted where SpeechTranscriber.isAvailable {
-        if let s = await SpeechTranscriber.supportedLocale(equivalentTo: l) { return (.speech(SpeechTranscriber(locale: s, preset: .transcription)), s) }
+    for l in wanted where SpeechTranscriber.isAvailable && option("--with") != "dictation" {
+        guard let s = await SpeechTranscriber.supportedLocale(equivalentTo: l) else { continue }
+        let m = SpeechTranscriber(locale: s, preset: .transcription)
+        if await AssetInventory.status(forModules: [m]) != .unsupported { return (chosen(.speech(m)), s) }
     }
     for l in wanted {
-        if let s = await DictationTranscriber.supportedLocale(equivalentTo: l) { return (.dictation(DictationTranscriber(locale: s, preset: .longDictation)), s) }
+        if let s = await DictationTranscriber.supportedLocale(equivalentTo: l) { return (chosen(.dictation(DictationTranscriber(locale: s, preset: .longDictation))), s) }
     }
     return nil
 }
@@ -138,6 +145,6 @@ do {
     default: throw Refused(words: "usage")
     }
 } catch {
-    answer(["error": (error as? Refused)?.words ?? "failed", "detail": String(String(describing: error).prefix(300))])
+    answer(["error": (error as? Refused)?.words ?? "failed", "with": with, "detail": String(String(describing: error).prefix(300))])
     exit(1)
 }

@@ -1,5 +1,5 @@
 // This Mac's voice, over a stand-in for its program: a model that isn't here yet is fetched once, and what macOS can't do is said in a few words.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { listen, ready, setProgram, speak } from "../host/index";
 
 const ctx = { signal: new AbortController().signal };
@@ -31,6 +31,49 @@ describe("this Mac's voice", () => {
   test("a fetch that didn't work is told in words", async () => {
     program({ listen: [{ error: "model" }], install: [{ error: "failed" }] });
     await expect(listen({ audio, format: "pcm16-16k" }, ctx)).rejects.toThrow("is this Mac online?");
+  });
+  describe("the newer recogniser, where it doesn't work", () => {
+    let said: string[];
+    let log: ReturnType<typeof spyOn>;
+    beforeEach(() => { said = []; log = spyOn(console, "error").mockImplementation((...a: unknown[]) => void said.push(a.join(" "))); });
+    afterEach(() => { log.mockRestore(); });
+    const OLD = ["listen", "--with", "dictation"];
+
+    test("fails or gives no answer: the older one writes the same recording down, and is asked at once from then on", async () => {
+      for (const first of [{ error: "failed", with: "speech", detail: "Nope(1)" }, "crashed"]) {
+        said = [];
+        const calls = program({ listen: [first, { text: "one", with: "dictation" }, { text: "two", with: "dictation" }] });
+        expect(await listen({ audio, format: "pcm16-16k" }, ctx)).toEqual({ text: "one" });
+        expect(await listen({ audio, format: "pcm16-16k" }, ctx)).toEqual({ text: "two" });
+        expect(calls).toEqual([["listen"], OLD, OLD]);
+        expect(said).toEqual([
+          `system-voice: macOS's newer recogniser ${typeof first === "string" ? "gave no answer" : "failed (Nope(1))"}; the older one is asked`,
+          "system-voice: the older recogniser wrote it down",
+        ]);
+      }
+    });
+    test("heard nothing where there was a voice: the older one is asked for that phrase alone, and no word goes into the log", async () => {
+      const calls = program({ listen: [{ text: "", with: "speech" }, { text: "secret words", with: "dictation" }, { text: "three", with: "speech" }] });
+      expect(await listen({ audio, format: "pcm16-16k" }, ctx)).toEqual({ text: "secret words" });
+      expect(await listen({ audio, format: "pcm16-16k" }, ctx)).toEqual({ text: "three" });
+      expect(calls).toEqual([["listen"], OLD, ["listen"]]);
+      expect(said.join()).not.toContain("secret");
+    });
+    test("can't fetch the language: the older one fetches its own", async () => {
+      const calls = program({ listen: [{ error: "model", with: "speech" }, { error: "model", with: "dictation" }, { text: "one", with: "dictation" }], install: [{ error: "failed" }, { ready: true }] });
+      expect(await listen({ audio, format: "pcm16-16k" }, ctx)).toEqual({ text: "one" });
+      expect(calls).toEqual([["listen"], ["install"], OLD, ["install", "--with", "dictation"], OLD]);
+    });
+    test("both fail: that is said, never nothing", async () => {
+      program({ listen: [{ error: "failed", with: "speech" }, { error: "failed", with: "dictation" }] });
+      await expect(listen({ audio, format: "pcm16-16k" }, ctx)).rejects.toThrow("macOS couldn't write it down");
+      expect(said.at(-1)).toBe("system-voice: the older recogniser failed too (failed)");
+    });
+    test("doesn't even say whether it is ready: the older one does", async () => {
+      const calls = program({ ready: ["crashed", { ready: true }] });
+      expect(await ready()).toEqual({ ready: true });
+      expect(calls).toEqual([["ready"], ["ready", "--with", "dictation"]]);
+    });
   });
   test("is ready with the model here or still to come, and not for a language macOS doesn't know", async () => {
     program({ ready: [{ ready: true }, { ready: false, why: "model" }, { ready: false, why: "language" }] });
