@@ -28,7 +28,7 @@ import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversatio
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
 import { Face, faceMotion } from "../faces/Face";
-import { bridge, shortTime } from "../bridge";
+import { bridge, dividerTime, shortTime } from "../bridge";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
@@ -40,6 +40,8 @@ import { advanceStep, beginStep, standingStep, type StepLine } from "./stepLine"
 const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
 const EMPTY_PAGES_MAX = 20;
+/** A stretch of messages begins with its time after this long a pause, as on the iPhone and the iPad. */
+const PAUSE = 30 * 60_000;
 
 // Keep full blur only where there is transcript content behind the glass.
 // CSS changes only at an edge, without scheduling a React render per scroll.
@@ -48,7 +50,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** What stands at the top right: the bell. */ corner?: ReactNode; /** Another of the bot's pages is in front (its routines, its files). */ away?: boolean; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -253,6 +255,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
   // colour the face shows), including a custom pin.
   const face = props.bot.face;
+  // The person's own bubbles wear the bot's colour, as on the iPhone and the iPad; a black bot's flip with the look.
   const appearance = useMemo(() => makeBot(props.bot.name, (face ?? {}) as Parameters<typeof makeBot>[1]), [props.bot.name, face?.shape, face?.color, face?.eyes, face?.temper, face?.seed]);
   const accent = faceAccent(appearance);
   const pairing = props.compact ? undefined : props.pairing;
@@ -260,7 +263,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // request. Keep the same transcript slot and let CardFrame own every action.
   const comparison = pairing && !pairing.ended ? props.cards.find(card => card.own) : undefined;
   useLayoutEffect(followEnd, [pairing?.startedAt, pairing?.checking, pairing?.ended, comparison?.id, followEnd]);
-  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} {...repliedTo(shown, i)} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
+  const timeline: ReactNode[] = shown.map((m, i) => <Bubble key={m.id} m={m} {...(i === 0 || m.at - shown[i - 1]!.at > PAUSE ? { begins: dividerTime(m.at) } : {})} asker={props.bot.id} askerName={props.bot.name} live={turnLive} {...(accent !== undefined ? { accent } : {})} {...repliedTo(shown, i)} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />);
   if (pairing) {
     // Keep the result with the turn that requested it as later turns arrive.
     const next = shown.findIndex(m => m.from === "user" && m.at > (pairing.startedAt ?? Infinity));
@@ -278,23 +281,16 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
-    <main className="conversation" style={props.compact ? undefined : conversationChrome()} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
+    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), ...(accent !== undefined && accent !== "ink" ? { "--user-bg": appearance.color, "--user-text": "#111111" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
-          <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={56} surface="header" />
+          <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />
           <div className="conversation__capsule">
             <h1 title={bot.name}>{bot.name}</h1>
           </div>
         </div>
         <div className="conversation__actions">
-          {props.onSettings !== undefined ? (
-            <button type="button" className="icon-button" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} data-bot-settings onClick={props.onSettings}>
-              <MossIcon name="controls" size={17} />
-            </button>
-          ) : null}
-          <button type="button" className={`icon-button${props.panelOpen ? " is-on" : ""}`} aria-label={props.panelOpen ? "Close the side panel" : `Open ${props.bot.name}'s screen and routines`} aria-pressed={props.panelOpen} onClick={props.onPanel}>
-            <MossIcon name="panel" size={17} />
-          </button>
+          {props.corner}
         </div>
       </UltraThinMaterial>}
       {props.strip}
@@ -433,7 +429,7 @@ const repliedTo = (all: readonly Message[], i: number): { replied?: string } => 
   return {};
 };
 
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Message; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
@@ -441,7 +437,8 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
-  return (
+  return (<>
+    {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`}>
       {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
@@ -459,10 +456,9 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
-      {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
       <DeliveryMark delivery={m.delivery} />
     </div>
-  );
+  </>);
 });
 
 /** The person's answer to a bot's question (questions.ts `bubbleOf`): the answer alone as their own message, its question named small
@@ -774,7 +770,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
       ) : null}
       <UltraThinMaterial surface="composer" className="composer__box">
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
-          <MossIcon name="plus" size={17} />
+          <MossIcon name="plus" size={props.compact ? 17 : 24} />
         </button>
         <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
@@ -787,7 +783,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         }} aria-label={`Message ${props.bot.name}`} />
         {turnLive ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
-            <MossIcon name="stop" size={17} selected />
+            <MossIcon name="stop" size={props.compact ? 17 : 21} selected />
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}
@@ -798,12 +794,12 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
           onPointerDown={() => { setHolding(true); bridge().talk("down"); }} onPointerUp={release} onPointerLeave={release}
         >
-          <MossIcon name="microphone" size={17} />
+          <MossIcon name="microphone" size={props.compact ? 17 : 24} />
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
         <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
-          <MossIcon name="arrow-up" size={16} />
+          <MossIcon name="arrow-up" size={props.compact ? 16 : 21} />
         </button>
         )}
       </UltraThinMaterial>

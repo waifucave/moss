@@ -16,6 +16,7 @@ import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
+import { Bell, BotPlace, PlaceRow, type Place } from "./BotPlaces";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { BotPanel } from "./bots/BotPanel";
@@ -47,6 +48,8 @@ export function App() {
   const panelTabs = useRef(new Map<string, PanelTabs>());
   const [replyFiles, setReplyFiles] = useState<{ bot: string; files: Attachment[] }>();
   const [panel, setPanel] = useState(false);
+  /** Which of the bot's pages is in front; another bot opens at its chat. */
+  const [places, setPlaces] = useState<{ bot: string; place: Place }>();
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
    *  `asked`: how often one was. */
   const [environment, setEnvironment] = useState<{ open: boolean; front: boolean; asked: number; computer?: string }>({ open: false, front: false, asked: 0 });
@@ -203,6 +206,7 @@ export function App() {
   const bot = shown !== undefined && "bot" in shown ? shownView.bots.find((b) => b.id === shown.bot) : undefined;
   /** The default bot (MOSS, id alpha, `default-bot.ts`), else the first: where the finished setup guide lands. */
   const defaultBot = shownView.bots.find((b) => b.id === "alpha") ?? shownView.bots[0];
+  const place: Place = bot !== undefined && places?.bot === bot.id ? places.place : "chat";
   const names = useMemo(() => new Map(shownView.bots.map((b) => [b.id, b.name])), [shownView.bots]);
   const pairing = bot && view.pairing?.bot === bot.id ? view.pairing : bot && view.chatPairResult?.bot === bot.id ? view.chatPairResult : undefined;
   // A device confirmation has no session. Use the same sealed frame in the
@@ -241,10 +245,14 @@ export function App() {
         {bot && !dialogOpen && view.secretPrompts?.filter(p => p.bot === bot.id).map(p => <SecretEntry key={p.request} prompt={p} />)}
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
-          : bot !== undefined ? <Conversation
+          : bot !== undefined ? <>
+            {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} /> : null}
+            <Conversation corner={<Bell notices={shownView.notices} waiting={shownView.cards.length} />} away={place !== "chat"}
             pairing={pairing}
             onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+            <PlaceRow place={place} onPlace={(to) => setPlaces({ bot: bot.id, place: to })} />
+          </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (

@@ -221,7 +221,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   );
 }
 
-function BotHome({ bot }: { bot: string }) {
+export function BotHome({ bot }: { bot: string }) {
   const [path, setPath] = useState("");
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<BotHomeView>();
@@ -276,7 +276,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
 
 /** The bot's routines, each usable: run now, pause or resume, edit. A change is the person's own press (main checks it);
  *  the engine's why shows beside the routine when it refuses. */
-function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
+export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);

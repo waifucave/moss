@@ -678,3 +678,58 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
     border-color: var(--muted);
   }
 }
+
+/* ---- As on the iPad: the bot's head over the conversation with no bar, round glass buttons, full bubbles, the message box a pill,
+   and the bot's three pages in a row at the foot (BotTop.swift, ConversationScreen.swift, ComposerView.swift, PhoneTabRow.swift). ---- */
+:root { --glass-fill: rgb(255 255 255 / 62%); --glass-rim: rgb(0 0 0 / 7%); --glass-light: rgb(255 255 255 / 85%); --glass-shadow: 0 2px 12px rgb(0 0 0 / 7%); --mark-fill: rgb(116 116 128 / 14%); --alert: #B5470B; }
+@media (prefers-color-scheme: dark) { :root { --glass-fill: rgb(38 38 38 / 58%); --glass-rim: rgb(255 255 255 / 13%); --glass-light: rgb(255 255 255 / 10%); --glass-shadow: 0 2px 14px rgb(0 0 0 / 40%); --mark-fill: rgb(118 118 128 / 30%); } }
+.conversation[hidden] { display: none; }
+.conversation[data-floating] { --bar-h: 72px; --portrait-overhang: 34px; }
+.conversation[data-floating] > .cl-title-tone { display: none; }
+.conversation[data-floating]:not(:has(.card)) > .conversation__head { background: none; backdrop-filter: none; box-shadow: none; will-change: auto; }
+/* What scrolls under the head goes soft and then out of sight; nothing is drawn where nothing passes. */
+.conversation[data-floating]:not(:has(.card)) > .conversation__head::before { content: ""; position: absolute; inset: 0 0 -26px; pointer-events: none; background: linear-gradient(var(--bg) 18%, color-mix(in srgb, var(--bg) 78%, transparent) 55%, transparent); }
+.conversation[data-floating]:has(> .messages[data-at-start]) > .conversation__head::before { display: none; }
+.conversation__who { margin-top: 8px; }
+.conversation__capsule { margin-top: -10px; padding: 6px 16px; line-height: 22px; min-width: 0; }
+.conversation__who h1 { font-size: 17px; font-weight: 600; }
+.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button { background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); }
+.conversation__actions { position: relative; padding-top: 18px; }
+.round-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; color: var(--text); }
+.round-button:active { scale: 1.06; }
+.bell__count { position: absolute; top: -4px; right: -6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--alert); color: #FFFFFF; font-size: 12px; font-weight: 700; }
+.bell__list { position: absolute; top: 70px; right: 0; z-index: 30; box-sizing: border-box; width: 300px; max-height: 60vh; overflow-y: auto; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--float); box-shadow: var(--float-shadow); }
+.bell__list h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.bell__list p { margin: 0; }
+.bell__list ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.bell__list small, .bell__list > p { color: var(--muted); }
+
+.conversation[data-floating] .bubble-row { --bubble-y: 13px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
+.conversation[data-floating] { --moss-bubble-radius: 24px; }
+.conversation[data-floating] .bubble { border-radius: 24px; }
+.conversation[data-floating] :is(.bubble-row--user + .bubble-row--bot, .bubble-row--bot + .bubble-row--user, .bubble-row--user + .status-line) { margin-top: 12px; }
+.conversation[data-floating] .status-line { --bubble-y: 13px; --bubble-x: 16px; margin-block: 0; }
+.messages__time { align-self: center; margin: 20px 0 12px; color: var(--muted); font-size: 12px; }
+
+.conversation[data-floating] > .composer { padding-top: 8px; padding-bottom: 8px; }
+.conversation[data-floating] .composer__box { align-items: flex-end; gap: 4px; min-height: 46px; box-sizing: border-box; padding: 0 2px 0 6px; border: 0; border-radius: 23px; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); }
+.conversation[data-floating] .composer__box textarea { min-height: 46px; padding: 12px 6px; line-height: 22px; }
+.conversation[data-floating] .composer__box textarea:placeholder-shown:not(:focus) { text-align: center; }
+.conversation[data-floating] .composer__box textarea::placeholder { color: var(--muted); }
+.conversation[data-floating] .composer__box > button { width: 36px; height: 36px; margin: 5px 3px; border-radius: 50%; }
+.conversation[data-floating] .composer__box > button svg { width: auto; height: auto; }
+.conversation[data-floating] .composer__box > .icon-button, .conversation[data-floating] .composer__box > .mic { background: transparent; color: var(--text); }
+.conversation[data-floating] .composer__box > .icon-button:hover { background: var(--hover); }
+.conversation[data-floating] .composer__box > .stop, .conversation[data-floating] .composer__box > .stop:hover { background: var(--primary); color: var(--on-primary); order: 3; }
+.conversation[data-floating] .composer__box > .mic.is-on { background: var(--live); color: var(--on-live); }
+
+.places { position: relative; flex: none; align-self: center; display: grid; grid-template-columns: repeat(3, 84px); height: 44px; margin-bottom: 12px; }
+.places button { position: relative; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); opacity: 0.5; }
+.places button:hover, .places button[aria-current] { opacity: 1; }
+.places__mark { position: absolute; top: 1.5px; left: calc(9px + 84px * var(--at)); width: 66px; height: 41px; border-radius: 21px; background: var(--mark-fill); transition: left 0.28s cubic-bezier(0.3, 1.25, 0.5, 1); }
+@media (prefers-reduced-motion: reduce) { .places__mark { transition: none; } }
+.place { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.place__title { flex: none; margin: 0; padding: 22px 0 12px; font-size: 17px; font-weight: 600; text-align: center; -webkit-app-region: drag; }
+.place__body { flex: 1; min-height: 0; overflow-y: auto; }
+.place__body > * { box-sizing: border-box; width: 100%; max-width: 816px; margin-inline: auto; padding: 8px 24px 24px; }
+.place [data-routines] > h3:first-child, .place .settings-section > h3:first-child, .place section > h3:first-child { display: none; }
