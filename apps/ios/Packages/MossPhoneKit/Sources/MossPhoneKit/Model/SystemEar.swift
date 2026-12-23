@@ -38,10 +38,13 @@ public actor SystemEar: DictationEar {
     private var sound: AsyncStream<AnalyzerInput>.Continuation?
     private var converter: AnalyzerInputConverter?
     private var out: AsyncStream<DictationHeard>.Continuation?
+    /// From `begin` to `end`: who was stopped while the system still asked or fetched opens no microphone.
+    private var wanted = false
 
     public init() {}
 
     public func begin(getting: @escaping @MainActor @Sendable () -> Void) async throws -> AsyncStream<DictationHeard> {
+        wanted = true
         guard await AVAudioApplication.requestRecordPermission() else { throw DictationRefusal.microphone }
         guard let recogniser = await Recogniser.pick() else {
             let id = Locale.preferredLanguages.first ?? "en"
@@ -60,6 +63,7 @@ public actor SystemEar: DictationEar {
             let (input, sound) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
             // Called on the sound's own thread, never on this actor; only that thread uses the converter until the microphone is closed.
             nonisolated(unsafe) let live = converter
+            guard wanted else { throw CancellationError() }
             self.sound = sound; self.converter = converter
             microphone = try OpenMicrophone(heard: { buffer in
                 for part in (try? live.convert(buffer, at: nil)) ?? [] { sound.yield(part) }
@@ -82,6 +86,7 @@ public actor SystemEar: DictationEar {
     }
 
     public func end() async {
+        wanted = false
         guard let analyzer else { close(); out?.finish(); out = nil; return }
         self.analyzer = nil
         let last = sound, converter = converter

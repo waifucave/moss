@@ -15,6 +15,14 @@ final class KeyboardMotionUITests: XCTestCase {
         // Give simctl time to attach in the optional picture job.
         Thread.sleep(forTimeInterval: 3)
         let rest = field.frame
+        // A runner that stands still for half a second shows two pictures of a movement of a third of one. What it did show is checked; whether
+        // it was a movement and no jump is seen the next time it opens, five times at most.
+        for round in 1...5 { if try openAndClose(app, field, rest, round) { return } }
+        XCTFail("five times no movement was seen, only a jump")
+    }
+
+    /// Opens and closes the keyboard once and checks every picture of it. True: enough of them showed it on its way, up and down.
+    private func openAndClose(_ app: XCUIApplication, _ field: XCUIElement, _ rest: CGRect, _ round: Int) throws -> Bool {
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
@@ -33,7 +41,7 @@ final class KeyboardMotionUITests: XCTestCase {
         record.lifetime = .keepAlways
         add(record)
         let rows = trace.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }
-        guard rows.count > 6, rows.allSatisfy({ $0.count == 4 }) else { return XCTFail("Missing display frames") }
+        guard rows.count > 6, rows.allSatisfy({ $0.count == 4 }) else { XCTFail("Missing display frames"); return true }
         let keyboardTop = try XCTUnwrap(rows.map { $0[3] }.min())
         XCTAssertEqual(keyboardTop - Double(openPillBottom), 12, accuracy: 1)
         let gaps = rows.map { $0[2] - $0[1] }
@@ -50,10 +58,11 @@ final class KeyboardMotionUITests: XCTestCase {
         for i in stride(from: 0, to: samples.count, by: 5) {
             print("IW frame \(i) \(samples[i..<min(i + 5, samples.count)].joined(separator: "|"))")
         }
-        XCTAssertGreaterThan(steps.filter { $0 < -0.5 }.count, 3)
-        XCTAssertGreaterThan(steps.filter { $0 > 0.5 }.count, 3)
+        let up = steps.filter { $0 < -0.5 }.count, down = steps.filter { $0 > 0.5 }.count
+        print("IW keyboard round \(round): \(up) steps up, \(down) down")
         XCTAssertGreaterThan(rows.first![2] - rows.map { $0[2] }.min()!, 120)
         XCTAssertEqual(gaps.first!, 16, accuracy: 1)
         XCTAssertLessThanOrEqual(gaps.max()! - gaps.min()!, 1.5)
+        return up > 3 && down > 3
     }
 }

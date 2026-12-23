@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// What an ear reports while it listens.
 public enum DictationHeard: Equatable, Sendable {
@@ -38,7 +39,7 @@ public enum DictationRefusal: Error, Equatable, Sendable {
 public protocol DictationEar: AnyObject, Sendable {
     /// Asks for the microphone the first time, then listens. `getting` runs when the system first has to fetch the language.
     func begin(getting: @escaping @MainActor @Sendable () -> Void) async throws -> AsyncStream<DictationHeard>
-    /// Closes the microphone at once; the last words come before the stream ends.
+    /// Closes the microphone at once; the last words come before the stream ends. While it still begins: it opens none any more.
     func end() async
 }
 
@@ -94,6 +95,7 @@ public final class Dictation {
     @ObservationIgnored private var last: Task<Void, Never>?
     /// How long the last words may take once the microphone is closed.
     @ObservationIgnored private let lastWords: Duration
+    @ObservationIgnored private var signs: [any NSObjectProtocol] = []
 
     public init(ear: any DictationEar = SystemEar(), lastWords: Duration = .seconds(2)) {
         self.ear = ear; self.lastWords = lastWords
@@ -106,6 +108,7 @@ public final class Dictation {
         let mark = run
         place = DictationText(text, at: cursor); mine = text; self.write = write
         refusal = nil; level = 0; state = .starting
+        watchLeaving()
         let before = last
         last = Task {
             await before?.value
@@ -135,7 +138,12 @@ public final class Dictation {
         #endif
         let mark = run
         // Nothing was said yet: it is off at once, whatever the ear still does.
-        guard state == .listening else { finish(mark); return }
+        guard state == .listening else {
+            finish(mark)
+            let before = last, told = Task { await ear.end() }
+            last = Task { await before?.value; await told.value }
+            return
+        }
         state = .ending; level = 0
         Task { await ear.end() }
         Task { try? await Task.sleep(for: lastWords); finish(mark) }
@@ -168,7 +176,22 @@ public final class Dictation {
     private func finish(_ mark: Int) {
         guard run == mark, state != .off else { return }
         run += 1
+        for s in signs { NotificationCenter.default.removeObserver(s) }
+        signs = []
         letGo(); level = 0; state = .off
+    }
+
+    /// The app is left (home, the app switcher, the lock, another app, a call over it): the microphone closes at the first sign the system
+    /// gives. Heard here and not in a view, which may never be told: an app put away need not draw again. The system's own question for
+    /// the microphone takes the app's front as well, so before it listens only an app that is really put away ends it.
+    private func watchLeaving() {
+        func on(_ sign: Notification.Name, _ act: @escaping @MainActor (Dictation) -> Void) {
+            signs.append(NotificationCenter.default.addObserver(forName: sign, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated { if let self { act(self) } }
+            })
+        }
+        on(UIApplication.willResignActiveNotification) { if $0.state == .listening { $0.end() } }
+        on(UIApplication.didEnterBackgroundNotification) { $0.end() }
     }
 }
 

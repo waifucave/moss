@@ -49,7 +49,11 @@ final class ComposerShapeUITests: XCTestCase {
     }
     /// Taps into the field: the composer opens with its second row.
     private func open(_ app: XCUIApplication) {
-        field(app).tap()
+        // There before it can be touched: a tap sent then goes beside the screen, and nothing opens.
+        let box = field(app), end = Date().addingTimeInterval(10)
+        while !box.isHittable && Date() < end { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertTrue(box.isHittable, "the field can be touched")
+        box.tap()
         XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10), "the model and effort label shows once it is open")
         _ = steady(bar(app))
     }
