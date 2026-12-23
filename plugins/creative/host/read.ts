@@ -1,0 +1,88 @@
+// The system's own text recognition, for "Recognize text" in the PDF panel: the picture of one page comes from the panel over its channel, the
+// words and their places go back. On a Mac it is macOS's (Vision), through a small program of this plugin's (`mac/read-page.swift`, built into
+// `bin/moss-read` by the release). It runs on this device and offline; the picture is held in memory only and nothing of it is logged.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+export const PROGRAM = join(import.meta.dir, "..", "bin", "moss-read");
+/** A page's picture as the panel sends it (an A4 page at 600 dpi is about 4 MB), and what a page of words may be. */
+export const PICTURE_MAX = 64 * 1024 * 1024;
+const WORDS_MAX = 16 * 1024 * 1024;
+/** macOS prepares its reader at a program's first use, for about half a minute; a page after that takes under a second. */
+export const READ_MS = 180_000;
+
+/** What this computer reads: the language codes, and the person's own among them. */
+export interface Reads { languages: string[]; preferred: string }
+/** Runs the reader and gives what it said, at most `cap` bytes. */
+export type ReadRun = (args: readonly string[], input: Uint8Array | undefined, signal: AbortSignal, cap: number) => Promise<string>;
+
+const program: ReadRun = async (args, input, signal, cap) => {
+  const p = Bun.spawn([PROGRAM, ...args], { stdin: input ?? "ignore", stdout: "pipe", stderr: "ignore", signal, env: { HOME: process.env.HOME ?? "", TMPDIR: process.env.TMPDIR ?? "/tmp", LANG: "en_US.UTF-8" } });
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const out = p.stdout.getReader();
+  for (let part = (await out.read()).value; part !== undefined; part = (await out.read()).value) {
+    size += part.byteLength;
+    if (size > cap) {
+      p.kill();
+      throw new Error("the page holds more words than can be read at once");
+    }
+    parts.push(part);
+  }
+  await p.exited;
+  return Buffer.concat(parts).toString("utf8");
+};
+
+const isCode = (l: unknown): l is string => typeof l === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l);
+
+/** One panel's reader: what it may ask, and what is being read for it, so its Cancel and its closing end the program. */
+export class PageReader {
+  readonly #reading = new Map<number, AbortController>();
+  constructor(private readonly run: ReadRun = program, private readonly there: () => boolean = () => process.platform === "darwin" && existsSync(PROGRAM)) {}
+
+  /** What this computer reads, or undefined when it has no text recognition of its own (the panel then offers none). */
+  async about(): Promise<Reads | undefined> {
+    if (!this.there()) return undefined;
+    try {
+      const a = JSON.parse(await this.run(["languages"], undefined, AbortSignal.timeout(20_000), WORDS_MAX)) as Partial<Reads>;
+      const languages = Array.isArray(a.languages) ? a.languages.filter(isCode) : [];
+      return languages.length === 0 ? undefined : { languages, preferred: isCode(a.preferred) ? a.preferred : languages[0]! };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The lines of words on a page's picture, as the reader wrote them: `[[text, left, top, right, bottom, how sure], …]` for each line, as JSON. */
+  async page(id: number, picture: Uint8Array | undefined, language: unknown): Promise<string> {
+    if (picture === undefined || picture.byteLength === 0) throw new Error("no page came to read");
+    if (picture.byteLength > PICTURE_MAX) throw new Error("the page is too large to read");
+    if (!this.there()) throw new Error("this computer has no text recognition of its own");
+    this.stop(id);
+    const mine = new AbortController();
+    this.#reading.set(id, mine);
+    try {
+      const said = await this.run(["page", ...(isCode(language) ? ["--language", language] : [])], picture, AbortSignal.any([mine.signal, AbortSignal.timeout(READ_MS)]), WORDS_MAX);
+      if (mine.signal.aborted) throw new Error("cancelled");
+      let a: { lines?: unknown; error?: unknown };
+      try {
+        a = JSON.parse(said) as typeof a;
+      } catch {
+        throw new Error("the page took too long to read");
+      }
+      if (!Array.isArray(a.lines)) throw new Error(typeof a.error === "string" ? a.error : "the page could not be read");
+      return JSON.stringify(a.lines);
+    } finally {
+      if (this.#reading.get(id) === mine) this.#reading.delete(id);
+    }
+  }
+
+  stop(id: number): void {
+    this.#reading.get(id)?.abort();
+    this.#reading.delete(id);
+  }
+
+  close(): void {
+    for (const c of this.#reading.values()) c.abort();
+    this.#reading.clear();
+  }
+}

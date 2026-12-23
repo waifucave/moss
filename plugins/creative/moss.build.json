@@ -32,5 +32,13 @@
         "into": "editors/lightcraft-web"
       }
     ]
+  },
+  "program": {
+    "darwin-arm64": [
+      {
+        "source": "mac/read-page.swift",
+        "out": "bin/moss-read"
+      }
+    ]
   }
 }

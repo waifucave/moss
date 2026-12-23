@@ -58,6 +58,10 @@ export type ToHost =
   /** A restore at open failed (`on`) or the restored library is confirmed (off): no backup is written over the kept one while it is on. */
   | { op: "backup-hold"; on: boolean }
   /** Whether the once-only sentence was shown before; `mark` records that it is being shown now. */
-  | { op: "notice"; mark?: boolean };
+  | { op: "notice"; mark?: boolean }
+  // PDF only: the computer's own text recognition (host/read.ts): what it reads, the picture of one page (it comes as the bytes), and a Cancel.
+  | { op: "read-about" }
+  | { op: "read-page"; id: number; language?: string }
+  | { op: "read-stop"; id: number };
 
 export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };

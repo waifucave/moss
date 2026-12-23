@@ -14,6 +14,7 @@ import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { Photo } from "./photo";
+import { PageReader } from "./read";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp } from "./mcp";
@@ -36,9 +37,13 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a document it saved (to the file it came from, or a file the
  *  person picked with Save as…). Made as the plugin, from the person's own Save. */
-export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store): void {
+export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store, reader = new PageReader()): void {
+  // Only the PDF panel has pages to read, and only what it shows; its closing ends what is being read for it.
+  const reads = channel.meta?.app === "pdfcraft";
+  if (reads) channel.onClose(() => reader.close());
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
+    if (m?.op === "read-stop") return void (reads && reader.stop(m.id));
     if (reply === undefined) return;
     if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op === "notice")) {
       try {
@@ -46,6 +51,15 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
         if (r !== undefined) await reply(r.msg, r.bytes);
       } catch (e) {
         await (reply.fail?.(e instanceof Error ? e.message : String(e)) ?? reply({ error: String(e) }));
+      }
+      return;
+    }
+    if (reads && m?.op === "read-about") return void (await reply({ reads: (await reader.about()) ?? null }));
+    if (reads && m?.op === "read-page") {
+      try {
+        await reply({ lines: await reader.page(m.id, bytes, m.language) });
+      } catch (e) {
+        await reply.fail(e instanceof Error ? e.message : String(e));
       }
       return;
     }
