@@ -67,3 +67,44 @@ describe("a link the peer revoked stays not wanted", () => {
     expect(link.wanted).toBe(false);
   });
 });
+
+describe("a removed device hears of it from the computer that removed it", () => {
+  test("removed while its link was down: told at the door when it dials back, once, and it dials no more", async () => {
+    const c = await makeLinkCluster(["a", "b"], { clock, transport: { redialBackoffMs: [0, 20, 20, 20], failFastMs: 0 } });
+    stops.push(() => c.close());
+    const a = c.devices.get("a")!, b = c.devices.get("b")!;
+    const told: string[] = [];
+    stops.push(b.transport.onRevokedByPeer((peer) => told.push(peer)));
+    const link = await b.transport.connect(a.id);
+    c.net.partition(a.key.publicKey, b.key.publicKey);
+    for (let i = 0; i < 100 && link.view().up; i++) await Bun.sleep(10);
+    await a.registry.revoke(b.id);
+    await Bun.sleep(100);
+    expect(told).toEqual([]);
+    c.net.heal(a.key.publicKey, b.key.publicKey);
+    for (let i = 0; i < 200 && told.length === 0; i++) await Bun.sleep(10);
+    expect(told).toEqual([a.id]);
+    let knocks = 0;
+    stops.push(a.endpoint.onIncoming("clover/link/1", () => { knocks++; }));
+    await Bun.sleep(300);
+    expect(knocks).toBe(0);
+    expect(told).toEqual([a.id]);
+  });
+
+  test("a wanted link that ends in the moment its dial succeeds is dialled again", async () => {
+    // Only b dials (a knows no address), so nothing but b's own redial brings the link back.
+    const c = await makeLinkCluster(["a", "b"], { clock, transport: { redialBackoffMs: [0, 20, 50, 50] }, perDevice: { a: { directory: { target: () => undefined } } } });
+    stops.push(() => c.close());
+    const a = c.devices.get("a")!, b = c.devices.get("b")!;
+    let ups = 0;
+    stops.push(b.transport.watch((v) => {
+      if (!v.up || ++ups > 1) return;
+      c.net.partition(a.key.publicKey, b.key.publicKey);
+      setTimeout(() => c.net.heal(a.key.publicKey, b.key.publicKey), 50);
+    }));
+    await b.transport.connect(a.id).catch(() => undefined);
+    for (let i = 0; i < 300 && ups < 2; i++) await Bun.sleep(10);
+    expect(ups).toBe(2);
+    expect(b.transport.link(a.id).up).toBe(true);
+  });
+});

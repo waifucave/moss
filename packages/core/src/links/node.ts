@@ -112,10 +112,10 @@ export interface DeviceLinks {
   programKeys?: NonNullable<DeviceLinksOptions["programKeys"]>;
   /** What a revocation needs (devices.revoke, `revokeDevice`), with the group's quorum removal. */
   revokeOptions(): RevokeOptions;
-  /** A device the person revoked HERE, through `revokeOptions` (the devices.revoke door): never one this computer learns
+  /** A device the person revoked HERE, and whether its link was up then, through `revokeOptions` (the devices.revoke door): never one this computer learns
    *  was revoked elsewhere (the account's list, a peer), so one computer acts on each revocation (the sign-in sync's
    *  `claimFrom`). */
-  onRevokedHere(fn: (device: string) => void): Unsubscribe;
+  onRevokedHere(fn: (device: string, online: boolean) => void): Unsubscribe;
   /** The shared clock (§6.4): the lease's holder is the reference. What every stamp a message carries reads. */
   clock: SharedClock;
   /** Publishes this device's addresses to its pairs and the account, and sends pending registrations and revocations
@@ -475,13 +475,14 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 
   let mailReading = false;
   // The revoke door's registry: the same registry, whose `revoke` also tells `onRevokedHere`.
-  const revokedHere = new Listeners<string>();
+  const revokedHere = new Listeners<{ id: string; online: boolean }>();
   const doorRegistry = new Proxy(registry, {
     get(t, p) {
       if (p === "revoke") {
         return async (id: string, reason?: string) => {
+          const online = transport.links().some((l) => l.peer === id && l.up);
           await t.revoke(id, reason);
-          revokedHere.emit(id);
+          revokedHere.emit({ id, online });
         };
       }
       const v: unknown = Reflect.get(t, p, t);
@@ -536,7 +537,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
-    onRevokedHere: (fn) => revokedHere.add(fn),
+    onRevokedHere: (fn) => revokedHere.add((r) => fn(r.id, r.online)),
     ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
       if (driver) await driver.refresh();
@@ -565,7 +566,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 }
 
 /** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
-export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "signInsRevoked" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "mcpName" | "signInsRevoked" | "signInsLeft" | "leftRetryMs" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
   /** The MOSS home (the links' own). */
   home: string;
   /** The contract secret store (the links' own `store`). */
@@ -585,7 +586,7 @@ export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" 
   const ks = await KeySync.start({
     ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
     rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
-    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
+    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer, onRevokedByPeer: (fn) => links.transport.onRevokedByPeer(fn),
   });
   // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
   links.registry.setRotationItems(() => rotationItems({

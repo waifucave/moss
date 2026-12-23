@@ -12,7 +12,7 @@ import { writeCredentialMaterial } from "../../src/auth/credential-material";
 import { createInternalProviderView } from "../../src/providers/internal-view";
 import { createInternalRouter, isInternalRefusal, type InternalRouter } from "../../src/providers/internal-router";
 import type { ModelTag } from "../../src/runtime-sdk/model-tag";
-import { mossSessionTitles } from "../../src/agent/titles";
+import { mossLightWriter, mossSessionTitles } from "../../src/agent/titles";
 import { Settings, setModelRole } from "../../src/settings";
 
 const settingsWith = (model: string, extra: Record<string, unknown> = {}): Settings => Settings.parse({ schemaVersion: 3, provider: { model }, ...extra });
@@ -114,5 +114,27 @@ describe("a session's title on its own family's light model", () => {
     // Not through the settings' own check: an agent runtime without the local engine has no provider of that name.
     const byDefault = mossSessionTitles(never, () => ({ provider: { model: "local/small" } }) as Settings);
     expect(await byDefault.titler("hello", byDefault.lightModelFor(undefined))).toBe("hello");
+  });
+
+  test("a box's suggested messages run on that same light model, titles off or not; with none to be had, or on MOSS's own model, there is no writer", async () => {
+    const r = await routerWith(["anthropic", "openai"]);
+    const tags: string[] = [];
+    const watched = { resolve: (...a: Parameters<InternalRouter["resolve"]>) => { const c = r.resolve(...a); if (!isInternalRefusal(c)) tags.push(String(c.tag)); return c; } };
+    const off = mossLightWriter(watched, () => settingsWith("anthropic/claude-opus-5-5", { titles: { enabled: false } }));
+    expect([off("openai/gpt-6.1-terra") !== undefined, off(undefined) !== undefined]).toEqual([true, true]);
+    expect(tags).toEqual(["openai/gpt-6-luna", "anthropic/claude-haiku-5-5"]);
+    expect(off("deepseek/deepseek-v4-pro")).toBeUndefined();
+    expect(off("local/small")).toBeUndefined();
+    expect(mossLightWriter(await routerWith([]), () => settingsWith("anthropic/claude-opus-5-5"))(undefined)).toBeUndefined();
+  });
+
+  test("a writer sends one short request and stops reading past its bound", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let stopped = false;
+    const provider = { async *streamTurn(req: Record<string, unknown>) { sent.push(req); try { for (let i = 0; i < 100; i++) yield { type: "text_delta", delta: "0123456789" }; } finally { stopped = true; } } };
+    const w = mossLightWriter({ resolve: () => ({ provider, model: "light", tag: "anthropic/light", providerId: "anthropic" }) as never }, () => settingsWith("anthropic/claude-opus-5-5"))(undefined)!;
+    expect(await w.write("Suggest", "ANSWER:\nDone", 40)).toBe("0123456789".repeat(4));
+    expect(stopped).toBe(true);
+    expect(sent.map(({ signal: _s, ...x }) => x)).toEqual([{ model: "light", instructions: "Suggest", input: [{ type: "message", role: "user", content: "ANSWER:\nDone" }], tools: [] }]);
   });
 });

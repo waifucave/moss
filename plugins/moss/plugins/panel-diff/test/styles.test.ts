@@ -9,7 +9,7 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 /** Leaves that may move or fade: they never hold a sealed frame. */
 const LEAVES: string[] = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
-  ".cl-diff-file__folder", ".cl-diff-file__name", ".cl-diff-file__note",
+  ".cl-diff-file__folder", ".cl-diff-file__name", ".cl-diff-file__note", ".cl-diff-title__what",
 ];
 
 /** None. */

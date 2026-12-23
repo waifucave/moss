@@ -176,6 +176,12 @@ describe("moss device list and revoke", () => {
     expect(yes.calls.find((c) => c.method === "device.revoke")?.params).toEqual({ id: "d2" });
     expect((await runDevice(["revoke", "Server"], fakeDaemon().conn, io(["y"]))).output).toBe("that is this environment");
     expect((await runDevice(["revoke", "Nope"], fakeDaemon().conn, io(["y"]))).code).toBe(1);
+    // One that was off: what becomes of its copies, and what to do if it is lost.
+    const away = fakeDaemon();
+    const real = away.conn.request.bind(away.conn);
+    away.conn.request = (async (method: string, params?: unknown) => method === "device.list"
+      ? { devices: [{ id: "d2", name: "Laptop", runsCore: true, online: false }] } : real(method, params)) as typeof away.conn.request;
+    expect((await runDevice(["revoke", "Laptop"], away.conn, io(["y"]))).output).toBe("removed Laptop\nIt was off: it deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.");
     // Two devices of one name: neither is removed, both are listed.
     const twin = fakeDaemon();
     const list = twin.conn.request.bind(twin.conn);

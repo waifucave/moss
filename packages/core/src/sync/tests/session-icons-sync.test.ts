@@ -174,7 +174,7 @@ describe("session icons on their own stream", () => {
     expect([a.log, b.log].flat().some((l) => l.includes("[settings: sync]") && /refused|failed/.test(l))).toBe(false);
     // A's heads request for the stream (a catch-up) is answered with nothing, so it asks for no pull; the one ask-to-pull the
     // old build answers with an error is said once for the computer, never again.
-    expect(a.log.filter((l) => l.includes("asking") && l.includes("to pull failed")).length).toBeLessThanOrEqual(1);
+    expect(a.log.filter((l) => /hasn't opened this list yet|to pull failed/.test(l)).length).toBeLessThanOrEqual(1);
     // More icons later: still no line per change.
     const before = a.log.length;
     for (let i = 0; i < 5; i++) a.set(`c_x${i}`, "star");
