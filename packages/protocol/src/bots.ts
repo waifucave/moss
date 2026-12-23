@@ -149,6 +149,16 @@ export const BOT_ARCHIVE_DIR = "archive/bots";
 export const ArchivedBot = z.object({ id: BotId, name: Text, archivedAt: Timestamp });
 export type ArchivedBot = z.infer<typeof ArchivedBot>;
 
+/** The person's own order of their bots, one for the whole environment: every window and phone of theirs shows it. Ids of bots
+ *  that aren't there are passed over, and a bot it doesn't name stands at the end. How it is applied: `bot-order.ts`. */
+export const BotOrder = z.object({
+  /** The pinned bots, on top. */
+  pinned: z.array(BotId).max(1024),
+  /** The other bots, from the first time the person moved one; absent, they stand by their last message. */
+  others: z.array(BotId).max(1024).optional(),
+});
+export type BotOrder = z.infer<typeof BotOrder>;
+
 /** One line of MOSS's list (§6.10): the bot's last line of activity, its time and whether the user has read it. */
 export const BotSummary = z.object({
   id: BotId,
@@ -189,6 +199,7 @@ export type BotMoveJournal = z.infer<typeof BotMoveJournal>;
 export const BotRecordChangedEvent = coreEvent("bot_record_changed", { bot: BotRecordView });
 export const BotRecordRemovedEvent = coreEvent("bot_record_removed", { id: BotId });
 export const BotSummaryChangedEvent = coreEvent("bot_summary_changed", { summary: BotSummary });
+export const BotOrderChangedEvent = coreEvent("bot_order_changed", { order: BotOrder });
 export const BotsMovedEvent = coreEvent("bots_moved", { journal: BotMoveJournal });
 
 export const BOTS_METHODS = {
@@ -286,6 +297,19 @@ export const BOTS_METHODS = {
     result: Ok,
     doc: "The user has read a bot's conversation up to a time: its unread dot goes.",
   }),
+  botOrder: defineMethod({
+    name: "bot.order", owner: "BT", roles: ["app", "cli", "remote"], capability: "bots.read",
+    params: z.object({}),
+    result: z.object({ order: BotOrder }),
+    doc: "The person's own order of their bots: the pinned ones, and the others once they moved one (before that they stand by their last message).",
+  }),
+  botSetOrder: defineMethod({
+    /** The person's own act, from the window or a paired phone, as `bot.markRead`: it moves rows in their lists and nothing else. */
+    name: "bot.setOrder", owner: "BT", roles: ["app", "remote"], userOnly: true,
+    params: z.object({ order: BotOrder }),
+    result: z.object({ order: BotOrder }),
+    doc: "Keeps the person's order of their bots, whole: the answer is what is kept (each bot once, a pinned one among the pinned).",
+  }),
   botMoveStatus: defineMethod({
     name: "bot.move.status", owner: "BT", roles: ["app", "cli"],
     params: z.object({}),
@@ -313,6 +337,11 @@ export const BOTS_EVENTS = {
     type: "bot_summary_changed", owner: "BT", roles: ["app", "remote", "layer"], schema: BotSummaryChangedEvent, capability: "conversation.read",
     fixture: { type: "bot_summary_changed", ts: 1781270000000, summary: { id: "alpha", last: { text: "Done: the report is in your folder.", from: "bot", at: 1781270000000 }, unread: true } },
     doc: "A bot's last line or unread state changed.",
+  }),
+  botOrderChanged: defineEvent({
+    type: "bot_order_changed", owner: "BT", roles: ["app", "cli", "remote"], schema: BotOrderChangedEvent, capability: "bots.read",
+    fixture: { type: "bot_order_changed", ts: 1781270000000, order: { pinned: ["alpha"], others: ["nova", "juniper"] } },
+    doc: "The person moved, pinned or unpinned a bot.",
   }),
   botsMoved: defineEvent({
     type: "bots_moved", owner: "BT", roles: ["app", "cli"], schema: BotsMovedEvent,

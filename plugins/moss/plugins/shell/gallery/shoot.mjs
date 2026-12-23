@@ -416,7 +416,10 @@ async function checkTabRule(page, id) {
 
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
  *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
- *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read. */
+ *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read.
+ *  It is read in a page of its own that is drawn through the graphics path, as a real window is (`realWindows`): the plain drawing of the other
+ *  checks mixes a share of the unblurred page into a wide blur (a step of 5 in the light window that steps by 1 here), which no person ever sees.
+ *  `ground` is the bar's own colour (its red, 0 to 255), which tells light from dark. */
 async function checkBarBacking(page, id, keep) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
@@ -444,7 +447,7 @@ async function checkBarBacking(page, id, keep) {
   }
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, step, at, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
+  const { worst, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -472,15 +475,15 @@ async function checkBarBacking(page, id, keep) {
       }
     }
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return { worst: max, step, at, x: where % width, y: Math.floor(where / width), w: width };
+    return { worst: max, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  if (step <= BAR_STEP) return { has: true, worst, step, at, frost };
+  if (step <= BAR_STEP) return { has: true, worst, step, at, frost, ground };
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
   const css = box.width / pxWide;
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
-  return { has: true, worst, step, at: `${at}; there: ${stack.join(" < ")}`, frost };
+  return { has: true, worst, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
@@ -599,8 +602,8 @@ async function checkSubject(page, id, theme) {
 
 const browser = await chromium.launch();
 const problems = [];
-async function openGallery(only, capture = "windows") {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
+async function openGallery(only, capture = "windows", from = browser) {
+  const page = await from.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
   page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
@@ -713,6 +716,11 @@ if (shard.index === 1) {
 }
 
 const themes = ["light", "dark"];
+// The same windows drawn through the graphics path (in software on a runner: SwiftShader), for the bar's check alone.
+const graphics = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+const realWindows = await openGallery(undefined, "windows", graphics);
+/** The appearances in which the bar without its blur was seen to fail the check, as it must. */
+const barSeen = new Set(), barMeasured = new Set();
 let shotCount = 0;
 let foreground;
 const startedAt = Date.now();
@@ -729,7 +737,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   if (!icons && themeAt === 0) await Promise.all(iconPages.map(p => p.close()));
   // The app's appearance sets the OS scheme a plugin's SVG picture reads (`prefers-color-scheme`), so every story's shot does too
   // (the conversation story's speak icon is one).
-  for (const window of (icons ? iconPages : windowPages)) {
+  for (const window of (icons ? iconPages : [...windowPages, realWindows])) {
     await window.emulateMedia({ colorScheme: theme, ...(window === interactive.get("icons/tool-motion") ? { reducedMotion: "no-preference" } : {}) });
     await window.evaluate((t) => {
       document.documentElement.dataset.theme = t;
@@ -838,12 +846,26 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
-      const backing = await checkBarBacking(page, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
+      const realBar = realWindows.locator(`[data-story="${id}"] .cl-window__bar`).first();
+      if (await realBar.count() > 0) await realBar.scrollIntoViewIfNeeded();
+      const backing = await checkBarBacking(realWindows, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
         else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
         else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+        barMeasured.add(theme);
+        if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
+        // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit.
+        if (!barSeen.has(theme) && backing.worst > 0) {
+          barSeen.add(theme);
+          const bare = await realWindows.addStyleTag({ content: ".cl-window__bar { backdrop-filter: none !important; }" });
+          await realWindows.waitForTimeout(200);
+          const seen = await checkBarBacking(realWindows, id);
+          await bare.evaluate((e) => e.remove());
+          console.log(`BAR_EDGE ${theme}/${id}: ground ${backing.ground}, a step of ${backing.step} as it is, of ${seen.step} without its blur (at most ${BAR_STEP})`);
+          if (seen.step < 5 * BAR_STEP) problems.push(`${theme}/${id}: without its blur the bar steps by ${seen.step} only, so the check would not see an edge (at least ${5 * BAR_STEP})`);
+        }
       }
     }
     if (TAB_RULE.has(id)) {
@@ -1183,6 +1205,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     console.log(`  ${theme}/${id}`);
   }
 }
+for (const theme of barMeasured) if (!barSeen.has(theme)) problems.push(`${theme}: no window showed the line under its bar at all, so the bar's check proved nothing`);
+await graphics.close();
 await browser.close();
 const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);

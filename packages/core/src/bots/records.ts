@@ -9,6 +9,7 @@
 // | `bots/<seg>/memory/`, `bots/<seg>/agents/`   | its memory and its agents' transcripts       | as before (lane D, lane K)       |
 // | `transcripts/<seg>/`                         | its one conversation and its side threads    | the session host                 |
 // | `transcripts/<seg>/bot-read.json`            | how far the user has read its conversation   | the core                         |
+// | `transcripts/bot-order.json`                 | the person's own order of their bots         | the core                         |
 // | `archive/bots/<seg>/`                        | a removed bot, whole (`archived.json` first) | the core                         |
 // | `user-layers/moved/bots.json`                | the move's journal, written once             | the core                         |
 //
@@ -196,6 +197,11 @@ export function recordFile(home: string, id: string): string {
 
 export function instructionsFile(home: string, id: string): string {
   return join(home, "bots", botSegment(id), ...BOT_INSTRUCTIONS_FILE.split("/"));
+}
+
+/** Where the person's own order of their bots is kept. */
+export function botOrderFile(home: string): string {
+  return join(transcriptsDir(home), "bot-order.json");
 }
 
 /** Where the user's reading of a bot's conversation is kept. */

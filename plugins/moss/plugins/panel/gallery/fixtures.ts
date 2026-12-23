@@ -57,7 +57,7 @@ export const TASKS: SessionTaskRow[] = [
   { id: "t1", session: "t1", title: "Search on the orders page", backend: "", status: "running", startedAt: ago(41), failed: 3, canStop: true, steps: true },
   { id: "t2", session: "t2", title: "Check the forms in dark mode", backend: "", status: "running", startedAt: ago(12), canStop: true, steps: true },
   { id: "t3", session: "t3", title: "Rewrite the setup notes", backend: "", status: "needs-you", startedAt: ago(8), canStop: true },
-  { id: "t4", title: "Development server", backend: "", command: true, status: "running", startedAt: ago(96), canStop: true, output: true },
+  { id: "t4", title: "Development server", backend: "", command: true, status: "running", startedAt: ago(96), canStop: true, output: true, server: { url: "http://localhost:5173/" } },
   { id: "t5", session: "t5", title: "Smaller pictures for the shop", backend: "", status: "completed", startedAt: ago(200), endedAt: ago(118), failed: 1, steps: true },
   { id: "t6", title: "Run all the tests", backend: "", command: true, status: "failed", startedAt: ago(140), endedAt: ago(131), output: true },
   { id: "t7", title: "Build the site", backend: "", command: true, status: "completed", startedAt: ago(150), endedAt: ago(148), output: true },

@@ -1,12 +1,12 @@
 // The column beside the conversation, on the runtime: a coding session's (`panel` keyed `session`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
-import { GATHER } from "../client/tasks";
+import { GATHER, SERVER_WAIT } from "../client/tasks";
 
 afterEach(cleanup);
 
@@ -128,6 +128,33 @@ describe("the session column", () => {
     expect(screen.getByRole("button", { name: "Branch try-two" })).toBeTruthy();
   });
 
+  test("a command that serves a page shows its address: a press opens it here; on another environment it only says where", async () => {
+    const row = (id: string, more: object) => ({ id, kind: "command", title: id, state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...more });
+    const opened: string[] = [];
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAddress: (url) => opened.push(url) }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [row("Web", { server: { url: "http://localhost:5173/", computer: "Studio" } }), row("Docs", { server: { url: "http://localhost:4000/", computer: "Laptop" } }), row("Boxed", { server: { url: "http://localhost:3000/", computer: "Studio", inside: true } })], running: 3, finished: 0 }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "localhost:5173" }));
+    expect(opened).toEqual(["http://localhost:5173/"]);
+    expect(screen.queryByRole("button", { name: "localhost:4000" })).toBeNull();
+    expect(screen.getByText("localhost:4000 on Laptop")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "localhost:3000" })).toBeNull();
+    expect(screen.getByText("localhost:3000, only inside this session")).toBeTruthy();
+  });
+
+  test("a command that has said no address yet is asked again, until it says one", async () => {
+    const wait = SERVER_WAIT.everyMs;
+    SERVER_WAIT.everyMs = 5;
+    try {
+      let asked = 0;
+      mount(column, SESSIONS, { "session.tasks": () => ({ tasks: [{ id: "web", kind: "command", title: "Web", state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...(++asked < 3 ? {} : { server: { url: "http://localhost:5173/", computer: "Studio" } }) }], running: 1, finished: 0 }) });
+      for (let i = 0; i < 6; i++) await act(async () => { await Bun.sleep(15); });
+      expect(asked).toBe(3);
+      expect(screen.getByText("localhost:5173")).toBeTruthy();
+    } finally { SERVER_WAIT.everyMs = wait; }
+  });
+
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
     const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
     await act(() => settle());
@@ -145,6 +172,9 @@ describe("the session column", () => {
   });
 
   const now = Date.now();
+  // The clock stands still, so "1m 15s" is that on a slow machine too.
+  beforeEach(() => { setSystemTime(now); });
+  afterEach(() => { setSystemTime(); });
   const LIST = () => [
     { id: "t-lint", kind: "session", session: "sub-1", title: "Lint", state: "running", startedAt: now - 69_000, failed: 2, canStop: true, steps: true },
     { id: "cmd", kind: "command", title: "Dev server", state: "running", startedAt: now - 9_000, failed: 0, canStop: true, output: true },

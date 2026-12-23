@@ -263,12 +263,25 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__task {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
 }
 
 .cl-session__task > .cl-session__row {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* The page a command serves, on a line of its own under the name. */
+.cl-session__task > :is(.cl-session__link, .cl-session__meta) {
+  flex: 1 0 100%;
+  padding: 0 0 6px 28px;
+  text-align: left;
+}
+
+.cl-tasks__card > :is(.cl-session__link, .cl-session__meta) {
+  display: block;
+  padding: 0 12px 10px;
 }
 
 .cl-session__row:disabled {

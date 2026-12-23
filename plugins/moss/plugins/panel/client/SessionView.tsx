@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { BranchMenu } from "./BranchMenu";
 import { Elapsed } from "./Elapsed";
+import { Server } from "./Server";
 import {
   IconAgent,
   IconBranch,
@@ -105,6 +106,7 @@ export function SessionView(props: SessionViewProps) {
         {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
       </button>
       {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+      {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
     </li>
   );
   return (

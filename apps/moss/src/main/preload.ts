@@ -82,6 +82,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     releaseAttachments: (ids) => ipcRenderer.send("moss:release-attachments", { ids }),
     dropAttachments: (dropped) => ipcRenderer.invoke("moss:drop-attachments", { paths: dropped.map((f) => { try { return webUtils.getPathForFile(f); } catch { return ""; } }).filter((p) => p !== "") }),
     createBot: (name, model, face, effort, instructions) => ipcRenderer.invoke("moss:create-bot", { name, ...(instructions ? { instructions } : {}), ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }),
+    placeBot: (bot, to) => ipcRenderer.send("moss:place-bot", { bot, pinned: to.pinned, index: to.index }),
+    pinBot: (bot, pinned) => ipcRenderer.send("moss:pin-bot", { bot, pinned }),
     markRead: (bot) => ipcRenderer.send("moss:mark-read", { bot }),
     routines: (bot) => ipcRenderer.invoke("moss:routines", { bot }),
     routineInstructions: (bot, id) => ipcRenderer.invoke("moss:routine-instructions", { bot, id }),
