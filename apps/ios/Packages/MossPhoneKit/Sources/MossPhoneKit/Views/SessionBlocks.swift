@@ -118,13 +118,6 @@ struct SessionBlock: View {
     private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
 }
 
-extension View {
-    /// The rim a coding session's block has, on any card in the conversation.
-    func cardRim(_ radius: CGFloat) -> some View {
-        overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(SessionBlock.rim), lineWidth: 1).allowsHitTesting(false))
-    }
-}
-
 private struct SessionBlockStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)

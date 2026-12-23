@@ -680,6 +680,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pendingShow: "none",
   onShow: "none",
   conversation: "none",
+  botAgents: "none",
   onMessage: "none",
   onConversationReset: "none",
   send: "none",

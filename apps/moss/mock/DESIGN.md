@@ -22,26 +22,27 @@ States: light and dark, the small window (760 x 600) and the right sidebar open 
 
 Where it is: the end of `src/window/window.css`, and `trafficLightPosition` in `src/main/index.ts`.
 
-## Question cards (approved 2026-12-23)
+## Question cards (MOSS Code's approved 2026-12-23; the bots' as asked for that evening)
 
 Both show one question at a time and say nothing about who asks (a screen reader still hears it). A card wears the rim a coding session's block has: 1 pt, 16 % of the text's colour over the ground.
 
 ### A bot's question, in MOSS (Mac, iPad, iPhone alike)
 
-It stands in the conversation, after the bot's words, up to 560 wide.
+It stands in the conversation, after the bot's words, up to 440 wide, and looks as a choice does: a bubble with a tile for each option.
 
 | What | Value |
 |---|---|
-| Ground, corner | the bot's bubble; 22 |
-| Top line | the question's short name, small and muted, at the left; at the right, only with several questions, an arrow back, `1/2`, an arrow on. An arrow with nowhere to go is faint |
-| The question | semibold, under it |
-| Options | plain rows of at least 44 with a line between them; the chosen one has a check at its end |
-| Own answer | the last row, "Something else", with no box round it |
-| Foot | Skip at the left; at the right a black pill: "Next" while another question has no answer (it goes to that one), "Submit" once only this one is left. Grey until this question has an answer |
-| Height | the tallest question's, so the arrows and the foot stay where they are |
-| Motion | the questions fade over 0.16 s; none with reduced motion on the Mac |
+| Ground, corner | the bot's bubble; 24; 6 round the tiles; the rim |
+| The question | over the tiles, in the messages' own size and weight, never bold; 14 from the tiles' edge. The question's short name isn't shown |
+| Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
+| Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
+| Own answer | the last tile, "Something else"; with words in it a round send button stands at its end |
+| Foot | Skip at the left. Only where several may be chosen a black pill at the right: "Next" while another question has no answer, else "Submit"; grey until something is chosen |
+| Pressing an option | answers that question and goes on to the next one without an answer; the last one sends them all |
+| Height | the tallest question's, with Skip at its foot, so the arrows stay where they are |
+| Motion | the questions fade over 0.16 s; none with reduced motion |
 
-Where it is: `QuestionMessage` with `paged` and the end of `.question` in `src/window/parts.css` on the Mac; `QuestionComposerView` on the iPad and the iPhone.
+Where it is: `BotQuestionCard.tsx` and `.ask` in `src/window/parts.css` on the Mac; `BotQuestionView` on the iPad and the iPhone (its answering is `QuestionRun`, which MOSS Code's card shares).
 
 ### A coding agent's question, in MOSS Code (iPad, iPhone)
 
