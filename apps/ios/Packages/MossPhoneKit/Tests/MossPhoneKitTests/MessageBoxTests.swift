@@ -119,14 +119,14 @@ final class MessageBoxTests: XCTestCase {
 
     func testTheHintsAreOnlyWhatIsTrueNow() async {
         let all = SlashCommands.all(box: MessageBox(joins: true, compacts: true, sideChats: true), offers: ComposerOffers(), sideChat: false)
-        func can(_ box: MessageBox?, _ commands: [SlashCommand] = all, _ running: Bool) -> [BoxHint] { BoxHint.can(box: box, commands: commands, running: running) }
+        func can(_ box: MessageBox?, _ running: Bool, _ commands: [SlashCommand]? = nil) -> [BoxHint] { BoxHint.can(box: box, commands: commands ?? all, running: running) }
         XCTAssertEqual(can(nil, false), []); XCTAssertEqual(can(nil, true), [])
         XCTAssertEqual(can(MessageBox(joins: true), false), [.commands, .diff])
         XCTAssertEqual(can(MessageBox(joins: true, used: 0.95), false), [.compact, .commands, .diff])
         XCTAssertEqual(can(MessageBox(joins: true), true), [.queue, .btw])
         XCTAssertEqual(can(MessageBox(joins: false), true), [.queueOnly, .btw])
         let side = SlashCommands.all(box: MessageBox(joins: true, sideChats: true), offers: ComposerOffers(), sideChat: true)
-        XCTAssertEqual(can(MessageBox(joins: true), side, false), [.commands]); XCTAssertEqual(can(MessageBox(joins: true), side, true), [.queue])
+        XCTAssertEqual(can(MessageBox(joins: true), false, side), [.commands]); XCTAssertEqual(can(MessageBox(joins: true), true, side), [.queue])
         // One after the other; a full context before all; never the last again while there is another.
         XCTAssertEqual(BoxHint.next([.commands, .diff], seen: []), .commands)
         XCTAssertEqual(BoxHint.next([.commands, .diff], seen: [.commands]), .diff)
