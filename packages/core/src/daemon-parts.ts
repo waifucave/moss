@@ -71,6 +71,7 @@ import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
 import { AttachmentBook } from "./tree/computer-tools";
 import type { PhoneEnvironment } from "./tree/route";
+import { chatSendFile } from "./agents/chat";
 import { agentRouting } from "./agents/moss-code/routing";
 import { mossExecToolsFor } from "./exec-tools";
 import { mountSupportHere } from "./mount/engine-wiring";
@@ -806,6 +807,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               execTool: b.execTool,
               // A coding session recorded as attached gets the door (agents/moss-code/routing.ts): the same one a bot's calls meet.
               routing: routingFactory,
+              chatFiles: (sess) => {
+                const checks = routingInput.replyFiles?.({ sessionId: sess.sessionId, kind: "coding" });
+                return checks === undefined ? undefined : chatSendFile({ folder: sess.folder, checks, record: (files, caption) => d.host.recordReplyFiles(sess.sessionId, files, caption) });
+              },
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               readRules: () => readRules(),
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).

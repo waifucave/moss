@@ -72,6 +72,26 @@ describe("the new session page", () => {
     expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
   });
 
+  test("a chat, chosen in the folder menu, starts with MOSS's own agent and no folder; a folder picked after it makes it a session again", async () => {
+    const d = door();
+    const { started } = show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    fireEvent.click(await pill(/^Chat$/));
+    expect(screen.queryByRole("button", { name: /^(Where in|Runs on|Agent:)/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    fireEvent.click(await pill(/^Folder: docs-site/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    await pill(/^Model:/);
+    write("Plan a birthday");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    const [asked] = d.of("agent.start");
+    expect(asked).toMatchObject({ backend: "moss-code", chat: true, computer: "Studio", prompt: "Plan a birthday" });
+    expect("root" in asked).toBe(false);
+  });
+
   test("a click a page makes itself starts nothing", async () => {
     const d = door();
     show(d);

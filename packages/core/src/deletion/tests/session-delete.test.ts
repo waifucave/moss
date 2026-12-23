@@ -17,7 +17,7 @@ import { sessionTmpDirPath } from "../../agent/session-tmp";
 import { runtimeStderrPath } from "../../runtime-sdk/turn-loop/runtime-stderr";
 import { deleteSession, sessionDeletionMethods } from "../session-rpc";
 import { finishSessionDeletions, journalSessionDeletion } from "../session-files";
-import { receivedRootOf } from "../../bots/staged-files";
+import { chatFolderOf, chatsRootOf, receivedRootOf } from "../../bots/staged-files";
 import { isDeletedSession } from "../tombstones";
 
 const cleanups: (() => void)[] = [];
@@ -37,7 +37,7 @@ function world() {
   cleanups.push(() => {
     if (before === undefined) delete process.env.MOSS_TMPDIR;
     else process.env.MOSS_TMPDIR = before;
-    for (const d of [home, tmp, outside, receivedRootOf(home)]) rmSync(d, { recursive: true, force: true });
+    for (const d of [home, tmp, outside, receivedRootOf(home), chatsRootOf(home)]) rmSync(d, { recursive: true, force: true });
   });
   const deletedRuntime: string[] = [];
   const removed: string[] = [];
@@ -105,6 +105,18 @@ function writeSideFiles(home: string, id: string, outside: string): void {
 }
 
 describe("deleting a session", () => {
+  test("a chat's own folder goes with it, another chat's stays", async () => {
+    const w = world();
+    for (const id of ["agent_chat1", "agent_chat2"]) {
+      w.host.open({ id, kind: "coding", computer: "Studio", chat: {} }, new FakeSessionDriver());
+      mkdirSync(chatFolderOf(w.home, id), { recursive: true });
+      writeFileSync(join(chatFolderOf(w.home, id), "plan.md"), "a plan");
+    }
+    await deleteSession(w.deps, "agent_chat1");
+    expect(readdirSync(chatsRootOf(w.home))).toEqual(["agent_chat2"]);
+    await w.host.close();
+  });
+
   test("every file its id names goes, with the sessions it started; the person's files and other sessions stay", async () => {
     const w = world();
     w.host.open({ id: "c_aaaa11112222", kind: "coding", computer: "Studio" }, new FakeSessionDriver());

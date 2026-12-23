@@ -1,0 +1,264 @@
+// A chat with MOSS's coding agent (`agents/chat.ts`): its own folder, what it sees, what it runs. The real runtime against a stand-in for
+// Anthropic's address, which makes the tool calls a message names (`CALL Write {…}`).
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import type { Caller, SessionView } from "@waifucave/moss-protocol";
+import { darwinTest, onDarwin } from "../../../test/helpers/darwin-only";
+import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
+import { chatFolderOf } from "../../bots/staged-files";
+import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { runtimeModelId } from "../../runtime-sdk/model-tag";
+import { DurableSessionHost } from "../../sessions/durable-host";
+import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
+import { MossFence } from "../../fence/fence";
+import { AgentManager } from "../manager";
+import { chatTools, MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { SessionMoves } from "../moves";
+import { agentMethods } from "../rpc";
+import { SentFiles } from "../sent-files";
+import { bridgeCommand } from "../bridge/main";
+import { BridgeTokens } from "../bridge/tokens";
+import { StallWatchdog } from "../watchdog";
+import { waitFor, World, type WorldOptions } from "./world";
+
+/** Under the real sandbox: Seatbelt on the macOS job, bubblewrap on Linux. */
+const commandTest = onDarwin ? darwinTest : test.if(process.platform === "linux");
+const MODEL = "anthropic/claude-opus-5-5";
+interface Asked { tools: string[]; system: string; messages: { role: string; content: unknown }[] }
+let world: World | undefined;
+let server: ReturnType<typeof Bun.serve> | undefined;
+afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
+
+function anthropic(): { url: string; asked: Asked[] } {
+  const asked: Asked[] = [];
+  let n = 0;
+  server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    async fetch(req) {
+      const body = (await req.json()) as { model: string; system?: unknown; tools?: { name: string }[]; messages: Asked["messages"] };
+      asked.push({ system: JSON.stringify(body.system), tools: (body.tools ?? []).map((t) => t.name), messages: body.messages });
+      const { content } = body.messages.at(-1)!;
+      const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
+      const calls = blocks.some((b) => b.type === "tool_result") ? []
+        : [...blocks.map((b) => b.text ?? "").join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
+      const said: [string, object][] = calls.length === 0
+        ? [["content_block_start", { index: 0, content_block: { type: "text", text: "" } }], ["content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } }], ["content_block_stop", { index: 0 }]]
+        : calls.flatMap((c, index): [string, object][] => [
+          ["content_block_start", { index, content_block: { type: "tool_use", id: `toolu_${++n}`, name: c.name, input: {} } }],
+          ["content_block_delta", { index, delta: { type: "input_json_delta", partial_json: c.input } }], ["content_block_stop", { index }],
+        ]);
+      const events: [string, object][] = [
+        ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
+        ...said,
+        ["message_delta", { delta: { stop_reason: calls.length === 0 ? "end_turn" : "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } }], ["message_stop", {}],
+      ];
+      return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  return { url: `http://127.0.0.1:${server.port}`, asked };
+}
+
+interface More { chatFiles?: MossCodeDeps["chatFiles"]; routing?: MossCodeDeps["routing"] }
+const mossCode = (spawn: SpawnClaudeCodeProcess, url: string, mossHome: string, wire: MossCodeDeps["wire"], more: More = {}): MossCodeBackend => new MossCodeBackend({
+  clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, home: mossHome, ...more,
+  baseOptions: (x) => ({
+    brand: buildCoreBrand(undefined, mossHome), model: x.model, cwd: x.cwd, env: { PATH: "/usr/bin:/bin", MOSS_HOME: join(mossHome, "sdk") },
+    spawnClaudeCodeProcess: spawn, settingSources: [],
+  }),
+  fillProvider: (model, options: Options) => {
+    options.model = runtimeModelId(model);
+    options.provider = { providerId: "anthropic", authRef: { kind: "inline", value: "dummy" }, connection: { baseUrl: url, endpointOrigin: "user", local: true } } as never;
+  },
+  pause: { mayAct: () => true },
+});
+
+function make(spawn: SpawnClaudeCodeProcess, url: string, o: Partial<WorldOptions> = {}, more: More = {}): World {
+  world = new World({ durableHost: true, bridgeServerName: "moss_testbridge", ...o, extraBackends: (wire, self) => [mossCode(spawn, url, self.mossHome, wire, more)] });
+  mkdirSync(join(world.mossHome, "sdk"), { recursive: true });
+  return world;
+}
+
+const put = (path: string, text: string): string => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); return path; };
+const call = (tool: string, input: object) => `CALL ${tool} ${JSON.stringify(input)}`;
+const ends = (w: World, id: string) => w.host.history(id).filter((r) => r.type === "turn_ended").length;
+const start = async (w: World, prompt: string): Promise<{ id: string; folder: string }> => {
+  const { sessionId: id } = await w.manager.startChat({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, prompt, model: MODEL });
+  await waitFor(() => ends(w, id) === 1, "the first turn");
+  return { id, folder: chatFolderOf(w.mossHome, id) };
+};
+const say = async (w: World, id: string, text: string): Promise<void> => {
+  const before = ends(w, id);
+  await w.host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+  await waitFor(() => ends(w, id) === before + 1, "the turn");
+};
+/** The message, after the `before` turns that ended, and its turn. */
+const turn = async (host: DurableSessionHost, w: World, id: string, before: number, text: string): Promise<void> => {
+  const ended = () => host.history(id).filter((r) => r.type === "turn_ended").length;
+  await waitFor(() => ended() === before, "the turn before");
+  await host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+  await waitFor(() => ended() === before + 1, "the turn");
+};
+const back = (api: { asked: Asked[] }) => JSON.stringify(api.asked.at(-1)!.messages.at(-1));
+
+describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
+  test("has a new folder of its own and its own words, and none of a coding session's memory", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const { id, folder } = await start(w, "hello");
+    expect(existsSync(folder)).toBe(true);
+    expect(w.host.get(id)).toMatchObject({ kind: "coding", chat: {}, root: `home/Studio/.moss-chats/${id}` });
+    expect(w.host.get(id)?.shellMode).toBeUndefined();
+    const { system, tools } = api.asked[0]!;
+    expect([system.includes("in a chat of its own"), system.includes("# auto memory")]).toEqual([true, false]);
+    expect([tools.includes("Read"), tools.includes("EnterPlanMode")]).toEqual([true, false]);
+  }, 60_000);
+
+  test("the person's own start makes one, with attaching on for coding sessions: it gets no environment tools, no messages to sessions, and send_file", async () => {
+    const api = anthropic();
+    const routed: (string | undefined)[] = [];
+    const w = make(spawn, api.url, { shellMode: () => "attached" }, {
+      routing: (s) => { routed.push(s.shellMode); return undefined; },
+      chatFiles: ({ folder }) => chatSendFile({ folder, checks: {} as Parameters<typeof chatSendFile>[0]["checks"], record: () => true }),
+    });
+    const methods = agentMethods({ manager: w.manager, backends: () => [], computer: "Studio", localDevice: () => "l".repeat(32) });
+    const { session: id } = await methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, prompt: "hello" }, { caller: { kind: "user", client: "app" } as Caller }) as { session: string };
+    await waitFor(() => ends(w, id) === 1, "the first turn");
+    expect([w.host.get(id)?.shellMode, ...routed]).toEqual([undefined, undefined]);
+    const { tools } = await w.manager.bridgeHandlers().tools(id);
+    expect(tools.map((t) => t.name)).toEqual(["Glossary"]);
+    expect(api.asked[0]!.tools.filter((t) => /send_file/.test(t))).toHaveLength(1);
+  }, 60_000);
+
+  test("under the engine's real fence, and after a restart: it goes on in its folder, and a file elsewhere in the home is refused", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const letter = put(join(w.userHome, "Documents", "letter.txt"), "dear-aunt");
+    const fence = new MossFence({ home: w.userHome, mossHome: w.mossHome, temp: join(w.root, "fence-temp") });
+    /** The engine started again on the same home: its own host, manager and backend. */
+    const engine = async (views: readonly SessionView[]) => {
+      const host = new DurableSessionHost({ home: w.mossHome, clock: w.clock, approvals: w.approvals });
+      let manager!: AgentManager;
+      const backend = mossCode(spawn, api.url, w.mossHome, (id) => manager.wire(id));
+      manager = new AgentManager({
+        home: w.mossHome, userHome: w.userHome, computer: "Studio", host, approvals: w.approvals, tree: w.tree, fence, backends: () => [backend], tokens: new BridgeTokens(),
+        bridge: { ...bridgeCommand(), socketPath: w.endpoint.socketPath, serverName: "moss_testbridge" }, watchdog: new StallWatchdog({ clock: w.clock }), clock: w.clock, levelOf: () => w.level,
+      });
+      await manager.reattachAll(views);
+      return { host, manager };
+    };
+    await w.manager.close();
+    const one = await engine([]);
+    let id = "";
+    let folder = "";
+    try {
+      id = (await one.manager.startChat({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, prompt: "hello", model: MODEL })).sessionId;
+      folder = chatFolderOf(w.mossHome, id);
+      await turn(one.host, w, id, 1, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
+      expect(readFileSync(join(folder, "plan.md"), "utf8")).toBe("a plan");
+    } finally { await one.manager.close(); }
+    const two = await engine([one.host.get(id)!]);
+    try {
+      await turn(two.host, w, id, 2, [call("Read", { file_path: join(folder, "plan.md") }), call("Read", { file_path: letter })].join("\n"));
+      expect([back(api).includes("a plan"), back(api).includes("dear-aunt"), back(api).includes("outside this chat's folder")]).toEqual([true, false, true]);
+    } finally { await two.manager.close(); }
+  }, 60_000);
+
+  test("reads and writes in its folder with no card, and reads what it is sent; a file elsewhere in the home is refused", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const letter = put(join(w.userHome, "Documents", "letter.txt"), "dear-aunt");
+    const { id, folder } = await start(w, "hello");
+    const files = new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => "Studio" });
+    const { path } = await files.put({ id, name: "notes.txt", dataBase64: Buffer.from("what-was-sent").toString("base64"), last: true });
+    const sent = join(w.userHome, ...path!.split("/").slice(2));
+    expect(sent.startsWith(folder)).toBe(true);
+    await say(w, id, [call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }), call("Read", { file_path: sent }), call("Read", { file_path: letter }), call("Glob", { pattern: "*", path: w.userHome })].join("\n"));
+    expect(readFileSync(join(folder, "plan.md"), "utf8")).toBe("a plan");
+    expect([back(api).includes("what-was-sent"), back(api).includes("dear-aunt"), back(api).includes("outside this chat's folder")]).toEqual([true, false, true]);
+    expect(w.approvals.cards()).toEqual([]);
+  }, 60_000);
+
+  test("at read-only it changes nothing", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "read-only";
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
+    expect(existsSync(join(folder, "plan.md"))).toBe(false);
+  }, 60_000);
+
+  commandTest("a command runs in its folder with no card at ask; it reads no other file of the person's, and a program installed in their home runs", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    put(join(w.userHome, "Documents", "letter.txt"), "dear-aunt");
+    const tool = put(join(w.userHome, ".cargo", "bin", "greet"), "#!/bin/sh\necho greetings\n");
+    Bun.spawnSync(["/bin/chmod", "+x", tool]);
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, call("Bash", { command: `echo made > made.txt; cat made.txt; pwd; '${tool}'; cat '${join(w.userHome, "Documents", "letter.txt")}'` }));
+    expect(readFileSync(join(folder, "made.txt"), "utf8")).toBe("made\n");
+    expect([back(api).includes("greetings"), back(api).includes(folder), back(api).includes("dear-aunt")]).toEqual([true, true, false]);
+    expect(w.approvals.cards()).toEqual([]);
+  }, 60_000);
+});
+
+describe("starting a chat", () => {
+  test("it is with MOSS's own agent, on this environment, with no folder named", async () => {
+    const w = world = new World({ otherComputers: { Laptop: "/Users/x" } });
+    const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "l".repeat(32) });
+    const why = (params: object) => methods["agent.start"]!({ backend: MOSS_CODE_ID, computer: "Studio", chat: true, prompt: "hi", ...params }, { caller: { kind: "user", client: "app" } as Caller }).then(() => "", (e: Error) => e.message);
+    expect(await why({ backend: "fake" })).toBe("Chats are with MOSS's own agent.");
+    expect(await why({ root: "home/Studio/project1" })).toBe("A chat has a folder of its own.");
+    expect(await why({ computer: "Laptop" })).toBe("A chat runs on the environment it is started on.");
+    expect(await why({ chat: undefined })).toBe("Choose a folder for the session.");
+    // One that didn't start leaves no folder.
+    expect(await why({})).not.toBe("");
+    expect([...new Bun.Glob("*").scanSync({ cwd: join(w.userHome, ".moss-chats"), onlyFiles: false })]).toEqual([]);
+  });
+
+  test("it can't be moved to another environment yet", () => {
+    const moves = new SessionMoves({
+      host: { get: () => ({ id: "c1", kind: "coding", computer: "Studio", root: "home/Studio/.moss-chats/c1", status: "idle", chat: {} }), handing: () => undefined, keptHere: () => true },
+      agent: () => ({ movable: true, name: "MOSS" }),
+    } as unknown as ConstructorParameters<typeof SessionMoves>[0]);
+    expect(() => moves.start("c1", "Laptop", false)).toThrow("A chat can't be moved yet.");
+  });
+
+  test("its tools leave out plan mode, and on Windows the commands", () => {
+    expect([chatTools("macos").includes("Bash"), chatTools("macos").includes("EnterPlanMode")]).toEqual([true, false]);
+    expect(chatTools("windows").filter((t) => /Bash|PowerShell|Monitor|Task(Output|Stop)/.test(t))).toEqual([]);
+  });
+
+  test("a file tool stays in the chat's folder, and a change elsewhere isn't free of a card", () => {
+    const w = world = new World({});
+    const folder = join(w.userHome, ".moss-chats", "c1");
+    mkdirSync(folder, { recursive: true });
+    const refused = (tool_name: string, tool_input: object) => chatFileRefusal({ tool_name, tool_input }, [folder], folder) !== undefined;
+    expect([refused("Read", { file_path: join(folder, "a.txt") }), refused("Grep", { pattern: "x" }), refused("Glob", { pattern: "src/**" }), refused("WebFetch", { url: "https://example.com" })]).toEqual([false, false, false, false]);
+    expect([refused("Read", { file_path: join(w.project, "a.txt") }), refused("Glob", { pattern: "../**" }), refused("Edit", { file_path: "~/a.txt" })]).toEqual([true, true, true]);
+    expect([freeInChat("execute", [], folder), freeInChat("edit", [join(folder, "a.txt")], folder), freeInChat("edit", [join(w.project, "a.txt")], folder), freeInChat("other", [], folder)]).toEqual([true, true, false, false]);
+  });
+
+  test("send_file shows a file of the chat's folder, and none from elsewhere", async () => {
+    const w = world = new World({});
+    const folder = join(w.userHome, ".moss-chats", "c1");
+    put(join(folder, "plan.md"), "a plan");
+    const other = put(join(w.project, "a.txt"), "x");
+    const shown: string[] = [];
+    const tool = chatSendFile({
+      folder, record: (files) => { shown.push(...files.map((f) => f.name)); return true; },
+      checks: { locateTree: () => undefined, treePathOf: (p) => `home/Studio/${p.slice(w.userHome.length + 1)}`, refusal: () => undefined } as Parameters<typeof chatSendFile>[0]["checks"],
+    });
+    const { text } = await tool.run({ files: ["plan.md", other] }, {} as never) as { text: string };
+    expect([shown, text.includes("outside this chat's folder")]).toEqual([["plan.md"], true]);
+  });
+
+  test("on Linux its commands see the person's places as empty but for its folder", () => {
+    expect(chatReads("linux", "/home/me", ["/home/me/.moss-chats/c1", "/tmp/moss-1/c1", "/usr/local/x"])).toEqual({
+      denyRead: ["/home", "/root", "/mnt", "/media", "/run/media", "/tmp", "/var/tmp"], allowRead: ["/home/me/.moss-chats/c1", "/tmp/moss-1/c1"],
+    });
+  });
+});

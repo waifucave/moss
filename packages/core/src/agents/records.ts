@@ -34,6 +34,8 @@ export interface DaemonAgentRecord {
   agentSessionId?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** A chat (`agents/chat.ts`): it sees its own folder alone. */
+  chat?: true;
   /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
    *  OpenUI Lang: its instructions carry the visual answers section, at each start of the session (a reattach too). */
   visual?: true;

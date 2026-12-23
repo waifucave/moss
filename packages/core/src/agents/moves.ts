@@ -280,6 +280,7 @@ export class SessionMoves {
     if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
     if (v.project !== undefined) return "A project's sessions can't be moved yet.";
+    if (v.chat !== undefined) return "A chat can't be moved yet.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
     if (v.status === "stopped" || v.status === "failed") return "This session has ended. Send it a message first, then move it.";
     if (idle && v.status !== "idle") return "This session is working. Move it when it is done, or stop it first.";

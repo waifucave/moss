@@ -40,7 +40,7 @@ import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
 import { join } from "node:path";
-import { FileStager, receivedRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
+import { FileStager, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
@@ -148,7 +148,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   };
   // Where a session's pictures are kept: beside the files it was sent, not in the system's temp folder, which a restart or a few
   // days clear. The agent reads them there, and they go with the session.
-  const picturesFolder = (id: string): string => join(receivedRootOf(deps.home), id);
+  const picturesFolder = (id: string): string => join(sentRootOf(deps.home, id), id);
   /** A message's images (§6.6 "attachments"), each held to the inherited rules (staged for this session, or the user's
    *  own image file, never inside the MOSS home). A client on this computer names either; a client off it (the
    *  phone) names only images it staged itself through `session.stageImage` in this session, never a file of its own. */
@@ -768,7 +768,7 @@ export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHos
   const v = o.host.get(p.id);
   if (v === undefined || (v.kind !== "coding" && v.kind !== "agent") || !o.host.keptHere(p.id)) throw new ContractError("not_found", "That session isn't here.");
   try {
-    return stageSessionImage({ sessionId: p.id, mediaType: p.mediaType, dataBase64: p.dataBase64 }, { folder: join(receivedRootOf(o.home), p.id) });
+    return stageSessionImage({ sessionId: p.id, mediaType: p.mediaType, dataBase64: p.dataBase64 }, { folder: join(sentRootOf(o.home, p.id), p.id) });
   } catch (err) {
     throw err instanceof StageImageRefusal && !err.internal ? new ContractError("refused", err.message) : new ContractError("failed", "the image couldn't be staged");
   }
@@ -839,7 +839,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       if (message.images !== undefined && message.images.length > 0) {
         if (v.kind === "bot" || deps.home === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a relayed message can't carry images yet", { code: IMAGE_REFERENCE_INVALID });
         try {
-          const folder = join(receivedRootOf(deps.home), id);
+          const folder = join(sentRootOf(deps.home, id), id);
           images = validateImageRefs(id, message.text, await Promise.all(message.images.map(async (i) => ({ ...i, path: await cameAlong(folder, id, i.path) }))), { mossHome: deps.home, folder, stagedOnly: true });
         } catch (err) {
           throw err instanceof StageImageRefusal ? new MethodError(ERR.INVALID_PARAMS, err.message, { code: err.code }) : err;

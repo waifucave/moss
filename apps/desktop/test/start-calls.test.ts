@@ -106,6 +106,14 @@ describe("a start", () => {
     expect(p.shown).toEqual(["agent_1", "agent_1", "agent_1"]);
   });
 
+  test("a chat names no folder; its files go after it as any session's", async () => {
+    const p = page({ "agent.start": () => ({ session: "agent_1" }) });
+    expect(await p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" })).toEqual({ session: "agent_1" });
+    expect(p.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" }]);
+    await expect(start(p, { chat: true })).rejects.toThrow("a chat names no folder");
+    await expect(p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, worktree: {} })).rejects.toThrow("a chat names no folder");
+  });
+
   test("pictures and files go with the first words, right after the start; a large file in pieces", async () => {
     const pieces: string[] = [];
     const p = page({ "agent.start": () => ({ session: "agent_1" }), "session.stageImage": () => ({ path: "/staged/1.png" }), "session.putFile": (x) => { pieces.push(`${x.name ?? x.upload}:${Buffer.from(x.dataBase64, "base64").length}:${x.last}`); return { upload: "u1", ...(x.last ? { path: "home/Laptop/.moss-received/agent_1/log.txt" } : {}) }; }, "session.send": () => ({ seq: 1 }) });

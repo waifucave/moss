@@ -11,7 +11,7 @@ import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
-import { Sidebar } from "./Sidebar";
+import { CHATS, Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
@@ -283,11 +283,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
+    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : s.chat ? CHATS : path;
     let project = projects.find((p) => p.id === id);
     if (!project) {
       project = s.pinned
         ? { id, path: id, sessions: [], name: "Pinned" }
+        : id === CHATS ? { id, path: S.chats, sessions: [], name: S.chats }
         : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
       if (s.pinned) projects.unshift(project);
       else projects.push(project);

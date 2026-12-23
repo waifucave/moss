@@ -734,6 +734,22 @@
                   "type": "string",
                   "maxLength": 200
                 },
+                "chat": {
+                  "type": "object",
+                  "properties": {
+                    "folders": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "pattern": "^(home|bots|disk)(\\/|$)"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
                 "level": {
                   "type": "string",
                   "maxLength": 32
@@ -1490,6 +1506,22 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "chat": {
+                "type": "object",
+                "properties": {
+                  "folders": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "pattern": "^(home|bots|disk)(\\/|$)"
+                    }
+                  }
+                },
+                "additionalProperties": false
               },
               "level": {
                 "type": "string",
@@ -8500,6 +8532,21 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "chat": {
+                "type": "object",
+                "properties": {
+                  "folders": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "pattern": "^(home|bots|disk)(\\/|$)"
+                    }
+                  }
+                }
               },
               "level": {
                 "type": "string",

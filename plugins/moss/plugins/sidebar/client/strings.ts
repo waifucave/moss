@@ -10,6 +10,7 @@ export const S = {
   newSession: "New session",
   /** A session with no title yet (the canvas's and the archive's wording): never its raw id. */
   untitled: "Untitled session",
+  chats: "Chats",
   newSessionIn: (project: string) => `New session in ${project}`,
   deleteSession: "Delete…",
   menuOf: (title: string) => `What to do with ${title}`,
