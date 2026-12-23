@@ -22,6 +22,11 @@ export interface SessionMenuProps {
   onUnread?: () => void;
   onPin?: () => void;
   onRename?: () => void;
+  /** The other environments it can move to, and the pick of one: the page that moves it opens. */
+  moveTo?: readonly string[];
+  onMove?: (to: string) => void;
+  /** Goes on from its last answer in a session of its own. */
+  onBranchOff?: () => void;
   onLevel?: () => void;
   /** How much of its work its conversation shows. */
   onTranscript?: (view: TranscriptView) => void;
@@ -64,11 +69,17 @@ export function SessionMenu(p: SessionMenuProps) {
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
     { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R")] },
-    { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]), ...transcript] },
+    { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
+    { items: [
+      ...item("branch", S.branchOff, p.onBranchOff, "F"),
+      ...transcript,
+      ...item("level", S.permissions, p.onLevel, undefined, { leads: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
+      ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
+    ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
-    <MenuPlace opener={p.opener} beside="li" width={248} over={p.beside}>
+    <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>
       <ChoiceMenu label={S.menuOf(p.row.title)} side="start" place="below" sections={sections} opener={p.opener} onClose={p.onClose} />
     </MenuPlace>
   );

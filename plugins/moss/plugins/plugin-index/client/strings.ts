@@ -1,7 +1,6 @@
 // Every string the plugin index browser shows, for the move to `moss.` keys (plan, F-M3).
 export const S = {
   title: "Plugins",
-  intro: "Plugins add bots, panels, themes, tools and more. Each asks for your OK before it runs.",
   search: "Search the plugin index",
   searchButton: "Search",
   installed: "Installed plugins",

@@ -7,6 +7,7 @@ import { SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
+import { SKIPPED_ANSWER } from "../../runtime-sdk/question-bridge";
 import { clip, cutQuestion, openQuestionsOf } from "../open-questions";
 import { botQuestions } from "../questions";
 import { boot, removeTemps, tempDir } from "./fixtures";
@@ -162,7 +163,8 @@ describe("session.answer by the text session.openQuestions gave", () => {
     expect(w.q.broker.isPending("s_code", "call_1")).toBe(true);
     // The longer one's own text is unambiguous.
     expect(w.q.answer("s_code", "call_1", { [y]: "No" }, "user")).toEqual({ ok: true });
-    expect((await w.done).updatedInput!.answers).toEqual({ [y]: "No" });
+    // It lands on that question alone; the other, left out, is named to the agent as skipped.
+    expect((await w.done).updatedInput!.answers).toEqual({ [x]: SKIPPED_ANSWER, [y]: "No" });
     const big = long("c");
     const w2 = await waiting([{ question: big }]);
     expect(w2.q.answer("s_code", "call_1", { [big]: "Yes", [cutQuestion(big)]: "No" }, "user")).toMatchObject({ ok: false, code: "invalid" });

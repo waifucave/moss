@@ -593,7 +593,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS } }).sealedText!;
+  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD } }).sealedText!;
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -623,6 +623,18 @@ export function world(options: WorldOptions = {}): UiRuntime {
   arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
   return runtime;
 }
+
+/** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */
+const REMOVAL_CARD_ID = "card-device-away";
+const REMOVAL_CARD = {
+  [REMOVAL_CARD_ID]: {
+    title: "Revoke this device?",
+    what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+    detail: "The device: Laptop\nWhat it is: desktop",
+  },
+};
+export const removalCard = (): CardMeta =>
+  card(REMOVAL_CARD_ID, { kind: "change", origin: "user", subject: "device-revoke", issuedAt: NOW, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] });
 
 /** A card waiting in a session, as plugins hear of it. */
 export const waitingCard = (id: string, session?: string): CardMeta =>

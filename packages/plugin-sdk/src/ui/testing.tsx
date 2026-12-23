@@ -17,7 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -475,7 +475,7 @@ const router: LayerBridge = new Proxy({} as LayerBridge, {
 });
 
 /** The bridge's calls that answer (a promise). */
-const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "appView"]);
+const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "cardKey", "cardNote", "appView"]);
 
 function attach(layer: Layer): void {
   if (layers.length === 0) {
@@ -634,6 +634,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("appView", mount, [call.session, call.callId, rect]);
       return { state: "hidden" };
     },
+    cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },
+    cardNote: async (mount, cardId, text) => { note("cardNote", mount, [cardId, text]); },
     sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
       const given = runtime.sealedText?.(cardId, element);
@@ -653,7 +655,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       }
       // A command stands in its own box in code's colours, as the app's preview of one does.
       if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
-        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock"><div class="line"><span class="text">${commandLineHtml(text)}</span></div></div>`, "seal-preview", true, SIZE_SCRIPT))}`;
+        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock">${shellLinesHtml(text.split("\n"))}</div>`, "seal-preview", true, SIZE_SCRIPT))}`;
       }
       // The question and the line for "Always allow", in the app's own type for each.
       if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
@@ -664,7 +666,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
       const kind = offered?.kind === "deny" ? "deny" : "approve";
       const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve");
-      const button = `<button type="button" class="seal-button${quiet ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
+      const says = look === "row" ? runtime.sealedText?.(cardId, "field:always") : look === "next" ? runtime.sealedText?.(cardId, "next:says") : undefined;
+      const label = look === "next" ? runtime.sealedText?.(cardId, "next:label") : text;
+      if (label === undefined) return "";
+      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },
