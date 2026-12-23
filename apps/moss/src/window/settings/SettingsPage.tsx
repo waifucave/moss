@@ -13,10 +13,10 @@ import type { MenuPreferences } from "../../shared/view";
 import { PairDevice } from "./PairDevice";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
-import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
+import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
-import { WhoListens, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
+import { WhoListens, whyNot, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
 import { isOn } from "../../../../../plugins/moss/plugins/settings/client/places";
 import { Row, Toggle } from "../../../../../plugins/moss/plugins/settings/client/rows";
 import type { ExtraSection, KeyRow, OneAtATimeView, RelayChoice, SettingsValues, ToolsView } from "../../../../../plugins/moss/plugins/settings/client/types";
@@ -206,7 +206,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
-    { id: "voice", title: "Voice", render: () => <Voice listed={listed} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
+    { id: "voice", title: "Voice", render: () => <Voice listed={listed} signIns={signIns} onSigned={load} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
     { id: "archived", title: "Archived bots", help: "Bringing one back brings its conversation, memory and routines with it.", icon: <ArchiveIcon />, index: ["Bring back"], render: () => (s === undefined ? <Pending /> : <Archived />) },
     ...(notices === undefined ? [{ id: "notifications", title: "Notifications", render: () => <Pending /> }] : []),
   ];
@@ -373,41 +373,66 @@ const VOICE = "moss/voice";
 const VOICE_PATH = `plugins.${VOICE}.enabled`;
 
 /** The bots' voice: the voice plugin's switch, and whether replies are spoken (each bot's own voice is in its panel). */
-function Voice({ listed, onSwitch }: { listed: Listed; onSwitch: (on: boolean) => void }) {
+function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIns: SignIns; onSigned: () => void; onSwitch: (on: boolean) => void }) {
   const plugin = listed.plugins.find((p) => p.id === VOICE);
   if (listed.door === undefined || plugin === undefined) return <Pending />;
   return (
     <>
       <Row label="Voice" help="Each bot's own voice is in its settings."><Toggle label="Voice" on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
       <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
-      <Heard door={listed.door} />
+      <Heard door={listed.door} signIns={signIns} onSigned={onSigned} />
     </>
   );
 }
 
-/** Who writes down what the person says: MOSS Voice's own list (MOSS Code's Voice page draws the same), over the setting's choices in the settings list. */
-function Heard({ door }: { door: NonNullable<Listed["door"]> }) {
+type SignIns = Exclude<SettingsView["signIns"], "waiting"> | undefined;
+
+/** Who writes down what the person says: MOSS Voice's own list (MOSS Code's Voice page draws the same), over the setting's choices in the settings list. One that waits
+ *  for his key alone takes it under its line, as the keys' own page does, and is his pick once it is there. */
+function Heard({ door, signIns, onSigned }: { door: NonNullable<Listed["door"]>; signIns: SignIns; onSigned: () => void }) {
   const entry = ownEntry(door, `plugin:${VOICE}.listener`);
   const computer = ownEnvironment(door)?.computer;
   const list = entry?.choicesFrom;
   const [all, setAll] = useState<Listener[] | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
+  const [giving, setGiving] = useState<string | undefined>(undefined);
+  const [said, setSaid] = useState<string | undefined>(undefined);
+  const chosen = entry?.value;
+  const read = useCallback(async (): Promise<Listener[]> => {
+    if (list === undefined || computer === undefined) return [];
+    return (await door.choices(computer, list)).map((c) => ({
+      id: c.value, name: c.title, ready: c.off === undefined, ...(c.off !== undefined ? { why: c.off } : {}), ...(c.needsKey !== undefined ? { needs: "key" as const } : {}), ...(c.value === chosen ? { chosen: true as const } : {}),
+      ...(c.help !== undefined ? { about: c.help } : {}), ...(c.detail !== undefined ? { price: c.detail } : {}), ...(c.now === true ? { used: true as const } : {}),
+    }));
+  }, [door, computer, list, chosen]);
   // Read again with the list: a key added a moment ago counts at once.
   useEffect(() => {
     if (list === undefined || computer === undefined) return;
     let live = true;
-    void door.choices(computer, list).then((cs) => {
-      if (live) setAll(cs.map((c) => ({
-        id: c.value, name: c.title, ready: c.off === undefined, ...(c.off !== undefined ? { why: c.off } : {}), ...(c.help !== undefined ? { about: c.help } : {}), ...(c.detail !== undefined ? { price: c.detail } : {}), ...(c.now === true ? { used: true as const } : {}),
-      })));
-    }, () => undefined);
+    void read().then((ls) => { if (live) setAll(ls); }, () => undefined);
     return () => { live = false; };
-  }, [door, computer, list]);
+  }, [read, list, computer]);
   if (entry === undefined || computer === undefined || all === undefined) return null;
+  const pick = (id: string) => { setSaid(undefined); setGiving(undefined); void door.set(computer, entry.id, id).catch(() => setSaid("The choice wasn't kept. Try again.")); };
+  const save = async (l: Listener, key: string) => {
+    setGiving(undefined);
+    const row = signIns?.find((r) => r.pluginId === l.id.slice(0, l.id.indexOf("#")) && r.method === "api-key");
+    const res = row === undefined ? undefined : await bridge().signIn(row.pluginId, row.index, key).catch(() => undefined);
+    onSigned();
+    if (res === undefined || "ok" in res || res.state !== "signed-in") { setSaid(res !== undefined && "ok" in res && res.why !== undefined ? res.why : "The key wasn't taken. Try again."); return; }
+    const now = await read().catch(() => [] as Listener[]);
+    const got = now.find((x) => x.id === l.id);
+    if (now.length > 0) setAll(now);
+    if (got !== undefined && !got.ready) { setSaid(whyNot(got)); return; }
+    pick(l.id);
+  };
+  const entering = all.find((l) => l.id === giving && !l.ready);
   return (
     <>
-      <WhoListens listeners={all} onPick={(id) => { setFailed(false); void door.set(computer, entry.id, id).catch(() => setFailed(true)); }} />
-      {failed ? <span className="cl-settings__save-failed" role="alert">The choice wasn't kept. Try again.</span> : null}
+      <WhoListens
+        listeners={all} onPick={pick} onKey={(l) => { setSaid(undefined); setGiving(giving === l.id ? undefined : l.id); }}
+        {...(entering !== undefined ? { entering: { id: entering.id, field: <KeyField key={entering.id} name={entering.name} onSave={(key) => void save(entering, key)} onCancel={() => setGiving(undefined)} /> } } : {})}
+      />
+      {said !== undefined ? <span className="cl-settings__save-failed" role="alert">{said}</span> : null}
     </>
   );
 }

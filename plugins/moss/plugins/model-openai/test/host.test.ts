@@ -19,3 +19,10 @@ test("with OpenAI set to an address of the person's own, it says so", async () =
   expect(await ready({}, c)).toEqual({ ready: false, why: "set to an address of your own, which MOSS doesn't use for speech" });
   expect(await listen(recording, c)).toEqual({ note: "OpenAI is set to an address of your own, which MOSS doesn't use for speech." });
 });
+
+test("what it waits for is said: the person's key, or another in place of the one OpenAI refused", async () => {
+  const none = ctx(async () => { throw Object.assign(new Error("no key"), { code: "no_credential" }); });
+  expect(await ready({}, none)).toMatchObject({ ready: false, needs: "key", why: "add your OpenAI key in Settings first" });
+  const wrong = ctx(async () => Response.json({ error: { message: "bad key" } }, { status: 401 }));
+  expect(await ready({}, wrong)).toMatchObject({ ready: false, needs: "new-key", why: "OpenAI didn't take your key" });
+});

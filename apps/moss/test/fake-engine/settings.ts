@@ -86,13 +86,13 @@ export class FakeSettings {
 }
 
 /** Who can write down what the person says, as the voice plugin names them: the names, prices and sentences are the providers' own (their moss.json); OpenAI stands
- *  at an address of the person's own, and xAI has no key. */
-export function listenerChoices(picked: unknown): { value: string; title: string; detail?: string; help?: string; off?: string; now?: true }[] {
+ *  at an address of the person's own, and xAI has no key until `keys` holds it. */
+export function listenerChoices(picked: unknown, keys: ReadonlySet<string> = new Set()): { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }[] {
   const off: Record<string, string> = { openai: "set to an address of your own, which MOSS doesn't use for speech", xai: "add your xAI key in Settings first" };
   return ["system-voice", "fish-audio", "model-google", "model-openai", "model-openrouter", "model-xai"].map((folder) => {
     const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins", folder, "moss.json"), "utf8")) as { contributes: { "moss.voice.providers": { id: string; name: string; price: string; about: string }[] } };
     const e = m.contributes["moss.voice.providers"][0]!;
     const value = `moss/${folder}#${e.id}`;
-    return { value, title: e.name, detail: e.price, help: e.about, ...(off[e.id] !== undefined ? { off: off[e.id]! } : {}), ...(value === picked ? { now: true as const } : {}) };
+    return { value, title: e.name, detail: e.price, help: e.about, ...(off[e.id] !== undefined && !keys.has(`moss/${folder}`) ? { off: off[e.id]!, ...(e.id === "xai" ? { needsKey: `moss/${folder}` } : {}) } : {}), ...(value === picked ? { now: true as const } : {}) };
   });
 }

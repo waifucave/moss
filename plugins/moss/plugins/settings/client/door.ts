@@ -25,7 +25,7 @@ export interface ListedSetting {
   hereLine?: string;
 }
 /** One of a list's choices (protocol `SettingChoice`): a few words beside its title, a sentence about it, why it can't be chosen now, what holds unchosen. */
-export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; now?: true }
+export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }
 export interface ListedEnvironment { computer: string; device?: string; self: boolean; online?: boolean; older?: true; entries: ListedSetting[] }
 export type SettingInput = string | number | boolean | null;
 export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: number | null }

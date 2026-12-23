@@ -17,7 +17,7 @@
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { AnyPluginId, BotId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -65,6 +65,8 @@ export const SettingChoice = z.object({
   help: utf16(500, 1).optional(),
   /** Why it can't be chosen now ("add your key in Settings first"): `settings.set` refuses it with this. */
   off: utf16(300, 1).optional(),
+  /** With `off`: all it waits for is the person's key for this plugin (`plugin.auth.signIn`), so what shows it can take the key there. */
+  needsKey: AnyPluginId.optional(),
   /** What holds while nothing is chosen. */
   now: z.literal(true).optional(),
 });

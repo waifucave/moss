@@ -34,11 +34,15 @@ interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
+/** How long after the press a place that asks for a key opens its dialog: a route kept from before (a window drawn again) opens none. */
+const KEY_PRESS_MS = 10_000;
+
 export interface SettingsEntryProps {
   route?: string;
   /** The section to open on: one of MOSS's, an added one's id, or `languages` for the language chooser; and an item
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
-   *  computer's name on Levels, a bot's id on Bots). */
+   *  computer's name on Levels, a bot's id on Bots). `key` is no section but one plugin's key (`item`: its id and the time of the
+   *  press, `KEY_PRESS_MS`): the app's key dialog opens for it over the page that is open. */
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
@@ -146,11 +150,23 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
-  const [section, setSection] = useState<SettingsSection | string>(start && start !== "languages" ? start : "appearance");
+  const [section, setSection] = useState<SettingsSection | string>(start === "key" ? "keys" : start && start !== "languages" ? start : "appearance");
   const [picking, setPicking] = useState(start === "languages");
-  const [item, setItem] = useState<string | undefined>(props.params?.item);
+  const [item, setItem] = useState<string | undefined>(start === "key" ? undefined : props.params?.item);
   // A place can open Settings again while it is open (the island's Devices tab at another device).
   useEffect(() => {
+    if (start === "key") {
+      const [plugin = "", at] = (props.params?.item ?? "").split(" ");
+      if (core === undefined || !(Math.abs(Date.now() - Number(at)) < KEY_PRESS_MS)) return;
+      const call = core.call as (m: string, p: unknown) => Promise<{ auth?: { index: number; method: string }[] }>;
+      void call("plugin.auth.list", { id: plugin }).then(async (r) => {
+        const index = r.auth?.find((a) => a.method === "api-key")?.index;
+        if (index === undefined) return;
+        // No dialog here, or another key's is open: the page of the keys, at this one.
+        await call("ui.secret", { id: plugin, index }).catch(() => { setSection("keys"); setItem(`${plugin}#${index}`); });
+      }).catch(() => setSection("keys"));
+      return;
+    }
     if (start === "languages") setPicking(true);
     else if (start) setSection(start);
     setItem(props.params?.item);

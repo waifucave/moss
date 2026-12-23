@@ -192,6 +192,8 @@ export interface FakeEngine {
 }
 
 export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine> {
+  /** The plugins a key was given for (never the key). */
+  const keyed = new Set<string>();
   const drop = new Set(o.drop ?? []);
   const run = join(o.home, "run");
   mkdirSync(run, { recursive: true });
@@ -682,6 +684,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         tools.setPermission(String(params.server), typeof params.tool === "string" ? params.tool : undefined, params.permission as never);
         return { ok: true };
       case "plugin.auth.signIn":
+        if (typeof params.key === "string") keyed.add(String(params.id));
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
@@ -737,7 +740,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "settings.icon":
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
-        if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value) };
+        if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
         if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {

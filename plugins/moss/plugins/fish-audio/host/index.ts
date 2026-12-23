@@ -11,6 +11,7 @@
 // entry, `fish-api-key`: the core adds the key, reaches only `api.fish.audio`, and fails at once when the user has no
 // key, in which case the bot stays text-only (§6.6).
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
+import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
 import { speechListenerHandlers } from "@waifucave/clover-provider-runtime";
 import { FishAudioClient, FREE_TTS_MODEL, TTS_MODELS, type Latency, type TtsModel } from "../src/fish";
 
@@ -96,4 +97,4 @@ export async function speak(args: SpeakArgs, ctx: VoiceContext): Promise<AsyncIt
 }
 
 /** The same entry's `listen` (one recording, written down with the SDK's call for it) and `ready` (whether the person's key is there), for speaking too. */
-export const { listen, ready } = speechListenerHandlers({ model: "fish-audio/transcribe-2-pro", auth: FISH_SECRET, name: "Fish Audio" });
+export const { listen, ready } = heedingOwnAddress("Fish Audio", speechListenerHandlers({ model: "fish-audio/transcribe-2-pro", auth: FISH_SECRET, name: "Fish Audio" }));

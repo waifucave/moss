@@ -52,9 +52,9 @@ describe("MOSS Voice's provider entry (speak) and the core's voices entry (liste
       signal: new AbortController().signal,
       api: { net: { fetch: async () => { throw Object.assign(new Error("no key"), { code: "no_credential" }); } } },
     };
-    expect(await ready({}, noKey)).toEqual({ ready: false, why: "add your Fish Audio key in Settings first", languages: expect.arrayContaining(["de", "en"]) });
+    expect(await ready({}, noKey)).toEqual({ ready: false, needs: "key", why: "add your Fish Audio key in Settings first", languages: expect.arrayContaining(["de", "en"]) });
     // A key Fish refuses is said before anything is spoken into it; Fish being down isn't the person's doing.
-    expect(await ready({}, context(new FakeFish({ key: "another", ttfaMs: 0, chunkMs: 0 })))).toMatchObject({ ready: false, why: "Fish Audio didn't take your key" });
+    expect(await ready({}, context(new FakeFish({ key: "another", ttfaMs: 0, chunkMs: 0 })))).toMatchObject({ ready: false, needs: "new-key", why: "Fish Audio didn't take your key" });
     expect(await ready({}, { signal: noKey.signal, api: { net: { fetch: async () => { throw new TypeError("no route"); } } } })).toMatchObject({ ready: true });
   });
 

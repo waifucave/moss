@@ -30,7 +30,9 @@ export const S = {
   listensAbout: (name: string) => `More about ${name}`,
   listensNobody: "Nothing here can write down what you say, so there is no microphone. It comes with a voice plugin that listens.",
   listensPick: "Pick who writes it down. Until then there is no microphone.",
-  listensNot: (name: string, why: string) => `${name}: ${why}.`,
+  /** Why this one can't: "OpenAI is set to an address of your own, …", "This Mac: macOS doesn't offer it on this Mac". */
+  listensNot: ({ name, why = "it isn't set up" }: { name: string; why?: string }) => `${why.startsWith(`${name} `) ? "" : `${name}${why.startsWith("set to ") ? " is " : ": "}`}${why}.`,
+  listensKey: "add your key",
   answers: "Coding sessions answer in",
   answersDetail: "When you talk to a coding session, its answer to that is said aloud, without its code and tables.",
   language: "The language you speak",

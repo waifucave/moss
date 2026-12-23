@@ -753,6 +753,11 @@
                               "minLength": 1,
                               "maxLength": 300
                             },
+                            "needsKey": {
+                              "type": "string",
+                              "maxLength": 81,
+                              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                            },
                             "now": {
                               "type": "boolean",
                               "const": true
@@ -950,6 +955,11 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 300
+                },
+                "needsKey": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
                 },
                 "now": {
                   "type": "boolean",
@@ -1168,6 +1178,11 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 300
+                    },
+                    "needsKey": {
+                      "type": "string",
+                      "maxLength": 81,
+                      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
                     },
                     "now": {
                       "type": "boolean",

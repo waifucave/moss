@@ -1,10 +1,9 @@
 // MOSS Voice's part in the window: Settings › Voice ("Speak replies" in its own settings; which voice speaks is the
 // platform's one-at-a-time picker, not this section's).
-import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { VoiceSection } from "../client";
-import { whyNot } from "../client/section";
 import type { PluginApi, PointEntry, TurnState } from "@waifucave/moss-plugin-sdk";
 
 afterEach(cleanup);
@@ -105,19 +104,67 @@ describe("Settings › Voice", () => {
     const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true }, { id: "m#s", name: "This Mac", ready: false, why: "macOS doesn't write down this language" }], settings: { language: "gsw" } });
     mount(a, <VoiceSection />);
     await act(() => settle(8));
-    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked"), (r as HTMLButtonElement).disabled])).toEqual([["Fish Audio", "false", false], ["This Mac", "false", true]]);
-    await act(async () => { fireEvent.click(screen.getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "false"]]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("listener")).toBeUndefined();
     expect(screen.getByText("Pick who writes it down. Until then there is no microphone.")).toBeTruthy();
     expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("gsw");
   });
 
-  test("those that can't be picked for the same reason share a line", () => {
-    const key = (name: string) => ({ name, why: `add your ${name} key in Settings first` });
-    expect(whyNot([key("Google"), key("OpenAI"), { name: "xAI", why: "xAI didn't take your key" }, key("OpenRouter")])).toEqual(["Google, OpenAI and OpenRouter: add your key in Settings first.", "xAI: didn't take your key."]);
-    expect(whyNot([{ name: "OpenAI", why: "set to an address of your own, which MOSS doesn't use for speech" }])).toEqual(["OpenAI: set to an address of your own, which MOSS doesn't use for speech."]);
-    expect(whyNot([key("Fish Audio")])).toEqual(["Fish Audio: add your Fish Audio key in Settings first."]);
+  /** The places the page asked the app to open. */
+  const opened = () => bridgeCalls("open").map((c) => c.args[0]);
+  /** One used, one that waits for the person's key, one that can't for another reason. */
+  const offered = [
+    { id: "moss/mac#s", name: "This Mac", ready: true, used: true, price: "Free" },
+    { id: "moss/x#x", name: "xAI", ready: false, needs: "key", why: "add your xAI key in Settings first", price: "$0.10 an hour" },
+    { id: "moss/o#o", name: "OpenAI", ready: false, why: "set to an address of your own, which MOSS doesn't use for speech", price: "$0.27 an hour" },
+  ];
+
+  test("a press on one that waits for the person's key opens the app's key dialog for it, and once the key is there the page shows it picked", async () => {
+    const a = coding({ listeners: offered });
+    const asked: [string, unknown][] = [];
+    const call = a.host.call.bind(a.host);
+    let waits = true;
+    a.host.call = (async (name: string, args: unknown) => {
+      if (name === "pickWithKey" || name === "waitsForKey") { asked.push([name, args]); return name === "waitsForKey" ? waits : { ok: true }; }
+      if (name === "listeners" && !waits) return offered.map((l) => (l.name === "xAI" ? { id: l.id, name: l.name, ready: true, used: true, chosen: true } : l.name === "This Mac" ? { ...l, used: undefined } : l));
+      return call(name, (args ?? {}) as never);
+    }) as never;
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.queryByText(/add your xAI key/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^xAI/ })); await settle(8); });
+    expect(asked).toEqual([["pickWithKey", { id: "moss/x#x" }]]);
+    expect(opened()).toEqual([{ kind: "settings", section: "key", item: expect.stringMatching(/^moss\/x \d+$/) }]);
+    expect(a.stored.get("listener")).toBeUndefined();
+    waits = false;
+    await act(async () => { await new Promise((r) => setTimeout(r, 1_700)); await settle(8); });
+    expect(screen.getByRole("radio", { name: "xAI" }).getAttribute("aria-checked")).toBe("true");
+    // It isn't asked any more.
+    const before = asked.length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 1_700)); });
+    expect(asked.length).toBe(before);
+  });
+
+  test("a press on one that can't for another reason says why, under it, and the next press puts that away", async () => {
+    const a = coding({ listeners: offered });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const openai = screen.getByRole("button", { name: "OpenAI" });
+    expect(screen.queryByRole("note")).toBeNull();
+    await act(async () => { fireEvent.click(openai); await settle(4); });
+    expect(screen.getByRole("note").textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
+    await act(async () => { fireEvent.click(openai); await settle(4); });
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(opened()).toEqual([]);
+    expect(a.stored.get("listener")).toBeUndefined();
+  });
+
+  test("when the one he picked can't any more, that is said unasked", async () => {
+    mount(coding({ listeners: [offered[0], { ...offered[1], chosen: true, needs: "new-key", why: "xAI didn't take your key" }] }), <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.getByText("xAI didn't take your key.")).toBeTruthy();
   });
 
   test("where nothing can listen it says why, with what to do, and offers no language", async () => {

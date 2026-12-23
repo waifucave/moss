@@ -15,7 +15,7 @@ type Fake = { /** What `listen` waits for. */ listenFor?: Promise<void>;
   /** Extra provider entries, besides the run's tone voice. */
   providers?: { pluginId: string; entryId: string; value: Record<string, unknown> }[];
   /** What each of those answers to `ready`. */
-  others?: Record<string, { ready: boolean; why?: string; languages?: string[] }>;
+  others?: Record<string, { ready: boolean; why?: string; needs?: string; languages?: string[] }>;
   /** What the listener answers to a piece it takes live. */
   live?: (piece: { audio: Uint8Array; end?: true; drop?: true; language?: string }) => unknown;
   /** What `listen` answers instead. */
@@ -217,7 +217,7 @@ describe("MOSS Voice's host half", () => {
     expect(await host.ui.setOff({ bot: "alpha", off: true })).toEqual({ ok: true });
     expect(f.settings.get("silent@alpha")).toBe(true);
     expect(await host.ui.voiceOf({ bot: "alpha" })).toEqual({ provider: "acceptance-voice", plugin: "acceptance-voice", voice: "tone", from: "user", off: true });
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "Pick who writes down what you say." });
     await host.replies(at("message.out", { text: "Hi." }));
     await host.replies(at("turn.end", { outcome: "completed" }));
     await settle();
@@ -248,7 +248,7 @@ describe("MOSS Voice's host half", () => {
   test("push-to-talk from its own talk button: the recording streamed in is written down by the bot's provider; the player holds meanwhile", async () => {
     const f = fake({ settings: VOICED, providers: [] });
     // The run's tone voice listens once its entry offers `listen`.
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "Nothing here can write down what you say." });
     const g = fake({ settings: { ...VOICED, "providerPlugin@alpha": "acceptance-voice" }, providerListens: true });
     expect(await host.ui.listens({ bot: "alpha" })).toBe(true);
     const chunks = [new Uint8Array(3200), new Uint8Array(3200)];
@@ -267,7 +267,7 @@ describe("MOSS Voice's host half", () => {
     expect(await host.transcribe({ bot: "alpha", audio: new Uint8Array(10) })).toEqual({ ok: true, text: "heard 10 bytes by hear" });
     expect(f.asked.map((a) => [a.point, (a.args as { bot?: string }).bot])).toEqual([[`${host.MODES}#hear`, "alpha"]]);
     fake({ active: { pluginId: "acme-voice", entryId: "acme" }, modes: [{ pluginId: "acme-voice", entryId: "acme", value: { name: "Acme" } }] });
-    expect(await host.ui.listens({ bot: "alpha" })).toBe(false);
+    expect(await host.ui.listens({ bot: "alpha" })).toEqual({ why: "The voice picked in Settings doesn't listen." });
   });
 
   test("its held key binding (push-to-talk, Ctrl+Shift+Space): the key's down and up go on to its talk buttons; run with no key it does nothing", async () => {
@@ -363,6 +363,8 @@ describe("what is said to a bot whose own voice doesn't listen", () => {
     expect(await host.ui.listenerChoices()).toEqual([{ value: "mac#mac", title: "mac", now: true }, { value: "cloud#cloud", title: "cloud", detail: "$1 an hour", help: "It goes to Cloud." }]);
     fake({ providers: [cloud], others: { cloud: { ready: false, why: "add your key" } } });
     expect(await host.ui.listenerChoices()).toEqual([{ value: "cloud#cloud", title: "cloud", detail: "$1 an hour", help: "It goes to Cloud.", off: "add your key" }]);
+    fake({ providers: [cloud], others: { cloud: { ready: false, needs: "key", why: "add your key" } } });
+    expect(await host.ui.listenerChoices()).toEqual([{ value: "cloud#cloud", title: "cloud", detail: "$1 an hour", help: "It goes to Cloud.", off: "add your key", needsKey: "cloud" }]);
   });
 });
 
@@ -478,6 +480,37 @@ describe("what is said to a coding session", () => {
     f = fake({ providers: [mac, listener("keyed")], settings: { listener: "keyed#keyed" }, others: { keyed: { ready: false, why: "add your key" } } });
     await heard(f, { session: "s_1" });
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
+  });
+
+  test("the one he gives a key for becomes his pick once the key is there; not when the key isn't taken, nor when he picks another meanwhile", async () => {
+    const others: Record<string, { ready: boolean; needs?: "key" | "new-key"; why?: string }> = { keyed: { ready: false, needs: "key", why: "add your key" } };
+    let f = fake({ providers: [mac, listener("keyed")], others });
+    expect(await host.ui.pickWithKey({ id: "nobody#nobody" })).toEqual({ ok: false });
+    expect(await host.ui.waitsForKey()).toBe(false);
+    expect(await host.ui.pickWithKey({ id: "keyed#keyed" })).toEqual({ ok: true });
+    expect(await host.ui.waitsForKey()).toBe(true);
+    expect(f.settings.get("listener")).toBeUndefined();
+    others.keyed = { ready: true };
+    expect(await host.ui.waitsForKey()).toBe(false);
+    expect(f.settings.get("listener")).toBe("keyed#keyed");
+    expect((await host.ui.listeners()).find((l) => l.used)).toMatchObject({ name: "keyed", chosen: true });
+
+    others.keyed = { ready: false, needs: "key", why: "add your key" };
+    f = fake({ providers: [mac, listener("keyed")], others });
+    await host.ui.pickWithKey({ id: "keyed#keyed" });
+    others.keyed = { ready: false, needs: "new-key", why: "keyed didn't take your key" };
+    expect(await host.ui.waitsForKey()).toBe(false);
+    others.keyed = { ready: true };
+    await host.ui.listeners();
+    expect(f.settings.get("listener")).toBeUndefined();
+
+    others.keyed = { ready: false, needs: "key", why: "add your key" };
+    f = fake({ providers: [mac, listener("keyed")], others });
+    await host.ui.pickWithKey({ id: "keyed#keyed" });
+    f.settings.set("listener", "mac#mac");
+    others.keyed = { ready: true };
+    expect(await host.ui.waitsForKey()).toBe(false);
+    expect(f.settings.get("listener")).toBe("mac#mac");
   });
 
   test("where nobody can listen the button and Settings are told why, in one sentence", async () => {
