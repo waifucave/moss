@@ -2,7 +2,7 @@
 // folder is made, under a lock, read back; and a home's items given lists of their own at each start. On a temp folder with a
 // fake icacls; the real runner's rows are in win-new-folders.e2e.test.ts.
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrivateFileSync, itemListVerdict, MOSS_HOME_ITEMS, type ItemListVerdict, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
@@ -35,6 +35,25 @@ describe("this user's list of MOSS homes", () => {
     expect(registerMossHomeWin(dir, "D:\\homes\\dev", deps)).toBe(true);
     expect(registryStateWin(dir)).toEqual({ kind: "ok", homes: ["C:\\Users\\p\\.moss", "D:\\homes\\dev"] });
     expect(readdirSync(dir).sort()).toEqual(["homes.json"]);
+  });
+
+  test("a start that finds the folder, the list and the name as they should be sets and writes nothing; one of them amiss, and all is done as before", () => {
+    const dir = join(temp(), "MOSS");
+    const home = "C:\\Users\\p\\.moss";
+    expect(registerMossHomeWin(dir, home, icacls().deps)).toBe(true);
+    const at = statSync(mossHomesRegistryFile(dir)).mtimeMs;
+    const OWN = { own: true, reach: [], unknown: [] };
+    const start = (named: string, listOf: HomeRegistryDeps["listOf"]) => { const { calls, deps } = icacls(); return { ok: registerMossHomeWin(dir, named, { ...deps, listOf: listOf! }), calls: calls.length }; };
+    expect(start(home, () => OWN)).toEqual({ ok: true, calls: 0 });
+    expect(statSync(mossHomesRegistryFile(dir)).mtimeMs).toBe(at);
+    // The list's own access is not the person's alone (an earlier build's): written again with its own. The folder's: both.
+    expect(start(home, (p) => (p === dir ? OWN : NOT_OWN))).toEqual({ ok: true, calls: 1 });
+    expect(start(home, () => NOT_OWN)).toEqual({ ok: true, calls: 2 });
+    // What can't be read is not taken as right.
+    expect(start(home, () => null)).toEqual({ ok: true, calls: 2 });
+    // Another home: named, the folder left as it is.
+    expect(start("D:\\homes\\dev", () => OWN)).toEqual({ ok: true, calls: 1 });
+    expect(registryStateWin(dir)).toEqual({ kind: "ok", homes: [home, "D:\\homes\\dev"] });
   });
 
   test("a list that is there and doesn't parse: moved aside under a dated name, made again from this home", () => {
