@@ -52,7 +52,11 @@ export function useWindowKeys(keys: WindowKeys): boolean {
       }
       if (e.metaKey || e.ctrlKey) return;
       if (e.key === "Escape") {
-        if (k.onClose !== undefined && document.querySelector(OPEN) === null) take(k.onClose);
+        if (document.querySelector(OPEN) !== null) return;
+        // The message box stops a turn itself; from anywhere else Escape presses the Stop that is shown.
+        const stop = at === messageBox() ? null : document.querySelector<HTMLButtonElement>(".conversation:not([hidden]) [data-stop]");
+        if (k.onClose !== undefined) take(k.onClose);
+        else if (stop !== null) take(() => stop.click());
         return;
       }
       if (e.altKey && !e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {

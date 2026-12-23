@@ -91,7 +91,7 @@ struct ComposerView: View {
     @Environment(\.composerPreset) private var preset
     @Environment(\.cardsCovered) private var covered
     @Environment(\.stepBot) private var stepBot
-    @Environment(\.pageBounds) private var pageBounds
+    @Environment(\.escapeCloses) private var escapeCloses
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
@@ -319,11 +319,17 @@ struct ComposerView: View {
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                FieldHint(text: hint)
+                if attached, typing {
+                    // With the cursor in it and keys attached, the hint says how a new line is made.
+                    HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text("for new line") }
+                        .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
+                } else { FieldHint(text: hint) }
             }
             if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
-                                  send: { if canSend { send() } }, step: { stepBot?($0) })
+                                  send: { if canSend { send() } }, step: { stepBot?($0) },
+                                  // Escape closes what is open first; then it stops the bot.
+                                  stop: isStreaming && !escapeCloses ? { Task { await model.stop() } } : nil)
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -498,15 +504,6 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if attached, typing {
-                if text.isEmpty {
-                    // While the box is empty it says how a new line is made, where there is room for it.
-                    if pageBounds.width > 480 {
-                        HStack(spacing: 3) { Text("⌘"); ReturnSign(); Text("for new line") }
-                            .font(.footnote).foregroundStyle(Theme.subtle).fixedSize().accessibilityHidden(true)
-                    }
-                } else if canSend { ReturnSign() }
-            }
             if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
@@ -517,12 +514,16 @@ struct ComposerView: View {
     private var primarySlot: some View {
         if isStreaming, twoRow || text.isEmpty {
             Button { Task { await model.stop() } } label: {
-                darkCircle {
+                HStack(spacing: 3) {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
                     else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+                    // With a keyboard attached it names its key.
+                    if attached { Text("esc").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
                 }
+                .padding(.leading, attached ? 8 : 0).padding(.trailing, attached ? 12 : 0)
+                .frame(minWidth: 36).frame(height: 36).background(Theme.inverse, in: Capsule())
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
-                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+                .padding(.horizontal, 4).frame(height: ComposerMetrics.primarySlot).contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .hoverEffect(.lift)
@@ -530,7 +531,11 @@ struct ComposerView: View {
         } else if !text.isEmpty || (twoRow && hasContent) {
             Button(action: send) {
                 // In the bot's colour, as the person's own bubbles beside it; a coding session's stays plain.
-                darkCircle(accent.map { CardPalette.color($0) }) { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(accent.map { CardPalette.ink(on: $0) } ?? Color(uiColor: .systemBackground)) }
+                // With a keyboard attached Return sends, and the button wears its sign.
+                darkCircle(accent.map { CardPalette.color($0) }) {
+                    let ink = accent.map { CardPalette.ink(on: $0) } ?? Color(uiColor: .systemBackground)
+                    if attached { ReturnSign(size: 22, color: ink) } else { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
+                }
                     .dynamicTypeSize(...ComposerMetrics.iconCap)
                     .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }

@@ -71,6 +71,8 @@ extension FocusedValues {
 extension EnvironmentValues {
     /// Alt with an arrow in an empty message box goes to the bot before or after.
     @Entry var stepBot: ((Int) -> Void)? = nil
+    /// Something beside the page is open that Escape closes.
+    @Entry var escapeCloses = false
 }
 
 /// MOSS's keys, the desktop's set, as the system's commands: iPadOS lists them while Command is held.
@@ -101,6 +103,8 @@ public struct MossKeyCommands: Commands {
 
 /// The sign of the Return key, as on the desktop.
 struct ReturnSign: View {
+    var size: CGFloat = 17
+    var color: Color = Theme.subtle
     var body: some View {
         Path { p in
             p.move(to: CGPoint(x: 19, y: 6)); p.addLine(to: CGPoint(x: 19, y: 11))
@@ -109,8 +113,8 @@ struct ReturnSign: View {
             p.move(to: CGPoint(x: 9, y: 10)); p.addLine(to: CGPoint(x: 5, y: 14)); p.addLine(to: CGPoint(x: 9, y: 18))
         }
         .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        .frame(width: 24, height: 24).scaleEffect(0.7).frame(width: 17, height: 17)
-        .foregroundStyle(Theme.subtle)
+        .frame(width: 24, height: 24).scaleEffect(size / 24).frame(width: size, height: size)
+        .foregroundStyle(color)
         .accessibilityHidden(true)
     }
 }
@@ -126,10 +130,13 @@ struct AttachedKeysField: UIViewRepresentable {
     let label: String
     let send: () -> Void
     let step: (Int) -> Void
+    /// Escape, while there is a turn to stop.
+    let stop: (() -> Void)?
 
     final class Field: UITextView {
         var send: () -> Void = {}
         var step: (Int) -> Void = { _ in }
+        var stop: (() -> Void)?
         var wanted = false
 
         override var keyCommands: [UIKeyCommand]? {
@@ -142,6 +149,7 @@ struct AttachedKeysField: UIViewRepresentable {
                 keys += [UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: .alternate, action: #selector(before)),
                          UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: .alternate, action: #selector(after))]
             }
+            if stop != nil { keys.append(UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(stops))) }
             for key in keys { key.wantsPriorityOverSystemBehavior = true }
             return (super.keyCommands ?? []) + keys
         }
@@ -151,6 +159,7 @@ struct AttachedKeysField: UIViewRepresentable {
         @objc private func line() { settle(); insertText("\n") }
         @objc private func before() { step(-1) }
         @objc private func after() { step(1) }
+        @objc private func stops() { stop?() }
 
         override func didMoveToWindow() { super.didMoveToWindow(); take() }
         func take() {
@@ -188,7 +197,7 @@ struct AttachedKeysField: UIViewRepresentable {
     }
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.field = self
-        view.send = send; view.step = step
+        view.send = send; view.step = step; view.stop = stop
         view.accessibilityLabel = label
         if view.text != text { view.text = text }
         let began = wanted && !view.wanted

@@ -653,7 +653,7 @@ export function kindOf(name: string): string {
 export const COMPOSER_MAX_HEIGHT = 240;
 
 /** The sign of the Return key. */
-const ReturnSign = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4" /></svg>;
+const ReturnSign = ({ size = 15 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4" /></svg>;
 
 function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
@@ -794,6 +794,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <MossIcon name="plus" size={props.compact ? 17 : 24} />
         </button>
+        {/* While the box is empty and has the keyboard, its hint says how a new line is made. */}
+        {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign size={18} />for new line</span>}
         <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
           const pasted = [...(e.clipboardData?.files ?? [])];
@@ -803,12 +805,10 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           if (pastedText.length === 0) e.preventDefault();
           void bridge().dropAttachments(pasted).then(take);
         }} aria-label={`Message ${props.bot.name}`} />
-        {/* While the box is empty and has the keyboard, it says how a new line is made. */}
-        {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign /> for new line</span>}
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
         {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
-            <MossIcon name="stop" size={props.compact ? 17 : 21} selected />
+            <MossIcon name="stop" size={props.compact ? 17 : 21} selected />{props.compact ? null : <span aria-hidden="true">esc</span>}
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}
@@ -823,13 +823,10 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         </button>
         )}
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
-        <>
-        {/* Return sends: its sign stands beside the button while the field has the keyboard. */}
-        {props.compact ? null : <kbd className="composer__return" aria-hidden="true"><ReturnSign /></kbd>}
         <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
-          <MossIcon name="arrow-up" size={props.compact ? 16 : 21} />
+          {/* Return sends, and the button wears its sign. */}
+          {props.compact ? <MossIcon name="arrow-up" size={16} /> : <ReturnSign size={22} />}
         </button>
-        </>
         )}
       </UltraThinMaterial>
     </div>

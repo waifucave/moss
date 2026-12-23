@@ -436,6 +436,7 @@ public struct MossRoot: View {
                 }
                 .focusedSceneValue(\.phoneKeys, keys(paired))
                 .environment(\.stepBot, { step($0, on: paired) })
+                .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
                 .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }

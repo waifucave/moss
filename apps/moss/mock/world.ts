@@ -69,6 +69,12 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
  *  microphone) does nothing here. */
 export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
   let turn = 0;
+  /** A bot that is stopped: its sample turn ends where it is. */
+  const quiet = (bot: string): void => {
+    turn++;
+    busy.delete(bot);
+    fake.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: engine.view().bots.find((b) => b.id === bot)?.name ?? bot, since: Date.now() });
+  };
   const answerSoon = async (bot: string): Promise<void> => {
     const name = engine.view().bots.find((b) => b.id === bot)?.name ?? bot;
     const mood = (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
@@ -77,6 +83,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     await wait(500);
     mood("thinking");
     for (const [text, ms] of STEPS) {
+      if (turn !== mine) return;
       fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text });
       await wait(ms);
     }
@@ -107,7 +114,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     signIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), accountSignOut: async () => ({ ok: false, why: "The mockup signs in nowhere." }),
     botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
     deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
-    retry: (bot) => engine.retry(bot), stop: (bot) => engine.stop(bot), answer: (bot, call, answers, notes) => engine.answerQuestion(bot, call, answers, notes), skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
+    retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: (bot, call, answers, notes) => engine.answerQuestion(bot, call, answers, notes), skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
     openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), openCodingSession: async () => false,
     models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
     sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),
