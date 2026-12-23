@@ -6,9 +6,15 @@ const MOVES = 1;
 
 export async function checkReadBack(page, id, theme) {
   const got = await page.evaluate(async ({ id, MOVES }) => {
-    const el = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id)?.querySelector(".cl-conv__viewport");
-    if (!el) return { problem: "no conversation" };
+    const view = () => [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id)?.querySelector(".cl-conv__viewport");
     const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((done) => requestAnimationFrame(done)); };
+    // From its end each time: the other appearance's check may have read it back on this same page.
+    const before = view();
+    window.dispatchEvent(new Event("moss-gallery:read-back"));
+    for (let i = 0; i < 300 && (view() === before || !view()?.querySelector(".cl-conv__earlier")); i++) await frames(1);
+    const el = view();
+    if (!el || el === before) return { problem: "no conversation begun anew" };
+    await frames(30);
     const rows = () => [...el.querySelectorAll(".cl-conv__column > .cl-conv__unit")];
     const said = [];
     for (let pages = 0; pages < 20; pages++) {

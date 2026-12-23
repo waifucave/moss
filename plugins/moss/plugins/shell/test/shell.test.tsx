@@ -1778,7 +1778,7 @@ const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", i
 test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
   const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
   const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
-  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], undefined, {}, {
+  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [entry("moss/panel", "panel", "Column", { key: "members", when: { session: "coding" } }), entry("moss/panel", "panel", "Column", { key: "project", when: { session: "coding" } })], [lead, ui, ...SESSIONS], undefined, {}, {
     "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
   const tab = document.querySelector('[data-tab="store"]')!;
