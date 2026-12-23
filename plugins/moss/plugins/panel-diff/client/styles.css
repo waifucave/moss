@@ -15,8 +15,7 @@
   font-size: var(--moss-font-size-control);
 }
 
-.cl-diff button,
-.cl-diff-switch button {
+.cl-diff button {
   font: inherit;
 }
 
@@ -46,8 +45,9 @@
 .cl-diff-file__row {
   display: flex;
   align-items: center;
+  padding-right: 10px;
   background: var(--moss-color-raised);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-diff-file__toggle {
@@ -157,14 +157,14 @@
   color: var(--moss-color-diff-removed);
 }
 
-.cl-diff-file__open {
+.cl-diff-file__open,
+.cl-diff-tool {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-right: 6px;
   padding: 0;
   border: none;
   border-radius: var(--moss-radius-medium);
@@ -177,10 +177,12 @@
 .cl-diff-file__room {
   flex: none;
   width: 28px;
-  margin-right: 6px;
 }
 
-.cl-diff-file__open:hover {
+.cl-diff-file__open:hover,
+.cl-diff-tool:hover,
+.cl-diff-file__open[aria-expanded="true"],
+.cl-diff-tool[aria-expanded="true"] {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
 }
@@ -197,10 +199,6 @@
   border-radius: 50%;
 }
 
-.cl-diff-file__seen {
-  margin-right: 0;
-}
-
 .cl-diff-file__seen[aria-pressed="true"] {
   color: var(--moss-color-text);
 }
@@ -209,8 +207,30 @@
   color: var(--moss-color-text-muted);
 }
 
+/* A button with a menu of its own, under it at its end. */
+.cl-diff-with {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-diff-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  width: 220px;
+  padding-top: 4px;
+}
+
+/* The title's own hangs from its left edge. */
+.cl-diff-menu[data-start] {
+  right: auto;
+  left: 0;
+}
+
 /* The unchanged lines a diff leaves out, unfolded by a press. */
-.cl-diff-unfold {
+.cl-diff .cl-diff-unfold {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -221,7 +241,7 @@
   background: transparent;
   color: var(--moss-color-text-muted);
   font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
   text-align: left;
   cursor: pointer;
 }
@@ -235,7 +255,7 @@
   padding-bottom: var(--moss-space-s);
   overflow-x: auto;
   font-family: var(--moss-font-mono);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-code);
   line-height: 20px;
 }
 
@@ -324,26 +344,34 @@
 
 /* The header's parts. */
 .cl-diff-title {
-  display: inline-flex;
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 6px;
   min-width: 0;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
 }
 
-/* It gives way first: the switches beside it say the same. */
-.cl-diff-title__what {
-  flex: 0 1000 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: clip;
-  animation: cl-fade-end linear both;
-  animation-timeline: scroll(self inline);
-  white-space: nowrap;
+/* What the panel shows, once one turn's changes were asked for: a title that opens the choice. */
+.cl-diff-shows {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: var(--moss-space-s);
+  padding: 2px 0;
+  border: none;
+  background: transparent;
   color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-diff-shows > .cl-diff-icon {
+  color: var(--moss-color-text-muted);
 }
 
 .cl-diff-title__push {
@@ -351,42 +379,36 @@
 }
 
 .cl-diff-title__arrow {
+  display: inline-flex;
   color: var(--moss-color-text-muted);
 }
 
+/* What it is compared with: the words and a small arrow, a press opens the list. */
 .cl-diff-title__select {
-  padding: 2px var(--moss-space-xs);
+  min-width: 0;
+  padding: 2px 0;
   border: none;
-  border-radius: var(--moss-radius-small);
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
+  appearance: none;
+  field-sizing: content;
 }
 
-.cl-diff-switch {
+.cl-diff-title__pick {
   display: inline-flex;
-  flex: none;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-caption);
+  align-items: center;
+  min-width: 0;
 }
 
-.cl-diff-switch__option {
-  min-height: 22px;
-  padding: 0 var(--moss-space-s);
-  border: none;
-  border-radius: var(--moss-radius-small);
-  background: transparent;
+.cl-diff-title__pick > .cl-diff-title__select {
+  margin-right: -14px;
+  padding-right: 20px;
+}
+
+.cl-diff-title__more {
   color: var(--moss-color-text-muted);
-  cursor: pointer;
-}
-
-.cl-diff-switch__option[aria-checked="true"] {
-  background: var(--moss-color-selected);
-  color: var(--moss-color-text);
+  pointer-events: none;
 }
 
 .cl-diff-icon {
