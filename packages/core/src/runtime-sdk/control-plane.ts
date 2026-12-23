@@ -230,9 +230,10 @@ export function homeFenceTarget(path: string, cwd: string, fence: HomeFence): { 
   const raw = isAbsolute(path) ? resolve(path) : resolve(cwd || "/", path);
   let canonical = raw;
   try { canonical = canonicalizeForWrite(resolveLeafSymlinks(raw)); } catch { /* the raw spelling is still tested */ }
+  const folders = new Map<string, string>(); // for this question only
   const canonDir = (d: string): string[] => {
     const out = [resolve(d)];
-    try { out.push(canonicalizeForWrite(resolve(d))); } catch { /* not creatable/resolvable: the literal spelling stands */ }
+    try { out.push(canonicalizeForWrite(resolve(d), { folders })); } catch { /* not creatable/resolvable: the literal spelling stands */ }
     return out.map((x) => foldedSpelling(x));
   };
   const dirs = fence.dirs.flatMap(canonDir);

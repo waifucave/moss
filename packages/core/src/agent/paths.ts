@@ -226,13 +226,16 @@ export function isWithin(child: string, parent: string): boolean {
  *  and `isWithin`'s raw-text fallback then keeps the PRE-symlink spelling — which let a new file
  *  written through an in-cwd symlink into an added root classify as "within cwd" and skip the fs
  *  safety review (5e T3 review finding). Read-only: never creates anything on disk. */
-export function canonicalizeForWrite(p: string): string {
+export function canonicalizeForWrite(p: string, o: { folders?: Map<string, string> } = {}): string {
   const target = resolve(p);
   let probe = target;
   const missing: string[] = [];
   while (true) {
     try {
-      const real = realpathSync(probe);
+      // `folders`: the real paths of folders above missing files that one question has read already (many files, few folders).
+      const known = missing.length ? o.folders?.get(probe) : undefined;
+      const real = known ?? realpathSync(probe);
+      if (missing.length) o.folders?.set(probe, real);
       return missing.length ? join(real, ...missing.reverse()) : real;
     } catch {
       const parent = dirname(probe);
