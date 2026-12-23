@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualLinks
@@ -122,7 +123,7 @@ private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Head
  * table stands on its own. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
  * iPhone's `Markdown.pieces` hold the same rules.
  */
-internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
+internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean = false): List<ReplyPiece>? {
     val out = ArrayList<ReplyPiece>()
     val run = ArrayList<MdBlock>()
     var drawn: MarkdownParser.Segment? = null
@@ -155,8 +156,12 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiec
     }
     if (out.any { it is ReplyPiece.Table }) { flush(); return out }
     flush()
-    return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
+    return out.takeIf { o -> always || o.size > 1 || o.any { it is ReplyPiece.Part } }
 }
+
+/** How many bubbles and components a message of the bot's stands as. */
+internal fun bubblesOf(m: ChatMessage): Int =
+    if (m.role != MessageRole.bot || m.markdownOnly) 1 else maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
 
 /** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
 internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }
@@ -165,7 +170,9 @@ private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).
 @Composable
 internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?,
     /** What the person said next: the option of a choice they took. */
-    replied: String? = null) {
+    replied: String? = null,
+    /** The options' ground and the options themselves while the thinking bubble becomes them. */
+    ground: Modifier? = null, options: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val c = MossTheme.colors
@@ -175,7 +182,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
         val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
-                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress) { words ->
+                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress, ground, options) { words ->
                     pending = true
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
@@ -216,11 +223,11 @@ internal const val CHOICE_WAITS = 0.75f
 
 /** The options of a choice in one bubble, one under the other and all as wide as the widest. [taken]: the one the person took. */
 @Composable
-internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, onPick: (String) -> Unit) {
+internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, ground: Modifier? = null, inside: Modifier = Modifier, onPick: (String) -> Unit) {
     val c = MossTheme.colors
     BoxWithConstraints {
         Column(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).width(IntrinsicSize.Max)
-            .testTag("choices").background(c.botBubble, RoundedCornerShape(20.dp)).padding(choiceInset),
+            .testTag("choices").then(ground ?: Modifier.background(c.botBubble, RoundedCornerShape(20.dp))).padding(choiceInset).then(inside),
             verticalArrangement = Arrangement.spacedBy(choiceInset)) {
             val marked = options.indexOf(taken)
             options.forEachIndexed { n, words -> Choice(words, enabled, chosen = n == marked) { onPick(words) } }

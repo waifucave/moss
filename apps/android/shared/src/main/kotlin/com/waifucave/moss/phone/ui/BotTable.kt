@@ -63,10 +63,10 @@ internal fun tableWords(table: MdBlock.Table) = TableWords(table.head.map { mark
 
 /** A bot's table in a bubble of its own: the bubble's ground, with the table to its edges. */
 @Composable
-internal fun TableBubble(table: MdBlock.Table) {
+internal fun TableBubble(table: MdBlock.Table, /** The ground, and the table on it, while the thinking bubble becomes them. */ ground: Modifier? = null, comes: Modifier = Modifier) {
     val c = MossTheme.colors
     val kept = remember { KeptHeads() }
-    Box(Modifier.testTag("table").keepsHeads(kept).background(c.botBubble, RoundedCornerShape(20.dp))) { BotTable(tableWords(table), BubbleSize.horizontal, kept) }
+    Box(Modifier.testTag("table").keepsHeads(kept).then(ground ?: Modifier.background(c.botBubble, RoundedCornerShape(20.dp)))) { Box(comes) { BotTable(tableWords(table), BubbleSize.horizontal, kept) } }
 }
 
 /** A long table that is scrolled past keeps its heads under the bot's name, and its ground's top edge with them. */

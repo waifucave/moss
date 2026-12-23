@@ -61,6 +61,10 @@ public enum Theme {
     /// Quiet text that still reads (labels, headers, times, small notes): a neutral grey past 4.5:1 on the canvas, the
     /// grouped background and the card, where the system's secondary falls short on the smaller sizes.
     public static let subtle = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.68, alpha: 1) : UIColor(white: 0.36, alpha: 1) })
+    /// A step's words while a light runs through them (`StepLight`): on dark they are white under a cover in the bubble's colour that
+    /// makes them the quiet grey.
+    static let stepUnderLight = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .white : UIColor(white: 0.36, alpha: 1) })
+    static let stepCover: CGFloat = (1 - 0.68) / (1 - 33.0 / 255)
     /// The pill under the selected item of the tab bar: a neutral grey that reads on the canvas in light and dark.
     public static let barPill = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.22, alpha: 1) : UIColor(white: 0.925, alpha: 1) })
     /// A soft round button's fill.
