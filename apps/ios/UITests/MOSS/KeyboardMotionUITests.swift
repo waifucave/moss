@@ -15,13 +15,13 @@ final class KeyboardMotionUITests: XCTestCase {
         // Give simctl time to attach in the optional picture job.
         Thread.sleep(forTimeInterval: 3)
         let rest = field.frame
-        // A runner that stands still for half a second shows two pictures of a movement of a third of one. What it did show is checked; whether
-        // it was a movement and no jump is seen the next time it opens, five times at most.
+        // A runner that stands still for half a second shows two pictures of a movement of a third of one. Only when the times of the pictures
+        // say so is it measured again; a jump with every picture there fails at once.
         for round in 1...5 { if try openAndClose(app, field, rest, round) { return } }
-        XCTFail("five times no movement was seen, only a jump")
+        XCTFail("five times the runner stood still while the keyboard moved")
     }
 
-    /// Opens and closes the keyboard once and checks every picture of it. True: enough of them showed it on its way, up and down.
+    /// Opens and closes the keyboard once and checks every picture of it. False: too few showed it on its way, because the runner stood still.
     private func openAndClose(_ app: XCUIApplication, _ field: XCUIElement, _ rest: CGRect, _ round: Int) throws -> Bool {
         field.tap()
         let keyboard = app.keyboards.firstMatch
@@ -63,6 +63,13 @@ final class KeyboardMotionUITests: XCTestCase {
         XCTAssertGreaterThan(rows.first![2] - rows.map { $0[2] }.min()!, 120)
         XCTAssertEqual(gaps.first!, 16, accuracy: 1)
         XCTAssertLessThanOrEqual(gaps.max()! - gaps.min()!, 1.5)
-        return up > 3 && down > 3
+        // The longest time between two pictures in which it moved.
+        func pause(_ way: (Double) -> Bool) -> Double { steps.indices.filter { way(steps[$0]) }.map { rows[$0 + 1][0] - rows[$0][0] }.max() ?? 0 }
+        var seen = true
+        for (n, longest, how) in [(up, pause { $0 < -0.5 }, "up"), (down, pause { $0 > 0.5 }, "down")] where n <= 3 {
+            guard longest > 0.1 else { XCTFail("it jumps \(how): \(n) steps, and no picture is missing"); return true }
+            seen = false
+        }
+        return seen
     }
 }
