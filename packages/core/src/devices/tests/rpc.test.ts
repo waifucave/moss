@@ -26,7 +26,7 @@ import { PairingService } from "../../links/pairing";
 import { peerCall } from "../../links/peer-call";
 import { answerKeyStatement, FileDeviceRegistry } from "../registry";
 import { deviceProofVerifier } from "../../contracts/approval-broker";
-import { AWAY_REVOKE_WORDS, brokerCardOpener, devicesEvents, devicesMethods, type CardOpener, type MethodError } from "../rpc";
+import { REVOKE_WORDS, brokerCardOpener, devicesEvents, devicesMethods, type CardOpener, type MethodError } from "../rpc";
 import { openOnBroker } from "../../ipc/device-links";
 
 const clock = new SystemClock();
@@ -194,7 +194,7 @@ describe("devices methods", () => {
 });
 
 describe("the card that removes a device is never the removed device's", () => {
-  test("a computer that is off: its card says that its copies go when it is next online and what to do if it is lost; one that is on has no such line", async () => {
+  test("its card says what will happen: access ends at once, a computer's copies of the keys go at once or when it is next online, and what to do if it is lost; a phone holds none", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
     const b = await computer(net, "Laptop");
@@ -202,15 +202,18 @@ describe("the card that removes a device is never the removed device's", () => {
     await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
-    const line = async () => {
-      const res = (await a.call("device.revoke", { id: b.key.id }, app)) as { card: string };
-      const card = a.broker.cards().find((c) => c.id === res.card)!;
-      return JSON.stringify(card).includes(AWAY_REVOKE_WORDS);
+    const said = async (id: string) => {
+      const res = (await a.call("device.revoke", { id }, app)) as { card: string };
+      const card = JSON.stringify(a.broker.cards().find((c) => c.id === res.card)!);
+      return (Object.keys(REVOKE_WORDS) as (keyof typeof REVOKE_WORDS)[]).filter((k) => card.includes(JSON.stringify(REVOKE_WORDS[k])));
     };
     a.upNow.add(b.key.id);
-    expect(await line()).toBe(false);
+    expect(await said(b.key.id)).toEqual(["on"]);
     a.upNow.delete(b.key.id);
-    expect(await line()).toBe(true);
+    expect(await said(b.key.id)).toEqual(["off"]);
+    const phone = await makeFakePhone();
+    await a.registry.add({ id: phone.id, name: "Pocket", kind: "phone", runsCore: false, publicKey: phone.publicKey, answerKey: phone.answerKey, app: "moss" }, { via: "account", account: "acct_1" });
+    expect(await said(phone.id)).toEqual(["noKeys"]);
   });
 
   test("a revoke from the app raises a card about that device: it can't answer it (not by its link, not relayed), another device's yes revokes at once", async () => {

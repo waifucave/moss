@@ -176,8 +176,12 @@ const ROTATION_REFUSED: Record<AnswerKeyRotationRefusal, string> = {
 /** What each phone app is called to the person (the card's row). */
 const PHONE_APP_NAMES: Record<"moss" | "code", string> = { moss: "MOSS", code: "MOSS Code" };
 
-/** The removal card of a computer that is off. */
-export const AWAY_REVOKE_WORDS = "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.";
+/** What the removal card says will happen, before the person presses: to a computer that is off, one that is on, and a phone or a browser (it holds no keys). */
+export const REVOKE_WORDS = {
+  off: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+  on: "It loses access and deletes its copies of your keys at once. If you lost it, change your keys at their providers.",
+  noKeys: "It loses access at once.",
+} as const;
 
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
   const M = DEVICES_METHODS;
@@ -364,7 +368,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
       const family = registry.phoneFamily(p.id);
       // A computer that is off keeps its copies of the keys until it is told; said before the person presses.
-      const away = d.runsCore && !deps.transport.links().some((l) => l.peer === p.id && l.up);
+      const words = !d.runsCore ? REVOKE_WORDS.noKeys : deps.transport.links().some((l) => l.peer === p.id && l.up) ? REVOKE_WORDS.on : REVOKE_WORDS.off;
       const run = () => revokeDevice({ registry, ...deps.revoke }, p.id, "revoked by the user");
       // From a terminal with none of the person's apps or phones connected: at once, logged and kept to show; with one
       // connected, the card below, as for every other caller (a process the OS started for an approved command can't
@@ -374,7 +378,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
-      const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", away ? AWAY_REVOKE_WORDS : undefined, [
+      const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", words, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
         ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
