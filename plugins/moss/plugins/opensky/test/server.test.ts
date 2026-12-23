@@ -147,7 +147,7 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
     console.log(`[opensky evidence] js listApps over the fake helper socket: helper saw ${JSON.stringify([...new Set(seen)])}`);
   }, 60_000);
 
-  row("listing its tools never reaches the helper; a missing grant is answered in words at the first call, with macOS asked once and nothing else sent", async () => {
+  row("listing its tools never reaches the helper; a missing grant is answered in words at the first call: MOSS asks the person, macOS is never made to, and nothing else is sent", async () => {
     const socket = join(temp, "g.sock");
     const dataDir = join(temp, "data-grants");
     mkdirSync(dataDir, { recursive: true });
@@ -165,13 +165,13 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
       expect(js.result.isError).toBe(true);
     }
     for (const w of words) {
-      expect(w).toContain("Screen Recording");
-      expect(w).toContain("System Settings > Privacy & Security");
+      // The name is the one macOS lists, which the engine gives (`${helperName}`), and the window that asks is MOSS's own.
+      expect(w).toContain("MOSS Screen does not have Screen Recording yet. MOSS asks the person for it in a window of its own");
       expect(w).not.toContain("Accessibility");
     }
-    // The first request looked, then asked macOS once; every later one only looked; no action reached the helper.
-    expect(seen.prompts.slice(0, 2)).toEqual([false, true]);
-    expect(seen.prompts.filter((p) => p)).toHaveLength(1);
+    // Every request only looked; no action reached the helper.
+    expect(seen.prompts.length).toBeGreaterThanOrEqual(2);
+    expect(seen.prompts.filter((p) => p)).toEqual([]);
     expect(seen.filter((c) => c !== "ping")).toEqual([]);
   }, 60_000);
 
