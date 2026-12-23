@@ -160,14 +160,16 @@ export class EncryptedFileValues implements BatchValues {
     catch { throw new ContractError("invalid", "the secrets file can't be opened with this key"); }
   }
 
-  /** The file read and opened. Linux: read again, twice, a moment later, when it isn't whole: another write may be half done (`#write`), which
-   *  takes far less; what is damaged stays damaged. */
-  async #whole(): Promise<{ all: Record<string, string>; blob: Buffer }> {
-    for (let left = process.platform === "linux" ? 2 : 0; ; left--) {
+  /** The file read and opened. Linux: one that isn't whole is read again, since another write may be half done (`#write`): at once when no
+   *  write is under way any more, else a moment later, a few times. What is damaged stays damaged. `held`: this call holds the lock, so no
+   *  other write is under way. */
+  async #whole(held: boolean): Promise<{ all: Record<string, string>; blob: Buffer }> {
+    for (let left = process.platform === "linux" && !held ? 3 : 0; ; left--) {
       const blob = await readFileRetrying(this.path);
       try { return { all: await this.#decrypt(blob), blob }; }
       catch (e) { if (left <= 0 || !(e instanceof ContractError) || e.code !== "invalid") throw e; }
-      await new Promise((r) => setTimeout(r, 20));
+      if (present(this.#lockPath)) await new Promise((r) => setTimeout(r, 20));
+      else left = 1;
     }
   }
 
@@ -176,11 +178,11 @@ export class EncryptedFileValues implements BatchValues {
    *  durable): it is read from that, and said so. A file gone with no previous one, though a file was made here before,
    *  is `locked` and never a quiet new empty store: the person restores it, or deletes the note
    *  `credentials/secrets-file.made` to start empty. */
-  async #load(): Promise<{ all: Record<string, string>; blob: Buffer | null; recovered: boolean }> {
+  async #load(held = false): Promise<{ all: Record<string, string>; blob: Buffer | null; recovered: boolean }> {
     const bak = backupPath(this.path);
     let damage: unknown;
     if (present(this.path)) {
-      try { return { ...await this.#whole(), recovered: false }; }
+      try { return { ...await this.#whole(held), recovered: false }; }
       catch (e) { if (!(e instanceof ContractError) || e.code !== "invalid") throw e; damage = e; }
     } else if (!present(bak)) {
       if (present(madePath(this.path))) {
@@ -227,7 +229,7 @@ export class EncryptedFileValues implements BatchValues {
   async get(key: string) { return (await this.#load()).all[key] ?? null; }
   mutate(change: (all: Record<string, string>) => boolean): Promise<void> {
     return withSecretsLock(this.#lockPath, async () => {
-      const from = await this.#load();
+      const from = await this.#load(true);
       const all = { ...from.all };
       if (change(all)) await this.#write(all, from);
     });

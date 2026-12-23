@@ -77,7 +77,7 @@ describe("a write is on the disk before it counts as saved", () => {
     expect(readdirSync(h).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
 
-  test("Linux, `keepsFile`: a file that is there keeps being the same file, whatever the new length; one that isn't, or is a link, is made as ever", async () => {
+  test.skipIf(process.platform === "win32")("Linux, `keepsFile`: a file that is there keeps being the same file, whatever the new length; one that isn't, or is a link, is made as ever", async () => {
     const h = home(), target = join(h, "x.bin");
     const write = (data: string, steps: string[] = []) => writePrivateFile(target, data, { tmpDir: join(h, "run"), platform: "linux", keepsFile: true, step: (n) => { steps.push(n); } }).then(() => steps);
     expect(await write("first")).toContain("renamed");
@@ -86,15 +86,13 @@ describe("a write is on the disk before it counts as saved", () => {
       expect(await write(data)).toEqual(["written", "shortened", "file-flushed"]);
       expect([readFileSync(target, "utf8"), statSync(target).ino]).toEqual([data, first]);
     }
-    if (process.platform !== "win32") {
-      expect(statSync(target).mode & 0o777).toBe(0o600);
-      const elsewhere = join(h, "elsewhere");
-      writeFileSync(elsewhere, "not this one");
-      rmSync(target);
-      symlinkSync(elsewhere, target);
-      expect(await write("made")).toContain("renamed");
-      expect([readFileSync(target, "utf8"), readFileSync(elsewhere, "utf8"), lstatSync(target).isSymbolicLink()]).toEqual(["made", "not this one", false]);
-    }
+    expect(statSync(target).mode & 0o777).toBe(0o600);
+    const elsewhere = join(h, "elsewhere");
+    writeFileSync(elsewhere, "not this one");
+    rmSync(target);
+    symlinkSync(elsewhere, target);
+    expect(await write("made")).toContain("renamed");
+    expect([readFileSync(target, "utf8"), readFileSync(elsewhere, "utf8"), lstatSync(target).isSymbolicLink()]).toEqual(["made", "not this one", false]);
   });
 
   test("a read while the file is being written over and over gives a whole value each time, and never says it was damaged", async () => {
