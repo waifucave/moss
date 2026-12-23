@@ -36,7 +36,15 @@ import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./
 import { MOSS_LEVELS } from "./levels";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+
+/** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
+interface FolderList {
+  folder?: { token: string; name: string };
+  up?: string;
+  folders: { token: string; name: string }[];
+  recent?: { token: string; name: string; branch?: string }[];
+}
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -442,12 +450,35 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
   const own = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
   const windowDoes = props.actions?.() ?? [];
-  // Another folder, chosen in the app's own dialog, so only for a session of this computer; the ones it has are taken back in the same menu.
+  // Another folder, chosen in the app's own dialog; for a session that runs on another environment, among that one's folders, in a menu here. The
+  // ones it has are taken back in the same menu.
+  const folders = offers?.folders;
+  const runsHere = computer?.link === "self";
+  const [looking, setLooking] = useState<{ list?: FolderList; word: string } | undefined>(undefined);
+  useEffect(() => { setLooking(undefined); }, [props.session]);
+  const adds = (p: Promise<unknown> | undefined): void => {
+    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+  };
+  const look = (at?: string): void => {
+    setLooking({ word: "" });
+    core?.call("agent.folders", { computer: where!, for: "session.addFolder", ...(at !== undefined ? { at } : {}) }).then((r: FolderList & { refused?: { why: string } }) => {
+      if (r.refused !== undefined) throw new Error(r.refused.why);
+      setLooking((was) => (was === undefined ? was : { ...was, list: r }));
+    }).catch((err: unknown) => { setLooking(undefined); said("add-dir", refusalText(err), true); });
+  };
   const addFolder = () => {
     setSlashResult(undefined);
-    core?.call("session.addFolder", { id: props.session }).then((got: { name?: string } | undefined) => { if (got?.name !== undefined) said("add-dir", S.folderAdded(got.name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+    if (runsHere) adds(core?.call("session.addFolder", { id: props.session }));
+    else look();
   };
-  const folders = computers?.find((c) => c.name === session?.computer)?.link === "self" ? offers?.folders : undefined;
+  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call("session.addFolder", { id: props.session, folder: f.token })); };
+  const list = looking?.list;
+  const folderMenu: ComposerFolders | undefined = looking && {
+    environment: where!, word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
+    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up) } : {}),
+    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token) })),
+    recent: (list?.recent ?? []).map((f) => ({ name: f.name, ...(f.branch !== undefined ? { branch: f.branch } : {}), onAdd: give(f) })),
+  };
   // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
   const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, session?.status, slashAsked]);
   const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; after: number; busy: boolean } | undefined>(undefined);
@@ -521,6 +552,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           entries,
           recent,
           ...(goBack !== undefined ? { goBack } : {}),
+          ...(folderMenu !== undefined ? { folders: folderMenu } : {}),
           onOpen: () => {
             again();
             setSlashAsked((n) => n + 1);

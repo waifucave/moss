@@ -62,6 +62,9 @@ function safeAsset(url: string | undefined): string | undefined {
  *  branch as icons, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
 export const FOOTER_DROPS = 5;
 
+/** The folders a list draws at once: the field finds the others. */
+const SHOWN_FOLDERS = 30;
+
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
 
@@ -478,8 +481,20 @@ export function Composer(props: ComposerProps) {
   // The way back in the menu too: the cross goes where there is no room for it.
   const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
+  const adding = slash?.folders;
+  const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
   const openMenu =
-    cardPending ? null : menu === "add" && onAttach ? (
+    cardPending ? null : adding ? (
+      <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
+        { items: [
+          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: S.addThis(adding.name), icon: <IconPlus />, action: true, onPick: adding.onAdd }] : []),
+          ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
+        ] },
+        ...(adding.word === "" ? [{ title: S.recentFolders, items: adding.recent.map((f, i) => ({ id: `r${i}`, label: f.name, icon: <IconFolder />, action: true, ...(f.branch !== undefined ? { value: f.branch } : {}), onPick: f.onAdd })) }] : []),
+        { ...(adding.name === undefined ? { title: adding.environment } : {}), items: inFolder.length > 0 ? inFolder.map((f, i) => ({ id: `f${i}:${f.name}`, label: f.name, icon: <IconFolder />, action: true, stays: true, onPick: f.onOpen }))
+          : [{ id: "none", label: adding.inside === undefined ? S.lookingThere : S.noFolders, action: true, off: true, stays: true }] },
+      ].filter((x) => x.items.length > 0)} />
+    ) : menu === "add" && onAttach ? (
       <ChoiceMenu
         label={S.add}
         side="start"

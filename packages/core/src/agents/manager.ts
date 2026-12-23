@@ -398,7 +398,14 @@ export interface RemoteAgentEntry {
   transcript: AgentTranscript;
   record: AgentRecordFile;
   daemon: DaemonAgentRecord;
-  driver: SessionDriver & { open(): Promise<void>; detach(): void };
+  driver: SessionDriver & {
+    open(): Promise<void>;
+    detach(): void;
+    offers(): Promise<AgentOffers>;
+    /** Answers all the folders it has now. */
+    setFolder(folder: string, on: boolean): Promise<string[]>;
+    setStyle(style: string): Promise<void>;
+  };
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
   started(agentSessionId: string): void;
@@ -1128,7 +1135,7 @@ export class AgentManager {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
       ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
-      ...(o.visual === true ? { visual: true as const } : {}),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
@@ -1600,11 +1607,12 @@ export class AgentManager {
       promptOf: async (input) => {
         // The files as they are before the person's message is worked on: what they can go back to (`session.points`).
         const root = this.#rootOfPoints(entry, input);
-        if (root !== undefined) await this.points?.keep(id, root, this.#peerPrompt(input)?.text ?? input.text);
+        if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
-        if (there !== undefined) return there;
-        const prompt = await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), this.#isCommand(entry, input) ? undefined : deviceLineOf(this.#o, id, input));
-        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input), this.#backLine(entry, input), this.#styleLine(entry, input)].filter((l) => l !== undefined);
+        const command = this.#isCommand(entry, input);
+        const prompt = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
+        const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -2504,7 +2512,11 @@ export class AgentManager {
    *  the plugins' skills as its own (Claude Code) says them itself. */
   async offers(sessionId: string): Promise<AgentOffers> {
     const e = this.#entries.get(sessionId);
-    if (!e) return { joins: false, compacts: false, commands: [] };
+    if (!e) {
+      // Its agent runs on another environment, which says it. A message to it always waits for the turn's end, and only it compacts.
+      const there = await this.#remote.get(sessionId)?.driver.offers().catch(() => undefined);
+      return { ...(there ?? { commands: [] }), joins: false, compacts: false };
+    }
     const own = e.driver.commands();
     const joins = e.driver.takesMidTurn();
     const last = this.#offered.get(e.backend.id);
@@ -2517,8 +2529,8 @@ export class AgentManager {
     return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
-  /** The person's own session, kept and run here: the one kind that is given more folders. */
-  #takesFolders(e: Entry): boolean { return e.bot === undefined && e.peer === undefined; }
+  /** The person's own session, run here: the one kind that is given more folders and an answer style. */
+  #takesFolders(e: Entry): boolean { return e.bot === undefined; }
 
   /** The session's further folders as they really are now; one that is gone, or that it may not have any more, is left out. */
   #foldersOf(e: Entry): string[] {
@@ -2528,8 +2540,14 @@ export class AgentManager {
   /** `session.addFolder` and `session.removeFolder`: a folder of this environment's home the session works in beside its own, held to
    *  what its own folder is. In force from its next turn: the agent is opened again with the list, and told of it. */
   async setFolder(sessionId: string, folder: string, on: boolean): Promise<void> {
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      const folders = await r.driver.setFolder(folder, on);
+      const { folders: _were, ...rest } = r.daemon;
+      return this.#keepOf(r, { ...rest, ...(folders.length === 0 ? {} : { folders }) });
+    }
     const e = this.#entries.get(sessionId);
-    if (!e) throw new ContractError(this.#remote.has(sessionId) ? "refused" : "not_found", this.#remote.has(sessionId) ? "A session that runs on another environment can't take more folders yet." : `no session ${sessionId} runs on this environment`);
+    if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
     if (!this.#takesFolders(e)) throw new ContractError("refused", "Only your own sessions take more folders.");
     const now = e.daemon.folders ?? [];
     let next: string[];
@@ -2544,8 +2562,7 @@ export class AgentManager {
       if (next.length === now.length) throw new ContractError("not_found", "The session doesn't have that folder.");
     }
     const { folders: _was, ...rest } = e.daemon;
-    e.daemon = { ...rest, ...(next.length === 0 ? {} : { folders: next }), foldersUntold: true };
-    writeAgentRecord(this.#o.home, e.daemon);
+    this.#keep(e, { ...rest, ...(next.length === 0 ? {} : { folders: next }), foldersUntold: true });
     if (e.session !== undefined) e.toolsRestart = true;
   }
 
@@ -2564,14 +2581,19 @@ export class AgentManager {
   /** `session.setStyle`: how the session's agent answers from its next turn on. One that takes words in its system prompt is opened again
    *  with them there; any other is told in its next prompt. */
   async setStyle(sessionId: string, name: string): Promise<void> {
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      await r.driver.setStyle(name);
+      const { style: _was, ...rest } = r.daemon;
+      return this.#keepOf(r, { ...rest, ...(name === DEFAULT_STYLE ? {} : { style: name }) });
+    }
     const e = this.#entries.get(sessionId);
-    if (!e) throw new ContractError(this.#remote.has(sessionId) ? "refused" : "not_found", this.#remote.has(sessionId) ? "The answer style of a session that runs on another environment can't be changed yet." : `no session ${sessionId} runs on this environment`);
+    if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
     if (!this.#takesFolders(e) || this.#o.outputStyles === undefined) throw new ContractError("refused", "Only your own sessions have an answer style.");
     if (name !== DEFAULT_STYLE && this.#o.outputStyles.resolve(name, e.rootPath) === null) throw new ContractError("not_found", "There is no such answer style.");
     if (name === (e.daemon.style ?? DEFAULT_STYLE)) return;
     const { style: _was, ...rest } = e.daemon;
-    e.daemon = { ...rest, ...(name === DEFAULT_STYLE ? {} : { style: name }), styleUntold: true };
-    writeAgentRecord(this.#o.home, e.daemon);
+    this.#keep(e, { ...rest, ...(name === DEFAULT_STYLE ? {} : { style: name }), styleUntold: true });
     if (e.session !== undefined && instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt") e.toolsRestart = true;
   }
 
@@ -2581,15 +2603,26 @@ export class AgentManager {
   }
 
   /** Said once after the person changed it: the answers before it, in the old way, are still in the conversation. */
-  #styleLine(e: Entry, input: TurnInput): string | undefined {
-    if (e.daemon.styleUntold !== true || this.#isCommand(e, input)) return undefined;
+  #styleLine(e: Entry): string | undefined {
+    if (e.daemon.styleUntold !== true) return undefined;
     const { styleUntold: _told, ...rest } = e.daemon;
-    e.daemon = rest;
-    writeAgentRecord(this.#o.home, rest);
+    this.#keep(e, rest);
     const style = this.#styleText(e);
     return style === undefined ? "[The person set the answer style back: answer in your usual way from now on.]"
       : instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt" ? `[The person chose the answer style "${rest.style}": follow it from now on.]`
       : `[The person chose how you answer from now on, in the whole session:\n${style}]`;
+  }
+
+  /** What an agent running on another environment was given: kept here with the session, and said again when it is opened anew. */
+  #keepOf(r: RemoteAgentEntry, daemon: DaemonAgentRecord): void {
+    r.daemon = daemon;
+    writeAgentRecord(this.#o.home, daemon);
+  }
+
+  /** The record of an agent run here; one run for another environment is kept there. */
+  #keep(e: Entry, daemon: DaemonAgentRecord): void {
+    e.daemon = daemon;
+    if (e.peer === undefined) writeAgentRecord(this.#o.home, daemon);
   }
 
   #rootOfPoints(e: Entry, input: TurnInput): string | undefined { return e.bot === undefined && (input.from === "user" || peerPromptOf(input) !== undefined) ? e.rootPath : undefined; }
@@ -2598,25 +2631,22 @@ export class AgentManager {
   #wentBack(id: string): void {
     const e = this.#entries.get(id);
     if (e === undefined) return;
-    e.daemon = { ...e.daemon, wentBack: true };
-    writeAgentRecord(this.#o.home, e.daemon);
+    this.#keep(e, { ...e.daemon, wentBack: true });
   }
 
-  #backLine(e: Entry, input: TurnInput): string | undefined {
-    if (e.daemon.wentBack !== true || this.#isCommand(e, input)) return undefined;
+  #backLine(e: Entry): string | undefined {
+    if (e.daemon.wentBack !== true) return undefined;
     const { wentBack: _told, ...rest } = e.daemon;
-    e.daemon = rest;
-    writeAgentRecord(this.#o.home, rest);
+    this.#keep(e, rest);
     return "[The person took the files in this folder back to how they were before an earlier message. What you changed since may be gone: read a file again before you change it.]";
   }
 
   /** Said once to the agent after the person changed the session's further folders, whether or not it takes a list of them. Never beside
    *  one of its own commands, which would take it for its words. */
-  #foldersLine(e: Entry, input: TurnInput): string | undefined {
-    if (e.daemon.foldersUntold !== true || this.#isCommand(e, input)) return undefined;
+  #foldersLine(e: Entry): string | undefined {
+    if (e.daemon.foldersUntold !== true) return undefined;
     const { foldersUntold: _told, ...rest } = e.daemon;
-    e.daemon = rest;
-    writeAgentRecord(this.#o.home, rest);
+    this.#keep(e, rest);
     const folders = this.#foldersOf(e);
     return folders.length === 0 ? "[The person took back the folders this session had beside its own: work in its own folder only.]"
       : `[The person gave this session these folders to work in beside its own:\n${folders.map((f) => `- ${f}`).join("\n")}]`;
@@ -2627,17 +2657,19 @@ export class AgentManager {
     return (await this.#o.pluginParts?.parts(e.id, this.#facts(e)).catch(() => undefined))?.skillNames ?? [];
   }
 
+  /** The person's own words in a turn, here or sent by the environment that keeps the session. */
+  #personText(e: Entry, input: TurnInput): string | undefined { return input.from === "user" ? input.text : e.bot === undefined ? peerPromptOf(input)?.text : undefined; }
+
   /** The person's message is one of the agent's own commands: it knows one only by its first character. */
   #isCommand(e: Entry, input: TurnInput): boolean {
-    const name = input.from === "user" ? /^\/(\S+)/.exec(input.text)?.[1] : undefined;
+    const name = /^\/(\S+)/.exec(this.#personText(e, input) ?? "")?.[1];
     return name !== undefined && e.driver.commands()?.some((c) => c.name === name) === true;
   }
 
   /** The person began their message with a plugin skill's name after a `/`, to an agent that doesn't know skills by it: the agent is told
    *  what that is, after their words. */
   #skillLine(e: Entry, input: TurnInput): string | undefined {
-    if (input.from !== "user") return undefined;
-    const name = /^\/(\S+)/.exec(input.text)?.[1];
+    const name = /^\/(\S+)/.exec(this.#personText(e, input) ?? "")?.[1];
     if (name === undefined || e.parts?.skillNames?.some((s) => s.name === name) !== true) return undefined;
     return `[The person picked the skill "${name}" from MOSS's menu: load it with Glossary and follow it.]`;
   }

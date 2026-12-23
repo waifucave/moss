@@ -296,6 +296,14 @@ export const stories: Story[] = [
     ] } })} /></Bottom>,
   },
   {
+    id: "composer/slash-folders",
+    title: "/add-dir where the session runs on another environment: that one's folders",
+    height: 420,
+    render: () => <Bottom><Coding place={{ ...PLACE, computer: { name: "Laptop" } }} slash={coding({ folders: { environment: "Laptop", word: "", onWord: noop, onClose: noop,
+      recent: [{ name: "web-app", branch: "main", onAdd: noop }, { name: "site", onAdd: noop }],
+      inside: ["code", "Desktop", "Documents", "notes"].map((name) => ({ name, onOpen: noop })) } })} /></Bottom>,
+  },
+  {
     id: "composer/slash-context",
     title: "/context: how full it is, and with what",
     height: 380,

@@ -35,7 +35,7 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
+import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SESSIONS_METHODS, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -43,6 +43,7 @@ import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contract
 import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
+import { servesNo } from "../links/bot-relay";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
 
@@ -79,12 +80,19 @@ const Prompt = z.object({
   images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT), n: z.number().int().positive().optional() })).max(64).optional(),
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
+/** What the person sets of a session whose agent runs here, and what they may set. */
+const OFFERS = "agent.offers";
+const SET_FOLDER = "agent.setFolder";
+const SET_STYLE = "agent.setStyle";
+const Style = z.string().min(1).max(128);
 const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
+  /** What the person gave the session, which its opener keeps: more folders there, and an answer style. */
+  folders: z.array(TreePath).max(20).optional(), style: Style.optional(),
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
@@ -107,6 +115,10 @@ const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
 /** `level: null`: none of its own, it follows this computer's level. */
 const LevelParams = z.object({ id: AgentId, level: Level.nullable(), ...Fence });
+const FolderParams = z.object({ id: AgentId, folder: TreePath, on: z.boolean(), ...Fence });
+const FolderReply = z.object({ folders: z.array(TreePath).max(20) });
+const StyleParams = z.object({ id: AgentId, style: Style, ...Fence });
+const OffersReply = SESSIONS_METHODS.sessionOffers.result.omit({ waiting: true });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
@@ -402,6 +414,32 @@ export class AgentPeers {
       this.#heard(from);
       this.#own(p.id, from);
       return { ok: true, applies: await this.#manager.setLevel(p.id, p.level) };
+    }));
+    this.#offs.push(t.handle(OFFERS, async (raw, from) => {
+      guard(from);
+      const p = parse(IdParams, raw, OFFERS);
+      checkActFence(o.fence, p.fence, OFFERS, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      return this.#manager.offers(p.id);
+    }));
+    this.#offs.push(t.handle(SET_FOLDER, async (raw, from) => {
+      guard(from);
+      const p = parse(FolderParams, raw, SET_FOLDER);
+      checkActFence(o.fence, p.fence, SET_FOLDER, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setFolder(p.id, p.folder, p.on);
+      return { folders: (await this.#manager.offers(p.id)).folders ?? [] };
+    }));
+    this.#offs.push(t.handle(SET_STYLE, async (raw, from) => {
+      guard(from);
+      const p = parse(StyleParams, raw, SET_STYLE);
+      checkActFence(o.fence, p.fence, SET_STYLE, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setStyle(p.id, p.style);
+      return { ok: true };
     }));
     this.#offs.push(t.handle("agent.turnState", (raw, from) => {
       guard(from);
@@ -1215,6 +1253,7 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
+      ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }),
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;
@@ -1498,6 +1537,28 @@ export class RemoteAgentDriver implements SessionDriver {
   async setLevel(level: Level | null): Promise<"now" | "at-turn-end"> {
     const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
     return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
+  }
+
+  /** What the agent takes there (`session.offers`). */
+  async offers(): Promise<z.output<typeof OffersReply>> {
+    return parse(OffersReply, await this.#ask(OFFERS, { id: this.#e.id }), OFFERS);
+  }
+
+  /** A folder of that environment given to the session, or taken back; answers all it has now. */
+  async setFolder(folder: string, on: boolean): Promise<string[]> {
+    return parse(FolderReply, await this.#ask(SET_FOLDER, { id: this.#e.id, folder, on }), SET_FOLDER).folders;
+  }
+
+  async setStyle(style: string): Promise<void> { await this.#ask(SET_STYLE, { id: this.#e.id, style }); }
+
+  /** A call an older MOSS doesn't know is said as such. */
+  async #ask(method: string, params: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.#peers.request(this.device, method, params);
+    } catch (err) {
+      if (servesNo(err, method)) throw new ContractError("refused", `${this.#e.computer}'s MOSS is older and can't do this. Update MOSS there.`);
+      throw err;
+    }
   }
 
   async stop(): Promise<void> {

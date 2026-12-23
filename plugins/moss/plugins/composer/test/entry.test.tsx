@@ -681,7 +681,7 @@ describe("the composer entry", () => {
       expect(sends.map((x) => x.message)).toEqual([{ text: "/compact", wait: true }]);
     });
 
-    test("add-dir gives the session another folder, and lists those it has to take one back; none where the session runs elsewhere", async () => {
+    test("add-dir gives the session another folder, and lists those it has to take one back; none where its agent takes none", async () => {
       const did: unknown[] = [];
       let folders: string[] = [];
       const more = { "session.addFolder": (p: unknown) => { did.push(p); folders = ["home/Studio/site"]; return { name: "site" }; }, "session.removeFolder": (p: unknown) => { did.push(p); folders = []; return { ok: true }; } };
@@ -696,9 +696,26 @@ describe("the composer entry", () => {
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       expect(did[1]).toEqual({ id: "code-1", folder: "home/Studio/site" });
       cleanup();
-      await mount({ ...CODING, computer: "Laptop" }, { commands: [], calls: live, computers: [STUDIO, computerView("Laptop", { device: "d2", level: "ask-risky", link: "direct" })] });
+      await mount(CODING, { commands: [], calls: { ...live, "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [] }) } as Parameters<typeof fakeCore>[0] });
       await type("/add-dir");
-      expect(screen.queryAllByRole("option")).toEqual([]);
+      expect(screen.queryAllByRole("option").length).toBe(0);
+    });
+
+    test("add-dir for a session that runs on another environment: that one's folders, in and up again, and one of them given by its token", async () => {
+      const did: unknown[] = [];
+      const list = (p: unknown) => { did.push(p); return (p as { at?: string }).at === "t-code" ? { folder: { token: "t-code2", name: "code" }, folders: [{ token: "t-app", name: "app" }], more: false } : { home: true, recent: [{ token: "t-site", name: "site" }], folders: [{ token: "t-code", name: "code" }], more: false }; };
+      await mount({ ...CODING, computer: "Laptop", root: "home/Laptop/app" } as SessionView, { commands: [], computers: [STUDIO, { ...STUDIO, name: "Laptop", device: "dev-laptop", link: "lan" }] as never, calls: calls({ folders: [] }, { "agent.folders": list, "session.addFolder": (p: unknown) => { did.push(p); return { name: "code" }; } }) });
+      await type("/add-dir");
+      await tick(() => { fireEvent.keyDown(document.querySelector("textarea")!, { key: "Enter" }); });
+      const menu = () => screen.getByRole("menu", { name: "Folders on Laptop" });
+      const row = (name: string | RegExp) => within(menu()).getByRole("menuitem", { name });
+      await tick(() => { fireEvent.click(row("code")); });
+      expect(did).toEqual([{ computer: "Laptop", for: "session.addFolder" }, { computer: "Laptop", for: "session.addFolder", at: "t-code" }]);
+      expect(row("app")).toBeTruthy();
+      await tick(() => { fireEvent.click(row("Add code")); });
+      expect(did.at(-1)).toEqual({ id: "code-1", folder: "t-code2" });
+      expect(screen.getByRole("status").textContent).toContain("code is part of this session from its next message on.");
+      expect(screen.queryByRole("menu")).toBeNull();
     });
 
     test("rewind lists the messages, says what going back does to the files, and does it only on the yes", async () => {

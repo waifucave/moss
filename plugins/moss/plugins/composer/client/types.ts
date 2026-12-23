@@ -112,6 +112,7 @@ export interface ComposerSlash {
   result?: { name: string; text: string; refused: boolean };
   onDismissResult: () => void;
   goBack?: ComposerGoBack;
+  folders?: ComposerFolders;
 }
 
 export interface ComposerContext {
@@ -120,6 +121,21 @@ export interface ComposerContext {
   window: number;
   /** What fills it, in tokens, about; read when the card opens. */
   kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
+}
+
+/** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
+export interface ComposerFolders {
+  environment: string;
+  /** The folder stood in; none: its home. */
+  name?: string;
+  /** Undefined while they are being read. */
+  inside: readonly { name: string; onOpen: () => void }[] | undefined;
+  recent: readonly { name: string; branch?: string; onAdd: () => void }[];
+  word: string;
+  onWord: (word: string) => void;
+  onAdd?: () => void;
+  onUp?: () => void;
+  onClose: () => void;
 }
 
 /** Going back to the files of an earlier message, asked first (`/rewind`). */
