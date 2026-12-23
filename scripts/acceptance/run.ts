@@ -8047,18 +8047,27 @@ async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
     const hostApp = hostAppCopy(app);
     const hostPort = freePort();
     const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
-    const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, MOSS_DEV_DEBUG: "1" });
+    const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
     await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
     hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
+    const host = hostCdp;
+    await until("the island's window in the host", 60_000, () => islandTarget(host), 300);
     const driver = (await appDriver()).client;
     c = driver;
     await signInKey(driver);
+    // With the host running and no window open the fixture's OK card stands on the island, and is pressed there.
+    const installVoice = async (): Promise<void> => {
+      const { id } = await driver.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", "acceptance-voice") } }, 60_000);
+      const ok = await until("the fixture voice's OK card", 30_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
+      await pressOnIsland(host, ok, join(home, "logs", "host.out.log"));
+      await until(`${id} running`, 60_000, async () => ((await driver.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
+    };
     const front = join(root, "bot-hold-moss-front");
     writeFileSync(front, "front");
     const codeFront = join(root, "bot-hold-code-front");
     writeFileSync(codeFront, "back");
     record(n, "PASS", await botHoldStep({
-      c: driver, hostCdp, session: await keyedCodeSession(driver, "bot-hold"), installVoice: () => installFixture(driver, "acceptance-voice"), connect: (port) => Cdp.connect(port),
+      c: driver, hostCdp, session: await keyedCodeSession(driver, "bot-hold"), installVoice, connect: (port) => Cdp.connect(port),
       startCodeApp: (port) => startChild("bot-hold-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront }),
       startMossApp: (port) => {
         const built = mossApp();
