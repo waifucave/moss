@@ -478,7 +478,7 @@ fun ConversationScreen(
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false },
+                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false }, keyboard = keyboardInsets,
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
