@@ -264,7 +264,7 @@ button.cl-session__row[aria-current="true"] {
   margin-left: auto;
   padding: 0 10px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
@@ -281,7 +281,7 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__create > .cl-session__button {
   margin: 0;
-  border-radius: var(--moss-radius-medium) 0 0 var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium)) 0 0 var(--cl-button-radius, var(--moss-radius-medium));
 }
 
 .cl-session__create > .cl-session__button--arrow {
@@ -290,7 +290,7 @@ button.cl-session__row[aria-current="true"] {
   justify-content: center;
   width: 26px;
   padding: 0;
-  border-radius: 0 var(--moss-radius-medium) var(--moss-radius-medium) 0;
+  border-radius: 0 var(--cl-button-radius, var(--moss-radius-medium)) var(--cl-button-radius, var(--moss-radius-medium)) 0;
 }
 
 .cl-session__create-menu {

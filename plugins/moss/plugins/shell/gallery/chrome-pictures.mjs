@@ -205,7 +205,7 @@ export async function chromePictures(browser, site, out, shard) {
       await page.waitForTimeout(400);
       await capture(`chrome--${app}-${weight}.png`);
     }
-    const geometry = await page.evaluate(() => {
+    const geometry = await page.evaluate(app => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const input = document.querySelector(".composer__box, .cl-composer__box");
       // MOSS Code's round button to the end is back since 2026-12-22, and it shows here: the transcript is scrolled up.
@@ -218,11 +218,14 @@ export async function chromePictures(browser, site, out, shard) {
       const edge = document.querySelector(".cl-conversation-edge");
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
       if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
-      if (!getComputedStyle(edge, "::after").backdropFilter.includes("blur") || getComputedStyle(edge).backgroundImage !== "none") {
-        throw new Error("Expected a blurred transcript edge");
+      // MOSS dissolves the text before its input. In MOSS Code it runs sharp and the opaque box cuts it (the owner's reference of 2026-12-23).
+      const after = getComputedStyle(edge, "::after"), before = getComputedStyle(edge, "::before");
+      if (getComputedStyle(edge).backgroundImage !== "none") throw new Error("Expected no paint on the edge itself");
+      if (app === "bot" ? !after.backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
+        throw new Error(app === "bot" ? "Expected a blurred transcript edge" : "Expected no blur and no fade at the box");
       }
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };
-    });
+    }, app);
     console.log(`CHROME_LAYOUT ${name} ${JSON.stringify(geometry)}`);
     if (geometry.input > 769 || geometry.top <= 0 || Math.abs(geometry.under) > 1) throw new Error(`${name}: conversation layout`);
     if (app === "bot") {

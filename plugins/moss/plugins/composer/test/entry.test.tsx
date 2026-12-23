@@ -315,16 +315,20 @@ describe("the composer entry", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([13, 13]);
   });
 
-  test("a voice plugin with nothing that can listen draws no microphone: Send stands there, off", async () => {
+  test("at rest there is no Send, with a microphone or without; it comes with the first word", async () => {
     await mount(session({}), { component: () => null, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
+  test("a plugin's own button that is not a voice button keeps its place, empty box or not", async () => {
     const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });
     expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
   });
 
   test("the model menu lists the signed-in providers' models first; the rest are under More models", async () => {
@@ -370,10 +374,10 @@ describe("the composer entry", () => {
 
   test("a session's model is read by its name while the list isn't there, and when no list names it", async () => {
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }), { modelsRead: () => new Promise(() => undefined) });
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     cleanup();
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }));
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     expect(document.body.textContent).not.toContain("anthropic/");
   });
 
