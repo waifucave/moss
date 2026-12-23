@@ -82,6 +82,10 @@
   background: var(--cl-menu-row);
 }
 
+.cl-menu__item[data-danger] {
+  color: var(--moss-color-danger);
+}
+
 .cl-menu__item[aria-disabled] {
   color: var(--moss-color-text-muted);
   cursor: default;

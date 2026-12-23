@@ -158,16 +158,57 @@ describe("the sidebar entry", () => {
   });
 
 
-  test("deleting a session (the deletion lane): the item in its row's menu asks the engine once, by id; the engine's card decides", async () => {
-    const { core, routes, picks } = await mount();
-    picks.push("delete");
-    const button = document.querySelector("[data-session-menu=agent-1]") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Session menu");
-    fireEvent.click(button);
+  const openMenu = async (id: string) => {
+    fireEvent.click(document.querySelector<HTMLElement>(`[data-session-menu="${id}"]`)!);
     await act(() => settle());
-    expect(core.calls.filter((c) => c.method === "session.delete").map((c) => c.params)).toEqual([{ id: "agent-1" }]);
+    return [...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent);
+  };
+  const asked = (core: { calls: { method: string; params?: unknown }[] }) => core.calls.filter((c) => ["session.delete", "session.organize"].includes(c.method)).map((c) => [c.method, c.params]);
+
+  test("deleting a session (the deletion lane): the item in its row's menu asks the engine once, by id; the engine's card decides", async () => {
+    const { core, routes } = await mount();
+    expect(document.querySelector("[data-session-menu=agent-1]")!.getAttribute("aria-label")).toBe("Session menu");
+    await openMenu("agent-1");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
+    await act(() => settle());
+    expect(asked(core)).toEqual([["session.delete", { id: "agent-1" }]]);
+    expect(document.querySelector("[role=menu]")).toBeNull();
     // The press asked; it didn't open the session.
     expect(routes).toEqual([]);
+  });
+
+  test("a row's menu: only what can be done, each with its letter; pin, rename, archive and copy; a secondary click opens it too", async () => {
+    const row = { ...SESSIONS[1]!, branch: "fix", prs: [{ number: 3, repo: "acme/moss", title: "Three", url: "https://github.com/acme/moss/pull/3", state: "open" as const }] };
+    const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
+    fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
+    await act(() => settle());
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Pin", "Rename", "Copy session ID", "Copy branch name", "Archive", "Delete…"]);
+    fireEvent.keyDown(document.activeElement!, { key: "p" });
+    await openMenu(row.id);
+    fireEvent.keyDown(document.activeElement!, { key: "a" });
+    // Rename: the row becomes a field; Escape leaves the name, Return keeps the new one.
+    for (const key of ["Escape", "Enter"]) {
+      await openMenu(row.id);
+      fireEvent.keyDown(document.activeElement!, { key: "r" });
+      const field = screen.getByRole("textbox", { name: /^A new name for/ });
+      expect(document.activeElement).toBe(field);
+      fireEvent.change(field, { target: { value: " Better name " } });
+      fireEvent.keyDown(field, { key });
+      expect(screen.queryByRole("textbox", { name: /^A new name for/ })).toBeNull();
+    }
+    expect(asked(core)).toEqual([
+      ["session.organize", { id: row.id, edit: { pinned: true } }], ["session.organize", { id: row.id, edit: { archived: true } }], ["session.organize", { id: row.id, edit: { title: "Better name" } }],
+    ]);
+  });
+
+  test("an archived session is in a folded group at the end, and its menu puts it back", async () => {
+    const { core } = await mount(undefined, { list: async () => [...SESSIONS, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
+    expect(screen.queryByText("Put away")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
+    expect(screen.getByText("Put away")).toBeTruthy();
+    expect(await openMenu("old-1")).toEqual(["Copy session ID", "Put back", "Delete…"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
+    expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });
 
   test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {

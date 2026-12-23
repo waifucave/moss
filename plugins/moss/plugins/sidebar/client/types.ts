@@ -88,6 +88,8 @@ export interface SidebarSession {
   computer?: string;
   /** Started by the session above it: one step in. */
   child?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
 }
@@ -168,9 +170,17 @@ export interface SidebarProps {
   windows?: readonly string[];
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
-  /** A row's menu (its three dots, or a secondary click), at a point in the page: its window, and deleting it (the engine's sealed card
-   *  names what goes and decides). */
-  onSessionMenu?: (sessionId: string, at: { x: number; y: number }) => void;
+  /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
+   *  card names what goes and decides. */
+  sessionMenu?: {
+    onWindow?: (id: string) => void;
+    onOpenPr?: (id: string, url: string) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }) => void;
+    onCopy?: (text: string) => void;
+    onDelete?: (id: string) => void;
+  };
+  /** The sessions the person archived, folded at the list's end: each can be put back. */
+  archived?: readonly SidebarSession[];
   /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
 }

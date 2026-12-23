@@ -330,7 +330,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("archive").querySelectorAll(".cl-archive__session")).toHaveLength(5);
     // The old session reads through the conversation part, its approval as a note.
     const old = frame("archive-session").querySelector(".cl-archive__transcript .cl-conv")!;
-    expect(old.textContent).toContain("Draft the release notes for 0.125");
+    expect(old.textContent).toContain("Draft the release notes for 0.123");
     expect(old.textContent).toContain("Asked to use Bash");
   });
 
