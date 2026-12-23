@@ -271,12 +271,23 @@ describe("the sidebar entry", () => {
     });
   });
 
-  test("a side chat has no row and marks nothing: it is its session's", async () => {
-    const one = s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The table" });
+  test("a side chat has no row; when it waits for the person its session's row has the dot, is counted, and a press leads to the side chat; one that only works or has finished marks nothing", async () => {
+    const at = { kind: "coding" as const, root: "home/Studio/projects/moss" };
+    const side = (more: Partial<SessionView>) => s("side-1", { ...at, title: "Which wood", sideOf: "code-1", ...more });
     let emit: ((v: SessionView) => void) | undefined;
-    await mount(undefined, { list: async () => [one, s("side-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Which wood", sideOf: "code-1", needsYou: { cards: 1, questions: 0 } })], onWatch: (l: (v: SessionView) => void) => { emit = l; } });
-    await act(async () => emit!(s("side-2", { kind: "coding", root: "home/Studio/projects/moss", title: "Which oil", sideOf: "code-1", status: "prompting" })));
+    const told: number[] = [];
+    const { routes } = await mount(undefined, { list: async () => [s("code-1", { ...at, title: "The table" }), side({ status: "prompting" }), s("side-2", { ...at, title: "Which oil", sideOf: "code-1", unread: true })], onWatch: (l: (v: SessionView) => void) => { emit = l; }, props: { onNotice: (n) => told.push(n) } });
+    const dot = () => document.querySelector('[data-session="code-1"] [data-status="needs-you"]') !== null;
+    const press = () => { fireEvent.click(document.querySelector('[data-session="code-1"]')!); return routes.at(-1); };
     expect([document.body.textContent!.includes("The table"), document.body.textContent!.includes("Which")]).toEqual([true, false]);
+    expect([dot(), told.at(-1), press()]).toEqual([false, 0, { route: "agent", params: { session: "code-1" } }]);
+    await act(async () => emit!(side({ needsYou: { cards: 0, questions: 1 } })));
+    expect([dot(), told.at(-1), press(), document.body.textContent!.includes("Which")]).toEqual([true, 1, { route: "agent", params: { session: "side-1" } }, false]);
+    // The session's own question comes first; answered in the side chat, the mark goes.
+    await act(async () => emit!(s("code-1", { ...at, title: "The table", needsYou: { cards: 1, questions: 0 } })));
+    expect([dot(), press()]).toEqual([true, { route: "agent", params: { session: "code-1" } }]);
+    await act(async () => { emit!(s("code-1", { ...at, title: "The table" })); emit!(side({ needsYou: { cards: 0, questions: 0 } })); });
+    expect([dot(), told.at(-1)]).toEqual([false, 0]);
   });
 
   test("a row's menu: only what can be done, each with its letter; pin, rename, archive and copy; a secondary click opens it too", async () => {
@@ -402,17 +413,18 @@ describe("the sidebar entry", () => {
     expect(asked(core)).toEqual([["session.organize", { id: "plain", edit: { label: "Waiting" } }], ["session.organize", { id: "w1", edit: { label: null } }], ["session.organize", { id: "plain", edit: { label: "Later" } }]]);
   });
 
-  test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {
+  test("a session started by another in the same folder stands under it, a step further in for each that did; one whose starter isn't there stays where it is", async () => {
     const root = "home/Studio/projects/moss";
     await mount(undefined, { list: async () => [
       s("child-1", { parent: "code-1", root, title: "Read the logs" }),
       s("code-1", { kind: "coding", root, title: "The panels" }),
       s("code-2", { kind: "coding", root, title: "The docs" }),
       s("child-2", { parent: "code-1", root, title: "Run the tests" }),
+      s("grandchild", { parent: "child-1", root, title: "Read one log" }),
       s("far", { parent: "elsewhere", root, title: "On its own" }),
     ] });
-    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.child === "true"]);
-    expect(rows).toEqual([["The panels", false], ["Read the logs", true], ["Run the tests", true], ["The docs", false], ["On its own", false]]);
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.depth]);
+    expect(rows).toEqual([["The panels", undefined], ["Read the logs", "1"], ["Read one log", "2"], ["Run the tests", "1"], ["The docs", undefined], ["On its own", undefined]]);
   });
 
   test("no bot and no switch; a bot's coding task is a code session under its folder; the account, New and the apps", async () => {

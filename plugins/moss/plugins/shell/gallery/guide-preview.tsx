@@ -8,6 +8,7 @@ import { shardMotion } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { SettingsPage } from "../../../../../apps/moss/src/window/settings/SettingsPage";
 import { SetupGuide, type SetupStep } from "../../../../../apps/moss/src/window/setup/SetupGuide";
 import type { MossBridge, ProviderRow, SetupRow } from "../../../../../apps/moss/src/shared/view";
+import { mountNotices } from "../../../../../apps/desktop/src/core/notices";
 import { showWelcome } from "../../../../../apps/desktop/src/core/pages";
 import { CORE_STRINGS_EN } from "../../../../../apps/desktop/src/main/ui/core-strings";
 import { SettingsModal } from "../../settings/client/SettingsModal";
@@ -66,6 +67,23 @@ async function preview() {
     </div>);
     return;
   }
+  // The bell of the app's own frame with its list open: what waits for the person over the engine's notices.
+  if (step === "bell") {
+    host.id = "moss-notices";
+    host.setAttribute("data-floating", "");
+    const now = Date.now(), minutes = (n: number) => now - n * 60_000, night = new Date(now).setHours(3, 10, 0, 0);
+    const answer = {
+      waiting: [
+        { id: "s_run", open: "s_run", title: "Nightly dependency check", since: night, routine: true },
+        { id: "s_shop", open: "s_shop", title: "Shop page", since: minutes(24) },
+        { id: "s_table", open: "s_side", title: "Oak table drawings", since: minutes(6), side: true },
+      ],
+      notices: [{ id: "n-1", text: "Two relays are on. Turn one off in Settings.", at: minutes(90), count: 1, seen: true }],
+    };
+    await mountNotices(host, (key, vars) => translate({ lang: "en", strings: CORE_STRINGS_EN }, "moss.core." + key, vars), (async (name: string) => (name === "notices.list" ? answer : {})) as never).refresh();
+    host.querySelector<HTMLButtonElement>("[data-notices-row]")!.click();
+    return;
+  }
   host.id = "moss-page";
   const values: Record<string, unknown> = {
     "welcome.setup": setup,
@@ -79,7 +97,7 @@ async function preview() {
 }
 
 void preview().then(() => {
-  const selector = step === "settings" ? "[data-section=menu-bar]" : step === "join" ? "input[type=password]" :
+  const selector = step === "bell" ? "[data-waiting-open]" : step === "settings" ? "[data-section=menu-bar]" : step === "join" ? "input[type=password]" :
     step === "shard" ? "[aria-label='Shard creator']" : step === "face" ? "button[data-material=glow]" :
     stage === "model" ? "[data-setup-model-picker]" : step === "key" ? "input[type=password]" :
     step === "more" ? "[data-more-providers]" : isolated || step === "providers" ? "[data-setup-provider],[data-moss-provider]" : "h1";
