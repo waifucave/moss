@@ -26,7 +26,7 @@ on:
         type: string
         default: ""
       systems:
-        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac and an iPad (apps/moss/mock; scenes: mock)"
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit; or mock: the working mockup of MOSS on a Mac (apps/moss/mock; scenes: mock)"
         type: choice
         options: [mac, others, real-mac, mock]
         default: mac
@@ -314,7 +314,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/real" moss-real
 
-  # The working mockup of MOSS on a Mac and an iPad (`systems: mock`, apps/moss/mock): what it can show, and that it can be worked in.
+  # The working mockup of MOSS on a Mac (`systems: mock`, apps/moss/mock): what it can show, and that it can be worked in.
   moss-mock:
     name: pictures · the mockup
     if: ${{ inputs.scenes != '' && inputs.systems == 'mock' }}

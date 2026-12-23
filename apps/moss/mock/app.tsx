@@ -1,15 +1,12 @@
-// One device's screen in the mockup: MOSS's own window (src/window/App.tsx) with a bridge that speaks to the mockup's server. The page
-// round it (stage.tsx) says which device it is, its look, how large the window stands and whether a keyboard is there.
+// The Mac window's page in the mockup: MOSS's own window (src/window/App.tsx) with a bridge that speaks to the mockup's server. The page
+// round it (stage.tsx) says its look.
 import { createRoot } from "react-dom/client";
 import type { MossBridge, ShowWhat } from "../src/shared/view";
-import { startTouch } from "./touch";
-import { Keys, startKeys } from "./keys";
 import type { Setup } from "./stage";
 import { decode, encode, type ToPage } from "./wire";
 
 const page = document.documentElement;
-const device = new URLSearchParams(location.search).get("device") === "ipad" ? "ipad" : "mac";
-let setup: Setup = { theme: "light", keyboard: true, shortcuts: false, mode: "full" };
+let setup: Setup = { theme: "light" };
 let version = 0;
 
 // ---- The look: this device's own, whatever the computer's is ----
@@ -27,7 +24,7 @@ let sheet: HTMLLinkElement | undefined;
 function styles(): Promise<void> {
   const next = document.createElement("link");
   next.rel = "stylesheet";
-  next.href = `/window.css?device=${device}&theme=${setup.theme}&v=${version}`;
+  next.href = `/window.css?theme=${setup.theme}&v=${version}`;
   return new Promise((done) => {
     next.onload = next.onerror = () => {
       sheet?.remove();
@@ -78,26 +75,14 @@ function connect(): Promise<void> {
 async function take(next: Setup): Promise<void> {
   const look = next.theme !== setup.theme;
   setup = next;
-  page.dataset.device = device;
-  page.dataset.mode = setup.mode;
-  page.dataset.keyboard = setup.keyboard ? "on" : "off";
   if (look) await styles();
-  window.dispatchEvent(new CustomEvent("mock:setup", { detail: setup }));
 }
 
 async function start(): Promise<void> {
-  // App.tsx marks the page with this computer's system; on the iPad no rule for a Mac's own window may count.
-  const os = (): void => { const want = device === "ipad" ? "ipad" : "mac"; if (page.dataset.os !== want) page.dataset.os = want; };
-  new MutationObserver(os).observe(page, { attributeFilter: ["data-os"] });
-  os();
   window.addEventListener("message", (e: MessageEvent<Setup>) => { if (e.origin === location.origin && e.source === window.parent) void take(e.data); });
   await Promise.all([styles(), connect()]);
-  if (device === "ipad") {
-    startTouch();
-    startKeys({ settings: () => { for (const show of shows) show({ page: "settings" }); } });
-  }
   const { App } = await import("../src/window/App");
-  createRoot(document.getElementById("mock")!).render(<><App />{device === "ipad" ? <Keys /> : null}</>);
-  window.parent.postMessage({ ready: device }, location.origin);
+  createRoot(document.getElementById("mock")!).render(<App />);
+  window.parent.postMessage({ ready: true }, location.origin);
 }
 void start();

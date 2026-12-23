@@ -1,4 +1,4 @@
-/* The mockup's own page: quiet, so only the two devices are looked at. */
+/* The mockup's own page: quiet, so only the window is looked at. */
 :root { color-scheme: light; font: 13px/1.4 -apple-system, "Segoe UI", system-ui, sans-serif; color: #222222; }
 html, body, #stage { height: 100%; margin: 0; }
 body { background: #CFCFCF; }
@@ -19,19 +19,3 @@ iframe { position: absolute; width: 100%; height: 100%; border: 0; }
 .lights i { width: 14px; height: 14px; border-radius: 50%; background: #FF5F57; }
 .lights i:nth-child(2) { background: #FEBC2E; }
 .lights i:nth-child(3) { background: #28C840; }
-
-.ipad { flex: none; box-sizing: border-box; padding: 16px; border-radius: 40px; background: #0B0B0B; box-shadow: 0 22px 60px rgb(0 0 0 / 30%); }
-.ipad__screen { position: relative; overflow: hidden; border-radius: 24px; background: linear-gradient(160deg, #B9B4AC, #8E8A84); }
-.ipad__screen[data-mode="third"] { background: #000000; }
-.ipad__app { position: absolute; overflow: hidden; background: #F6F6F6; }
-.ipad__screen[data-look="dark"] .ipad__app { background: #131313; }
-.ipad__screen[data-mode="window"] .ipad__app { border-radius: 26px; box-shadow: 0 16px 44px rgb(0 0 0 / 34%); }
-.ipad__screen[data-mode="third"] .ipad__app { border-radius: 0 18px 18px 0; }
-.ipad__other { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 18px 0 0 18px; background: #ECECEC; color: #8A8A8A; font-size: 17px; }
-.ipad__screen[data-look="dark"] .ipad__other { background: #1B1B1B; color: #7A7A7A; }
-.ipad__status { position: absolute; inset: 0 0 auto; height: 28px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font-size: 14px; font-weight: 600; pointer-events: none; }
-.ipad__screen[data-look="dark"] .ipad__status, .ipad__screen[data-mode="window"] .ipad__status { color: #F2F2F2; }
-.ipad__home { position: absolute; left: 50%; bottom: 7px; translate: -50% 0; width: 260px; height: 5px; border-radius: 3px; background: rgb(0 0 0 / 55%); pointer-events: none; }
-.ipad__screen[data-look="dark"] .ipad__home { background: rgb(255 255 255 / 60%); }
-.dots { position: absolute; left: 25px; display: flex; gap: 4px; pointer-events: none; }
-.dots i { width: 6px; height: 6px; border-radius: 50%; background: #8A8A8A; }

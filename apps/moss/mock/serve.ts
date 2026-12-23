@@ -1,5 +1,4 @@
-// The working mockup of MOSS on a Mac and on an iPad, side by side: the desktop's own window (src/window), twice, over the tests'
-// made-up engine. For looking at a design together: a change to a style or a part shows at once, without a build.
+// The working mockup of MOSS on a Mac: the desktop's own window (src/window) over the tests' made-up engine. For looking at a design together: a change to a style or a part shows at once, without a build.
 //
 //   cd apps/moss && ../../scripts/pinned-bun run mock/serve.ts [port]        then open http://127.0.0.1:4178
 //
@@ -23,7 +22,7 @@ const bridge = bridgeOver(engine, fake) as unknown as Record<string, (...args: u
 
 const root = join(import.meta.dir, "..", "..", "..");
 const file = (path: string): string => readFileSync(join(root, path), "utf8");
-/** The window's stylesheets in the order its page has them (scripts/build.ts, src/window/index.html), the iPad's own rules last. */
+/** The window's stylesheets in the order its page has them (scripts/build.ts, src/window/index.html). */
 const sheets: Record<string, () => string> = {
   "plugins/moss/plugins/conversation/client/styles.css": () => file("plugins/moss/plugins/conversation/client/styles.css"),
   "plugins/moss/plugins/shell/client/panel-tabs.css": () => `@scope (.bot-tabs, .cl-tab-float, .cl-panel-tabs__menu) {\n${file("plugins/moss/plugins/shell/client/styles.css")}\n${file("plugins/moss/plugins/shell/client/panel-tabs.css")}\n}`,
@@ -35,13 +34,11 @@ const sheets: Record<string, () => string> = {
   "apps/moss/src/window/parts.css": () => file("apps/moss/src/window/parts.css"),
   "packages/plugin-sdk/src/ui/daybreak/daybreak.css": () => file("packages/plugin-sdk/src/ui/daybreak/daybreak.css"),
   "packages/plugin-sdk/src/ui/start/start.css": () => file("packages/plugin-sdk/src/ui/start/start.css"),
-  "apps/moss/mock/ipad.css": () => file("apps/moss/mock/ipad.css"),
 };
 
-/** The styles as this device sees them: each device has its own look, whatever this computer's is; nothing hovers on an iPad. */
-export function stylesFor(css: string, device: string, theme: string): string {
-  const said = css.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g, (_all, look: string) => (look === theme ? "(min-width: 0px)" : "(max-width: 0px)"));
-  return device !== "ipad" ? said : said.replace(/:hover\b/g, ":not(*)").replace(/\(\s*hover\s*:\s*(none|hover)\s*\)/g, (_all, has: string) => (has === "none" ? "(min-width: 0px)" : "(max-width: 0px)"));
+/** The styles in the look chosen on the page, whatever this computer's is. */
+export function stylesFor(css: string, theme: string): string {
+  return css.replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/g, (_all, look: string) => (look === theme ? "(min-width: 0px)" : "(max-width: 0px)"));
 }
 
 type Page = ServerWebSocket<{ ends: (() => void)[] }>;
@@ -57,8 +54,8 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
     "/app": app,
     "/window.css": (req: Request) => {
       const q = new URL(req.url).searchParams;
-      const css = Object.entries(sheets).filter(([path]) => !path.endsWith("ipad.css") || q.get("device") === "ipad").map(([, text]) => text()).join("\n");
-      return new Response(stylesFor(css, q.get("device") ?? "mac", q.get("theme") ?? "light"), { headers: { "content-type": "text/css", "cache-control": "no-store" } });
+      const css = Object.entries(sheets).map(([, text]) => text()).join("\n");
+      return new Response(stylesFor(css, q.get("theme") ?? "light"), { headers: { "content-type": "text/css", "cache-control": "no-store" } });
     },
     "/reply-math.woff2": () => new Response(Bun.file(join(root, "plugins/moss/plugins/conversation/client/reply-math.woff2"))),
     "/bridge": (req: Request, s: Server<{ ends: (() => void)[] }>) => {
@@ -100,7 +97,7 @@ const watched = [...new Set(Object.keys(sheets).map((path) => join(root, path, "
   soon = setTimeout(() => tell(pages, { styles: Date.now() }), 60);
 }));
 
-console.log(`MOSS on a Mac and an iPad: http://127.0.0.1:${server.port}   (Ctrl+C ends it)`);
+console.log(`MOSS on a Mac: http://127.0.0.1:${server.port}   (Ctrl+C ends it)`);
 
 let ending = false;
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {
