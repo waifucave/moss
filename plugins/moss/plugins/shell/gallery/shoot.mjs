@@ -433,6 +433,13 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
+/** A photograph in the job's own log, as `.github/workflows/pictures.yml` prints them: a red gallery's folder isn't kept, its log is. */
+function printPicture(name, png) {
+  console.log(`@@BEGIN galleries-kept ${name.replaceAll("/", "_")} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+  for (const part of png.toString("base64").match(/.{1,4000}/g) ?? []) console.log(`@@D ${part}`);
+  console.log("@@END");
+}
+
 /** Shows one window of the bar's page and puts the others away, with the bar's test line already in it (`colour`), and holds still what moves. */
 async function showWindow(page, id, colour) {
   await page.evaluate(async ([id, colour]) => {
@@ -554,14 +561,25 @@ async function checkBarBacking(page, id, keep) {
   if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
   // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
   await page.waitForTimeout(1000);
-  const again = await read(await pair());
+  const later = await pair(), again = await read(later);
   await away();
   // What stands at the edge, and both photographs, so the cause can be read off the run.
-  keep?.("without", without);
-  keep?.("with", withLine);
+  for (const [name, png] of [["1-before", without], ["2-read", withLine], ["3-later-before", later[0]], ["4-later-read", later[1]]]) keep?.(name, png);
+  // The pixels on both sides of the step in each photograph, in the direction it was found in.
+  const row = await page.evaluate(async ([a, b, x, y, across]) => {
+    const out = [];
+    for (const b64 of [a, b]) {
+      const img = new Image();
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+      out.push(Array.from({ length: 24 }, (_, k) => g.getImageData(across ? x + k - 12 : x, across ? y : y + k - 12, 1, 1).data[0]).join(" "));
+    }
+    return out;
+  }, [without.toString("base64"), withLine.toString("base64"), atX, atY, at.startsWith("across")]);
   const css = clip.width / pxWide;
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [clip.x + atX * css, clip.y + atY * css]);
-  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
+  return { has: true, worst, most, step, at: `a step of ${step} ${at}; the pixels there without the line ${row[0]} and with it ${row[1]}; under the bar there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
@@ -1094,6 +1112,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
+    // The permission cards are in the log too, whatever else in this part goes red.
+    if (["conversation/approval", "conversation/approval-states", "screen/card-long-1024", "screen/approval-1440"].includes(id)) printPicture(`${theme}/${id.replaceAll("/", "--")}.png`, shot);
     if (icons) {
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
@@ -1341,7 +1361,11 @@ if (bars.length > 0) {
       if ((await bar.count()) === 0) continue;
       let backing;
       try {
-        backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
+        backing = await checkBarBacking(real, id, (name, png) => {
+          const file = `edge-${id.replaceAll("/", "--")}--${name}.png`;
+          writeFileSync(join(out, theme, file), png);
+          printPicture(`${theme}/${file}`, png);
+        });
       } catch (error) {
         problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
         continue;
