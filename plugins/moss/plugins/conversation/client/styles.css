@@ -102,9 +102,9 @@
   /* A card has a width of its own, about two thirds of the text's. */
   width: 100%;
   max-width: 480px;
-  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 168px of card besides the words, since
-     at this width "Show everything" takes a row over the buttons (measured: 152px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 168px);
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 176px of card besides the words, since
+     at this width "Show everything" takes a row over the buttons (measured: 160px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 176px);
 }
 
 /* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
@@ -1995,14 +1995,18 @@ button.cl-conv-diff:hover {
   padding: 0 10px;
   border: none;
   border-radius: var(--cl-button-radius, 7px);
-  background: var(--moss-color-control);
-  color: var(--moss-color-text);
+  background: var(--moss-card-deny-background);
+  color: var(--moss-card-deny-text);
   font: inherit;
+  font-size: var(--moss-card-font-size);
   cursor: pointer;
 }
 
+/* Its ground stands behind both halves, so no line of the card shows between them where the frame ends on part of a point. */
 .cl-conv-approval__split {
   display: inline-flex;
+  border-radius: var(--cl-button-radius, 7px);
+  background: var(--moss-color-accent-fill);
 }
 
 .cl-conv-approval__arrow {
@@ -2015,8 +2019,8 @@ button.cl-conv-diff:hover {
   padding: 0;
   border: none;
   border-radius: 0 var(--cl-button-radius, 7px) var(--cl-button-radius, 7px) 0;
-  background: var(--moss-color-text);
-  color: var(--moss-color-surface);
+  background: var(--moss-color-accent-fill);
+  color: var(--moss-color-accent-contrast);
   cursor: pointer;
 }
 
@@ -2033,7 +2037,7 @@ button.cl-conv-diff:hover {
 
 .cl-conv-approval__arrow:hover,
 .cl-conv-approval__split[data-open] > .cl-conv-approval__arrow {
-  background: color-mix(in srgb, var(--moss-color-text) 86%, var(--moss-color-surface));
+  background: color-mix(in srgb, var(--moss-color-accent-fill) 82%, var(--moss-color-accent-contrast));
 }
 
 .cl-conv-approval__split[data-open] > .cl-conv-approval__arrow::before {

@@ -1052,36 +1052,6 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     await sleep(600);
   });
-  // The permission card as the look references have it (a command with the agent's own words for it), its menu and its note, and the same card on the
-  // page that starts a session.
-  await scene(cdp, "08", "a permission card", 5 * 60_000, async () => {
-    const LOOK = [1512, 949, 2000 / 1512] as const;
-    const id = await start(join(userHome, "work", "docs-site"), LOOK_CARD_FIRST);
-    await turnEnded(id, 1);
-    await rpc.request("session.setLevel", { id, level: "ask" });
-    await openSession(id);
-    await send(id, LOOK_CARD);
-    const card = await cardFor((c) => c.session === id, 120_000);
-    await until("the card's buttons in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)) ? true : undefined).catch(() => say("08: no sealed button of the card was found"));
-    await sleep(2_000);
-    await shoot(cdp, "08", "look-card", undefined, ...LOOK);
-    await press(cdp, "the arrow", ".cl-conv-approval__arrow", undefined, 10_000);
-    await sleep(1_500);
-    await shoot(cdp, "08", "look-card-menu", undefined, ...LOOK);
-    await press(cdp, "the arrow again", ".cl-conv-approval__arrow", undefined, 10_000);
-    await press(cdp, "Add note", ".cl-conv-approval__add-note", undefined, 10_000);
-    const at = await until("the note's line", 10_000, () => docWith(cdp, ".cl-conv-approval__note"));
-    await cdp.send("Input.insertText", { text: "Put it in Documents instead" }, at.session);
-    await sleep(600);
-    await shoot(cdp, "08", "look-card-note", undefined, ...LOOK);
-    await shoot(cdp, "08", "look-card-narrow", undefined, 860, 800, 2000 / 1512);
-    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
-    await press(cdp, "Needs permission", ".cl-waiting__open", undefined, 30_000);
-    await sleep(2_000);
-    await shoot(cdp, "08", "look-waiting-card", undefined, ...LOOK);
-    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
-    await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`08: the card was not answered: ${why(e)}`));
-  });
   await scene(cdp, "08", "a new session", 2 * 60_000, async () => {
     await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
     await until("the new session page", 30_000, () => docWith(cdp, ".cv-start__field"));
@@ -1254,6 +1224,36 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "05", "question-card");
   });
 
+  // The permission card as the look references have it (a command with the agent's own words for it), its menu and its note, and the same card on the
+  // page that starts a session.
+  await scene(cdp, "08", "a permission card", 5 * 60_000, async () => {
+    const LOOK = [1512, 949, 2000 / 1512] as const;
+    const id = await start(join(userHome, "work", "docs-site"), LOOK_CARD_FIRST);
+    await turnEnded(id, 1);
+    await rpc.request("session.setLevel", { id, level: "ask" });
+    await openSession(id);
+    await send(id, LOOK_CARD);
+    const card = await cardFor((c) => c.session === id, 120_000);
+    await until("the card's buttons in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)) ? true : undefined).catch(() => say("08: no sealed button of the card was found"));
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-card", undefined, ...LOOK);
+    await press(cdp, "the arrow", ".cl-conv-approval__arrow", undefined, 10_000);
+    await sleep(1_500);
+    await shoot(cdp, "08", "look-card-menu", undefined, ...LOOK);
+    await press(cdp, "the arrow again", ".cl-conv-approval__arrow", undefined, 10_000);
+    await press(cdp, "Add note", ".cl-conv-approval__add-note", undefined, 10_000);
+    const at = await until("the note's line", 10_000, () => docWith(cdp, ".cl-conv-approval__note"));
+    await cdp.send("Input.insertText", { text: "Put it in Documents instead" }, at.session);
+    await sleep(600);
+    await shoot(cdp, "08", "look-card-note", undefined, ...LOOK);
+    await shoot(cdp, "08", "look-card-narrow", undefined, 860, 800, 2000 / 1512);
+    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
+    await press(cdp, "Needs permission", ".cl-waiting__open", undefined, 30_000);
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-waiting-card", undefined, ...LOOK);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`08: the card was not answered: ${why(e)}`));
+  });
   await scene(cdp, "05", "an approval card", 4 * 60_000, async () => {
     const id = await start(join(userHome, "work", "docs-site"), table[6]!.phrase);
     await openSession(id);

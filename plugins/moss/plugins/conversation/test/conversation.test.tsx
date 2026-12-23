@@ -715,7 +715,7 @@ describe("tool runs", () => {
     expect(statuses).toContain("interrupted");
     expect(statuses.at(-1)).toBe("running");
     expect(screen.getByText("Safety check")).toBeTruthy();
-    expect(screen.getByText("Running a command")).toBeTruthy();
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
   });
 
   test("a plugin can draw a tool's result (an MCP Apps page draws nothing until the app serves them)", () => {
@@ -762,7 +762,7 @@ describe("approvals", () => {
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds still goes on: the card says what it waits for.
-    expect(screen.getByText("Running a command")).toBeTruthy();
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
   });
 
   test("a coding agent's card reads as a tool card: its question, its preview, and the rest behind one control", async () => {

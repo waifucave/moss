@@ -5,7 +5,7 @@ import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom
 import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
 import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { buildTimeline, streamingText } from "../client/timeline";
-import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
+import { formOf, goingOn, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
 
@@ -109,7 +109,8 @@ describe("tool phrases", () => {
     expect(toolFragment("mcp__blender__Render", 1, "doing")).toBe("using Render (blender)");
     expect(toolSentence([call("Bash"), call("Bash"), call("Bash", { status: "running" })])).toBe("Ran 2 commands and running a command");
     expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Running a command");
-    expect(toolSentence([call("Bash", { status: "waiting", about: "create an empty test file in your home folder" })])).toBe("Create an empty test file in your home folder");
+    expect(toolSentence([call("Bash", { status: "waiting", about: "create an empty test file in your home folder" })])).toBe("Creating an empty test file in your home folder");
+    expect(["Run the tests", "Commit it", "edit the page", "See what is there", "Get the log", "Rebuild it", "Nothing new"].map(goingOn)).toEqual(["running the tests", "committing it", "editing the page", "seeing what is there", "getting the log", "rebuilding it", "Nothing new"]);
     expect(toolSentence([call("Edit"), call("Bash", { status: "interrupted" })])).toBe("Made an edit and stopped running a command");
   });
 

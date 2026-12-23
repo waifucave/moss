@@ -173,6 +173,8 @@ body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
   font-size: var(--moss-card-font-size, 14px);
   line-height: 1.38;
+  /* A frame of its own is drawn heavier than the page around it on a Mac: the same thin strokes on both. */
+  -webkit-font-smoothing: antialiased;
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
@@ -360,7 +362,7 @@ export const CUT_LOOK = `<style>
 
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
-export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 500 } .ask .target { font-weight: 600 }</style>\n";
+export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 400 } .ask .target { font-weight: 500 }</style>\n";
 export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the

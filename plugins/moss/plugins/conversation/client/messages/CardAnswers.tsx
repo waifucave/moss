@@ -1,6 +1,6 @@
 // The answers of a permission card: "Add note", Deny, and "Allow once" as one split button, whose arrow opens the other ways to say yes. Every answer
 // is a sealed button the app draws and takes (the menu's rows too); the arrow, the menu's ground and the note's line are this view's.
-import { CardApprove, CardDeny, MossIcon, useApprovals, useCardAnswer } from "@waifucave/moss-plugin-sdk/ui";
+import { CardApprove, CardDeny, MossIcon, useCardAnswer } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { S } from "../strings";
@@ -9,12 +9,6 @@ import type { ApprovalItem, ApprovalOption } from "../types";
 /** Between the button and its menu, and the menu and the window's edge. */
 const GAP = 6;
 const EDGE = 6;
-
-/** Whether this card is the one the key answers: the first that waits in its session. */
-function useFirst(cardId: string, session: string): boolean {
-  const first = useApprovals().cards.find((c) => (c.session ?? "") === session && (c.kind === "tool" || c.kind === "agent-permission") && c.access === undefined);
-  return first?.id === cardId;
-}
 
 /** Whether what is typed belongs to another place: the message box with words in it, or any field but this card's own note. */
 function typedElsewhere(at: Element | null, note: Element | null): boolean {
@@ -32,9 +26,10 @@ function inFront(el: HTMLElement): boolean {
   return pane !== null && pane.contains(document.activeElement);
 }
 
-export function CardAnswers({ item, session, folded, lead, more, onMore }: {
+export function CardAnswers({ item, first, folded, lead, more, onMore }: {
   item: ApprovalItem;
-  session: string;
+  /** The first of the conversation's waiting cards: the one the key answers. */
+  first: boolean;
   /** Folded to its question, its subject and its plain answers. */
   folded: boolean;
   lead?: ReactElement | null;
@@ -47,7 +42,6 @@ export function CardAnswers({ item, session, folded, lead, more, onMore }: {
   const always = options.find((o) => o.kind === "approve" && o.remember === "always");
   const denies = options.filter((o) => o.kind === "deny");
   const answer = useCardAnswer(item.cardId);
-  const first = useFirst(item.cardId, session);
   const [open, setOpen] = useState<"over" | "in" | undefined>(undefined);
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState("");

@@ -113,12 +113,26 @@ const FILE_VERBS: Record<string, { done: string; doing: string }> = {
   Write: { done: "Wrote", doing: "Writing" },
 };
 
+/** The verbs agents start a step's few words with ("Create an empty file"), as they read while it goes on. */
+const GOING_ON: Record<string, string> = Object.fromEntries("add build bump check clean clear clone collect commit compare compile convert copy count create decode delete deploy download edit enable exercise export extract fetch filter find fix format generate get grep group import inspect install kill launch lint list load locate look make measure merge mount move open parse patch poll print probe publish pull push query read rebase rebuild record remove rename render replace rerun reset restart restore resume rewrite run save scan search see send set show sort split squash stage start stop summarize switch sync tag tail test trace try type uninstall update upgrade upload validate verify view wait watch write"
+  .split(" ").map((v) => [v, `${/(?:[^aeiou]|^)[aeiou][^aeiouwxy]$/.test(v) && !["edit", "open", "render", "filter", "deploy", "commit"].includes(v) || v === "commit" ? v + v.at(-1) : /[^e]e$/.test(v) ? v.slice(0, -1) : v}ing`]));
+
+/** An agent's words for a step under way: "Creating an empty file". Words that start with no verb it knows stay as they are. */
+export function goingOn(about: string): string {
+  const [, verb, rest] = /^([A-Za-z]+)(.*)$/s.exec(about) ?? [];
+  const now = verb === undefined || !Object.hasOwn(GOING_ON, verb.toLowerCase()) ? undefined : GOING_ON[verb.toLowerCase()];
+  return now === undefined ? about : now + rest;
+}
+
 /** One call in words, when it says enough of itself: what the agent said it is for, or a file tool's verb and its file.
  *  Undefined after it was stopped (the general sentence says that), and for any other call. */
 export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
   const form = formOf(call.status);
   if (form !== "done" && form !== "doing") return undefined;
-  if (call.about) return { words: call.about.charAt(0).toUpperCase() + call.about.slice(1) };
+  if (call.about) {
+    const words = form === "doing" ? goingOn(call.about) : call.about;
+    return { words: words.charAt(0).toUpperCase() + words.slice(1) };
+  }
   const verbs = FILE_VERBS[call.tool ?? call.name];
   const file = call.detail?.split(/[\\/]/).filter(Boolean).pop();
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;

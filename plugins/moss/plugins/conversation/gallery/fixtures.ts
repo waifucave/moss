@@ -195,7 +195,7 @@ export const APPROVAL_PENDING: ConversationItem[] = [
   user(at(0, 16, 1), "Ship the branch to main."),
   tool(at(0, 16, 1), { name: "Bash", detail: "git log --oneline -3", computer: "Studio", output: "c2002b2 C0: the lockfiles name the renamed packages\n747580b CI runs on demand only\nd6b8c9a README says where MOSS stands" }),
   bot(at(0, 16, 2), "Everything is committed. Pushing needs your OK, since it rewrites the remote branch."),
-  tool(at(0, 16, 2), { name: "Bash", detail: "git push origin main --force-with-lease", computer: "Studio", status: "waiting" }),
+  tool(at(0, 16, 2), { name: "Bash", detail: "git push origin main --force-with-lease", about: "Push the rewritten history to the main branch", computer: "Studio", status: "waiting" }),
   approval(at(0, 16, 2), {
     cardId: APPROVAL_PENDING_CARD,
     computer: "Studio",
