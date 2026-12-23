@@ -105,6 +105,7 @@ export type SessionView = {
   }[];
   icon?: string;
   sideOf?: string;
+  branchOf?: string;
 };
 
 export type ArchivedSessionView = {

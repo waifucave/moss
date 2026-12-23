@@ -99,6 +99,13 @@ function note(lines: string[], action?: { label: string; run: () => void }): voi
   stage.append(box);
 }
 
+/** While a card waits, nothing of this document may stand over the shell's frame: the browser then calls every card button inside it covered. MOSS's
+ *  own shell draws the bell meanwhile, at the same place inside that frame, so nothing moves; with another shell it goes under the stage. */
+function placeBell(floating: boolean): void {
+  noticesHost.toggleAttribute("data-floating", floating);
+  noticesHost.toggleAttribute("data-in-shell", !floating && stage.querySelector('iframe[data-moss-layer="moss"]') !== null);
+}
+
 /** What the app says of its release (the main process's `ReleaseNotice`, release.ts): the words, and "Switch now" while a newer app waits. */
 interface ReleaseNoticeView { kind: string; phase?: string; needs?: string; incoming?: string; turns?: number; agents?: number; command?: string }
 function releaseWords(n: ReleaseNoticeView): { text: string; action?: { label: string; run: () => void } } {
@@ -215,6 +222,7 @@ function mount(item: { mount: string; url: string; ref: string; name?: string; l
     if (afterConnection && frame.isConnected) { root.command(afterConnection); afterConnection = undefined; }
   }, { once: true });
   stage.replaceChildren(frame);
+  placeBell(noticesHost.hasAttribute("data-floating"));
   // The start page stays over the empty frame until its first size report (onMessage), or five seconds, as a reload waits.
   if (dawn !== undefined) setTimeout(() => { if (frame.isConnected) arrive(); }, 5_000);
   shown = { mount: item.mount, url: item.url };
@@ -309,7 +317,7 @@ function onMessage(m: LayerMessage): void {
   if (m.type === "core-notices") { void personColour(); void notices?.refresh(); }
   if (m.type === "core-notices-placement") {
     placementReceived = true;
-    noticesHost.toggleAttribute("data-floating", m.floating);
+    placeBell(m.floating);
   }
   // A key's origin or a sign-in changed: the setup guide's rows read again (key sync).
   if (m.type === "core-keys") pageHost.dispatchEvent(new Event("moss-keys-changed"));
@@ -404,7 +412,7 @@ async function start(): Promise<void> {
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).
   if (info.context.surface === undefined) void root.call("page.current").then((r) => {
     if (!placementReceived && (r as { noticesFloating?: boolean } | undefined)?.noticesFloating === true) {
-      noticesHost.setAttribute("data-floating", "");
+      placeBell(true);
     }
     const current = (r as { page?: unknown } | undefined)?.page;
     if ((current === "welcome" || current === "plugins" || current === "key") && page === null) void showPage(current);

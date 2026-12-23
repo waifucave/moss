@@ -1,13 +1,13 @@
-/* The new session page, measured from the owner's reference of 2026-12-22 in points: a box of 656 in the middle of the page, two lines of room for
-   the words over a row of buttons, the greeting 28 above it, and the row of choices 12 under it. */
+/* The new session page, measured from the owner's reference of 2026-12-22 (136) in points: a box of 656, its middle at 51% of the window's height,
+   two lines of room for the words over a row of buttons, the greeting 28 above it, and the row of choices 12 under it. */
 .cv-start {
   box-sizing: border-box;
-  display: grid;
-  align-content: center;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   height: 100%;
   min-height: 0;
-  padding: 72px var(--moss-space-l) 24px;
+  padding: 0 var(--moss-space-l);
   overflow-y: auto;
   background: var(--moss-color-surface);
   color: var(--moss-color-text);
@@ -15,8 +15,18 @@
   font-size: var(--moss-font-size-body);
 }
 
+/* What stands over the greeting. The page begins under the bar (45), so 51% of the window is 51% of the page less 22; the box at rest is 106 high
+   and the greeting with its room 62. From there on the box grows down, and nothing above it moves. */
+.cv-start::before {
+  content: "";
+  flex: none;
+  height: max(24px, calc(51% - 137px));
+}
+
 .cv-start__page {
+  flex: none;
   width: min(100%, 656px);
+  padding-bottom: 24px;
 }
 
 .cv-start__head {
@@ -29,6 +39,7 @@
 .cv-start__title {
   grid-column: 2;
   margin: 0 0 24px;
+  font-family: var(--moss-font-serif);
   font-size: calc(var(--moss-font-size-heading) * 2);
   font-weight: var(--moss-font-weight-regular);
   line-height: 1.2;
@@ -36,12 +47,12 @@
   text-wrap: balance;
 }
 
-/* The person's own shard, standing on the box. */
+/* The person's own shard, standing on the box's edge: its drawing ends 3 above its own box. */
 .cv-start__shard {
   grid-column: 3;
   justify-self: end;
   display: inline-flex;
-  margin: 0 24px 2px;
+  margin: 0 24px -3px;
 }
 
 /* A chat's greeting: in the serif, with the shard before it. */

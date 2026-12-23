@@ -7,9 +7,10 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { catalogSpot } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { Spot, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
-import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { WindowShell } from "../client/WindowShell";
@@ -1092,7 +1093,7 @@ describe("the shell", () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "browser"] }, [entry("moss/browser-view", "panel", "Browser", { key: "browser" })]);
     expect(toggles()).toEqual(["Session", "Panel"]);
     expect(rowShortcuts()).toEqual([]);
-    expect(plusTypes()).toEqual(["Terminal", "Browser"]);
+    expect(plusTypes()).toEqual(["Browser", "Terminal"]);
     expect(stubText("panel:browser")).toContain('"app":"browser"');
   });
 
@@ -1153,27 +1154,34 @@ describe("the shell", () => {
     expect(document.querySelector(".cl-waiting")).toBeNull();
   });
 
-  test("the background tasks' tab: a task's transcript opens in it with its own composer, and the way back finds the list as it was", async () => {
+  test("the background tasks' tab: its own button stands beside the tabs; a task's transcript opens in it with its own composer and, while it runs, a stop; the way back finds the list as it was", async () => {
+    const stopped = mock(() => undefined);
+    const inRow = () => document.querySelector("[data-panel-tools]")?.textContent;
     const Tasks: EntryComponent = ({ props }) => {
       const [n, set] = useState(0);
-      return <div data-stub="tasks"><button type="button" onClick={() => set(n + 1)}>{`unfolded ${n}`}</button><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button></div>;
+      return <div data-stub="tasks"><button type="button" onClick={() => set(n + 1)}>{`unfolded ${n}`}</button><button type="button" onClick={() => (props.onTranscript as (s: string, t: string, stop: () => void) => void)("code-0", "Lint", stopped)}>transcript</button>{props.tools ? createPortal(<button type="button">bin</button>, props.tools as HTMLElement) : null}</div>;
     };
     COMPONENTS.TasksStub = Tasks;
-    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" })]);
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" })], SESSIONS.map((x) => (x.id === "code-0" ? { ...x, status: "prompting" as const } : x)));
     fireEvent.click(screen.getByRole("button", { name: "Panel" }));
     await act(() => settle());
     fireEvent.click(document.querySelector<HTMLElement>('[data-panel-option="tasks"]')!);
     await act(() => settle());
+    expect(inRow()).toBe("bin");
     fireEvent.click(screen.getByRole("button", { name: "unfolded 0" }));
     fireEvent.click(screen.getByRole("button", { name: "transcript" }));
     await act(() => settle());
     const one = document.querySelector(".cl-tasks-one")!;
     expect(one.querySelector(".cl-tasks-one__title")!.textContent).toBe("Lint");
     expect(one.textContent).toContain('"session":"code-0"');
+    expect(inRow()).toBe("");
+    fireEvent.click(within(one as HTMLElement).getByRole("button", { name: "Stop Lint" }));
+    expect(stopped).toHaveBeenCalledTimes(1);
     expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the background tasks" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to the background tasks" }));
     expect(document.querySelector(".cl-tasks-one")).toBeNull();
+    expect(inRow()).toBe("bin");
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
   });
 
