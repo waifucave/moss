@@ -131,7 +131,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
             {/* The field keeps the keyboard. */}
             {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
           </div>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <ReturnSign size={18} /> : null}</button>
+          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>{on === undefined ? <ReturnSign size={18} /> : null}Done</button>
         </div>
         <label className="search">
           <MossIcon name="search" size={18} />
