@@ -138,7 +138,8 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
     val still = LocalStill.current || animationsOff()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    fun places() = with(density) { RailPlaces(rows.size, model.pinned.size, 56.dp.toPx(), 8.dp.toPx(), 1.dp.toPx()) }
+    // Read from the model at the moment it is asked, not from the composition that drew the list.
+    fun places() = with(density) { RailPlaces(model.pinned.size + model.others.size, model.pinned.size, 56.dp.toPx(), 8.dp.toPx(), 1.dp.toPx()) }
     var held by remember { mutableStateOf<HeldBot?>(null) }
     /** The bot whose menu is open. */
     var menu by remember { mutableStateOf<String?>(null) }
@@ -162,7 +163,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         return first.offset + info.beforeContentPadding - start
     }
     fun lift(y: Float): Boolean {
-        val p = places()
+        val p = places(); val rows = model.pinned + model.others
         val i = p.run { val at = y - listTop(this, pinned); (0 until count).firstOrNull { at in middle(it) - row / 2..middle(it) + row / 2 } } ?: return false
         val middle = listTop(p, p.pinned) + p.middle(i)
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -221,7 +222,9 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             pick(bot)
         }
     }
-    val act by rememberUpdatedState(Triple(::lift, ::follow, ::drop))
+    val lifting by rememberUpdatedState<(Float) -> Boolean> { lift(it) }
+    val following by rememberUpdatedState<(Float) -> Unit> { follow(it) }
+    val dropping by rememberUpdatedState<(Boolean) -> Unit> { drop(it) }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
         val ground = drawerColor()
         // The faces fade out at both ends instead of being cut off.
@@ -238,16 +241,16 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                    if (!act.first(hold.position.y)) return@awaitEachGesture
+                    if (!lifting(hold.position.y)) return@awaitEachGesture
                     var lifted = false
                     try {
                         while (true) {
                             val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
                             change.consume()
                             if (!change.pressed) { lifted = true; break }
-                            act.second(change.position.y)
+                            following(change.position.y)
                         }
-                    } finally { act.third(!lifted) }
+                    } finally { dropping(!lifted) }
                 }
             }, state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {

@@ -174,9 +174,10 @@ class RailOrderTest {
     @Test fun aHoldWithoutADragOpensTheMenu() {
         open()
         val before = rows()
+        assertTrue(compose.onAllNodesWithText("Pin").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Unpin").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("rail-${before[1]}").performTouchInput { longClick() }
         compose.waitForIdle()
-        compose.onNodeWithText("Bot settings").assertExists()
+        compose.onNodeWithText("Unpin").assertExists()
         assertEquals(before, rows())
     }
 
@@ -202,7 +203,8 @@ class RailOrderTest {
         val before = rows()
         compose.onNodeWithTag("bot-rail").performTouchInput { swipeUp(startY = bottom * 0.7f, endY = bottom * 0.4f) }
         compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText("Bot settings").fetchSemanticsNodes().isEmpty())
+        assertNotEquals("it scrolls", before, rows())
+        assertTrue(compose.onAllNodesWithText("Unpin").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Pin").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("bot-rail").performTouchInput { swipeDown(startY = bottom * 0.3f, endY = bottom * 0.9f) }
         compose.waitForIdle()
         assertEquals(before, rows())
