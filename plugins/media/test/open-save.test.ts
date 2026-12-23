@@ -95,6 +95,21 @@ describe("a project with its clip beside it", () => {
     expect(w.ctl.view.dirty).toBe(false);
   });
 
+  test("a Save as reads as saved, though the editor calls the project it copied changed; the next edit is unsaved", async () => {
+    const w = await world(files());
+    await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 1 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    w.picks.save = { grants: [{ token: "home/S/work/As.fcproj", name: "As.fcproj", kind: "file", access: "write" }] };
+    expect(await w.ctl.saveAs()).toMatchObject({ saved: true, name: "As.fcproj" });
+    await w.editor.refresh();
+    expect(w.film.dirty).toBe(true);
+    expect(w.ctl.view.dirty).toBe(false);
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 2 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+  });
+
   test("a clip brought in with an import from outside the folder keeps the editor's own path when saved", async () => {
     const w = await world({ ...files(), "home/S/else/other.png": png(2) });
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
