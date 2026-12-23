@@ -11,7 +11,7 @@ import { WINFSP_PIN } from "../packages/core/src/mount/winfsp-pin";
 import { RESOURCE_BINARIES } from "./release/lib";
 import {
   BUNDLED_IDENTIFIERS, buildScreenApp, bundledBinaryProblems, bundledFiles, bundledFolders, chmodStaged, CORE_IDENTIFIERS, HOLDER_FILE, holderCompileArgs, layOutScreenApp, PLUGIN_BUN, PLUGIN_BUN_ENTITLEMENTS,
-  findSwift, GUIDE_FILE, guideAdhocSignArgs, guideDevSignArgs, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
+  findSwift, GUIDE_FILE, guideAdhocSignArgs, guideDevSignArgs, holdsPath, pluginBunZip, requiredScreenProblem, screenAdhocSignArgs, screenAppNames, screenBinPathArgs, screenBuildArgs, screenPartArgs, screenDevSignArgs, screenInfoPlist, stageBuilt, unpackPluginBun, zipEntry,
 } from "./bundled-binaries";
 
 const ROOT = join(import.meta.dir, "..");
@@ -350,6 +350,28 @@ describe("MOSS Screen.app", () => {
     writeFileSync(join(bin, "moss-screen"), Buffer.concat([Buffer.from(MACHO), Buffer.from(`${dir}/native/screen/macos/Sources/main.swift\0`)]));
     expect(buildScreenApp({ root: dir, out, version: "1.2.3", kind: "dev", swift: "/usr/bin/swift", run: (cmd, cwd) => ({ ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }) })).toEqual({ ok: true, holdsBuilderPath: true });
     writeFileSync(join(bin, "moss-screen"), MACHO);
+  });
+
+  test("buildScreenApp: a part is compiled under its own entry, named from the repository root, and linked into the app's program alone; an app without it is refused", () => {
+    const dir = fresh();
+    const bin = join(dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "moss-guide"), MACHO);
+    writeFileSync(join(bin, "moss-screen"), Buffer.concat([Buffer.from(MACHO), Buffer.from("_moss_part_sky\0")]));
+    const seen: string[][] = [];
+    const build = () => buildScreenApp({
+      root: dir, out: join(dir, "dist", SCREEN_APP_FILE), version: "1.2.3", kind: "dist", swift: "/usr/bin/swift", parts: [{ name: "sky", source: join(dir, "dist", "Sky.swift") }],
+      run: (cmd, cwd) => { seen.push(cmd); return { ...sh(cmd, cwd), stdout: cmd.includes("--show-bin-path") ? `${bin}\n` : "" }; },
+    });
+    expect(build().ok).toBe(true);
+    const object = join("native", "screen", "macos", ".build", "parts", "sky.o");
+    expect(seen[0]).toEqual(screenPartArgs({ name: "sky", source: join("dist", "Sky.swift") }, object));
+    expect(seen[0]!.join(" ")).toContain("-Xfrontend -entry-point-function-name -Xfrontend moss_part_sky");
+    expect(seen[1]).toEqual(screenBuildArgs("moss-screen", [{ name: "sky", object: join(dir, object) }]));
+    expect(seen[1]!.slice(-6)).toEqual(["-Xlinker", join(dir, object), "-Xlinker", "-u", "-Xlinker", "_moss_part_sky"]);
+    expect(seen[2]).toEqual(screenBuildArgs("moss-guide"));
+    writeFileSync(join(bin, "moss-screen"), MACHO);
+    expect(build).toThrow("built without its part sky");
   });
 
   test("staging takes files and folders from the build folder; a folder's links stay links, a missing entry is skipped, the chmod pass leaves folders alone", () => {

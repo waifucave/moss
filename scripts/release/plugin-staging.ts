@@ -23,7 +23,9 @@
 //     release (`release/build --sign`) refuses one before any download; dry runs, test builds, sign-only and dev-signed
 //     builds and CI's packaged stages (`allowCiArtifacts`) accept it;
 //   - a helper build (`helper`): a command run in the plugin's folder (no shell) and the app it makes (`app`, the
-//     manifest's `helper.bin` for that target), which the release signs as a bundle under `helper.identifier`.
+//     manifest's `helper.bin` for that target), which the release signs as a bundle under `helper.identifier`;
+//   - a part of MOSS's own app (`part`): its name (the manifest's `helper.part`) and the one Swift file it is, a file of the
+//     plugin's or of its fetch, which the build of MOSS Screen compiles into that app (scripts/screen-parts.ts).
 //
 // `buildBundledPlugins` (bundled-plugins.ts) runs them all for its target, so every caller of it stages the same way:
 // the release's build (release/build.ts, which the try and the quick install run), the package builds and CI's
@@ -33,6 +35,7 @@ import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { parseJsonc } from "../../packages/plugin-sdk/src/jsonc";
+import { HELPER_PART_RE } from "../../packages/plugin-sdk/src/manifest/validate";
 import { stageEditorIcons } from "./editor-icons";
 import type { ShipTarget, StagedFolder } from "../../packages/core/src/registry/ship";
 
@@ -92,11 +95,15 @@ export interface HelperBuildDecl {
   app: string;
 }
 
+/** A part of MOSS Screen: the manifest's `helper.part`, and its one Swift file, relative to the plugin's folder. */
+export interface PartDecl { name: string; source: string }
+
 export interface BuildFile {
   fetch: Partial<Record<ShipTarget | "all", FetchDecl[]>>;
   /** The `fetch` entries whose source is a CI artifact, by the same keys. */
   ci: Partial<Record<ShipTarget | "all", CiArtifactDecl[]>>;
   helper: Partial<Record<ShipTarget, HelperBuildDecl>>;
+  part: Partial<Record<ShipTarget, PartDecl>>;
 }
 
 type Json = Record<string, unknown>;
@@ -121,9 +128,9 @@ export function parseBuildFile(text: string, where: string): BuildFile {
     throw new Error(`${where}: not JSON`);
   }
   if (!isObject(raw)) throw new Error(`${where}: not a JSON object`);
-  for (const k of Object.keys(raw)) if (!["$comment", "build", "fetch", "helper"].includes(k)) bad(`unknown field ${k}`);
+  for (const k of Object.keys(raw)) if (!["$comment", "build", "fetch", "helper", "part"].includes(k)) bad(`unknown field ${k}`);
   if (raw.build !== 1) bad("`build` is 1");
-  const out: BuildFile = { fetch: {}, ci: {}, helper: {} };
+  const out: BuildFile = { fetch: {}, ci: {}, helper: {}, part: {} };
   const fetches = raw.fetch === undefined ? {} : raw.fetch;
   if (!isObject(fetches)) bad("`fetch` is an object keyed by target");
   else {
@@ -183,6 +190,13 @@ export function parseBuildFile(text: string, where: string): BuildFile {
     if (!Array.isArray(h.command) || h.command.length === 0 || !h.command.every((c) => typeof c === "string" && c !== "")) bad(`helper.${key}.command: a program and its arguments, as a list`);
     if (!plainRel(h.app) || !h.app.endsWith(".app")) bad(`helper.${key}.app: the app it makes, a path in the plugin's folder ending in .app`);
     out.helper[key] = { command: h.command as string[], app: h.app as string };
+  }
+  const parts = raw.part === undefined ? {} : raw.part;
+  if (!isObject(parts)) bad("`part` is an object keyed by target");
+  else for (const [key, p] of Object.entries(parts)) {
+    if (key !== HELPER_TARGET || !isObject(p) || Object.keys(p).some((k) => k !== "name" && k !== "source")
+      || typeof p.name !== "string" || !HELPER_PART_RE.test(p.name) || !plainRel(p.source) || !p.source.endsWith(".swift")) { bad(`part.${key}: { "name": "<its name>", "source": "<file>.swift" }, for ${HELPER_TARGET} only`); continue; }
+    out.part[key] = { name: p.name, source: p.source };
   }
   // One target's fetches and helper never write over one another.
   for (const t of STAGE_TARGETS) {
@@ -586,13 +600,13 @@ function runCommand(command: readonly string[], cwd: string): void {
 }
 
 /** What a top-level plugin folder's build files declare for `target`, without making anything. */
-export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl }[] {
-  const out: { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl }[] = [];
+export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl; part?: PartDecl }[] {
+  const out: { base: string; fetches: FetchDecl[]; ciArtifacts: CiArtifactDecl[]; helper?: HelperBuildDecl; part?: PartDecl }[] = [];
   for (const base of unitsOf(dir)) {
     const bf = readBuildFileAt(dir, base);
     if (bf === undefined) continue;
-    const helper = bf.helper[target];
-    out.push({ base, fetches: [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])], ciArtifacts: [...(bf.ci.all ?? []), ...(bf.ci[target] ?? [])], ...(helper !== undefined ? { helper } : {}) });
+    const helper = bf.helper[target], part = bf.part[target];
+    out.push({ base, fetches: [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])], ciArtifacts: [...(bf.ci.all ?? []), ...(bf.ci[target] ?? [])], ...(helper !== undefined ? { helper } : {}), ...(part !== undefined ? { part } : {}) });
   }
   return out;
 }
@@ -631,6 +645,12 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
       await fetchCiArtifact(unitDir, decl, download);
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
       for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
+    }
+    if (unit.part !== undefined) {
+      const m = readManifest(join(unitDir, "moss.json"));
+      const named = isObject(m.helper) ? m.helper.part : undefined;
+      if (named !== unit.part.name) throw new Error(`${unit.base}${BUILD_FILE}: part.${target}.name is ${unit.part.name}, but moss.json's helper.part names ${String(named)}`);
+      if (!existsSync(join(unitDir, ...unit.part.source.split("/")))) throw new Error(`${unit.base}${BUILD_FILE}: part.${target}.source, ${unit.part.source}, isn't there`);
     }
     if (unit.helper !== undefined) {
       const m = readManifest(join(unitDir, "moss.json"));
