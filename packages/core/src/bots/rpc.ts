@@ -628,6 +628,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id }, ctx) => {
+      requireUser(ctx, "read a session");
+      if (host.get(id)?.unread === true) host.setOwn(id, { unread: false });
+      return { ok: true as const };
+    }),
+
     [M.sessionKeepAwake.name]: acts(M.sessionKeepAwake, "id", async ({ id, on }, ctx) => {
       requireUser(ctx, "keep the environment awake");
       host.setOwn(id, { awake: on });

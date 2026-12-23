@@ -258,7 +258,7 @@ export interface SessionMeta {
    *  never replaced by the engine. */
   titleBy?: TitleSource;
   pinned?: boolean;
-  /** The person marked it as not read yet; this environment stays awake for it; the plugins turned off for it. */
+  /** Not read since its last turn ended (`unread.ts`); this environment stays awake for it; the plugins turned off for it. */
   unread?: true;
   awake?: true;
   pluginsOff?: string[];
@@ -2024,7 +2024,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean; why?: string } | { unread: boolean }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean; why?: string } | { unread: true }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");

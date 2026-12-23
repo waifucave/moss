@@ -267,7 +267,7 @@ export const SessionView = z.object({
   /** Why MOSS put it in the archive itself, in a sentence for the person (`session.moveCopy`). Absent: they did. */
   archivedWhy: utf16(300, 1).optional(),
   pinned: z.boolean().optional(),
-  /** The person marked it as not read yet. Absent: nothing to say. */
+  /** It ended a turn and the person hasn't had it open since (`session.read`), or they marked it so. Absent: read. */
   unread: z.literal(true).optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
   awake: z.literal(true).optional(),
@@ -757,11 +757,17 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
   }),
+  sessionPrograms: defineMethod({
+    name: "session.programs", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({}), result: z.object({ programs: z.array(z.object({ id: utf16(32, 1), name: utf16(64, 1) })).max(40) }),
+    doc: "The editors and terminals installed on this environment that a session's folder opens in.",
+  }),
   sessionFolderOpen: defineMethod({
     name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: SessionParams, result: Ok,
-    doc: "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+    params: SessionParams.extend({ /** One of `session.programs`; none: the file manager. */ program: utf16(32, 1).optional() }), result: Ok,
+    doc: "The person's own app shows a session's folder in this computer's file manager, or opens it in one of the programs `session.programs` names. Refused for a session whose folder is on another computer.",
   }),
   sessionOutputOpen: defineMethod({
     name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
@@ -853,6 +859,12 @@ export const SESSIONS_METHODS = {
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
     doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
+  sessionRead: defineMethod({
+    name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId }), result: Ok,
+    doc: "The person has this coding session open: it is no longer unread.",
+  }),
   sessionKeepAwake: defineMethod({
     name: "session.keepAwake", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -872,7 +884,7 @@ export const SESSIONS_METHODS = {
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
       z.object({ archived: z.boolean() }).strict(),
-      z.object({ unread: z.boolean() }).strict(),
+      z.object({ unread: z.literal(true) }).strict(),
     ]) }),
     result: Ok,
     doc: "Rename, pin, archive or mark as unread a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",

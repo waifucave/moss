@@ -2,7 +2,7 @@
 // It hangs from the row's three dots inside the sidebar's width. A row's own menu stands beside it, over the conversation; while a request waits
 // there it stands under it instead, so no menu ever lies over a request.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
 
@@ -16,6 +16,9 @@ export interface SessionMenuProps {
   onOpenPr?: () => void;
   onWindow?: () => void;
   onFolder?: () => void;
+  onProgram?: (id: string) => void;
+  programs?: () => Promise<readonly { id: string; name: string }[]>;
+  onUnread?: () => void;
   onPin?: () => void;
   onRename?: () => void;
   onLevel?: () => void;
@@ -47,12 +50,15 @@ export function MenuPlace({ opener, beside, width, over = false, children }: { o
 }
 
 export function SessionMenu(p: SessionMenuProps) {
+  const [programs, setPrograms] = useState<readonly { id: string; name: string }[]>([]);
+  const ask = useRef(p.programs);
+  useEffect(() => { let live = true; void ask.current?.().then((found) => { if (live) setPrograms(found); }, () => undefined); return () => { live = false; }; }, []);
   const item = (id: string, label: string, on: (() => void) | undefined, hotkey?: string, more: Partial<MenuItem> = {}): MenuItem[] =>
     on === undefined ? [] : [{ id, label, action: true, onPick: on, ...(hotkey === undefined ? {} : { hotkey }), ...more }];
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
   const sections = [
-    { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder)])] },
-    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R")] },
+    { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
+    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R"), ...item("unread", S.markUnread, p.onUnread, "U")] },
     { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)])] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);

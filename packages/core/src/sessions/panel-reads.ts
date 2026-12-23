@@ -16,6 +16,7 @@ import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
+import { openWith, programsHere, type OpenWithDeps } from "./open-with";
 import { osOpen } from "./reply-file-door";
 import type { SessionRecord } from "../contracts/session-host";
 import { projectRecords } from "./wire";
@@ -51,6 +52,8 @@ export interface SessionPanelDeps {
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
+  /** Where the programs a folder opens in are looked for, and how one is started; a test's own. */
+  programs?: OpenWithDeps;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
    *  plugin caller holds nothing, so `session.diff` refuses every plugin. */
   grantsOf?(pluginId: string): readonly string[];
@@ -98,7 +101,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { items: files.slice(0, max).map((f) => ({ id: f.n, name: f.n, kind: kindOf(f.n) })), more: Math.max(0, files.length - max) };
     }),
 
-    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id }, ctx) => {
+    [M.sessionPrograms.name]: handler(M.sessionPrograms, async (_p, ctx) => {
+      requireUser(ctx, "open a folder");
+      return { programs: programsHere(deps.programs) };
+    }),
+
+    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id, program }, ctx) => {
       const caller = requireUser(ctx, "open a folder");
       if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's folder is opened from the app on this computer");
       const root = viewOf(id).root;
@@ -107,7 +115,9 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       let folder = false;
       try { folder = (await stat(at.path)).isDirectory(); } catch { /* gone */ }
       if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
-      try { await (deps.open ?? osOpen)(at.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      let opened = true;
+      try { if (program === undefined) await (deps.open ?? osOpen)(at.path, false); else opened = await openWith(program, at.path, deps.programs); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      if (!opened) throw new ContractError("not_found", "That program isn't installed here any more.");
       return { ok: true as const };
     }),
 

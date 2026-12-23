@@ -164,6 +164,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
+  "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.
   "session.keepAwake": press(SESSIONS_WORK),
   "session.setPlugin": press(SESSIONS_WORK),
@@ -173,6 +175,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
   "session.replyFileOpen": press(SESSIONS_WORK),
   "session.folderOpen": press(SESSIONS_WORK),
+  "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
