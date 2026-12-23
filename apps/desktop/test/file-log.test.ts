@@ -185,6 +185,7 @@ const KEPT: string[] = [
   "layers: m3 (core) reported a height of 480",
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
   "test: quit seam asks for a Quit (cancel)",
+  "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
   "quit (os): unsaved work in 1 panel(s), quit anyway",
   "unsaved: the engine does not take the report; not sent on this connection",
