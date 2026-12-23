@@ -2,9 +2,9 @@
 // carries the pictures its stories use as files beside index.html (`plugin-assets/<plugin>/<path>`, copied by build.ts), and an
 // `<img>`'s `src` in that route is pointed there as it is set, before the browser asks for it.
 
-/** Where the built page keeps a plugin's picture: `/_t/<plugin>/<path>` becomes `plugin-assets/<plugin>/<path>`; any other value as it is. */
+/** Where the built page keeps a plugin's picture: `/_t/<plugin>/<path>` becomes `plugin-assets/<plugin>/<path>`, the `/` in a plugin's id a `-`; any other value as it is. */
 export function pluginAssetSrc(value: string): string {
-  return value.startsWith("/_t/") ? `plugin-assets/${value.slice(4)}` : value;
+  return value.startsWith("/_t/") ? `plugin-assets/${value.slice(4).replace(/^([^/%]+)%2F/i, "$1-")}` : value;
 }
 
 /** The rewrite for every way React gives an image its `src`: `setAttribute` (when it makes the element) and the `src` property (at mount). */

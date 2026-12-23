@@ -77,8 +77,8 @@ const PARTS: { dir: string; manifest: Manifest; client: Record<string, unknown> 
   { dir: "settings", manifest: settingsManifest as Manifest, client: settingsClient },
   { dir: "plugin-index", manifest: pluginIndexManifest as Manifest, client: pluginIndexClient },
   { dir: "archive", manifest: archiveManifest as Manifest, client: archiveClient },
-  // The voice plugin's microphone, which every session's box has in the app; the sample only draws its button.
-  { dir: "voice", manifest: { contributes: { ui: [{ spot: "composer.action", key: "voice", id: "talk", component: "TalkButton" }] } }, client: { TalkButton: SampleMicrophone } },
+  // The voice plugin's microphone, which every session's box has in the app, and its button under an answer; the sample only draws them.
+  { dir: "voice", manifest: { contributes: { ui: [{ spot: "composer.action", key: "voice", id: "talk", component: "TalkButton" }, { spot: "conversation.message.action", id: "speak", title: "Speak", icon: "assets/speak.svg", call: "speak", on: "assistant" }] } }, client: { TalkButton: SampleMicrophone } },
 ];
 
 /** A `ui` entry's own keys; the rest are its spot's fields (title, icon, opens…). */
