@@ -1,5 +1,5 @@
 diff --git a/apps/vectorcraft-web/src/web.rs b/apps/vectorcraft-web/src/web.rs
-index 5444c7d..d319de9 100644
+index 5444c7d..49b18c3 100644
 --- a/apps/vectorcraft-web/src/web.rs
 +++ b/apps/vectorcraft-web/src/web.rs
 @@ -26,6 +26,9 @@ use crate::file_drops::{DragPosition, DropBatch, FileDrops};
@@ -23,7 +23,7 @@ index 5444c7d..d319de9 100644
          let key = match canvas.get_attribute("data-command-key").as_deref() {
              Some("Cmd") => "Cmd",
              _ => "Ctrl",
-@@ -154,6 +155,15 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
+@@ -154,9 +155,20 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
                  host.pasted.borrow_mut().ctx = Some(ctx.clone());
                  *host.ctx.borrow_mut() = Some(ctx.clone());
                  watch_theme(&page, ctx);
@@ -38,8 +38,14 @@ index 5444c7d..d319de9 100644
 +                }
                  // PLAN: assumed `SharedPointers::pen(&self) -> PenSource` (shell-w13's `pencil.rs`), in place of `stylus()`.
                  let pen = host.pointers.borrow().pen();
-                 let spec = InstallSpec::new(ShellInfo::current(), Arc::new(SystemWindows)).pen(pen);
-@@ -494,6 +504,12 @@ impl eframe::App for WebShell {
+-                let spec = InstallSpec::new(ShellInfo::current(), Arc::new(SystemWindows)).pen(pen);
++                // MOSS: in a web page the system is the browser's to say; the shortcuts are written and heard as it has them.
++                let shell = ShellInfo::current().os(if matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS) { craft::host::target::Os::Mac } else { craft::host::target::Os::current() });
++                let spec = InstallSpec::new(shell, Arc::new(SystemWindows)).pen(pen);
+                 // The interface faces the page serves are fetched by the stack as text needs them.
+                 let language = taken.borrow().as_ref().map_or_else(i18n::system_lang, VectorcraftApp::ui_language);
+                 let fonts = vectorcraft_ui_egui::configure_ui_fonts(ctx, language, Some(Arc::new(crate::fonts::BrowserFetcher)));
+@@ -494,6 +506,12 @@ impl eframe::App for WebShell {
                  }
              }
              app.ui(ui);

@@ -23,7 +23,7 @@ index bf4b463..74d6398 100644
  web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "Location", "Url", "UrlSearchParams", "Response", "Event", "MessageEvent", "EventTarget", "CustomEvent", "CustomEventInit"] }
  js-sys = "0.3"
 diff --git a/apps/pdfcraft-web/src/main.rs b/apps/pdfcraft-web/src/main.rs
-index 8ad3b5a..85947da 100644
+index 8ad3b5a..3e72ff3 100644
 --- a/apps/pdfcraft-web/src/main.rs
 +++ b/apps/pdfcraft-web/src/main.rs
 @@ -10,6 +10,9 @@ mod api;
@@ -101,6 +101,17 @@ index 8ad3b5a..85947da 100644
  /// The language the interface starts in: the saved preference, else the browser's.
  #[cfg(target_arch = "wasm32")]
  fn startup_lang(saved: Option<&str>) -> pdfcraft_ui_egui::i18n::Lang {
+@@ -137,7 +182,9 @@ fn install_runtime(cc: &eframe::CreationContext<'_>, lang: pdfcraft_ui_egui::i18
+     use craft::ui::InstallSpec;
+     let ctx = cc.egui_ctx.clone();
+     let system = craft::ui::runtime::env::SystemReader::start(move || ctx.request_repaint());
+-    let spec = InstallSpec::new(ShellInfo::default(), std::sync::Arc::new(craft::window::system::SystemWindows)).system(system);
++    // MOSS: in a web page the system is the browser's to say; the shortcuts are written and heard as it has them.
++    let shell = ShellInfo::current().os(if matches!(cc.egui_ctx.os(), eframe::egui::os::OperatingSystem::Mac | eframe::egui::os::OperatingSystem::IOS) { craft::host::target::Os::Mac } else { craft::host::target::Os::current() });
++    let spec = InstallSpec::new(shell, std::sync::Arc::new(craft::window::system::SystemWindows)).system(system);
+     craft::ui::shell::embed::install(&cc.egui_ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(lang))
+         .map(drop)
+         .map_err(|error| format!("the runtime could not be installed: {error}"))
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 6c787d8..127a01a 100644
 --- a/crates/ui-egui/src/app.rs
@@ -493,7 +504,7 @@ index 38e252c..fadde26 100644
          }
      }
 diff --git a/crates/ui-egui/src/panels/edit.rs b/crates/ui-egui/src/panels/edit.rs
-index f486a4e..e142431 100644
+index f486a4e..ba2f21a 100644
 --- a/crates/ui-egui/src/panels/edit.rs
 +++ b/crates/ui-egui/src/panels/edit.rs
 @@ -200,7 +200,7 @@ pub(super) fn stamp_palette(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
@@ -501,7 +512,7 @@ index f486a4e..e142431 100644
                  .justified()
                  // Pictures this high keep every strip, the last of a group included, at one size across the panel.
 -                .zoom(craft::ui::tile_grid::GridZoom::Fixed(0.22))
-+                .zoom(craft::ui::tile_grid::GridZoom::Fixed(if crate::moss_quiet::hosted() { 0.213 } else { 0.22 }))
++                .zoom(craft::ui::tile_grid::GridZoom::Fixed(if crate::moss_quiet::hosted() { 0.203 } else { 0.22 }))
                  .caption(CaptionPlace::None)
                  .select(SelectMode::Single)
                  .selection(Bind::bound(&mut selection))

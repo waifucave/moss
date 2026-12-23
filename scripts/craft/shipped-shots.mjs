@@ -58,6 +58,7 @@ async function open(theme, size, mac = false) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
+  page.on("console", m => { if (["warning", "error"].includes(m.type())) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
   await page.goto(origin);
   await page.evaluate(async ({ id, files, name }) => (await import("/page.js")).show(id, files, name), { id, files, name });
   await page.mouse.move(size.width / 2, size.height / 2);
@@ -117,6 +118,7 @@ async function step(page, size, s, base) {
       await page.mouse.move(at.x + s.drag, at.y, { steps: 4 });
       await settle(page);
       await page.mouse.up();
+      console.log(`  pointer over the dragged place: ${await page.evaluate(() => getComputedStyle(document.querySelector("canvas")).cursor)}`);
     }
     else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
   }

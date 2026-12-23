@@ -144,7 +144,7 @@
         "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
         "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
         "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
-        "0007-quiet.patch": "752eaf358f23c5a2efa4892c08a7cc2cd51c53d919e4a31220e675be26280a44"
+        "0007-quiet.patch": "ed80ad96b369c0b8b9f206f2610f70183650e212faef2e217ee83c7475b08e5c"
       },
       "craftFonts": true
     },
@@ -175,7 +175,7 @@
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
         "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
-        "0012-quiet.patch": "5ce3e171477756ff51823929c4c3e9ab2f1508726329fe3c4b51c0e79ddc14d2"
+        "0012-quiet.patch": "4190faf25e6940b3edf6694203cbbc4be118a646a526f223c0dfb7795d766949"
       },
       "craftFonts": true
     },
@@ -225,7 +225,7 @@
         "0001-names-out.patch": "5811e1a19b8655107313d9f4b7e590bdc2a9ef13a5123b4e0db1176428d30c3b",
         "0002-moss-icons.patch": "fbcb0dc7b63bdcd504b6605156d9d2c4bc1152ca57e9a5970e46bc785cb653d0",
         "0003-moss-symbols.patch": "ebd46147acc5cd90f4a89f7e19d95002f3cfbe379cb810335bc0741d7330c51e",
-        "0004-quiet.patch": "2262d28e80b0bc4ba65ae7815cc777b53bd823eb117b81d436b62ea6a66ad80f"
+        "0004-quiet.patch": "aab5e960f9d9108ec77e6e09878b6d2d783863147f329055af9cd273eacda5cc"
       },
       "craftFonts": {
         "repo": "storytold/craft-fonts",

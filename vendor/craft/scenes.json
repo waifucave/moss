@@ -61,6 +61,9 @@
     {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
   ],
   "pdfcraft": [
+    {"name": "diag-find", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.command", {"id": "edit.find"}]}, {"type": "kitchen"}]},
+    {"name": "diag-all", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 500, "y": 275}, {"key": "Control+a"}]},
+    {"name": "diag-drag", "sizes": ["wide"], "themes": ["light"], "steps": [{"x": 380, "y": 298, "drag": 150}]},
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 168, "y": 264}, {"from": "middle", "x": 186, "y": 135}]},
     {"name": "words", "sizes": ["wide"], "steps": [{"x": 334, "y": 275, "drag": 250}]},
     {"name": "selected", "sizes": ["wide"], "steps": [{"x": 334, "y": 275, "drag": 250}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 420, "y": 275}]},

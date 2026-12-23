@@ -1,5 +1,5 @@
 diff --git a/apps/wordcraft-web/src/web.rs b/apps/wordcraft-web/src/web.rs
-index 9331f71..b007574 100644
+index 9331f71..4e42ff9 100644
 --- a/apps/wordcraft-web/src/web.rs
 +++ b/apps/wordcraft-web/src/web.rs
 @@ -24,6 +24,8 @@ use wordcraft_ui_egui::{Services, WordApp};
@@ -42,7 +42,18 @@ index 9331f71..b007574 100644
                      // Fonts the user added on an earlier visit (#582); the app notices them arrive.
                      font_store::load_all(ctx.clone());
  
-@@ -246,6 +265,13 @@ impl eframe::App for WebShell {
+@@ -87,7 +106,9 @@ pub fn start() {
+                         log::warn!("preferences: {report:?}");
+                     }
+                     let lang = wordcraft_ui_egui::i18n::Lang::from_pref(&settings.lock().get().language);
+-                    let spec = InstallSpec::new(craft::host::target::ShellInfo::current(), Arc::new(NoWindows))
++                    // MOSS: in a web page the system is the browser's to say; the shortcuts are written and heard as it has them.
++                    let shell = craft::host::target::ShellInfo::current().os(if matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS) { craft::host::target::Os::Mac } else { craft::host::target::Os::current() });
++                    let spec = InstallSpec::new(shell, Arc::new(NoWindows))
+                         .app_id("wordcraft")
+                         .system(SystemReader::start(waker(&ctx)))
+                         .clipboard(Clipboard::new(event_clipboard));
+@@ -246,6 +267,13 @@ impl eframe::App for WebShell {
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
          // No `embed::before_ui`: it fits and routes a native window, and the page's canvas is neither.
          self.app.ui(ui);
