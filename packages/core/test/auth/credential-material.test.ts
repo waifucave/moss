@@ -304,7 +304,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.127 v0.0.129 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.129 → 0.0.130 (the tokens of a running answer; xAI's address): checked 2026-12-23 the same way, EMPTY.
     // 0.0.130 → 0.0.132 (text to speech; the keyed socket's bytes; Bun 1.4.4): checked 2026-12-23 the same way, EMPTY.
-    expect(pkg.version).toBe("0.0.132");
+    // 0.0.132 → 0.0.134 (a live spoken conversation): checked 2026-12-23 with
+    // `git diff v0.0.132 lane/ctl-sdk-0.0.134 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.134");
   });
 
 
