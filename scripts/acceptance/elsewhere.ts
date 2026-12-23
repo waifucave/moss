@@ -42,7 +42,7 @@ export const ROWS_ELSEWHERE: ReadonlyMap<string, Elsewhere> = new Map<string, El
   [ui("a plugin adds a panel of its own on the right"), { owner: "MOSS", why: "panels a plugin adds on MOSS's tab and a bot plugin's panels inside its bot (its coding-tab half, Slides on a coding session, is the MOSS unit's to keep with the rest)" }],
   [SURFACE_COPY_STEP, { owner: "MOSS", why: "a copy of the Dispatch pill sending to a bot's conversation" }],
   [row("a write to an ordinary folder lands with no card"), { owner: "MOSS", why: "a bot's level for writes, its card pressed where the bot's conversation is drawn (MOSS Code's window is told of code sessions' cards only)" }],
-  [SHELL_STEP, { owner: "MOSS", why: "a bot's shell and RequestAccess, its card pressed where the bot's conversation is drawn" }],
+  [SHELL_STEP, { owner: "MOSS", why: "a bot's shell and the card for a folder, its card pressed where the bot's conversation is drawn" }],
   [OUTSIDE_STEP, { owner: "MOSS", why: "a command outside the sandbox, only in a bot's own conversation, its card pressed where that is drawn" }],
   [AGENT_STEP, { owner: "MOSS", why: "MOSS's study-buddy agent and its card, pressed where her conversation is drawn" }],
   [TAB_FLASH_STEP, { owner: "MOSS", why: "MOSS's tab never flashing on the way back to it" }],

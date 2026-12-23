@@ -188,9 +188,9 @@ export function neverGiven(real: string, deps: Pick<RequestAccessDeps, "home" | 
   return undefined;
 }
 
-/** What RequestAccess answers for a place no grant opens, with no card: the way that does work is one command outside the sandbox, which the user approves each time. */
+/** What is said of a place no grant opens, with no card: the way that does work is one command outside the sandbox, which the user approves each time. */
 export function heldPlaceAnswer(real: string): string {
-  return `RequestAccess can't open ${real}: it is a start-up place or a folder your tools are run from, and shell commands never get write access there, whatever is granted. Run that one command again with dangerouslyDisableSandbox: true; the user approves each such command on its own card.`;
+  return `Shell commands can't be let into ${real}: it is a start-up place or a folder your tools are run from, and shell commands never get write access there, whatever is granted. Run that one command again with dangerouslyDisableSandbox: true; the user approves each such command on its own card.`;
 }
 
 /** The default `heldPlace`: an entry of the run-later list for this computer's home, or a place inside a folder entry. */
@@ -248,6 +248,81 @@ function fail(text: string): { text: string; isError: true } {
   return { text, isError: true };
 }
 
+/** What came of asking for a folder: open now (`granted` the folder, when this call opened it; without it, it was open already), or not, and why in one plain text.
+ *  `answered`: a card, a rule or a level decided it, not a place no grant opens. */
+export type FolderAnswer = { ok: true; granted?: string; say: string } | { ok: false; say: string; answered: boolean };
+
+/** One folder asked for a bot's shell commands: the checks, the card or (fully automatic) none, and the grant. The one door, whether the bot asks (`RequestAccess`) or a
+ *  command was stopped there (`stopped-writes.ts`). `shownWhy`: the card's reason, plain. */
+export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionContext, origin: () => TurnOrigin | undefined, folder: string, shownWhy: string, signal?: AbortSignal): Promise<FolderAnswer> {
+  const no = (say: string, answered = false): FolderAnswer => ({ ok: false, say, answered });
+  const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
+  // A folder on a network drive (a mapped letter resolves to its share): the file tools refuse it and the sandbox account
+  // has no mapped drives, so no grant opens it; said the way the file tools say it, not sent on to them.
+  if (uncPath(real, deps.os ?? (process.platform === "win32" ? "windows" : "linux"))) return no(`${folder} ${NETWORK_DRIVE_SAID}`);
+  // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
+  if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return no(missingAboveHeld(real, deps) ? `Shell commands can't be let in there yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
+  // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
+  // anyway; a socket is never connected to from the sandbox, whose network is denied).
+  if (!folderOrNothing(real)) return no(`${real} isn't a folder: shell commands are given write access to a folder.`);
+  const level = deps.levelOf(ctx);
+  const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  const ordinary = deps.pathClass([real]) === "ordinary";
+  // An ordinary folder meets the old never-given checks; a folder outside the ordinary ones meets the never-list below, which names each rule itself.
+  const hidden = hiddenNameRefusal(real);
+  if (hidden !== undefined) return no(hidden);
+  const never = ordinary || deps.outside === false || deps.mossHome === undefined ? neverGiven(real, deps) : undefined;
+  if (never !== undefined) return no(never);
+  // A folder outside the ordinary ones meets the never-list first, in a sentence that says which rule (even where the level's own sandbox already reaches it: another MOSS profile's home inside the home at fully automatic, say).
+  let outside = false;
+  let cardSays: string | undefined;
+  if (!ordinary) {
+    // No MOSS home known: the never-list can't be judged, so nothing outside the ordinary folders is given (fail closed).
+    if (deps.outside === false || deps.mossHome === undefined) return no(sensitiveSentence(real));
+    const v = outsideFolderVerdict(real, outsideDeps(deps, os), plainOf(real));
+    if (!v.ok) return no(`${v.say} Use Write or Edit, which ask when they need to${v.rule === "git-internals" ? `; for a repository, ${GIT_IN_SANDBOX}` : ""}.`);
+    outside = true;
+    // A network share, or a folder too large to look through: a card at every level, fully automatic included.
+    cardSays = v.card?.say;
+  }
+  if (deps.writable !== undefined && deps.writableReady !== undefined) await deps.writableReady(ctx).catch(() => undefined);
+  if (deps.writable?.(ctx, real) === true || deps.grants.has(ctx.sessionId, ctx.botId, real, level)) return { ok: true, say: `Your shell commands can already write to ${real}.` };
+  if (outside && level === "automatic" && cardSays === undefined) {
+    // Fully automatic: no card. The grant is the session's, counts only while the level is fully automatic, and is written to the log.
+    deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, false, "auto");
+    deps.record?.(`[approvals] ${ctx.botId} was given write access to ${plainOf(real)} for shell commands at fully automatic, with no card (session ${ctx.sessionId})`);
+    deps.granted?.(ctx, real);
+    return { ok: true, granted: real, say: "At fully automatic no card is asked: tell the person in your reply that you now write there." };
+  } else {
+    // What it holds, looked down for before the card, so the user is told no less than the truth.
+    const holds = holdsLine(folderHolds(real, deps.pathFolders?.() ?? []));
+    const where = outside ? `This folder is outside your home's ordinary folders (${outsideWhere(real, deps.home)}). ` : "";
+    const risk = `${where}${cardSays === undefined ? "" : `${cardSays} `}${holds ?? ""}`.trim();
+    const req: MossApprovalRequest = {
+      kind: "tool", session: ctx.sessionId, bot: ctx.botId, origin: origin() ?? "bot", computers: [ctx.computer],
+      ...(level === undefined ? {} : { level }),
+      // Judged as a delete is: a card at every level below automatic, never the reviewer; "always" is this bot's.
+      effect: "delete", paths: [real], ruleKey: `access:write(${real})`,
+      // A network share, or a folder too large to look through: a card every time, at every level, and no "always".
+      ...(cardSays === undefined ? {} : { cardAlways: true }),
+      // The headline names the bot as the user sees it: the broker writes it from the bot side.
+      headlineByBot: `wants write access to ${real} for shell commands`,
+      words: { may: `let its commands change ${shortFolder(plainOf(real))}` },
+      fields: {
+        title: { type: "text", text: "Give shell commands write access" },
+        reason: { type: "code", code: shownWhy },
+        ...(risk === "" ? {} : { risk: { type: "text", text: risk } }),
+        paths: { type: "code", code: plainOf(real) },
+        computer: { type: "code", code: plainOf(ctx.computer) },
+      },
+    };
+    const d = await deps.broker.request(req, signal === undefined ? {} : { signal });
+    if (!d.allowed) return no(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this environment" : d.by === "held" ? "that folder is on the person's PATH or a tool's own home, and nobody can answer its card in this turn" : d.by === "level" ? "this environment's level doesn't allow it" : "no one answered in time"}).`, true);
+    deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, d.remembered === true || d.by === "rule");
+    return { ok: true, granted: real, say: "" };
+  }
+}
+
 /** The tool for one bot session. */
 export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CoreToolDef {
   return {
@@ -298,75 +373,10 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
       const granted: string[] = [];
       const said: string[] = [];
       if (folder !== undefined) {
-        const real = resolveSessionPath(folder, ctx.paths.scratch, deps.home);
-        // A folder on a network drive (a mapped letter resolves to its share): the file tools refuse it and the sandbox account
-        // has no mapped drives, so no grant opens it; said the way the file tools say it, not sent on to them.
-        if (uncPath(real, deps.os ?? (process.platform === "win32" ? "windows" : "linux"))) return fail(`${folder} ${NETWORK_DRIVE_SAID}`);
-        // A start-up place or a folder tools are run from: no grant opens it, so no card is raised for one; the answer names the way that works.
-        if ((deps.heldPlace ?? ((r: string) => heldByList(r, deps)))(real)) return fail(missingAboveHeld(real, deps) ? `RequestAccess can't open this yet: ${missingFolderSentence(real, missingFolderKind(deps.home, real))} Or run that one command again with dangerouslyDisableSandbox: true; the user approves it on its own card.` : heldPlaceAnswer(real));
-        // A folder, or one not made yet: never a socket, a device or a file (`run/core.sock` is refused as MOSS's own
-        // anyway; a socket is never connected to from the sandbox, whose network is denied).
-        if (!folderOrNothing(real)) return fail(`${real} isn't a folder: RequestAccess gives shell commands write access to a folder.`);
-        const level = deps.levelOf(ctx);
-        const os = deps.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
-        const ordinary = deps.pathClass([real]) === "ordinary";
-        // An ordinary folder meets the old never-given checks; a folder outside the ordinary ones meets the never-list below, which names each rule itself.
-        const hidden = hiddenNameRefusal(real);
-        if (hidden !== undefined) return fail(hidden);
-        const never = ordinary || deps.outside === false || deps.mossHome === undefined ? neverGiven(real, deps) : undefined;
-        if (never !== undefined) return fail(never);
-        // A folder outside the ordinary ones meets the never-list first, in a sentence that says which rule (even where the level's own sandbox already reaches it: another MOSS profile's home inside the home at fully automatic, say).
-        let outside = false;
-        let cardSays: string | undefined;
-        if (!ordinary) {
-          // No MOSS home known: the never-list can't be judged, so nothing outside the ordinary folders is given (fail closed).
-          if (deps.outside === false || deps.mossHome === undefined) return fail(sensitiveSentence(real));
-          const v = outsideFolderVerdict(real, outsideDeps(deps, os), plainOf(real));
-          if (!v.ok) return fail(`${v.say} Use Write or Edit, which ask when they need to${v.rule === "git-internals" ? `; for a repository, ${GIT_IN_SANDBOX}` : ""}.`);
-          outside = true;
-          // A network share, or a folder too large to look through: a card at every level, fully automatic included.
-          cardSays = v.card?.say;
-        }
-        if (deps.writable !== undefined && deps.writableReady !== undefined) await deps.writableReady(ctx).catch(() => undefined);
-        if (deps.writable?.(ctx, real) === true || deps.grants.has(ctx.sessionId, ctx.botId, real, level)) {
-          said.push(`Your shell commands can already write to ${real}.`);
-        } else {
-          if (outside && level === "automatic" && cardSays === undefined) {
-            // Fully automatic: no card. The grant is the session's, counts only while the level is fully automatic, and is written to the log.
-            deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, false, "auto");
-            deps.record?.(`[approvals] ${ctx.botId} was given write access to ${plainOf(real)} for shell commands at fully automatic, with no card (session ${ctx.sessionId})`);
-            deps.granted?.(ctx, real);
-            granted.push(`write access to ${real}`);
-            said.push("At fully automatic no card is asked: tell the person in your reply that you now write there.");
-          } else {
-            // What it holds, looked down for before the card, so the user is told no less than the truth.
-            const holds = holdsLine(folderHolds(real, deps.pathFolders?.() ?? []));
-            const where = outside ? `This folder is outside your home's ordinary folders (${outsideWhere(real, deps.home)}). ` : "";
-            const risk = `${where}${cardSays === undefined ? "" : `${cardSays} `}${holds ?? ""}`.trim();
-            const req: MossApprovalRequest = {
-              kind: "tool", session: ctx.sessionId, bot: ctx.botId, origin: origin() ?? "bot", computers: [ctx.computer],
-              ...(level === undefined ? {} : { level }),
-              // Judged as a delete is: a card at every level below automatic, never the reviewer; "always" is this bot's.
-              effect: "delete", paths: [real], ruleKey: `access:write(${real})`,
-              // A network share, or a folder too large to look through: a card every time, at every level, and no "always".
-              ...(cardSays === undefined ? {} : { cardAlways: true }),
-              // The headline names the bot as the user sees it: the broker writes it from the bot side.
-              headlineByBot: `wants write access to ${real} for shell commands`,
-              words: { may: `let its commands change ${shortFolder(plainOf(real))}` },
-              fields: {
-                title: { type: "text", text: "Give shell commands write access" },
-                reason: { type: "code", code: shownWhy },
-                ...(risk === "" ? {} : { risk: { type: "text", text: risk } }),
-                paths: { type: "code", code: plainOf(real) },
-                computer: { type: "code", code: plainOf(ctx.computer) },
-              },
-            };
-            const d = await deps.broker.request(req);
-            if (!d.allowed) return fail(`Write access to ${real} wasn't given (${d.by === "card" ? "the user declined it" : d.by === "fence" ? "that place is fenced on this environment" : d.by === "held" ? "that folder is on the person's PATH or a tool's own home, and nobody can answer its card in this turn" : d.by === "level" ? "this environment's level doesn't allow it" : "no one answered in time"}).`);
-            deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, d.remembered === true || d.by === "rule");
-            granted.push(`write access to ${real}`);
-          }
-        }
+        const r = await openShellFolder(deps, ctx, origin, folder, shownWhy);
+        if (!r.ok) return fail(r.say);
+        if (r.granted !== undefined) granted.push(`write access to ${r.granted}`);
+        if (r.say !== "") said.push(r.say);
       }
       if (granted.length === 0) return { text: said.join(" "), isError: false };
       const what = granted.join(" and ");
