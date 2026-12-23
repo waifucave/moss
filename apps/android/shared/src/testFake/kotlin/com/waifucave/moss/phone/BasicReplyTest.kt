@@ -123,6 +123,16 @@ class BasicReplyTest {
         assertNull(basicPart("""{"type":"photos","items":[{"file":0}]}"""))
     }
 
+    /** One session, as ever; several with `more` after the first; a plain list; each once. */
+    @Test fun aBlockPointsToOneSessionOrSeveral() {
+        fun read(json: String) = basicPart(json)?.rows?.map { it.session + ":" + it.title }
+        assertEquals(listOf("c1:Settings"), read("""{"type":"session","id":"c1","title":"Settings"}"""))
+        assertEquals(listOf("c1:Settings", "c2:Site"), read("""{"type":"session","id":"c1","title":"Settings","more":[{"id":"c2","title":"Site"},{"id":"c1","title":"Again"}]}"""))
+        assertEquals(listOf("c1:Settings", "c2:Site"), read("""{"type":"session","items":[{"id":"c1","title":"Settings"},{"id":"c2","title":"Site"}]}"""))
+        for (bad in listOf("""{"type":"session"}""", """{"type":"session","id":"a b","title":"x"}""", """{"type":"session","id":"c1","title":"x","more":"c2"}""",
+            """{"type":"session","id":"c1","title":"x","more":[{"id":"c2"}]}""", """{"type":"session","items":[]}""")) assertNull(bad, basicPart(bad))
+    }
+
     /** The pieces as they stand: a bubble's words, or a component's kind in brackets. */
     private fun pieces(text: String) = replyPieces(MarkdownParser.segments(text))?.map {
         when (it) {
@@ -159,7 +169,7 @@ class BasicReplyTest {
             val text = strings(case, "parts").joinToString("\n\n")
             val drawn = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(text)))
             assertEquals(case.getString("name"), strings(case, "bubbles").map(::letters),
-                drawn.map { if (it is ReplyPiece.Words) letters(MarkdownParser.plainText(it.blocks)) else "choices" })
+                drawn.map { when (it) { is ReplyPiece.Words -> letters(MarkdownParser.plainText(it.blocks)); is ReplyPiece.Table -> letters(MarkdownParser.plainText(listOf(it.table))); else -> "choices" } })
         }
     }
 

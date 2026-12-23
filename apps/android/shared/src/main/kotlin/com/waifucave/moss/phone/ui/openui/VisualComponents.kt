@@ -78,10 +78,13 @@ import com.openui.compose.OpenUIChildren
 import com.openui.compose.OpenUIForm
 import com.openui.compose.rememberOpenUIField
 import com.openui.lang.OpenUIValue
+import com.waifucave.moss.phone.ui.BotTable
 import com.waifucave.moss.phone.ui.CardPalette
 import com.waifucave.moss.phone.ui.MossIcon
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.MossType
+import com.waifucave.moss.phone.ui.TableWords
+import com.waifucave.moss.phone.ui.markdownText
 import kotlin.math.roundToInt
 
 // MOSS's OpenUI Lang components, drawn natively: the desktop's catalogue (plugins/moss/plugins/conversation/client/openui/
@@ -287,6 +290,12 @@ fun VaListItem(title: String, subtitle: String? = null, action: OpenUIActionPlan
 @OpenUIComponent
 @Composable
 fun VaTable(headers: List<String>, rows: List<List<OpenUIValue>>) {
+    // In a bot's card it is the table of the bot's answers.
+    if (!LocalCodingReply.current) {
+        val cells = rows.map { row -> row.map { if (it is OpenUIValue.Str) markdownText(VisualInline.runs(it.value)) else AnnotatedString(VisualWords.of(it)) } }
+        BotTable(TableWords(headers.map(::AnnotatedString), cells, List(maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)) { null }))
+        return
+    }
     val c = MossTheme.colors
     val columns = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

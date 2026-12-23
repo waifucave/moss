@@ -25,6 +25,8 @@ fun accentColour(name: String?): Color? =
     if (name == null || LocalNeutralReply.current) null else CardPalette.colour(name, MossTheme.colors.dark)
 
 internal val LocalNeutralReply = staticCompositionLocalOf { false }
+/** A coding session's reply, whose tables keep that app's look. */
+internal val LocalCodingReply = staticCompositionLocalOf { false }
 
 @Composable
 internal fun neutralReply(): Boolean {

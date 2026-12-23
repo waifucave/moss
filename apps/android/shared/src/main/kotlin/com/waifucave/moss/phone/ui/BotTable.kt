@@ -1,0 +1,240 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+
+/** A table's words as they are drawn, and the writer's own alignment of its columns. */
+internal class TableWords(val head: List<AnnotatedString>, val rows: List<List<AnnotatedString>>, own: List<ColumnEnd?>) {
+    val ends = MarkdownTables.ends(rows.map { row -> row.map { it.text } }, own)
+    /** A row as it is read out: what it is about, then each cell after its head. */
+    fun said(row: List<AnnotatedString>): String = row.mapIndexedNotNull { i, cell ->
+        val name = head.getOrNull(i)?.text.orEmpty()
+        if (cell.text.isBlank()) null else if (name.isEmpty()) cell.text else "$name: ${cell.text}"
+    }.joinToString(". ")
+}
+
+@Composable
+internal fun tableWords(table: MdBlock.Table) = TableWords(table.head.map { markdownText(it) }, table.rows.map { row -> row.map { markdownText(it) } }, table.ends)
+
+/** A bot's table in a bubble of its own: the bubble's ground, with the table to its edges. */
+@Composable
+internal fun TableBubble(table: MdBlock.Table) {
+    val c = MossTheme.colors
+    val kept = remember { KeptHeads() }
+    Box(Modifier.testTag("table").keepsHeads(kept).background(c.botBubble, RoundedCornerShape(20.dp))) { BotTable(tableWords(table), BubbleSize.horizontal, kept) }
+}
+
+/** A long table that is scrolled past keeps its heads under the bot's name, and its ground's top edge with them. */
+internal class KeptHeads {
+    var top by mutableFloatStateOf(0f)
+    var limit by mutableFloatStateOf(0f)
+    var height by mutableIntStateOf(0)
+    var heads by mutableIntStateOf(0)
+    /** How far the heads stand under the table's own top. */
+    val down: Float get() = (limit - top).coerceIn(0f, (height - heads).coerceAtLeast(0).toFloat())
+}
+
+@Composable
+private fun Modifier.keepsHeads(kept: KeptHeads): Modifier {
+    val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { BOT_TOP_HEIGHT.toPx() }
+    SideEffect { kept.limit = limit }
+    return onGloballyPositioned { kept.top = it.positionInRoot().y }.drawWithContent {
+        val down = kept.down
+        clipPath(Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(20.dp.toPx()))) }) { this@drawWithContent.drawContent() }
+    }
+}
+
+private val GAP = 10.dp
+private val HEAD = TextStyle(fontSize = MossType.footnote.fontSize, lineHeight = MossType.footnote.lineHeight, fontWeight = FontWeight.SemiBold)
+private val CELL = TextStyle(fontSize = MossType.line.fontSize, lineHeight = MossType.line.lineHeight, fontFeatureSettings = "tnum")
+private val NAME = CELL.copy(fontWeight = FontWeight.Medium)
+/** How much of the text's colour a head has. */
+internal const val TABLE_HEAD = .68f
+
+/**
+ * A table: columns as wide as what is in them, a line between rows and no grid. Wider than its room it moves sideways by itself: the
+ * first column, which says what a row is about, stays, and the far edge fades while there is more. At the largest text sizes there
+ * is no room for columns: each row is a list of its own, a head beside every value.
+ */
+@Composable
+internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = null) {
+    if (largeText()) return TableAsLists(table, edge)
+    val c = MossTheme.colors
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer(0)
+    val scroll = rememberScrollState()
+    val columns = maxOf(table.head.size, table.rows.maxOfOrNull { it.size } ?: 0)
+    if (columns == 0) return
+    val empty = AnnotatedString("")
+    fun styleOf(row: Int, column: Int) = if (row < 0) HEAD else if (column == 0) NAME else CELL
+    fun cell(row: Int, column: Int) = (if (row < 0) table.head else table.rows[row]).getOrElse(column) { empty }
+    val rows = (if (table.head.isEmpty()) 0 else -1) until table.rows.size
+    val sizes = remember(table.head, table.rows, density) {
+        fun wide(words: AnnotatedString, style: TextStyle) = if (words.isEmpty()) 0f else ceil(measurer.measure(words, style, softWrap = false).size.width.toFloat()) + 1
+        val natural = List(columns) { col -> rows.maxOf { wide(cell(it, col), styleOf(it, col)) } }
+        val word = List(columns) { col -> rows.maxOf { row -> wordsOf(cell(row, col)).maxOfOrNull { wide(it, styleOf(row, col)) } ?: 0f } }
+        natural to word
+    }
+    val letter = with(density) { CELL.fontSize.toPx() } * .54f
+    var room by remember { mutableIntStateOf(0) }
+    val lines = remember { ArrayList<Float>() }
+    val uri = LocalUriHandler.current
+    val ground = c.botBubble
+    val ink = c.text
+    Layout(
+        modifier = Modifier
+            .layout { measurable, bounds ->
+                room = bounds.maxWidth
+                val child = measurable.measure(bounds)
+                layout(child.width, child.height) { child.place(0, 0) }
+            }
+            .fadesAtTheEnd(scroll)
+            .horizontalScroll(scroll, enabled = scroll.maxValue > 0),
+        content = {
+            // A row is read whole, each value after its head; its links are there to open.
+            for (row in rows) Box(Modifier.testTag(if (row < 0) "table-heads" else "table-row").clearAndSetSemantics {
+                if (row < 0) { contentDescription = "Table: " + table.head.joinToString(", ") { it.text }; heading() }
+                else {
+                    contentDescription = table.said(table.rows[row])
+                    val links = table.rows[row].flatMap { words -> words.getLinkAnnotations(0, words.length).mapNotNull { (it.item as? LinkAnnotation.Url)?.url } }
+                    if (links.isNotEmpty()) customActions = links.map { url -> CustomAccessibilityAction("Open ${MarkdownParser.hostOf(url)}") { uri.openUri(url); true } }
+                }
+            })
+            for (row in rows) for (col in 0 until columns) Text(cell(row, col), Modifier.clearAndSetSemantics { }, style = styleOf(row, col),
+                color = if (row < 0) ink.copy(alpha = TABLE_HEAD) else ink,
+                textAlign = when (table.ends.getOrElse(col) { ColumnEnd.Start }) { ColumnEnd.Start -> TextAlign.Start; ColumnEnd.Center -> TextAlign.Center; ColumnEnd.End -> TextAlign.End })
+            // The first column's ground, with a soft shade over what goes under it, for its cells and for its head; the lines; the heads' ground.
+            val column = Modifier.drawBehind {
+                val shade = 14.dp.toPx()
+                drawRect(ground, size = Size(size.width - shade, size.height))
+                val under = (scroll.value / shade).coerceIn(0f, 1f)
+                if (under > 0f) drawRect(Brush.horizontalGradient(listOf(ground.copy(alpha = under), ground.copy(alpha = 0f)), size.width - shade, size.width), Offset(size.width - shade, 0f), Size(shade, size.height))
+            }
+            Box(column)
+            Box(column)
+            Box(Modifier.drawBehind { for (y in lines) drawLine(ink.copy(alpha = .1f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) })
+            Box(Modifier.background(ground).drawBehind { drawLine(ink.copy(alpha = .22f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) })
+        },
+    ) { measurables, _ ->
+        val gap = GAP.roundToPx(); val side = edge.roundToPx(); val shade = 14.dp.roundToPx()
+        fun before(col: Int) = if (col == 0) side else gap
+        fun after(col: Int) = if (col == columns - 1) side else gap
+        val pads = (0 until columns).sumOf { before(it) + after(it) }
+        val ends = List(columns) { table.ends.getOrElse(it) { ColumnEnd.Start } }
+        val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.map { it == ColumnEnd.End }, (room - pads).toFloat(), letter).map { ceil(it).toInt() }
+        val count = rows.count()
+        val cells = List(count) { r -> List(columns) { col -> measurables[count + r * columns + col].measure(Constraints.fixedWidth(widths[col])) } }
+        val x = IntArray(columns); var at = 0
+        for (col in 0 until columns) { x[col] = at + before(col); at += before(col) + widths[col] + after(col) }
+        val headed = table.head.isNotEmpty()
+        val high = cells.mapIndexed { r, row -> row.maxOf { it.height } + (if (headed && r == 0) 17.dp else 18.dp).roundToPx() }
+        val y = IntArray(count); var down = 0
+        for (r in 0 until count) { y[r] = down; down += high[r] }
+        val heads = if (headed) high[0] else 0
+        lines.clear(); for (r in (if (headed) 1 else 0) until count - 1) lines.add((y[r] + high[r]).toFloat())
+        kept?.height = down; kept?.heads = heads
+        val said = List(count) { measurables[it].measure(Constraints.fixed(at, high[it])) }
+        val rest = count + count * columns
+        val column = measurables[rest].measure(Constraints.fixed(x[0] + widths[0] + after(0) + shade, down))
+        val corner = measurables[rest + 1].measure(Constraints.fixed(x[0] + widths[0] + after(0) + shade, (heads - 1).coerceAtLeast(0)))
+        val ruled = measurables[rest + 2].measure(Constraints.fixed(at, down))
+        val top = measurables[rest + 3].measure(Constraints.fixed(at, heads))
+        layout(at, down) {
+            said.forEachIndexed { r, box -> box.place(0, y[r], -1f) }
+            if (columns > 1) {
+                column.placeWithLayer(0, 0, 1f) { translationX = scroll.value.toFloat() }
+                if (headed) corner.placeWithLayer(0, 0, 6f) { translationX = scroll.value.toFloat(); translationY = kept?.down ?: 0f }
+            }
+            ruled.place(0, 0, 3f)
+            if (headed) top.placeWithLayer(0, 0, 4f) { translationY = kept?.down ?: 0f }
+            for (r in 0 until count) for (col in 0 until columns) {
+                val head = headed && r == 0
+                val pinned = col == 0
+                // Heads stand at the foot of their row, cells at its top.
+                val top0 = y[r] + if (head) high[r] - cells[r][col].height - 7.dp.roundToPx() else 9.dp.roundToPx()
+                val z = if (head) (if (pinned) 7f else 5f) else if (pinned) 2f else 0f
+                cells[r][col].placeWithLayer(x[col], top0, z) {
+                    if (pinned) translationX = scroll.value.toFloat()
+                    if (head) translationY = kept?.down ?: 0f
+                }
+            }
+        }
+    }
+}
+
+/** The far edge fades while there is more to see. */
+private fun Modifier.fadesAtTheEnd(scroll: ScrollState): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    val left = scroll.maxValue - scroll.value
+    val fade = 28.dp.toPx()
+    if (left > 0 && scroll.maxValue != Int.MAX_VALUE) drawRect(
+        Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - (left / fade).coerceIn(0f, 1f))), size.width - fade, size.width),
+        Offset(size.width - fade, 0f), Size(fade, size.height), blendMode = BlendMode.DstIn)
+}
+
+/** The words of a cell, each with its own look; a line may also end after a hyphen. */
+private fun wordsOf(words: AnnotatedString): List<AnnotatedString> = Regex("[^\\s-]+-*|-+").findAll(words.text).map { words.subSequence(it.range.first, it.range.last + 1) }.toList()
+
+@Composable
+private fun TableAsLists(table: TableWords, edge: Dp) {
+    val ink = MossTheme.colors.text
+    Column(Modifier.padding(horizontal = edge, vertical = if (edge > 0.dp) BubbleSize.vertical else 0.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        table.rows.forEachIndexed { n, row ->
+            if (n > 0) HorizontalDivider(color = ink.copy(alpha = .16f))
+            Column(Modifier.testTag("table-row").clearAndSetSemantics { contentDescription = table.said(row) }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.firstOrNull()?.takeIf { it.isNotEmpty() }?.let { Text(it, style = MossType.body, fontWeight = FontWeight.SemiBold, color = ink) }
+                row.drop(1).forEachIndexed { i, cell ->
+                    if (cell.isNotEmpty()) Column {
+                        table.head.getOrNull(i + 1)?.let { Text(it, style = HEAD, color = ink.copy(alpha = TABLE_HEAD)) }
+                        Text(cell, style = MossType.body, color = ink)
+                    }
+                }
+            }
+        }
+        // Nothing written under them yet.
+        if (table.rows.isEmpty()) Text(table.head.joinToString(", ") { it.text }, style = HEAD, color = ink.copy(alpha = TABLE_HEAD))
+    }
+}
