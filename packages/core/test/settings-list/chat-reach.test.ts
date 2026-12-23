@@ -41,6 +41,7 @@ const TALK = "Talking with a bot or an agent, not a setting.";
 const SESSION = "One session's own working state, not a setting.";
 const LOOKING = "Watching a screen, not a setting.";
 const ANSWER = "The person's answer; no bot answers for them.";
+const LIST = "The person's own arranging of their list of bots, by hand in the list, not a setting.";
 const WINDOW = "The window's own housekeeping.";
 
 const CALLS: Readonly<Record<string, Reach>> = {
@@ -58,6 +59,7 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
   "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
   "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
+  "bot.setOrder": { not: LIST }, "bot.order": { not: LIST },
   "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
 };
 /** A call that only reads. */
@@ -100,7 +102,7 @@ const BRIDGE_WINDOW: Readonly<Record<string, Reach | { setting: string }>> = {
 };
 const BRIDGE_ENGINE = `createBot editBot archiveBot restoreBot deleteBot deleteConversation deleteAccount eraseEverything setAvailability setPermission setBotSetting setAppearance setNotification setLevel settingsCall
   setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
-const BRIDGE_REST = `menuDraft menuAction view onView codingSessions showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
+const BRIDGE_REST = `menuDraft menuAction view onView codingSessions showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead placeBot pinBot routines routineInstructions botHome
   memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
   archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath relay noticesSeen noticesDismiss`.split(/\s+/);
 
