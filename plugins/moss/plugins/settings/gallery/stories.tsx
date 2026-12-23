@@ -64,8 +64,19 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
   );
 }
 
+const OTHERS = [
+  { agent: "claude-code", items: [
+    { id: "1", kind: "instructions", name: "Instructions, 14 lines", about: "# How I work" }, { id: "2", kind: "rule", name: "Never read ~/Private/**" },
+    { id: "3", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "4", kind: "connector", name: "files", about: "npx -y files-server ~/notes" },
+    { id: "5", kind: "skill", name: "release-notes", about: "Writes the notes for a release", here: true },
+  ], not: [
+    { kind: "deny", what: "Bash(git push *)", why: "MOSS has no rules for single commands or tools here. It asks by its level." }, { kind: "ask", what: "Bash(npm publish *)", why: "MOSS has no rules for single commands or tools here. It asks by its level." },
+    { kind: "other", what: "calendar", why: "Its command or address holds a key. Add it by hand." },
+  ], mode: { was: "Accept edits", near: "accept-edits" } },
+];
+
 /** The Coding agent page over a few made-up projects. */
-function CodingDemo({ open }: { open?: boolean }) {
+function CodingDemo({ open, press = open === true ? ["Open: garden"] : [] }: { open?: boolean; press?: string[] }) {
   const page = useRef<HTMLDivElement>(null);
   const [door] = useState(() => {
     const entry = (id: string, title: string, kind: string, value: unknown, help: string) => ({ id, section: "coding", title, kind, value, help, change: "yes" });
@@ -74,6 +85,7 @@ function CodingDemo({ open }: { open?: boolean }) {
         { project: "/garden", name: "garden", file: "AGENTS.md", notes: ["MEMORY.md", "release-steps.md", "slow-tests.md"] },
         { project: "/recipes", name: "recipes", notes: [] }, { project: "/weather", name: "weather", file: "CLAUDE.md", notes: ["MEMORY.md"] },
       ] },
+      "others.look": { found: OTHERS },
       "coding.get": { text: "Run the tests with make check before you say it works.\nNever change files in vendor/." },
     };
     return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
@@ -83,10 +95,15 @@ function CodingDemo({ open }: { open?: boolean }) {
     ] }] });
   });
   useEffect(() => {
-    if (open !== true) return;
-    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('[aria-label="Open: garden"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    const todo = [...press];
+    const t = setInterval(() => {
+      if (todo.length === 0) return clearInterval(t);
+      const b = [...(page.current?.querySelectorAll<HTMLElement>("button, input") ?? [])].find((x) => (x.getAttribute("aria-label") ?? x.textContent) === todo[0]);
+      if (b) { todo.shift(); b.click(); }
+    }, 20);
     return () => clearInterval(t);
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return <div ref={page} style={{ display: "contents" }}><SettingsModal section="coding" onSection={noop} onClose={noop} values={VALUES} onChange={noop} door={door} /></div>;
 }
 
@@ -124,6 +141,8 @@ export const settingsStories: Story[] = [
   { id: "settings/levels-fixed", title: "Settings: Levels (MOSS Code)", notes: "Where a level can't be changed: each environment's level said, not drawn as a choice; the question mark says where it is changed.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
   { id: "settings/coding", title: "Settings: Coding agent", notes: "What MOSS's coding agent is told for every project, its memory, what new branches start with, and the projects.", width: 1060, height: 820, render: () => <CodingDemo /> },
   { id: "settings/coding-project", title: "Settings: one project", notes: "The project's own instruction file and the notes the agent kept.", width: 1060, height: 820, render: () => <CodingDemo open /> },
+  { id: "settings/take-over", title: "Settings: From other agents, before the press", notes: "It says which files it looks in; nothing is read yet.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents"]} /> },
+  { id: "settings/take-over-found", title: "Settings: From other agents, what was found", notes: "Each thing with a box of its own; what refuses stands first under what isn't taken over.", width: 1060, height: 1280, render: () => <CodingDemo press={["Open: From other agents", "Look for them", "Instructions, 14 lines", "issues"]} /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },

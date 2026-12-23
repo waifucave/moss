@@ -145,6 +145,33 @@ describe("the Coding agent page", () => {
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.instructions", value: "Be brief.\nUse feet." }]);
   });
 
+  test("what other agents have set up here is looked for at the press alone; the page names the files first; only what is ticked is taken", async () => {
+    const found = [{ agent: "claude-code", items: [
+      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true },
+    ], not: [{ kind: "deny", what: "Bash(rm *)", why: "No such rules here." }, { kind: "other", what: "calendar", why: "It holds a key." }], mode: { was: "Accept edits" } }];
+    const { of, calls } = mount("coding", { answers: { "others.look": () => ({ found }), "others.take": ({ ids }) => ({ done: ids.map((id: string) => ({ id, ok: true, ...(id === "c1" ? { card: "card_abcdef" } : {}) })) }) } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: From other agents" }));
+    await settle();
+    expect(document.body.textContent).toContain("~/.claude.json");
+    expect(calls.filter((c) => c.method.startsWith("takeOver"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Look for them" }));
+    await settle();
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false]]);
+    const words = document.querySelector("[aria-label='Claude Code']")!.textContent!;
+    expect(words).toContain("asks for its key");
+    expect(words.indexOf("Refuses: Bash(rm *)")).toBeGreaterThan(words.indexOf("Not taken over"));
+    expect(words.indexOf("Refuses: Bash(rm *)")).toBeLessThan(words.indexOf("calendar"));
+    expect(words).toContain("Connectors of single projects stay with Claude Code.");
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Take over 1" }));
+    await settle();
+    expect(of("others.take")).toEqual([{ ids: ["c1"] }]);
+    expect(screen.getByRole("group", { name: "issues" }).textContent).toContain("Look for the card to confirm.");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  });
+
   test("a project opens on the file that counts and its notes; the file is changed, a note is read and removed", async () => {
     const { of } = mount("coding");
     await settle();
