@@ -43,6 +43,8 @@ public actor FakeEngineClient: EngineClient {
         case providerConsent
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
+        /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
+        case modelRefused
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -93,6 +95,8 @@ public actor FakeEngineClient: EngineClient {
         case tabBar
         /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
         case composerControls
+        /// Paired; the coding session c2 runs Claude Opus 5.6 at Medium and offers the models of today, in the engine's own order.
+        case newModels
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
         case projects
         case longNames
@@ -337,6 +341,9 @@ public actor FakeEngineClient: EngineClient {
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
+        case .modelRefused:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.modelRefusedCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -414,6 +421,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
             efforts["c2"] = "high"
+        case .newModels:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "anthropic/claude-opus-5-6"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "medium"
         case .projects:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList = SampleData.projectSessions
@@ -872,7 +884,7 @@ public actor FakeEngineClient: EngineClient {
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
             let grouped = scenario == .composerControls && session == "c2"
-            let choices = options.models.map { item in
+            let choices = scenario == .newModels ? SampleData.currentModels : options.models.map { item in
                 let usual = item.id == "astra-6-3"
                 return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
                                    efforts: item.efforts, variantOf: item.variantOf,
@@ -1538,6 +1550,7 @@ public actor FakeEngineClient: EngineClient {
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var coded = 0
     private func playSteps() async {
         if playing { return }
         playing = true
@@ -1564,6 +1577,18 @@ public actor FakeEngineClient: EngineClient {
                 for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
                 finishTurn(session: session, reply: four.joined(separator: "\n\n"))
                 await wait(3.5)
+                continue
+            }
+            if UserDefaults.standard.bool(forKey: "coded") {
+                // `-coded YES`: code and a table come in, below words that lead to them and then straight out of the thinking bubble.
+                let code = "```ts\nconst rows = await prices(\"Lisbon\");\nreturn rows.slice(0, 3);\n```", table = "| Pan | Minutes |\n|---|---|\n| Iron | 9 |\n| Steel | 11 |"
+                let parts = coded % 2 == 0 ? ["This gets the prices:", code, "And how long each pan takes:", table, "Iron wins."] : [code, table, "Same as before."]
+                coded += 1
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.2)
+                emit(.turnStep(subject: session, text: "Writing the call")); await wait(1.8)
+                for (i, part) in parts.dropLast().enumerated() { say(part, first: i == 0); await wait(0.05) }
+                finishTurn(session: session, reply: parts.joined(separator: "\n\n"))
+                await wait(5)
                 continue
             }
             emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)

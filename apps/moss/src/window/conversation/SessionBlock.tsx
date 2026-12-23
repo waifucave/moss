@@ -1,5 +1,6 @@
 // A coding session a bot points to: a block of its own with the bubble's grey and corners and a thin rim, the coding agent's mark,
-// the session's name, and under it where it runs and what it is doing, as far as the engine knows. The whole block opens it in
+// the session's name, and under it where it runs and what it is doing, as far as the engine knows. Both are one line, so every block is as
+// high as the next. The whole block opens it in
 // MOSS Code; its id is never shown.
 import { useEffect, useState } from "react";
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -49,9 +50,9 @@ export function SessionBlock({ session }: { session: SessionRef }) {
   const [opening, setOpening] = useState(false);
   const [failed, setFailed] = useState(false);
   const missing = known !== undefined && now === undefined;
-  const line = failed && !missing ? "Couldn’t open it. Try again."
-    : missing ? known.reached ? "This session can’t be found." : "Can’t be reached right now."
-    : opening ? "Opening MOSS Code" : now === undefined ? undefined : [now.computer, now.state].filter(Boolean).join(" · ");
+  const line = failed && !missing ? "Couldn’t open it."
+    : missing ? known.reached ? "Can’t be found." : "Can’t be reached."
+    : opening ? "Opening MOSS Code" : undefined;
   return <button type="button" className="basic-session" data-missing={missing || undefined} disabled={opening} onClick={async (e) => {
     if (!e.nativeEvent.isTrusted) return;
     setOpening(true); setFailed(false);
@@ -60,7 +61,9 @@ export function SessionBlock({ session }: { session: SessionRef }) {
     if (!ok) void read();
   }}>
     {now?.agent !== undefined ? <AgentMark backend={now.agent} size={24} /> : <span className="basic-session__mark">{missing && <MossIcon name="terminal" size={20} />}</span>}
-    <span className="basic-session__words">{now?.title ?? session.title}<small role={failed ? "alert" : undefined}>{line}</small></span>
+    <span className="basic-session__words"><span className="basic-session__name">{now?.title ?? session.title}</span><small role={failed ? "alert" : undefined}>
+      {/* What it is doing is always read whole: a long environment's name gives way. */}
+      <span className="basic-session__name">{line ?? now?.computer}</span>{line === undefined && now?.state ? <span>{now.computer ? " · " : ""}{now.state}</span> : null}</small></span>
     {!missing && <MossIcon name="open" size={16} />}
   </button>;
 }

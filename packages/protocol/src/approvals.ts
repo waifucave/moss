@@ -99,6 +99,8 @@ export const ChangeSubject = z.enum([
   /** No internet: whether the model on this computer answers until the connection is back (Allow), or the messages wait for it (Wait). One card for
    *  every chat on the computer, in the chat that asked. */
   "local-model",
+  // Another model as the default, where the present one can't be used (`model-retention.ts`).
+  "default-model",
 ]);
 export type ChangeSubject = z.infer<typeof ChangeSubject>;
 

@@ -10,7 +10,7 @@ enum BasicReplySamples {
             [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
              ChatMessage(id: "basic-reply", role: .bot, text: pieces.joined(separator: "\n\n"), at: SampleData.ago(80))]
         }
-        if page.hasPrefix("basic-table-") || page.hasPrefix("basic-sessions-") {
+        if page.hasPrefix("basic-table-") || page.hasPrefix("basic-sessions-") || page.hasPrefix("basic-code-") {
             return tables(String(page.dropFirst("basic-".count)), said)
         }
         switch page {
@@ -133,9 +133,18 @@ enum BasicReplySamples {
         case "sessions-one":
             return said("Where is the agent with the settings?", ["Here it is:", block(#"{"type":"session","id":"c2","title":"Settings page"}"#)])
         case "sessions-three":
-            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c3","title":"The other one"},{"id":"c2","title":"Settings page"}]}"#), "The last one needs an answer from you."])
+            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c3","title":"CI log","more":[{"id":"c2","title":"Settings page"},{"id":"c4","title":"Tag colour"}]}"#), "The last one needs an answer from you."])
         case "sessions-gone":
             return said("Open last week's session", ["It was this one:", block(#"{"type":"session","id":"c99","title":"Release notes for October"}"#)])
+        case "code-links":
+            return said("What does the extra usage cost?", ["## Extra paid usage\n\n- Default: 50 credits a minute\n- Fastest: 500 credits a minute", "Both are on [their price page](https://example.org/prices), which I read today.",
+                table(["Plan", "A week", "Read more"], ["Pro", "5 h", "[Pro plan](https://example.org/pro)"], ["Business", "10 h", "[Business plan](https://example.org/business)"])])
+        case "code-short":
+            return said("What's the JSON you used for that?", ["It's this one:", "```json\n{\n  \"question\": \"Which theme?\",\n  \"many\": false,\n  \"options\": [\n    \"Plain\",\n    \"Soft pastel\",\n    \"Classic\"\n  ]\n}\n```", "Same picker as before."])
+        case "code-long":
+            return said("How do I call it from the site?", ["Put this in `prices.ts`:", "```ts\n// The prices of one city, newest first.\nimport { client } from \"./client\";\n\nexport async function prices(city: string, days = 7) {\n  const rows = await client.get<Price[]>(`/v1/cities/${encodeURIComponent(city)}/prices?days=${days}`);\n  if (rows.length === 0) throw new Error(\"No prices for \" + city);\n  return rows.sort((a, b) => b.at - a.at);\n}\n```", "It throws when a city has none, so catch that on the page."])
+        case "code-steps":
+            return said("How do I start the site here?", ["Three steps:", "1. Get the packages:\n\n   ```sh\n   bun install\n   ```\n\n2. Start it:\n\n   ```sh\n   PORT=4000 bun run dev --open\n   ```\n\n3. Open the page it names."])
         default: return nil
         }
     }

@@ -13,6 +13,7 @@
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
@@ -530,7 +531,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A 
         </div>
       ))}
       {m.text !== "" && m.from === "bot"
-        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} {...(props.replied !== undefined ? { replied: props.replied } : {})} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
+        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} {...(props.replied !== undefined ? { replied: props.replied } : {})} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}

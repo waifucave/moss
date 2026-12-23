@@ -43,7 +43,8 @@ import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
 import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
-import { tabHandback } from "./browser/handback";
+import { ownerTold, tabHandback } from "./browser/handback";
+import type { VisitingSessions } from "./browser/visitors";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
 import { RemoteTake } from "./browser/remote-take";
@@ -298,6 +299,8 @@ export interface DaemonBrowserInput {
   attachGate?: BrowserAttachGate;
   /** The live-picture bridge the attach drives its tabs through, as the Browser tool's calls did. */
   browserDrives?: BrowserPictureBridge;
+  /** The sessions of other environments that run a tool here now (`browser/visitors.ts`): whose tabs theirs are, and where they are told. */
+  visiting?: Pick<VisitingSessions, "get">;
   /** The person's added dangerous domains, read at each attach request. */
   dangerousAdded?: () => readonly string[];
   /** The attach sockets to connect to instead of the plugin data folders' (tests). */
@@ -338,6 +341,8 @@ export interface DaemonAgentsInput {
   defaultEffort?(): string | undefined;
   /** The model MOSS runs itself, for its coding agent (`MossCodeDeps.local`; the session's own messages come from the host). */
   local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
+  /** The default model refused for want of data retention (`MossCodeDeps.retention`). */
+  retention?: MossCodeDeps["retention"];
   /** The daemon's provider fill for a real model (lane A's `fillProvider`). */
   fillProvider?: (model: string, options: Options) => void | Promise<void>;
   /** The MOSS server's doors to the agents (`lateAgentDoors`), set once they're up. */
@@ -437,6 +442,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
   let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
+  // What goes to a session another environment runs, once the bot side is made.
+  let toOthers: LinkOutbox | undefined;
   closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
@@ -777,6 +784,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
+              ...(a.retention ? { retention: a.retention } : {}),
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -812,6 +820,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       // What this computer delivers to sessions other computers run waits here until they answer (links/outbox.ts).
       const outbox = links ? deliveryOutbox(links, input.mossHome, runner.self, log) : undefined;
+      toOthers = outbox;
       if (outbox) closers.push(() => outbox.close());
       // Reply files: one checks factory for the host (every session's pictures and `send_file` entries), the
       // driver's `send_file` tool and the reply-file door's re-check, all from this computer's tree and fence.
@@ -1069,10 +1078,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const s = botSide;
         const handback = tabHandback({
           computer: here,
+          onPhone: (place) => br.service.phonePlaces().some((p) => p.name === place),
           log: (line) => log(`[browser] ${line}`),
-          deliver: (owner, delivered) => (owner.kind === "bot"
-            ? (s.bots.has(owner.bot) ? s.bots.deliverTo(owner.bot, delivered) : Promise.reject(new Error(`the bot ${owner.bot} isn't on this environment`)))
-            : s.host.deliver(owner.session, delivered)),
+          deliver: ownerTold({
+            bots: s.bots, host: s.host, away: () => toOthers,
+            keeperOf: (session) => { const v = o.visiting?.get(session); return v === undefined ? undefined : links?.registry.get(v.device)?.computer; },
+          }),
         });
         const off = br.service.onEvent((e) => handback.tabEvent(e));
         closers.push(() => { off(); handback.stop(); });
@@ -1098,7 +1109,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // the panel, the phone and the hand-back read them exactly as the Browser tool's.
       const attach = startBrowserAttach({
         service: () => br.service,
-        botOf: (session) => botSide?.host.get(session)?.bot,
+        botOf: (session) => botSide?.host.get(session)?.bot ?? o.visiting?.get(session)?.bot,
         ...(o.attachGate !== undefined ? { gate: o.attachGate } : {}),
         ...(o.browserDrives !== undefined ? { drives: (session: string, pluginId: string, tabId: string) => o.browserDrives!.drive(session, pluginId, tabId) } : {}),
         socketPlugins: ["moss/opensky", "moss/opensky-browser"],

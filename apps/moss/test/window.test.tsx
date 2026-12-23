@@ -261,9 +261,9 @@ describe("MOSS's window", () => {
       "See [the docs](https://example.com/docs), [mail me](mailto:a@example.com), [a script](javascript:alert(1)) and <b>raw</b>.",
     ].join("\n");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "bot", text: REPLY, at: Date.now() }] });
-    // The list with its introduction, the command with its own, and the last paragraph: three bubbles of one message.
+    // The list with its introduction, the words before the command, the command, and the last paragraph: four bubbles of one message.
     const bubble = r.container.querySelector(".bubble-row--bot")!;
-    expect(bubble.querySelectorAll("[data-bubble=bot]")).toHaveLength(3);
+    expect(bubble.querySelectorAll("[data-bubble=bot]")).toHaveLength(4);
     // No dash or asterisk of the Markdown is left on the screen.
     expect(bubble.textContent).not.toContain("**");
     expect(bubble.textContent).not.toMatch(/^\s*- /m);
@@ -1390,7 +1390,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
   const pieces = async (text: string): Promise<string[]> => {
     const r = await draw(IDLE(), reply(text));
     const row = [...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!;
-    row.querySelectorAll(".cl-conv-code__bar").forEach((bar) => bar.replaceChildren());
+    row.querySelectorAll(".cl-conv-code__bar, .code-block__bar").forEach((bar) => bar.replaceChildren());
     const got = [...row.children].map((n) => n.matches(".basic-reply") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
     expect(row.querySelector(".bubble .basic-reply")).toBeNull();
     r.unmount();

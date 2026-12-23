@@ -43,7 +43,7 @@ import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
-import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore } from "./approvals/app-access";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -239,6 +239,8 @@ import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
+import { attachedPhoneName } from "./tree/computer-tools";
+import { VisitingSessions } from "./browser/visitors";
 import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -246,8 +248,9 @@ import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
-import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
+import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
+import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -3842,6 +3845,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     writeModel: (model, effort) => writeSettings((s) => ({ ...s, provider: { model: model as ModelTag, ...(effort !== undefined ? { reasoningEffort: effort as NonNullable<Settings["provider"]>["reasoningEffort"] } : {}) } })),
     clearModel: () => writeSettings((s) => clearProviderModel(s)),
     localModel,
+    movedDefault: () => ({ looked: defaultMovedFrom(settings), ...((to) => (to === undefined ? {} : { to }))(movedDefault(activeCatalog(), settings?.provider?.model, settings?.provider?.reasoningEffort)) }),
+    writeLooked: () => writeSettings((s) => ({ ...s, setup: { ...s.setup, defaultMoved: true } })),
     dismissed: () => setupDismissedFrom(settings),
     writeDismissed: (dismissed) => writeSettings((s) => ({ ...s, setup: { ...s.setup, dismissed } })),
     // A local server's model: offered unless its server was asked and found silent (never refused on an expired answer).
@@ -3878,6 +3883,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     log: (line) => console.error(`[local-model] ${line}`),
   });
   void offline.start(endpointOfModel(setup.defaultModel() ?? ""));
+  // The default model refused for want of data retention: one card offers the one that works without (`model-retention.ts`).
+  const retention = new RetentionOffer({
+    catalog: activeCatalog,
+    ask: (session, from, to, answered) => offlineParts?.broker?.raiseHeld(retentionCard(session, offlineParts.side()?.host.get(session)?.bot, from, to), (d) => answered(d.by === "card" ? d.allowed : undefined)),
+    withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
+    use: (model) => setup.setDefault(model),
+    resume: () => offlineParts?.side()?.host.resume(),
+    stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
+    log: (line) => console.error(`[setup] ${line}`),
+  });
   const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
   const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
     rule: () => routinesOfflineFrom(settings),
@@ -4026,6 +4041,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const modelsDeps: ModelsListDeps = {
     signedIn: signedInNow,
     defaultModel: () => turnModel() || undefined,
+    inUse: () => { const bots = offlineParts?.side()?.bots; return bots === undefined ? [] : bots.list().map((b) => b.model).filter((m): m is string => m !== undefined); },
+    modelOf: (id) => offlineParts?.side()?.host.get(id)?.model,
     // An agent session's own models (lane MS): what its agent reported, else the agent's list as known; any other
     // session takes the catalog, as before.
     sessionModels: async (id) => {
@@ -4114,6 +4131,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
   let accessLink: AccessLink | undefined;
+  // The phone a session is attached to now, by name (the sessions' book, once the drivers are made).
+  const visiting = new VisitingSessions({
+    known: (session) => daemonParts?.bots?.host.get(session) !== undefined,
+    who: async (device, session) => accessLink?.asker(device, session),
+  });
+  let attachedPhone: (session: string) => string | undefined = () => undefined;
   /** Whether a tool here asks the person itself, app by app, so its call needs no card of its own: it confirmed that, and it is held by
    *  the plugin fence or its scripts have no modules. */
   const asksPerAppHere = (mcp: PluginMcp, server: string, tool: string): boolean => {
@@ -4936,7 +4959,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The key this computer gives a plugin's server, for J's node to check a remote listing against.
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
-    call: mcp.call,
+    // Another environment's session whose tool runs here: who it is, before the call opens a tab for it.
+    call: async (call: Parameters<typeof mcp.call>[0]) => { await visiting.meet(call.as, call.session); return mcp.call(call); },
     // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
     setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
     // OpenSky's `js` called from another environment: no card for the call, one for each app, shown where the conversation is. An older
@@ -5469,6 +5493,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const there = await accessLink.asker(as.device, session);
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
+          // Attached to a phone, `js` runs here for its built-in browser alone: apps and the person's own browser are this environment's.
+          const phone = attachedPhone(session);
+          if (phone !== undefined) return { refused: phoneAccessLine(phone) };
           const bot = as.kind === "session" ? as.bot : undefined;
           const agent = accessAgentName(as, session);
           return appAccess.ask(q.data, {
@@ -5693,6 +5720,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
+        attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -6011,7 +6039,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const field = mcp.fields(at.server, at.tool).computer;
             const named = field === undefined ? undefined : input[field];
             const on = callRunsOn({
-              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool) } } : {}),
+              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool), phone: attachedPhone(ctx.sessionId) !== undefined } } : {}),
               ...(typeof named === "string" ? { named: nameOf(named) } : {}), computers: mcp.placement(at.server, at.tool)?.computers ?? [],
             });
             if (on !== undefined && on !== here) {
@@ -6360,7 +6388,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(`[bots] ${line}`),
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
-        const makeDriver = withLocalModel({
+        const makeDriver = withRetentionOffer(withLocalModel({
           own: botDriverFactory(botDeps),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
@@ -6369,7 +6397,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
-        });
+        }), retention);
         return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
     };
@@ -6772,6 +6800,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             scratch: mossHome,
           }),
           browserDrives,
+          visiting,
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
         },
@@ -6783,11 +6812,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
-        offline: { mayStart: (id) => offline.mayStart(id), routines: internetForRoutines },
+        offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id), routines: internetForRoutines },
         // Lane K's agents on the embedded runtime, over the bot side's host.
         agents: p.agents === false ? false : {
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
           defaultModel: p.agents?.defaultModel ?? turnModel,
+          retention,
           local: {
             now: localModel, meanwhile: (id) => keptMeanwhile(mossHome, id),
             withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),

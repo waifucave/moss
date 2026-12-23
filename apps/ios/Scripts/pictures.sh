@@ -78,6 +78,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      model-menu|model-menu-other) test=testModelMenu ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -194,8 +195,11 @@ for AP in light dark; do
   for part in choices all paragraphs list table; do
     shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
   done
-  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone; do
+  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone code-short code-long code-steps code-links; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  for part in sessions-gone sessions-three code-short; do
+    shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
@@ -259,6 +263,8 @@ for AP in light dark; do
     shoot $AP code $CODE layout-plus
     shoot $AP code $CODE layout-effort
     shoot $AP code $CODE layout-advanced
+    shoot $AP code $CODE model-menu
+    shoot $AP code $CODE model-menu-other
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
     # A comparison checkout can predate the two session panels.
@@ -307,6 +313,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
   record $AP moss $MOSS message-motion 14 -screen conversation -open alpha -scenario botSteps
   record $AP moss $MOSS message-motion-step 38 -screen conversation -open alpha -scenario botStepStands
+  record $AP moss $MOSS message-motion-code 24 -screen conversation -open alpha -scenario botSteps -coded YES
   record $AP moss $MOSS message-motion-long 14 -screen conversation -open alpha -scenario botStepsLong
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
@@ -317,6 +324,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
+  shoot $AP moss $MOSS model-refused -screen conversation -open alpha -scenario modelRefused
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
@@ -399,6 +407,7 @@ for AP in light dark; do
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
+  shoot $AP code $CODE sessions-unreachable-largest -screen sessions -scenario unreachable -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
@@ -408,6 +417,7 @@ for AP in light dark; do
   shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
+  shoot $AP code $CODE session-long-question-largest -screen session -open c5 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
   shoot $AP code $CODE composer-picker -screen session -open c3 -picker
   shoot $AP code $CODE needs-you -screen cards

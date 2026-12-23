@@ -371,6 +371,9 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(model.messages.last?.stood, 3)
         XCTAssertEqual(model.messages.last.map(MessageRow.bubbles(of:)), 4)
         XCTAssertTrue(MessageMotion.comes(model.messages.last?.cameAt))
+        model.apply(.replyBubble(subject: s, text: "```sh\nnpm test\n```\n\n", first: false))
+        XCTAssertEqual(model.messages.last?.stood, 4, "code is one more bubble")
+        XCTAssertEqual(model.messages.last.map(MessageRow.bubbles(of:)), 5)
         // The first bar of a table is no bubble of its own yet; its heads are.
         func count(_ text: String) -> Int { MessageRow.bubbles(of: ChatMessage(id: "t", role: .bot, text: text, at: 1)) }
         XCTAssertEqual(["The fares:\n\n|", "The fares:\n\n| Train | Price |", "The fares:\n\n\(table)"].map(count), [1, 2, 2])

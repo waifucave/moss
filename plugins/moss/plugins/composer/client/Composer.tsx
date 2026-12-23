@@ -183,6 +183,7 @@ export function Composer(props: ComposerProps) {
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
     autoFocus,
+    fieldRef,
     renderAction,
     added,
     mic,
@@ -190,7 +191,8 @@ export function Composer(props: ComposerProps) {
     initialMenu,
     controlsInside = false,
   } = props;
-  const field = useRef<HTMLTextAreaElement>(null);
+  const ownField = useRef<HTMLTextAreaElement>(null);
+  const field = fieldRef ?? ownField;
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
   const attachedPill = useRef<HTMLButtonElement>(null);
@@ -478,13 +480,11 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
-  // The microphone stands in Send's place while there is nothing to send; Send returns with the first word or picture.
+  // The microphone stands beside them, whatever is in the box: a dictation goes on while its words appear. Send comes with the first word or picture.
   const sendButton =
-    running && empty && stopButton
+    empty && (mic !== undefined || (running && stopButton !== null))
       ? null
-      : mic !== undefined && empty
-        ? mic
-        : action(
+      : action(
           "send",
           <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
             <IconArrowUp />
@@ -754,6 +754,7 @@ export function Composer(props: ComposerProps) {
             }}
           />
           {added}
+          {!controlsInside && mic}
           {!controlsInside && stopButton}
           {!controlsInside && sendButton}
         </div>
@@ -765,6 +766,7 @@ export function Composer(props: ComposerProps) {
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
+            {mic}
             {stopButton}
             {sendButton}
           </div>

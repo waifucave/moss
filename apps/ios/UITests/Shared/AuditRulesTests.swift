@@ -28,6 +28,10 @@ final class AuditRulesTests: XCTestCase {
     private let headers: [(String, CGFloat)] = AuditRunner.headerSoftEdge.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     private var title: Node { Node(.staticText, "Fix the settings page", id: "session-title", value: "Studio, moss", CGRect(x: 76, y: 66, width: 250, height: 44)) }
 
+    func testTheLargestSizeIsOneIOSKnows() {
+        XCTAssertEqual(AuditRunner.largest, UIContentSizeCategory.accessibilityExtraExtraExtraLarge.rawValue)
+    }
+
     func testBothHeadersAreKnown() {
         XCTAssertEqual(headers.map(\.0), ["bot-top", "session-top"])
     }
