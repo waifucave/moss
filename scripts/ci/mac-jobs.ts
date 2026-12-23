@@ -82,5 +82,6 @@ export function changedLines(before: string, after: string): string[] {
 export function macLine(units: readonly string[], off: readonly MacOff[]): string {
   const left = ON_GITHUB.length - units.length;
   const jobs = off.filter((o) => o !== "macos-legs").map((o) => ({ machine: "the Mac build and its window test", "sealed-core": "the sealed core on a Mac", installers: "the Mac installer", mount: "the mount helper's Mac tests" })[o as Exclude<MacOff, "macos-legs">]);
+  if (left === 0 && jobs.length === 0) return "nothing was left off the Macs";
   return `${left} acceptance unit${left === 1 ? "" : "s"} on Macs not run here${jobs.length > 0 ? `, nor ${jobs.join(", ")}` : ""}; the twice-daily run has them`;
 }
