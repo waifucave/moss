@@ -7,10 +7,17 @@ import { catalogPointDecl } from "@waifucave/moss-plugin-sdk";
 import type { PluginRecord } from "../../../src/contracts/plugin-registry";
 import { FakePluginRegistry } from "../../../src/contracts/fakes/plugin-registry";
 import { fetchErrorFrom, fetchFailure } from "../../../src/plugin-host/fetch-wire";
-import { BUNDLED_CHILDREN_DIR, SPEECH_LISTENERS, modelPluginFolder, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
+import { BUNDLED_CHILDREN_DIR, modelPluginFolder, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { keychainModelPluginCredentials } from "../../../src/runtime-sdk/model-plugins/keychain-tokens";
 import { modelPluginApiHandlers } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 
+/** The SDK's speech model each writes it down with, and the name the person knows it by. */
+const SPEECH_LISTENERS: Readonly<Record<string, { model: string; name: string }>> = {
+  google: { model: "google/gemini-transcribe-1", name: "Google" },
+  openai: { model: "openai/gpt-transcribe", name: "OpenAI" },
+  openrouter: { model: "openrouter/openai/gpt-transcribe", name: "OpenRouter" },
+  xai: { model: "xai/grok-voice-transcribe-2.0", name: "xAI" },
+};
 const KEY = "dummy-key-for-the-listener";
 const HOSTS: Record<string, string> = { google: "generativelanguage.googleapis.com", openai: "api.openai.com", openrouter: "openrouter.ai", xai: "api.grok.com" };
 
@@ -70,13 +77,16 @@ describe("a provider's plugin as a listener", () => {
     test(`${id}: its choice says what it costs and where the words go, in one sentence`, async () => {
       const [entry, ...more] = (await manifestOf(id)).contributes["moss.voice.providers"];
       expect(more).toEqual([]);
-      const price = SPEECH_MODELS.find((m) => m.id === l.model)!.recording.price[0]!.perHourUsd.toFixed(2);
+      // Written by hand in the plugin's folder: a price of the SDK's that moves, or is to change on a day, fails here until the sentence says so.
+      const { price: prices, estimated } = SPEECH_MODELS.find((m) => m.id === l.model)!.recording;
+      expect(prices).toHaveLength(1);
+      const price = prices[0]!.perHourUsd.toFixed(2);
       expect(entry).toMatchObject({ id, name: l.name, ready: "ready", listen: "listen" });
       expect(entry!.about).toContain(`$${price} an hour on your own ${l.name} account`);
       expect(entry!.about.match(/\./g)!.length).toBe(2);
       // It never speaks and never stands in unasked.
       expect(Object.keys(entry!).sort()).toEqual(["about", "id", "listen", "name", "price", "ready"]);
-      expect(entry!.price).toEndWith(`$${price} an hour`);
+      expect(entry!.price).toBe(`${estimated === true ? "about " : ""}$${price} an hour`);
     });
   }
 

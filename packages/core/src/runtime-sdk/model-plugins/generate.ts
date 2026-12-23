@@ -4,14 +4,14 @@
 //   scripts/pinned-bun packages/core/src/runtime-sdk/model-plugins/generate.ts --write  # rewrite the folders
 //
 // `test/runtime-sdk/model-plugins/bundled.test.ts` runs the check in the core suite, so CI fails while the committed plugins and the catalog
-// disagree. Only `moss.json` and `catalog.json` are generated; a code plugin's `host/`, `package.json` and the
-// rest are hand-written and left alone. A provider that leaves the catalog leaves a folder the check reports as
+// disagree. Only `moss.json` and `catalog.json` are generated; a code plugin's `host/`, `package.json`, what a
+// folder adds to its manifest itself (`moss.own.json`) and the rest are hand-written and left alone. A provider that leaves the catalog leaves a folder the check reports as
 // stale; `--write` removes its two generated files.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
-import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, speechListenerFor, type AuthEntry } from "./bundled";
+import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
 
 /** The files one provider's plugin holds, by path inside its folder. */
 export type GeneratedFiles = Record<"moss.json" | "catalog.json", string>;
@@ -44,6 +44,25 @@ function settingAuthority(url: string): string | undefined {
   return authority?.includes("${setting:") ? authority : undefined;
 }
 
+/** What a plugin's folder adds to its generated manifest, written by hand (`bundled.ts`, "WHAT A PLUGIN ADDS ITSELF"). */
+interface OwnPart {
+  description?: string;
+  engines?: Record<string, string>;
+  host?: Record<string, unknown>;
+  capabilities?: string[];
+  contributes?: Record<string, unknown>;
+}
+const OWN_KEYS = ["description", "engines", "host", "capabilities", "contributes"];
+
+function ownPart(providerId: string): OwnPart {
+  const path = join(BUNDLED_CHILDREN_DIR, modelPluginFolder(providerId), "moss.own.json");
+  if (!existsSync(path)) return {};
+  const own = JSON.parse(readFileSync(path, "utf8")) as OwnPart;
+  const other = Object.keys(own).find((k) => !OWN_KEYS.includes(k)) ?? (own.contributes?.models !== undefined ? "contributes.models" : undefined);
+  if (other !== undefined) throw new Error(`${path}: ${other} is generated, not the folder's to say`);
+  return own;
+}
+
 /** One provider's plugin files. */
 export function modelPluginFiles(catalog: WinterCatalog, providerId: string): GeneratedFiles {
   const provider = catalog.providers.find((p) => p.id === providerId);
@@ -51,36 +70,37 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
   const { entry, file } = modelPluginForProvider(catalog, providerId);
   const name = provider.displayName;
   const code = CODE_PLUGINS[providerId];
-  const listener = speechListenerFor(providerId);
-  const listens = listener === undefined ? {} : { "moss.voice.providers": [listener.entry] };
-  const too = listener === undefined ? "" : ", and a listener for MOSS Voice";
+  const own = ownPart(providerId);
   let manifest: Record<string, unknown>;
   if (entry.endpoint !== undefined) {
     if (code !== undefined) throw new Error(`${providerId} is on a generic adapter, so it is no code plugin`);
     const keys = provider.endpointTemplate !== undefined && provider.defaultEndpoints["api"] === undefined ? settingKeysOfTemplate(provider.endpointTemplate) : [];
+    // An endpoint whose host takes labels from settings names that host as a `network:` host (#187's review), so the
+    // OK shows it and the key reaches only it.
+    const authority = settingAuthority(entry.endpoint.baseUrl);
+    const capabilities = [...new Set([...(authority !== undefined ? [`network:${authority}`] : []), ...(own.capabilities ?? [])])];
     manifest = {
       manifest: 1,
       name,
-      description: `${name}'s models, on its ${entry.endpoint.protocol} endpoint${too}. Generated from the SDK's catalog${listener === undefined ? "" : "; its host module is hand-written"}.`,
-      ...(listener === undefined ? {} : { engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun" }, capabilities: [`network:${listener.host}`] }),
+      description: own.description ?? `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
+      ...(own.engines !== undefined ? { engines: own.engines } : {}),
+      ...(own.host !== undefined ? { host: own.host } : {}),
       ...(keys.length > 0
         ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
         : {}),
-      // An endpoint whose host takes labels from settings names that host as a `network:` host (#187's review), so the
-      // OK shows it and the key reaches only it.
-      ...(settingAuthority(entry.endpoint.baseUrl) ? { capabilities: [`network:${settingAuthority(entry.endpoint.baseUrl)}`] } : {}),
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...listens },
+      ...(capabilities.length > 0 ? { capabilities } : {}),
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...own.contributes },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
     manifest = {
       manifest: 1,
       name,
-      description: `${name}'s models, through its own adapter${too}. Generated from the SDK's catalog; its host module is hand-written.`,
+      description: own.description ?? `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
-      capabilities: listener === undefined ? code.capabilities : [...new Set([...code.capabilities, `network:${listener.host}`])],
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...listens },
+      capabilities: [...new Set([...code.capabilities, ...(own.capabilities ?? [])])],
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...own.contributes },
     };
   }
   return { "moss.json": json(manifest), "catalog.json": json(file) };

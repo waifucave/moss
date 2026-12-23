@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { GENERIC_ADAPTER_IDS, loadCatalog } from "@waifucave/clover-provider-catalog";
 import { pluginFromFolder } from "../../../src/bots/tests/fixtures";
-import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, SPEECH_LISTENERS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
+import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { checkModelPlugins, generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
 
 const whole = loadCatalog();
@@ -45,8 +45,8 @@ describe("the bundled model plugins", () => {
         expect(entry.adapter).toBe("adapter");
         continue;
       }
-      // A listener of MOSS Voice's has a host half for that alone: its models stay on the core's generic adapter.
-      expect(c.report.class).toBe(SPEECH_LISTENERS[id] !== undefined ? "code" : "data");
+      // One that adds a host half of its own (a listener of MOSS Voice's) has it for that alone: its models stay on the core's generic adapter.
+      expect(c.report.class).toBe(["openai", "openrouter", "xai"].includes(id) ? "code" : "data");
       expect(entry.endpoint).toBeDefined();
       if (provider.defaultEndpoints["api"] !== undefined) expect(entry.endpoint!.baseUrl).toBe(provider.defaultEndpoints["api"]);
       else expect(entry.endpoint!.baseUrl).toContain("${setting:");
