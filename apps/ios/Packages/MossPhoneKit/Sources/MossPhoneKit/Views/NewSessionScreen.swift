@@ -83,7 +83,7 @@ public struct NewSessionScreen: View {
                                   prompt: Text("Folder path").foregroundStyle(Theme.subtle), axis: .vertical)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .font(.system(.body, design: .monospaced))
-                    } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your computer.").foregroundStyle(Theme.subtle) }
+                    } header: { FormHeader("Folder") } footer: { Text(model.creatingProject ? "Choose a recent folder or enter a path relative to your home folder." : "Folders of your existing sessions come first. A path is the folder's place on your environment.").foregroundStyle(Theme.subtle) }
                     if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
                 }
             }

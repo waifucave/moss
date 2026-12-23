@@ -504,13 +504,14 @@ fn stop_call(s: Arc<Session>, tab: String) {
 
 impl Inner {
     /// Starts watching a tab (`browser.stream`, H.264 or JPEG, never VP8) and waits for the computer's stream.
-    pub(super) async fn watch_tab(self: &Arc<Self>, tab: &str, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
+    /// `stills`: whole pictures only, for a phone that can't decode the video.
+    pub(super) async fn watch_tab(self: &Arc<Self>, tab: &str, max_kbps: Option<u32>, stills: bool) -> Result<Arc<TabWatch>, CoreError> {
         if tab.is_empty() || tab.encode_utf16().count() > 128 || tab.chars().any(unshown) {
             return Err(CoreError::invalid("not a tab's id"));
         }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let call = CallGuard::new(&s);
-        let mut params = json!({ "id": tab, "on": true, "codecs": ["h264", "jpeg"], "window": WATCH_WINDOW });
+        let mut params = json!({ "id": tab, "on": true, "codecs": if stills { json!(["jpeg"]) } else { json!(["h264", "jpeg"]) }, "window": WATCH_WINDOW });
         if let Some(k) = max_kbps {
             params["maxKbps"] = json!(k.clamp(50, 50_000));
         }

@@ -20,7 +20,7 @@ import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
 import { SeenChanges } from "../work/seen";
 import { StepReader } from "../work/steps";
-import { SessionTasks } from "../work/tasks";
+import { SessionTasks, serverIn } from "../work/tasks";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -512,6 +512,42 @@ describe("the calls", () => {
     expect([long.cut, long.text.endsWith("end\n"), long.text.includes("x"), long.text.length <= 200_000]).toEqual([true, true, false, true]);
     await expect(s.call("session.taskOutput", { task: "other" })).rejects.toThrow("isn't in the list");
   });
+
+  test("a running command that said it serves a page tells its address and whose it is; stopped, it is gone", async () => {
+    const s = service();
+    const file = join(temp("out"), "o.txt");
+    const server = async () => (await s.call("session.tasks")).tasks.find((t: any) => t.id === "dev")?.server;
+    s.h.tasks.started("s_code", "dev", { kind: "command", title: "bun run dev", stop: () => s.h.tasks.ended("s_code", "dev") });
+    s.h.tasks.outputAt("s_code", "dev", file);
+    expect(await server()).toBeUndefined();
+    writeFileSync(file, "$ vite\n");
+    expect(await server()).toBeUndefined();
+    writeFileSync(file, "$ vite\n  Local:   http://localhost:\u001b[1m5173\u001b[22m/\n");
+    expect(await server()).toEqual({ url: "http://localhost:5173/", computer: "Studio" });
+    writeFileSync(file, "GET http://localhost:9999/api\n");
+    expect((await server()).url).toBe("http://localhost:5173/");
+    await s.call("session.stopTask", { task: "dev" });
+    const ended = (await s.call("session.tasks")).tasks.find((t: any) => t.id === "dev");
+    expect([ended.state, ended.server]).toEqual(["done", undefined]);
+  });
+
+  test("the address in what servers print: this computer's only, as localhost, without a sign-in token", () => {
+    const said: [string, string | undefined][] = [
+      ["  - Local:        http://localhost:3000", "http://localhost:3000/"],
+      ["Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...", "http://localhost:8000/"],
+      ["Serving HTTP on :: port 8000 (http://[::]:8000/) ...", "http://localhost:8000/"],
+      ["Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)", "http://localhost:8000/"],
+      ["https://localhost:8443/app/.", "https://localhost:8443/app/"],
+      ["http://127.0.0.1:8888/lab?token=abc123", "http://localhost:8888/lab"],
+      ["listening at localhost:4000", "http://localhost:4000/"],
+      ["Server listening on port 3001", "http://localhost:3001/"],
+      ["Network: http://192.168.1.4:5173/", undefined],
+      ["https://example.com:8080/ and notlocalhost:3000", undefined],
+      ["http://localhost:99999/", undefined],
+      ["built in 300 ms", undefined],
+    ];
+    expect(said.map(([t]) => serverIn(t))).toEqual(said.map(([, u]) => u));
+  });
 });
 
 // A copy of a session another computer keeps AND runs, which both computers therefore know. No coding session is one today
@@ -597,6 +633,17 @@ describe("a copy of a session another computer keeps and runs", () => {
 });
 
 describe("what a runtime tells of its background tasks", () => {
+  test("where a sandboxed command's localhost is its session's own, what it serves is marked so; a command allowed outside isn't", async () => {
+    const use = (id: string, input: object) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input }] } });
+    const begun = (n: number) => ({ type: "system", subtype: "task_started", task_id: `t-${n}`, tool_use_id: `u${n}`, description: `Server ${n}`, task_type: "local_bash", is_backgrounded: true });
+    for (const [own, want] of [[true, [true, undefined]], [false, [undefined, undefined]]] as const) {
+      const heard: unknown[] = [];
+      const q = { async *[Symbol.asyncIterator]() { yield use("u1", { command: "serve" }); yield begun(1); yield use("u2", { command: "serve", dangerouslyDisableSandbox: true }); yield begun(2); } };
+      for await (const _ of reportingTasks(q as never, { started: (_id: string, info: any) => heard.push(info.inside), ended: () => {}, gone: () => {} } as never, undefined, own)) { /* read on */ }
+      expect(heard).toEqual([...want]);
+    }
+  });
+
   test("a command's name, its end, how to stop it and the file it prints to; a foreground one isn't listed", async () => {
     const told: unknown[] = [];
     const stopped: string[] = [];

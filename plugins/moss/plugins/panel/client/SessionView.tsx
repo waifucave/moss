@@ -63,6 +63,9 @@ function Section({
   );
 }
 
+/** An address as a person says it: `localhost:5173`. */
+const addressOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, context, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
@@ -102,6 +105,9 @@ export function SessionView(props: SessionViewProps) {
                   </span>
                   {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} />}
                 </button>
+                {a.server && (a.server.elsewhere === undefined && !a.server.inside && props.onOpenAddress
+                  ? <button type="button" className="cl-session__link" title={S.openServer(addressOf(a.server.url))} onClick={() => props.onOpenAddress!(a.server!.url)}>{addressOf(a.server.url)}</button>
+                  : <span className="cl-session__meta">{a.server.inside ? S.serverInside(addressOf(a.server.url)) : a.server.elsewhere === undefined ? addressOf(a.server.url) : S.serverElsewhere(addressOf(a.server.url), a.server.elsewhere)}</span>)}
                 {a.canStop && props.onStopTask && (
                   <button type="button" className="cl-session__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a.id)}>
                     <IconStop />

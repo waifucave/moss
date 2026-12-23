@@ -33,7 +33,7 @@ const Key = z.string().min(1).max(64);
 /** How to read a list out of JSON. `list` is the dotted path to the array ("" for the root); an item is an object with
  *  its model id under `id`, its name under `name`, and its efforts (strings, or objects holding `efforts.id`) under
  *  `efforts.list`. An item is left out when `hideUnless` names a key whose value isn't the one given. */
-export const ModelReaderSchema = z.strictObject({
+const JsonReaderSchema = z.strictObject({
   list: z.string().max(256),
   id: Key,
   name: Key.optional(),
@@ -41,6 +41,12 @@ export const ModelReaderSchema = z.strictObject({
   efforts: z.strictObject({ list: Key, id: Key.optional() }).optional(),
   defaultEffort: Key.optional(),
 });
+/** A list printed as text, a model a line: a pattern whose named groups give the model's `id` and, where the line has one, its
+ *  `name`. A line it doesn't fit is no model (a heading, a blank). */
+const LineReaderSchema = z.strictObject({
+  line: z.string().min(1).max(512).refine((p) => { try { return /\(\?<id>/.test(p) && new RegExp(p) instanceof RegExp; } catch { return false; } }, "a pattern with an `id` group"),
+});
+export const ModelReaderSchema = z.union([JsonReaderSchema, LineReaderSchema]);
 export type ModelReader = z.infer<typeof ModelReaderSchema>;
 
 const HARD_MAX_BYTES = 8 * 1024 * 1024;
@@ -81,8 +87,25 @@ function own(o: unknown, key: string): unknown {
   return Object.hasOwn(o, key) ? (o as Record<string, unknown>)[key] : undefined;
 }
 
+/** A list printed as text (`LineReaderSchema`), its colours dropped. */
+function parseLines(text: string, pattern: string): BackendModelOption[] | undefined {
+  const line = new RegExp(pattern);
+  const out = new Map<string, BackendModelOption>();
+  for (const raw of text.split("\n", ITEMS_SCANNED_MAX)) {
+    if (out.size >= MODELS_MAX) break;
+    const g = line.exec(raw.replace(/\u001b\[[0-9;]*m/g, "").trimEnd().slice(0, 1_000))?.groups;
+    const id = g?.id;
+    if (id === undefined || id.length > 200 || !noControl(id) || out.has(id)) continue;
+    const name = g?.name?.trim();
+    const option = { id, name: name !== undefined && name !== "" && name.length <= 200 && noControl(name) ? name : id, efforts: [] };
+    if (BackendModelOption.safeParse(option).success) out.set(id, option);
+  }
+  return out.size === 0 ? undefined : [...out.values()];
+}
+
 /** Reads a list out of untrusted text: models with their ids, names and efforts, or nothing. Never throws. */
 export function parseModelList(text: string, reader: ModelReader): BackendModelOption[] | undefined {
+  if ("line" in reader) return parseLines(text, reader.line);
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -266,7 +289,7 @@ export function reportedModels(options: readonly ReportedOption[] | undefined, c
 
 const SessionMemory = z.object({
   v: z.literal(1),
-  byBackend: z.record(z.string().max(128), z.object({ at: z.number(), models: z.array(BackendModelOption).max(MODELS_MAX) })),
+  byBackend: z.record(z.string().max(128), z.object({ at: z.number(), models: z.array(BackendModelOption).max(MODELS_MAX), own: z.string().min(1).max(200).optional() })),
 });
 const BACKENDS_KEPT = 32;
 /** How many backends' lists are read at once. */
@@ -304,8 +327,8 @@ export class BackendModelLists {
     return join(this.#o.home, "run", "agents", "session-models.json");
   }
 
-  /** The backend's list: its declared one (cached, read again in the background when old), else what a session of it
-   *  reported; undefined when neither is known. */
+  /** The backend's list: its declared one (cached, read again in the background when old) and, after it, any other model a session
+   *  of it reported (what the agent itself takes is never missing from its list); undefined when neither is known. */
   async get(b: ListableBackend): Promise<ListedModels | undefined> {
     // The second check of "bundled only" (the first is where the declaration becomes a backend).
     if (b.modelList !== undefined && b.bundled === true) {
@@ -317,7 +340,10 @@ export class BackendModelLists {
       if (had === undefined && !resting) await this.#read(b);
       else if (had !== undefined && !resting && now - had.at > (this.#o.ttlMs ?? 10 * 60_000)) void this.#read(b);
       const got = this.#declared.get(b.id);
-      if (got !== undefined) return got;
+      if (got !== undefined) {
+        const more = (this.#remembered(b.id)?.models ?? []).filter((m) => !got.models.some((x) => x.id === m.id));
+        return more.length === 0 ? got : { ...got, models: [...got.models, ...more].slice(0, MODELS_MAX) };
+      }
     }
     return this.#remembered(b.id);
   }
@@ -391,14 +417,20 @@ export class BackendModelLists {
     return row === undefined || row.models.length === 0 ? undefined : { source: "session", models: row.models, at: row.at };
   }
 
-  /** c. A session reported these models: kept for the backend, newest backend first, at most `BACKENDS_KEPT` backends. */
-  noteSession(backend: string, models: readonly BackendModelOption[]): void {
+  /** The agent's own default model, as its last new session came up (`AgentSession.ownModel`). */
+  ownModel(backend: string): string | undefined {
+    return Object.hasOwn(this.#load().byBackend, backend) ? this.#load().byBackend[backend]!.own : undefined;
+  }
+
+  /** c. A session reported these models, and the one it came up on (`own`; none known: the last one stays): kept for the backend, newest backend first, at most `BACKENDS_KEPT` backends. */
+  noteSession(backend: string, models: readonly BackendModelOption[], reportedOwn?: string): void {
     if (models.length === 0 || backend.length === 0 || backend.length > 128) return;
     const mem = this.#load();
     const was = Object.hasOwn(mem.byBackend, backend) ? mem.byBackend[backend] : undefined;
-    if (was !== undefined && JSON.stringify(was.models) === JSON.stringify(models)) return;
+    const own = reportedOwn !== undefined && reportedOwn.length > 0 && reportedOwn.length <= 200 && noControl(reportedOwn) ? reportedOwn : was?.own;
+    if (was !== undefined && was.own === own && JSON.stringify(was.models) === JSON.stringify(models)) return;
     const rest = Object.entries(mem.byBackend).filter(([k]) => k !== backend);
-    const next = { v: 1 as const, byBackend: Object.fromEntries([[backend, { at: this.#o.now?.() ?? Date.now(), models: [...models] }], ...rest].slice(0, BACKENDS_KEPT)) };
+    const next = { v: 1 as const, byBackend: Object.fromEntries([[backend, { at: this.#o.now?.() ?? Date.now(), models: [...models], ...(own === undefined ? {} : { own }) }], ...rest].slice(0, BACKENDS_KEPT)) };
     this.#memory = next;
     try {
       mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });

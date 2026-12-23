@@ -78,8 +78,8 @@ describe("a picture from a paired phone", () => {
     // Eight chunks, each a request the link carries.
     expect(s.frames).toHaveLength(8);
     for (const f of s.frames) expect(f).toBeLessThan(IROH_MAX_FRAME_BYTES);
-    // The bytes are in the session's image folder, as the desktop's door puts them, owner-only.
-    expect(r.path).toBe(join(process.env.MOSS_TMPDIR!, `moss-session-${s.session}`, "images", "image_1.jpg").replace(/^\/var\//, "/private/var/"));
+    // The bytes are in the session's image folder, as the desktop's door puts them (kept with the session, beside the home), owner-only.
+    expect(r.path).toMatch(new RegExp(`\\.moss-received/${s.session}/images/image_1\\.jpg$`));
     expect(Buffer.compare(readFileSync(r.path), Buffer.from(body))).toBe(0);
     if (process.platform !== "win32") expect(statSync(r.path).mode & 0o777).toBe(0o600);
     // Nothing is left half-written, and the ledger holds no upload for it.

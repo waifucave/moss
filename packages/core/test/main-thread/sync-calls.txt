@@ -176,8 +176,9 @@ agents/code-agent/service.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/code-agent/service.ts | statSync | 1 | NOT YET JUDGED (LS)
 agents/index.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/manager.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/manager.ts | realpathSync | 4 | kept sync: #rootPath (local computer home only, in sync openForPeer/reattach), execSandboxOf (local home/userHome), and exported botRootRefusalOnDisk; start() and permission checks use async realpath
+agents/manager.ts | realpathSync | 6 | kept sync: #rootPath (local computer home only, in sync openForPeer/reattach), execSandboxOf (local home/userHome), exported botRootRefusalOnDisk, and one read each of the MOSS home (#ownRoot) and the bot's work folder (the look before a start's card), both local; start() and permission checks use async realpath
 agents/manager.ts | rmSync | 2 | NOT YET JUDGED (LS)
+agents/memory.ts | readdirSync | 1 | kept sync: deniesAround, once at a start in the bot's own work folder: the MOSS home's few levels down to that folder, on the local disk
 agents/memory.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | closeSync | 2 | NOT YET JUDGED (LS)
@@ -192,6 +193,8 @@ agents/model-list.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/model-list.ts | renameSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | rmSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+agents/moss-code/backend.ts | existsSync | 1 | kept sync: one look per project folder of the engine's own store, only as a saved session is opened again; stops at the first that has it
+agents/moss-code/backend.ts | readdirSync | 1 | kept sync: one listing of the store's project folders, only as a saved session is opened again
 agents/moss-code/backend.ts | statSync | 1 | NOT YET JUDGED (LS)
 agents/paths.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-backends.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -722,6 +725,7 @@ deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | rmSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
+dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | closeSync | 1 | NOT YET JUDGED (LS)
 devices/json-file.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
 devices/json-file.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
