@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { settings?: Record<string, unknown>; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -39,6 +39,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const approvals = fakeApprovals();
   const sends: { to: unknown; message: unknown }[] = [];
   const api = fakeApi({
+    ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => opts.computers ?? [STUDIO] },
@@ -66,6 +67,38 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   await act(() => settle());
   return { core, approvals, sends, host };
 }
+
+describe("what the person might write next", () => {
+  const code = (extra: Partial<SessionView> = {}) => session({ id: "code-1", kind: "coding", ...extra });
+  const calls = { "session.nextMessages": () => ({ messages: ["Add a test", "Push it"] }) };
+  const shown = () => [...document.querySelectorAll(".cl-composer__next-one")].map((e) => e.textContent);
+  const asks = (core: { calls: { method: string; params?: unknown }[] }) => core.calls.filter((c) => c.method === "session.nextMessages").map((c) => c.params);
+
+  test("stands over an empty box after an answer; a press puts it into the box and sends nothing; words in the box put them away", async () => {
+    const { core, sends } = await mount(code(), { calls });
+    expect([shown(), asks(core)]).toEqual([["Add a test", "Push it"], [{ id: "code-1" }]]);
+    fireEvent.click(screen.getByRole("button", { name: "Push it" }));
+    await act(() => settle());
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect([box.value, document.activeElement === box, sends, shown()]).toEqual(["Push it", true, [], []]);
+  });
+
+  test("none, and nothing asked for, while the agent works, for a bot, in a side chat, and with the switch in Settings off", async () => {
+    for (const [s, settings] of [[code({ status: "prompting" }), {}], [session({}), {}], [code({ sideOf: "code-0" }), {}], [code(), { nextMessages: false }]] as const) {
+      const { core } = await mount(s, { calls, settings });
+      expect([shown(), asks(core)]).toEqual([[], []]);
+      cleanup();
+    }
+  });
+
+  test("an engine that has none, or doesn't know the call, leaves the box as it is", async () => {
+    for (const answer of [() => ({ messages: [] }), () => { throw new Error("no such method"); }]) {
+      await mount(code(), { calls: { "session.nextMessages": answer } });
+      expect(document.querySelector(".cl-composer__next")).toBeNull();
+      cleanup();
+    }
+  });
+});
 
 describe("the composer entry", () => {
   test("sends the draft as the user's words through useUserSend (never a bare session.send), and clears it", async () => {

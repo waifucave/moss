@@ -18,11 +18,12 @@ export function thinkingLabel(item: ThinkingItem, turnLive: boolean): string {
 }
 
 export function ThinkingRow({ item, ctx, defaultOpen = false }: { item: ThinkingItem; ctx: MessageContext; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [picked, setPicked] = useState<boolean | undefined>(undefined);
   const bodyId = useId();
   const running = item.live && ctx.turnLive;
   const text = item.text?.trim() ?? "";
   const canOpen = !running && (text.length > 0 || item.reasoning === "hidden");
+  const open = picked ?? (defaultOpen || (ctx.stepsOpen === true && canOpen && text.length > 0));
   return (
     <div className="cl-conv-thinking" data-running={running || undefined} data-open={open || undefined}>
       <button
@@ -31,7 +32,7 @@ export function ThinkingRow({ item, ctx, defaultOpen = false }: { item: Thinking
         aria-expanded={canOpen ? open : undefined}
         aria-controls={canOpen ? bodyId : undefined}
         disabled={!canOpen}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setPicked(!open)}
       >
         {running && <RunningDots />}
         <span className="cl-conv-thinking__label">{thinkingLabel(item, ctx.turnLive)}</span>

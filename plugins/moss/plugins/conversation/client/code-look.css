@@ -1016,13 +1016,19 @@ button.cl-conv-working__beside:hover {
   border-bottom: 1px solid var(--moss-color-hairline);
 }
 
-.cl-conv-edits__title,
-.cl-conv-edits__view {
-  flex: none;
+.cl-conv-edits__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
 .cl-conv-edits__view {
+  flex: none;
+  white-space: nowrap;
   padding: 2px 6px;
   border: none;
   border-radius: var(--moss-radius-small);
@@ -1125,7 +1131,8 @@ button.cl-conv-edits__file:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-conv .cl-conv-edits__head {
+  .cl-conv .cl-conv-edits__head,
+  .cl-conv .cl-conv-edits__title {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }

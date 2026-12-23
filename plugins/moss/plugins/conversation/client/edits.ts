@@ -1,6 +1,6 @@
 // What a coding session's steps did to files: one entry per file, however many edits it had. The engine counted each edit
 // (`tool_result.edits`); this only adds them up. Pure.
-import type { FileEdit, ToolCall } from "./types";
+import type { FileEdit, MadeEdit, ToolCall } from "./types";
 
 /** A call's `edits`, read as every field of an event is: an entry that doesn't hold is left out. */
 export function readEdits(raw: unknown): FileEdit[] | undefined {
@@ -40,6 +40,11 @@ export function editedFiles(calls: readonly ToolCall[]): FileEdit[] {
   };
   for (const call of calls) add(call);
   return [...files.values()];
+}
+
+/** Every edit the calls made, one by one in their order (a script's own calls too). */
+export function madeBy(calls: readonly ToolCall[]): MadeEdit[] {
+  return calls.flatMap((c) => [...(c.edits ?? []).map((e) => ({ call: c.callId, ...e })), ...madeBy(c.children ?? [])]);
 }
 
 /** The lines added and removed in all of them; a file that couldn't be counted adds nothing. */
