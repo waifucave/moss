@@ -238,6 +238,89 @@ button.cl-session__row[aria-current="true"] {
   background: var(--moss-color-hover);
 }
 
+/* A task's row with its stop beside it. */
+.cl-session__task {
+  display: flex;
+  align-items: center;
+}
+
+.cl-session__task > .cl-session__row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cl-session__row:disabled {
+  cursor: default;
+}
+
+.cl-session__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-session__stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-session__stop:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-session__acts {
+  display: inline-flex;
+  gap: var(--moss-space-s);
+}
+
+/* The branch's menu, under its row. */
+.cl-session__branches {
+  padding-left: 27px;
+}
+
+.cl-session__branch-list {
+  max-height: 224px;
+  overflow-y: auto;
+}
+
+.cl-session__find {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 30px;
+  margin: 2px 0;
+  padding: 4px 11px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-session__find::placeholder {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-session__problem {
+  color: var(--moss-color-danger);
+}
+
+.cl-session__meta [data-checks="failed"] {
+  color: var(--moss-color-danger);
+}
+
+.cl-session__meta [data-checks="passed"] {
+  color: var(--moss-color-diff-added);
+}
+
 .cl-session__pr {
   align-items: flex-start;
   padding-top: 6px;

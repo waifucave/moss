@@ -23,7 +23,7 @@ internal enum class JumpKind(val label: String) {
 internal fun dotRise(seconds: Double, index: Int) = sin((seconds * 1.3 - index * .16) * 2 * PI).coerceAtLeast(0.0).toFloat()
 
 @Composable
-private fun ThinkingDots() {
+private fun ThinkingDots(small: Boolean = false) {
     val ink = MossTheme.colors.text
     val still = LocalStill.current || animationsOff()
     var visible by remember { mutableStateOf(false) }
@@ -38,12 +38,13 @@ private fun ThinkingDots() {
             due = now + 33_333_333L - (now - due) % 33_333_333L
         }
     }
-    Canvas(Modifier.size(34.dp, 12.dp).trackVisibility { visible = it }.clearAndSetSemantics {}) {
-        val radius = 4.dp.toPx()
+    // In the pill over the conversation's end they are small and hardly rise.
+    Canvas(Modifier.size(if (small) 24.dp else 34.dp, if (small) 8.dp else 12.dp).trackVisibility { visible = it }.clearAndSetSemantics {}) {
+        val radius = (if (small) 2.75.dp else 4.dp).toPx()
         repeat(3) { i ->
             val up = if (still) 0f else dotRise(seconds, i)
             drawCircle(ink.copy(alpha = .4f + .45f * up), radius,
-                Offset(center.x + (i - 1) * radius * 3.2f, size.height - radius - radius * .9f * up))
+                Offset(center.x + (i - 1) * radius * 3.2f, size.height - radius - radius * (if (small) .45f else .9f) * up))
         }
     }
 }
@@ -65,7 +66,7 @@ internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, jump: () -> Unit) {
         colors = ButtonDefaults.elevatedButtonColors(containerColor = c.card, contentColor = c.text),
         contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow) 12.dp else 18.dp),
         shape = CircleShape) {
-        if (kind == JumpKind.Thinking) ThinkingDots()
+        if (kind == JumpKind.Thinking) ThinkingDots(small = true)
         else {
             if (kind == JumpKind.Answer) {
                 Text("Answer", style = MossType.name)

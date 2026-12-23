@@ -15,9 +15,10 @@ Say hello, or give her a job straight away.
 
 1. Press **+** at the top of the list of bots.
 2. Type a name.
-3. Pick the model it should use, from the ones you have set up.
-4. Choose a material. The options are **Flat**, **Glow**, **Clay**, **Glass** and **Fold**.
-5. Press **Make**.
+3. Under **What should it do?**, say what the bot is for. You can leave it empty and change it later in the bot's settings, on **Instructions**.
+4. Pick the model it should use, from the ones you have set up.
+5. Choose a material. The options are **Flat**, **Glow**, **Clay**, **Glass** and **Fold**.
+6. Press **Make**.
 
 The name gives the bot its first face. You can [change its look](/docs/faces/) later, including from your phone.
 
@@ -31,7 +32,7 @@ Each bot has one conversation, which goes on for as long as the bot does, like t
 
 **Your message interrupts.** If the bot is in the middle of something when you write, it stops that step at once and reads what you said. Work it has running in the background, such as a routine or a coding agent it started, carries on.
 
-**One line says what it's doing.** While the bot works, a single line under the conversation says what it's doing right now: *Searching the web*, *Reading a file*, *Running commands*, *Using the browser*. The same words show beside its face in the list, with the last thing it said.
+**One line says what it's doing.** While the bot works, a bubble under the conversation writes out what it's doing right now, such as *Searching the web* or *Reading notes.txt*, and gives way to the answer. The list says it in short beside the bot's face, with the last thing it said.
 
 {{picture moss-window "The MOSS window. In the list, each bot's face, its name, what it is doing and the last thing it said: Juniper using the browser, Kite needing you, Maple thinking, Cobalt stuck, Fern done. In the conversation, Juniper has found a flight and asks on a card before it books." "Each row of the list says what its bot is doing."}}
 

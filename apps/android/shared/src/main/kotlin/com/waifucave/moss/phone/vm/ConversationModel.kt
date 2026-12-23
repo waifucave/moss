@@ -39,6 +39,12 @@ class ConversationModel(
         private set
     var turnLine by mutableStateOf<String?>(null)
         private set
+    /** What the bot is doing, as the engine says it, until the turn ends; "Thinking" until it says something. */
+    private var step by mutableStateOf<String?>(null)
+    /** The bot answered in this turn: the line is gone until a newer step. */
+    private var answered by mutableStateOf(false)
+    /** The words of the bot's line now; `null` once it answered. A coding session has none. */
+    val stepLine: String? get() = if (source !is Source.OfBot || answered) null else step ?: "Thinking"
     // History may contain unfinished calls. Only IDs observed live in this turn can animate.
     internal var runningActions by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -273,6 +279,8 @@ class ConversationModel(
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
                         }
                         if (m.role == MessageRole.bot || m.role == MessageRole.agent) answerRevision++
+                        // The answer has priority over the line, whatever is being written or deleted there.
+                        if (m.role == MessageRole.bot && isRunning) answered = true
                         if (m.role == MessageRole.user) sentRevision++
                     }
                 }
@@ -289,12 +297,17 @@ class ConversationModel(
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
+                if (event.line == null) { step = null; answered = false }
                 turnLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null
                     refreshBrowser()
                 }
+            }
+            is EngineEvent.TurnStep -> if (event.subject == sessionID) {
+                answered = event.text == null
+                if (event.text != null) step = event.text
             }
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
@@ -353,6 +366,10 @@ class ConversationModel(
             false
         }
     }
+
+    /** The coding sessions of this environment as they are now: what a bot's block says of the ones it points to. Read while the
+     *  conversation points to one (`KeepSessions`). */
+    val linkedSessions: SessionsListModel? = if (source is Source.OfBot) SessionsListModel(client) else null
 
     /**
      * A press of a reply's interface: [text] goes as the person's message, once. It leaves the composer's words and files

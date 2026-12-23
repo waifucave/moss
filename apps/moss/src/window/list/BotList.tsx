@@ -1,4 +1,4 @@
-// The left column (spec §6.10): a search, a "+" that makes a bot from a name and one of the models the person has set
+// The left column (spec §6.10): a search, a "+" that makes a bot from a name, what it should do (if said) and one of the models the person has set
 // up (so its first turn has a credential), one row per bot (its living face, its
 // name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
 // account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
@@ -21,6 +21,8 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const [naming, setNaming] = useState(false);
   const [material, setMaterial] = useState<Material>("flat");
   const [name, setName] = useState("");
+  /** What the new bot should do, in the person's words: its instructions, changed later on the bot's Instructions tab. */
+  const [task, setTask] = useState("");
   const [why, setWhy] = useState<string | undefined>(undefined);
   /** The models the person has set up (signed in), for the new bot: its first turn then has a credential. */
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
@@ -43,17 +45,16 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
   const make = async (): Promise<void> => {
     const n = name.trim();
     if (n === "" || noModel || models === undefined) return;
-    const r = await bridge().createBot(n, model === "" ? undefined : model, material === "flat" ? undefined : { material });
+    const r = await bridge().createBot(n, model === "" ? undefined : model, material === "flat" ? undefined : { material }, undefined, task.trim() || undefined);
     if (r.ok) {
-      setNaming(false);
-      setName("");
-      setWhy(undefined);
+      close();
       props.onPage({ bot: r.id });
     } else setWhy(r.why);
   };
+  const close = (): void => { setNaming(false); setName(""); setTask(""); setWhy(undefined); };
   const onKey = (e: KeyboardEvent<HTMLInputElement>): void => {
     if (e.key === "Enter") void make();
-    if (e.key === "Escape") { setNaming(false); setName(""); setWhy(undefined); }
+    if (e.key === "Escape") close();
   };
   const waiting = props.view.pieces.bots === "waiting";
   return (
@@ -85,6 +86,8 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           <Face name={name.trim() || "bot"} face={{ material }} mood="idle" size={36} />
           <input autoFocus placeholder="Name your bot" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={onKey} aria-label="The new bot's name" maxLength={80} />
           <button type="button" className="text-button" data-make-bot onClick={() => void make()} disabled={name.trim() === "" || noModel || models === undefined}>Make</button>
+          <textarea className="new-bot__task" rows={3} maxLength={200_000} placeholder="What should it do?" value={task} onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-label="What should it do?" aria-describedby="new-bot-task-help" />
+          <p className="new-bot__why" id="new-bot-task-help">Optional. You can change it later in its settings.</p>
           {Array.isArray(models) && models.length > 0 ? (
             <select className="new-bot__model" value={model} onChange={(e) => setModel(e.target.value)} aria-label="The new bot's model" data-new-bot-model>
               {models.map((m) => <option key={m.id} value={m.id}>{m.title} · {m.provider}</option>)}

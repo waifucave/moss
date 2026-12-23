@@ -5,10 +5,77 @@ enum BasicReplySamples {
     static func messages(_ page: String) -> [ChatMessage]? {
         let prompt: String, data: String
         var files: [ChatReplyFile] = []
+        func part(_ json: String) -> String { "```moss-bot\n\(json)\n```" }
+        func said(_ prompt: String, _ pieces: [String]) -> [ChatMessage] {
+            [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
+             ChatMessage(id: "basic-reply", role: .bot, text: pieces.joined(separator: "\n\n"), at: SampleData.ago(80))]
+        }
+        if page.hasPrefix("basic-table-") || page.hasPrefix("basic-sessions-") {
+            return tables(String(page.dropFirst("basic-".count)), said)
+        }
         switch page {
+        // A message with words and components in it: its bubbles, and the components between them.
+        case "basic-words-choices":
+            return said("Are you a good cook", [
+                "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
+                "What are you in the mood for?",
+                part(#"{"type":"choices","items":["Dinner idea","Use my leftovers","Meal plan","Baking help"]}"#)])
+        // A bot's choice: two options; five, one of them long; the one the person took; one under the finger.
+        case "basic-options-two", "basic-options-held":
+            return said("Start OpenCode on ember for me", [
+                "Should I start it on OpenCode's default model, or do you know the exact model ID for ember?",
+                part(#"{"type":"choices","items":["Start with the default model","I'll give the exact model ID"]}"#)])
+        case "basic-options-five", "basic-options-taken":
+            let asked = said("What should we cook on Friday?", [
+                "What are you in the mood for?",
+                part(#"{"type":"choices","items":["Something quick","Vegetable curry with rice, and enough left over for lunch on Saturday","Soup","Pizza from the oven","Surprise me"]}"#)])
+            return page == "basic-options-five" ? asked : asked + [
+                ChatMessage(id: "basic-took", role: .user, text: "Pizza from the oven", at: SampleData.ago(60)),
+                ChatMessage(id: "basic-after", role: .bot, text: "Good. I'll put flour and mozzarella on the list.", at: SampleData.ago(40))]
+        // An answer of three paragraphs, one with a list and one with a table: each paragraph in its own bubble.
+        case "basic-words-paragraphs":
+            return said("What can I cook with eggs and rice?", [
+                "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
+                "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
+                "Want me to turn it into a shopping list?"])
+        case "basic-words-list":
+            return said("What do I need for it?", [
+                "Not much, and you may have most of it at home.",
+                "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
+                "Shall I add the onions to your list?"])
+        case "basic-words-table":
+            return said("Which train should I take on Friday?", [
+                "There are three good ones.",
+                "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |",
+                "I'd take the one at 9:35: you arrive before lunch."])
+        case "basic-words-all":
+            return said("Can you show all the moss-bot stuff you have", [
+                "Here are the five forms I can use. I've shown the three I can demo right now.",
+                "**1. Choices.** Tap a button and it sends those exact words.",
+                part(#"{"type":"choices","items":["Morning","Afternoon","Evening"]}"#),
+                "**2. Links.** Tap to open a real public web page.",
+                part(#"{"type":"links","items":[{"title":"Serious Eats","caption":"Recipes and kitchen science","url":"https://www.seriouseats.com/"},{"title":"BBC Good Food","caption":"Everyday recipes","url":"https://www.bbcgoodfood.com/"}]}"#),
+                "**3. Map.** Pins for places I know.",
+                part(#"{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"#),
+                "Photos and a coding session are the other two: I need a picture or a session to show them."])
+        // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
+        case "basic-answers":
+            func answer(_ id: String, _ answers: [QuestionAnswer], _ ago: Int64) -> ChatMessage {
+                var m = ChatMessage(id: id, role: .user, text: QuestionAnswer.words(answers), at: SampleData.ago(ago), answersQuestion: id)
+                m.answers = answers; m.answersQuestionText = answers[0].question
+                return m
+            }
+            return [ChatMessage(id: "basic-request", role: .user, text: "Start an agent for me", at: SampleData.ago(120)),
+                    answer("q1", [.init(question: "Which folder should I use?", answer: "Delta"), .init(question: "What should the agent do once it is running?", answer: "Anything")], 110),
+                    ChatMessage(id: "basic-reply", role: .bot, text: "Which model should it run on?", at: SampleData.ago(100)),
+                    answer("q2", [.init(question: "Which model?", answer: "The usual one")], 90),
+                    answer("q3", [.init(question: "Should I tell you when it is done?", answer: "Skipped")], 80)]
         case "basic-choices":
             prompt = "When could we meet tomorrow?"
             data = #"{"type":"choices","items":["Before lunch","After 3 pm","Friday instead"]}"#
+        case "basic-choices-long":
+            prompt = "What should we cook on Friday?"
+            data = #"{"type":"choices","items":["Something quick","Vegetable curry with rice, and enough left for lunch","Surprise me"]}"#
         case "basic-links":
             prompt = "Where can I read about the train and metro?"
             data = #"{"type":"links","items":[{"title":"National rail","caption":"Routes and tickets","url":"https://www.cp.pt/"},{"title":"Lisbon Metro","caption":"Lines and service updates","url":"https://www.metrolisboa.pt/"}]}"#
@@ -29,6 +96,48 @@ enum BasicReplySamples {
         }
         return [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
                 ChatMessage(id: "basic-reply", role: .bot, text: "```moss-bot\n\(data)\n```", at: SampleData.ago(80), files: files)]
+    }
+
+    private static func table(_ rows: [String]...) -> String {
+        ([rows[0], rows[0].map { _ in "---" }] + rows.dropFirst()).map { "| " + $0.joined(separator: " | ") + " |" }.joined(separator: "\n")
+    }
+    static let four = table(["Model", "Coding", "Reasoning", "Price"], ["Ember 2", "82.4%", "91%", "$3"], ["**Sol Large**", "79.1%", "93.5%", "$12.50"], ["Astra Mini", "64%", "78.2%", "$0.40"])
+    static let seven = table(["Train", "Leaves", "Arrives", "Changes", "Seats left", "Class", "Price"], ["Alfa 121", "8:05", "11:10", "0", "42", "Comfort", "€34.20"],
+        ["Intercity 523", "9:35", "12:55", "0", "8", "Second", "€25.40"], ["Regional 4401", "10:12", "15:48", "2", "120", "Second", "€16.90"], ["Alfa 125", "12:05", "15:08", "0", "3", "Comfort", "€36.10"])
+
+    /// Answers with a table of 2, 4 and 7 columns, long words, 30 rows, one still being written and a card's own; and the block that points
+    /// to coding sessions. A page ending in `-end` shows its last column (`BotTable`).
+    private static func tables(_ page: String, _ said: (String, [String]) -> [ChatMessage]) -> [ChatMessage]? {
+        let trains = "Which trains go to Porto on Friday?"
+        func block(_ json: String) -> String { "```moss-bot\n\(json)\n```" }
+        switch page {
+        case "table-two":
+            return said("What does each plan cost?", ["Two of them fit what you need.", "Per month:", table(["Plan", "Price"], ["Starter", "€9"], ["Family", "€14.50"], ["Studio", "€120"]), "I'd take Family."])
+        case "table-four":
+            return said("How do the three new models compare?", ["Here are their results side by side.", four, "Sol reasons best, Ember is the better deal for code."])
+        case "table-seven", "table-seven-end":
+            return said(trains, ["All of these run on Friday.", seven, "The one at 8:05 is there before lunch."])
+        case "table-words", "table-words-end":
+            return said("What changed in the three packages?", ["The short version:", table(["Package", "What changed", "Where to read it"],
+                ["`internationalisation-tools`", "Dates and numbers follow the language of the page, and a missing translation shows the English words **instead of its key**.", "[Release notes](https://example.org/notes)"],
+                ["Accessibility", "Every control says its name.", "The guide, chapter 4"], ["Build", "Donaudampfschifffahrtsgesellschaft is wrapped whole.", "`docs/build.md`"])])
+        case "table-thirty":
+            let stops = ["Lisbon", "Coimbra", "Porto", "Braga", "Faro", "Évora", "Aveiro", "Viseu", "Guarda", "Beja"]
+            let rows = (0..<30).map { i in ["\(i + 1). \(stops[i % 10])", "\(6 + i / 2):\(i % 2 == 1 ? "35" : "05")", "\(1 + i * 7 % 12)", i % 4 == 0 ? "Bikes allowed" : ""] }
+            let lines = ([["Stop", "Leaves", "Platform", "Note"], ["---", "---", "---", "---"]] + rows).map { "| " + $0.joined(separator: " | ") + " |" }
+            return said("List every stop with its times", ["Here is the whole list.", lines.joined(separator: "\n"), "That's all of them."])
+        case "table-writing":
+            return said(trains, ["All of these run on Friday.", seven.components(separatedBy: "| 15:48")[0]])
+        case "table-card":
+            return said("Show the prices in a card", ["Here they are.", "```openui-lang\nroot = Card([title, prices])\ntitle = CardHeader(\"Rooms\", \"Two nights\")\nprices = Table([\"Room\", \"Nights\", \"Total\"], [[\"Garden\", 2, 320], [\"Sea view\", 2, 380], [\"Attic\", 2, 95.5]])\n```"])
+        case "sessions-one":
+            return said("Where is the agent with the settings?", ["Here it is:", block(#"{"type":"session","id":"c2","title":"Settings page"}"#)])
+        case "sessions-three":
+            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c3","title":"The other one"},{"id":"c2","title":"Settings page"}]}"#), "The last one needs an answer from you."])
+        case "sessions-gone":
+            return said("Open last week's session", ["It was this one:", block(#"{"type":"session","id":"c99","title":"Release notes for October"}"#)])
+        default: return nil
+        }
     }
 }
 #endif

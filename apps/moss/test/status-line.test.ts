@@ -3,7 +3,7 @@
 // a tool call or its result is never a message, so no tool row can be drawn.
 import { describe, expect, test } from "bun:test";
 import { messageOf } from "../src/main/engine";
-import { safeDetail, statusPhrase } from "../src/shared/status-line";
+import { safeDetail, statusPhrase } from "@waifucave/moss-protocol/status-line";
 import type { ActivityState } from "@waifucave/moss-protocol";
 
 const row = (state: ActivityState, tool: string | undefined, detail?: string, title?: string) => statusPhrase({ state, ...(tool !== undefined ? { tool } : {}), ...(detail !== undefined ? { detail } : {}), ...(title !== undefined ? { title } : {}) });

@@ -10,6 +10,7 @@ import {
   IconArchive,
   IconArrow,
   IconBranch,
+  IconPullRequest,
   IconChart,
   IconChevronDown,
   IconChevronRight,
@@ -20,6 +21,9 @@ import {
   IconGrid,
   IconLink,
   IconMore,
+  IconMoreSmall,
+  IconElsewhere,
+  IconOffline,
   IconOutputs,
   IconPause,
   IconPlugins,
@@ -81,6 +85,18 @@ function Fade({ className, children }: { className: string; children: ReactNode 
   return <span className={className} ref={ref}>{children}</span>;
 }
 
+/** The session's pull requests: the one that is still open says the state, else the newest; the count where there are several. */
+function PullRequests({ prs }: { prs: NonNullable<SidebarSession["prs"]> }) {
+  const lead = prs.find((p) => p.state === "open" || p.state === "draft") ?? prs[0]!;
+  const label = S.prs(prs.length, lead.state, lead.checks);
+  return (
+    <span className="cl-sidebar__branch cl-sidebar__prs" data-state={lead.state} data-checks={lead.checks} role="img" aria-label={label} title={label}>
+      <IconPullRequest />
+      {prs.length > 1 && <span>{prs.length}</span>}
+    </span>
+  );
+}
+
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
@@ -93,13 +109,13 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
   const own = props.windows?.includes(session.id) === true;
   return (
-    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-child={session.child || undefined}>
       <button
         type="button"
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
-        title={session.title}
+        title={[session.title, [session.backend ? backend.name : undefined, session.computer].filter(Boolean).join(" · ")].filter(Boolean).join("\n")}
         onClick={(e) => {
           // A shift-click opens the session in a window of its own.
           if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
@@ -108,36 +124,38 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         onContextMenu={props.onSessionMenu === undefined ? undefined : (e) => { e.preventDefault(); props.onSessionMenu?.(session.id, { x: e.clientX, y: e.clientY }); }}
       >
         {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
-            only while it works or waits on the person; resting on the row a moment opens a second line with the
-            agent and the environment. */}
+            only while it works or waits on the person; the agent and the environment are in its tooltip. */}
         <span className="cl-sidebar__names">
           <Fade className="cl-sidebar__title">{session.title}</Fade>
           {session.backend && <small className="cl-sidebar__where">
             <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
           </small>}
         </span>
+        {session.offline === true && <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>}
         <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} />
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
             <IconOwnWindow />
           </span>
         )}
+        {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
         {session.branch && (
-          <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
+          <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes, session.added, session.removed)} title={S.branch(session.branch, session.changes, session.added, session.removed)}>
             <IconBranch />
-            {session.changes !== undefined && <span>{session.changes}</span>}
+            {session.changes !== undefined && <span>{session.added || session.removed ? `+${session.added ?? 0} −${session.removed ?? 0}` : session.changes}</span>}
           </span>
         )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
       </button>
-      {props.onDeleteSession && (
-        <button type="button" className="cl-sidebar__close" data-delete-session={session.id} aria-label={S.deleteSession} title={S.deleteSession} onClick={() => props.onDeleteSession?.(session.id)}>
-          <IconClose />
-        </button>
-      )}
       {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
           <IconClose />
+        </button>
+      )}
+      {props.onSessionMenu && (
+        <button type="button" className="cl-sidebar__close" data-session-menu={session.id} aria-haspopup="menu" aria-label={S.menu} title={S.menu}
+          onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); props.onSessionMenu?.(session.id, { x: Math.round(r.left), y: Math.round(r.bottom) }); }}>
+          <IconMoreSmall />
         </button>
       )}
     </li>
@@ -160,6 +178,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           onClick={onFold}
         >
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
+          {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
         {props.onNewSession && project.lead === undefined && project.id !== "moss:pinned" && (
@@ -316,20 +335,23 @@ export function Sidebar(props: SidebarProps) {
 
       <div className="cl-sidebar__scroll" ref={scroller} onScroll={onScroll}>
         <section className="cl-sidebar__section" aria-label={S.projects}>
-          <h2 className="cl-sidebar__heading">Sessions</h2>
-          {props.discovery?.agents.map(agent => (
-            <button type="button" className="cl-sidebar__row" key={agent.id} disabled={props.discovery?.busy}
-              onClick={() => props.discovery?.list(agent.id)}>
-              <Fade className="cl-sidebar__title">Find {agent.name} sessions</Fade>
-            </button>
-          ))}
-          {props.discovery?.note && <span role="status" className="cl-sidebar__outside-label">{props.discovery.note}</span>}
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
               <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
             ))}
           </ul>
         </section>
+        {props.discovery !== undefined && (
+          <section className="cl-sidebar__section" aria-label={S.outside}>
+            {props.discovery.agents.map(agent => (
+              <button type="button" className="cl-sidebar__row cl-sidebar__find" key={agent.id} disabled={props.discovery?.busy}
+                onClick={() => props.discovery?.list(agent.id)}>
+                <Fade className="cl-sidebar__title">Find {agent.name} sessions</Fade>
+              </button>
+            ))}
+            {props.discovery.note && <span role="status" className="cl-sidebar__outside-label">{props.discovery.note}</span>}
+          </section>
+        )}
 
         {props.apps && props.apps.length > 0 && (
           <section className="cl-sidebar__section" aria-label={S.apps}>

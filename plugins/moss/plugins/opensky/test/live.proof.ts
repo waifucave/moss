@@ -1,10 +1,10 @@
 // OpenSky computer use end to end on a real Mac (spec §5.2), the first live row. It is not a `*.test.ts` file (no suite
 // picks it up), and it refuses to run unless a built helper app is named. It runs THIS plugin as it ships: its real
 // `moss.json`, its launcher `bin/opensky`, OpenSky's runtime in `runtime/` (scripts/fetch-runtime.ts) and a built
-// `OpenSky Helper.app` (scripts/build-helper.ts), through MOSS's real helper supervisor (`PluginHelpers`, which starts
-// the app through Launch Services), the real plugin fence and `StdioMcpLauncher`:
+// `MOSS Screen.app` with OpenSky's part in it (scripts/bundled-binaries.ts), through MOSS's real helper supervisor (`PluginHelpers`,
+// which starts the app through Launch Services), the real plugin fence and `StdioMcpLauncher`:
 //
-//   cd packages/core && MOSS_TEST_OPENSKY_HELPER_APP=<OpenSky Helper.app> \
+//   cd packages/core && MOSS_TEST_OPENSKY_HELPER_APP=<MOSS Screen.app> \
 //     bun test <this file, absolute path> --timeout 600000
 //
 // It draws nothing unless `MOSS_TEST_OPENSKY_SCREEN=1` (the Calculator row, which reads and presses another app's
@@ -49,7 +49,7 @@ type RegistryChange = Record<string, unknown>;
 const APP = process.env["MOSS_TEST_OPENSKY_HELPER_APP"];
 const SCREEN = process.env["MOSS_TEST_OPENSKY_SCREEN"] === "1";
 const BASE = process.env["MOSS_TEST_OPENSKY_HOME_BASE"] ?? "/tmp";
-if (process.platform !== "darwin" || APP === undefined || APP === "") throw new Error("this proof starts a real app through Launch Services: it runs on a Mac only (MOSS_TEST_OPENSKY_HELPER_APP names the built OpenSky Helper.app)");
+if (process.platform !== "darwin" || APP === undefined || APP === "") throw new Error("this proof starts a real app through Launch Services: it runs on a Mac only (MOSS_TEST_OPENSKY_HELPER_APP names a built MOSS Screen.app)");
 if (!pluginFenceAvailable()) throw new Error("this proof needs the plugin fence (sandbox-exec)");
 if (!isTestKeychainService(process.env["MOSS_KEYCHAIN_SERVICE"])) throw new Error("this proof runs under core's test preload (a throwaway Keychain service, and the test's own Bun as the plugin Bun): run it with `bun test` from packages/core");
 setDefaultTimeout(540_000);
@@ -223,12 +223,12 @@ describe("OpenSky on a real Mac", () => {
     const userHome = realpathSync(mkdtempSync(join(BASE, "mu-")));
     temps.push(home, userHome);
     const root = join(home, "plugins", "moss", "plugins", "opensky");
-    mkdirSync(join(root, "helper"), { recursive: true });
+    mkdirSync(root, { recursive: true });
     for (const item of ["moss.json", "bin", "runtime"]) {
       if (!existsSync(join(PLUGIN, item))) throw new Error(`${join(PLUGIN, item)} is missing: fetch the runtime first (scripts/fetch-runtime.ts)`);
       cpSync(join(PLUGIN, item), join(root, item), { recursive: true });
     }
-    const app = join(root, "helper", "OpenSky Helper.app");
+    const app = join(home, "MOSS Screen.app");
     const copied = spawnSync("/usr/bin/ditto", [APP!, app]);
     const signed = spawnSync("/usr/bin/codesign", ["--verify", app]);
     const launcherMode = statSync(join(root, "bin", "opensky")).mode & 0o111;
@@ -241,8 +241,8 @@ describe("OpenSky on a real Mac", () => {
 
     // The record and the entry come from the real moss.json, placeholders intact: the engine fills `${plugin}` and
     // `${helperSocket}` (pluginStdioPrepare, resolvedPluginStdioMcpServer).
-    const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8")) as { contributes: { mcpServers: Record<string, Record<string, unknown>> }; helper: { bin: Record<string, string> } };
-    let record = { id: PLUGIN_ID, parent: "moss", folder: root, enabled: true, state: "running", treeHash: "tree-1", manifest } as unknown as PluginRecord;
+    const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8")) as { contributes: { mcpServers: Record<string, Record<string, unknown>> } };
+    let record = { id: PLUGIN_ID, parent: "moss", source: "bundled", folder: root, enabled: true, state: "running", treeHash: "tree-1", manifest } as unknown as PluginRecord;
     const fns = new Set<(c: RegistryChange) => void>();
     const entries = Object.entries(manifest.contributes.mcpServers).map(([name, value]) => ({ point: "mcpServers", pluginId: PLUGIN_ID, ref: `mcpServers/${name}`, entryId: name, state: "active" as const, value: { ...value, name } }));
     const registry = {
@@ -252,7 +252,7 @@ describe("OpenSky on a real Mac", () => {
     };
     const lines: string[] = [];
     const stderr: string[] = [];
-    const helpers = new PluginHelpers({ home, registry, log: (l: string) => { lines.push(l); evidence(`engine log: ${l}`); } });
+    const helpers = new PluginHelpers({ home, registry, app: { path: () => app, allowed: async () => true, watch: () => () => {} }, log: (l: string) => { lines.push(l); evidence(`engine log: ${l}`); } });
     const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome }, helper: (id: string) => helpers.access(id) };
     const prepare = pluginStdioPrepare({
       registry: registry as never, guard, secretFiles: new PluginSecretFiles(home), dataDir: (id: string) => pluginDataFolder(home, id),
@@ -334,7 +334,7 @@ describe("OpenSky on a real Mac", () => {
       await row("1", async () => {
         const named = existsSync(paths.pidFile);
         const found = realHelperWorld.instances(appReal);
-        const said = lines.filter((l) => l.includes("helper OpenSky Helper.app")).map((l) => l.replace(home, "<home>"));
+        const said = lines.filter((l) => l.includes("helper MOSS Screen.app")).map((l) => l.replace(home, "<home>"));
         if (pid === undefined) throw new Error(`PluginHelpers has no helper pid; the helper wrote its pid file (${paths.pidFile.replace(home, "<home>")}): ${named}; running instances of the copied app by path: ${found.length}; engine lines: ${JSON.stringify(said)}`);
         const image = processImage(pid);
         expect(inApp(pid)).toBe(true);

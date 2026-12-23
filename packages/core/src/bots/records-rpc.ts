@@ -51,9 +51,9 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       requirePairedPhone(caller, deps.phoneMay, "make a bot");
       let taken: number | undefined;
       if (isPhoneCaller(caller)) {
-        // "A name and a model, exactly as the desktop's plus does": anything else is refused, not dropped, so the app learns.
-        const extra = [instructions !== undefined && "instructions", effort !== undefined && "effort", face !== undefined && "face"].filter((k) => k !== false);
-        if (extra.length > 0) throw new ContractError("refused", `a phone makes a bot with a name and a model only; set the ${extra.join(" and ")} on the desktop`);
+        // A name, a model and what the bot should do, as the desktop's plus: anything else is refused, not dropped, so the app learns.
+        const extra = [effort !== undefined && "effort", face !== undefined && "face"].filter((k) => k !== false);
+        if (extra.length > 0) throw new ContractError("refused", `a phone makes a bot with a name, a model and instructions only; set the ${extra.join(" and ")} on the desktop`);
         if (cap === undefined) throw new ContractError("refused", "this engine can't count a phone's bots, so a phone can't make one here");
         taken = cap.take(caller.device!);
       }
@@ -84,6 +84,13 @@ export function botRecordMethods(deps: BotRecordMethodsDeps): Record<string, Met
       requireUser(ctx, "read a bot's instructions");
       must(id);
       return { text: store.instructions(id) };
+    }),
+    [M.botInstructionsSet.name]: handler(M.botInstructionsSet, async ({ id, text }, ctx): Promise<ChangeResult> => {
+      const caller = requireUser(ctx, "change a bot's instructions");
+      requirePairedPhone(caller, deps.phoneMay, "change a bot's instructions");
+      must(id);
+      await bots.editBot(id, { instructions: text });
+      return { applied: true };
     }),
     [M.botArchived.name]: handler(M.botArchived, async () => ({ bots: bots.archivedBots() })),
     [M.botRestore.name]: handler(M.botRestore, async ({ id }, ctx) => {

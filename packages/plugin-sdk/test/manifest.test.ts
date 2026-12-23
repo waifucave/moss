@@ -755,6 +755,16 @@ describe("a helper (§5.2): a macOS app the engine starts and supervises", () =>
     expect(describeOk(validateManifest(min())).some((l) => l.includes("its own app"))).toBe(false);
   });
 
+  test("a part of MOSS's own app is for a child of MOSS's own tree alone, instead of an app", () => {
+    const part = { part: "sky", before: "helper/Sky Helper.app", permissions: ["accessibility"] };
+    const child = (h: unknown, bundled: boolean) => validateManifest({ manifest: 1, name: "Sky", engines: { moss: "^1.0.0" }, helper: h, contributes: { mcpServers: { sky: { type: "stdio", command: "x" } } } }, { parent: { id: "moss", namespace: "moss" }, folderName: "sky", bundled });
+    const r = child(part, true);
+    expect([r.ok, codes(r), r.helperApp, r.helperPermissions]).toEqual([true, [], "MOSS Screen.app", ["accessibility"]]);
+    expect(has(child(part, false), "helper_part_own", "plugin")).toBe(true);
+    expect([helper(part).ok, has(helper(part), "helper_part_own", "plugin")]).toEqual([false, true]);
+    for (const bad of [{ ...part, bin: app }, { ...part, part: "Sky" }, { ...part, part: "a".repeat(33) }, { before: "helper/A.app" }]) expect([bad, has(child(bad, true), "helper_part_invalid", "plugin")]).toEqual([bad, true]);
+  });
+
   test("`ipc: \"stdio\"` is refused, saying it talks over the socket MOSS names", () => {
     const r = helper({ bin: app, ipc: "stdio" });
     expect([r.ok, has(r, "helper_ipc_stdio", "plugin")]).toEqual([false, true]);
@@ -850,10 +860,10 @@ describe("a helper (§5.2): a macOS app the engine starts and supervises", () =>
 
   test("interpolation fills the helper's paths, and refuses them for a plugin with none", () => {
     const values = { plugin: "/p", data: "/d", setting: () => undefined, secret: () => undefined };
-    expect(interpolate("--socket=${helperSocket} ${helperData}/x", { ...values, helper: { socket: "/h/h.sock", data: "/h/data" } })).toBe("--socket=/h/h.sock /h/data/x");
+    expect(interpolate("--socket=${helperSocket} ${helperData}/x ${helperName}", { ...values, helper: { socket: "/h/h.sock", data: "/h/data", name: "Echo Dev" } })).toBe("--socket=/h/h.sock /h/data/x Echo Dev");
     expect(() => interpolate("${helperSocket}", values)).toThrow("names a helper");
-    const parsed = parseInterpolation("${helperSocket}${helperData}");
-    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData"]);
+    const parsed = parseInterpolation("${helperSocket}${helperData}${helperName}");
+    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData", "helperName"]);
   });
 });
 

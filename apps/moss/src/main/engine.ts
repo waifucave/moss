@@ -13,19 +13,20 @@ import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from
 import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
-  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
+  type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
-import { oneLine, safeDetail } from "../shared/status-line";
+import { oneLine } from "@waifucave/moss-protocol/status-line";
+import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
-import { QuestionLog } from "./questions";
+import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
-  Attachment, BotHomeView, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -78,7 +79,7 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
@@ -111,14 +112,14 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   return out.length === 0 ? undefined : out;
 }
 
-function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
+function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
-    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
+    if (said !== undefined) return { id, from: "user", text: said.text, answered: said.answered, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
   if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") {
@@ -133,6 +134,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
+  // No internet: the model MOSS runs itself answered, or the message waits.
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -318,6 +321,13 @@ const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" 
   ended: { phrase: "ended", tone: "quiet" },
 };
 
+/** What a coding session is doing, in a word (the phones' own words); undefined for one that hasn't been asked anything yet. */
+export function sessionWord(s: Pick<SessionView, "status" | "waiting" | "needsYou">): string | undefined {
+  if ((s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0) return "Needs you";
+  const motion = sessionMotion(s);
+  return motion === "running" ? "Running" : motion === "waiting" ? "Waiting" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : s.status === "idle" ? "Done" : undefined;
+}
+
 /** A coding agent's name in a report: its backend's id as the engine sent it, or a plain "The coding agent". */
 function agentName(backend: unknown): string {
   return typeof backend === "string" && backend.trim() !== "" ? backend.trim().slice(0, 60) : "The coding agent";
@@ -364,6 +374,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   const effort = text(p.effort, 128);
   if (effort !== undefined) out.effort = effort;
   else if (p.effort === null) out.effort = null;
+  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -378,6 +389,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
     ...(x.model !== undefined ? { model: x.model } : {}),
     ...(x.effort !== undefined ? { effort: x.effort } : {}),
+    ...(x.offline !== undefined ? { offline: x.offline } : {}),
+    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -426,9 +439,8 @@ export class MossEngine {
   /** Per session, what its messages already shown were (`RebaseWatch`). */
   private rebases = new Map<string, RebaseWatch>();
   private frameListeners = new Set<(f: PictureFrameView) => void>();
-  /** The tool call running now on a bot's main session (the open bot's), for the status line: its name and the safe
-   *  detail and title only (status-line.ts), never its arguments. Cleared by its result, a reply or the turn's end. */
-  private liveCall = new Map<string, { name: string; detail?: string; title?: string }>();
+  /** What the open bot is doing, in the engine's words (`turn_step`), until its turn ends. */
+  private steps = new Map<string, string | null>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
   /** What later events said about each session's messages already shown (delivery marks). */
@@ -537,7 +549,7 @@ export class MossEngine {
       return {
         id: r.id, name: textOf(r.name), ...(r.face !== undefined ? { face: r.face } : {}), mood,
         ...(mood === "working" && a?.tool !== undefined ? { tool: a.tool } : {}),
-        ...(mood === "working" && this.liveCall.has(r.id) && (a?.tool === undefined || a.tool === this.liveCall.get(r.id)!.name) ? { ...(this.liveCall.get(r.id)!.detail !== undefined ? { detail: this.liveCall.get(r.id)!.detail! } : {}), ...(this.liveCall.get(r.id)!.title !== undefined ? { title: this.liveCall.get(r.id)!.title! } : {}) } : {}),
+        ...(this.steps.has(r.id) ? { step: this.steps.get(r.id)! } : {}),
         ...(s?.last !== undefined ? { last: s.last } : {}), unread: s?.unread === true,
         ...(r.madeBy.kind === "default" ? { default: true as const } : {}),
       };
@@ -550,7 +562,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && c.change === "local-model" ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1186,13 +1198,14 @@ export class MossEngine {
     if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq < EARLIER_SHOWN_BASE && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
-    // The running call, for the status line only (a tool call is never drawn as a row).
-    if (e.type === "tool_call" && typeof e.name === "string") {
-      const detail = typeof e.argsJson === "string" ? safeDetail(e.name, e.argsJson) : undefined;
-      const title = typeof e.displayTitle === "string" ? oneLine(e.displayTitle, 40) : "";
-      this.liveCall.set(bot, { name: e.name, ...(detail !== undefined ? { detail } : {}), ...(title !== "" ? { title } : {}) });
+    if (e.type === "turn_step") {
+      const step = typeof e.text === "string" ? oneLine(e.text, 80) : null;
+      if (step === "" || (this.steps.has(bot) && this.steps.get(bot) === step)) return;
+      this.steps.set(bot, step);
       this.changed();
-    } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
+      return;
+    }
+    if ((e.type === "turn_started" || e.type === "turn_completed") && this.steps.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
     const log = this.deliveryOf(e.sessionId as string);
@@ -1251,6 +1264,8 @@ export class MossEngine {
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
     if (before === undefined) {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
+      // A conversation followed anew is told its step again.
+      this.steps.clear();
       this.attached = r.session;
       this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
@@ -1275,11 +1290,11 @@ export class MossEngine {
     }
   }
 
-  async createBot(name: string, model?: string, face?: BotEdit["face"], effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
+  async createBot(name: string, model?: string, face?: BotEdit["face"], effort?: string, instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     try {
-      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }, 15_000);
+      const r = await client.request<{ bot: BotRecordView }>("bot.create", { name, ...(instructions ? { instructions } : {}), ...(effort ? { effort } : {}), ...(face ? { face } : {}), ...(model !== undefined ? { model } : {}) }, 15_000);
       this.records.set(r.bot.id, r.bot);
       this.sessionBot.set(r.bot.mainSession, r.bot.id);
       this.changed();
@@ -1830,6 +1845,31 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
+  private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
+  /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
+  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    try {
+      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
+      const found = sessions.filter((s) => ids.includes(s.id));
+      if (found.length > 0 && this.agentLooks?.client !== client) {
+        const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
+          id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
+          ...(b.color !== undefined ? { color: b.color } : {}), ...(b.color2 !== undefined ? { color2: b.color2 } : {}),
+        }])));
+        this.agentLooks = { client, looks };
+        looks.catch(() => { if (this.agentLooks?.looks === looks) this.agentLooks = undefined; });
+      }
+      const looks = await this.agentLooks?.looks.catch(() => undefined);
+      return found.map((s) => {
+        const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
+        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+      });
+    } catch { return undefined; }
   }
 
   async openCodingSession(session: string): Promise<boolean> {

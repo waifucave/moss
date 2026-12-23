@@ -201,7 +201,7 @@ describe("MOSS's electron-builder config", () => {
     expect(moss.appId).toBe("com.waifucave.moss");
     expect(moss.productName).toBe("MOSS");
     // One stage: the very engine and tree MOSS Code packs.
-    expect(moss.extraResources.map((r: { from: string; to: string }) => [r.from, r.to])).toEqual([["../desktop/out/daemon", "daemon"], ["../desktop/out/plugins", "plugins"]]);
+    expect(moss.extraResources.map((r: { from: string; to: string }) => [r.from, r.to])).toEqual([["../desktop/out/daemon", "daemon"], ["../desktop/out/plugins", "plugins"], ["../desktop/out/local-model", "local-model"]]);
     expect(moss.extraResources[0].filter).toEqual(code.extraResources[0].filter);
     expect(moss.extraResources[1].filter).toEqual(code.extraResources[1].filter);
     expect(moss.afterPack).toBe("scripts/host-helper.mjs");

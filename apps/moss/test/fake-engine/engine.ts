@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -18,7 +19,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 import { FAKE_APP_ICONS, FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
@@ -77,6 +78,8 @@ export interface FakeEngineOptions {
    *  read here). Default: this process's, for a client in the same process. */
   peerPid?: () => number | undefined;
   /** A bot whose conversation is this many generated messages instead of its fixture's (paging back through it). */
+  /** A bot's turn as its steps (`turn_step`) at their times after the conversation is followed, and its answer. */
+  steps?: Record<string, { at: readonly (readonly [number, string])[]; answer: { at: number; text: string } }>;
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
@@ -159,6 +162,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
+  coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
@@ -230,6 +235,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const now = Date.now();
   const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
+  const coding: { sessions: readonly unknown[]; backends: readonly unknown[] } = { sessions: [], backends: [] };
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
@@ -405,6 +411,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
+      case "session.list":
+        return { sessions: coding.sessions };
+      case "agent.backends":
+        return { backends: coding.backends };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
@@ -426,7 +436,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "bot.create": {
         piece("bots", method);
-        const v = await bots.create({ name: String(params.name), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
+        const v = await bots.create({ name: String(params.name), ...(typeof params.instructions === "string" ? { instructions: params.instructions } : {}), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
         talk.set(v.id, []);
         summaries.set(v.id, { id: v.id, unread: false });
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });
@@ -625,11 +635,23 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
           }
         }
+        // A turn's steps at their times, then its answer: from the moment the conversation is followed.
+        for (const [bot, turn] of Object.entries(o.steps ?? {})) {
+          if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+          const mood = (state: "idle" | "thinking") => feed.set({ subject: { kind: "bots", id: bot }, state, name: String(bots.get(bot)!.name), since: Date.now() });
+          mood("idle");
+          setTimeout(() => mood("thinking"), turn.at[0]![0]);
+          for (const [at, text] of turn.at) setTimeout(() => hear(bot, { type: "turn_step", seq: talk.get(bot)?.length ?? 0, ts: Date.now(), text }), at);
+          setTimeout(() => say(bot, { type: "assistant_message", text: turn.answer.text }), turn.answer.at);
+          setTimeout(() => mood("idle"), turn.answer.at + 200);
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
           const seq = (talk.get(bot)?.length ?? 0) + 1000;
           setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "tool_call", seq, sessionId: v.mainSession, ts: Date.now(), threadId: "main", callId: `call_${bot}`, ...call } }), 300);
+          // The words the engine says for it (`turn_step`), after it.
+          setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "turn_step", seq, sessionId: v.mainSession, ts: Date.now(), text: stepOfTool(call.name, call.argsJson, call.displayTitle) } }), 300);
         }
         return { lastSeq: 0 };
       }
@@ -905,13 +927,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map((set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

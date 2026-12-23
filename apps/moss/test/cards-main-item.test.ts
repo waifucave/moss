@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { alwaysSentence, HELD_RERUN_NOTE, HELD_RUNS_NOTE, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
 import { ownCardPage } from "../src/main/sealed-pages";
+import { noInternetCard } from "../../../packages/core/src/local-model/card";
 
 const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
 const options = [
@@ -257,4 +258,13 @@ describe("a card MOSS can't answer from here (the engine's card about MOSS's own
     const plain = ownCardPage({ ...base, options: [{ id: "deny", kind: "deny", label: "Keep the old key" }], fields });
     expect(plain.slice(plain.indexOf("<main"))).toContain("seal-button");
   });
+});
+
+test("the no-internet card is its title, one plain sentence with no label, Wait and Allow, with nothing behind a control", () => {
+  const card = noInternetCard("bot:juniper", "juniper", "LFM3-VL 2B");
+  const page = ownCardPage({ ...base, fields: card.fields, options: card.options!, sentence: true });
+  expect(page).toContain('<p class="ask">No internet. Use the local model instead?</p><p class="sub">LFM3-VL 2B answers until the connection is back.</p>');
+  expect(page).not.toContain("<details");
+  expect(page).not.toContain('class="fname"');
+  expect(page.indexOf(">Wait<")).toBeLessThan(page.indexOf(">Allow<"));
 });

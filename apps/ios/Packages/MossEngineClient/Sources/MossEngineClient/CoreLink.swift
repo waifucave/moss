@@ -54,12 +54,15 @@ public enum LinkItem: Sendable, Equatable {
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded
+    /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
+    case turnStep(String?)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).
     case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A question closed, and how (`question_resolved`).
-    case questionResolved(callId: String, state: AskedQuestion.State)
+    /// `answers`: what the person gave, when the answer went to the bot as their message.
+    case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
     case other
 }
 
@@ -170,7 +173,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// `nil`: an engine that keeps no order.
     func botOrder() async throws -> BotOrder?
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
-    func createBot(name: String, model: String?) async throws -> Bot
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
     func changes(session: String) async throws -> SessionChanges

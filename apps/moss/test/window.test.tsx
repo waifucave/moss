@@ -3,6 +3,8 @@
 // yet shows as waiting, and the cards go where the router placed them (the conversation's own, else the strip).
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
 
 GlobalRegistrator.register();
@@ -41,6 +43,7 @@ let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
+let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
@@ -50,7 +53,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
+    cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
@@ -252,7 +255,9 @@ describe("MOSS's window", () => {
       "See [the docs](https://example.com/docs), [mail me](mailto:a@example.com), [a script](javascript:alert(1)) and <b>raw</b>.",
     ].join("\n");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "bot", text: REPLY, at: Date.now() }] });
-    const bubble = r.container.querySelector("[data-bubble=bot]")!;
+    // The list with its introduction, the command with its own, and the last paragraph: three bubbles of one message.
+    const bubble = r.container.querySelector(".bubble-row--bot")!;
+    expect(bubble.querySelectorAll("[data-bubble=bot]")).toHaveLength(3);
     // No dash or asterisk of the Markdown is left on the screen.
     expect(bubble.textContent).not.toContain("**");
     expect(bubble.textContent).not.toMatch(/^\s*- /m);
@@ -292,25 +297,17 @@ describe("MOSS's window", () => {
 
   test("a running turn shows ONE status line, not a control; no tool row is drawn; an idle bot shows none", async () => {
     const page = { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] };
-    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", detail: "notes.txt", unread: false }] }), page);
+    viewTo = [];
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "working", tool: "Read", step: "Reading notes.txt", unread: false }] }), page);
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
-    expect(lines[0]?.querySelector('.bubble--bot canvas[data-turn-dots]')).not.toBeNull();
-    const terminal = lines[0]?.querySelector('.bubble--bot svg[data-moss-icon="terminal"]');
-    const strip = terminal?.querySelector('[data-tool-motion="terminal"]');
-    const prompt = strip?.querySelectorAll("[data-first-prompt] path");
-    const incoming = strip?.querySelectorAll("[data-next-prompt] use");
-    expect(prompt).toHaveLength(2);
-    expect(incoming).toHaveLength(2);
-    for (const i of [0, 1]) {
-      expect(prompt?.[i]?.id).toBeTruthy();
-      expect(incoming?.[i]?.getAttribute("href")).toBe("#" + prompt?.[i]?.id);
-    }
-    expect(strip?.querySelectorAll("line")).toHaveLength(3);
-    const screen = terminal?.querySelector("defs rect")?.parentElement;
-    expect(screen?.id).toBeTruthy();
-    expect(strip?.parentElement?.getAttribute("clip-path")).toBe("url(#" + screen?.id + ")");
+    const written = () => r.container.querySelector("[data-status-line] [data-step-words]")?.textContent;
+    await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
+    expect(written()).toBe("Reading notes.txt");
+    // One line and nothing beside it: no tool's icon, no second row.
+    expect(r.container.querySelector("[data-status-line] .bubble--bot")!.children).toHaveLength(1);
+    expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
     expect(lines[0]?.querySelector("button, a, input, [tabindex], [role=button]")).toBeNull();
@@ -328,6 +325,27 @@ describe("MOSS's window", () => {
     idle.unmount();
   });
 
+  test("the answer has priority: in the middle of writing or deleting, the line is gone the moment the answer is there", async () => {
+    for (const [wait, middle] of [[120, "writing"], [860, "deleting"]] as const) {
+      viewTo = []; messageTo = [];
+      const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+      const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+      await act(async () => { for (const f of viewTo) f(at("Starting OpenCode")); });
+      await act(async () => { await new Promise((done) => setTimeout(done, wait)); });
+      const shown = r.container.querySelector("[data-step-words]")!.textContent!;
+      expect(shown.length, middle).toBeLessThan("Starting OpenCode".length);
+      await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
+      expect(r.container.querySelector("[data-status-line]"), middle).toBeNull();
+      expect(r.container.textContent).toContain("It is running.");
+      // The engine's word that it answered keeps it away; work after it has its line again.
+      await act(async () => { for (const f of viewTo) f(at(null)); });
+      expect(r.container.querySelector("[data-status-line]")).toBeNull();
+      await act(async () => { for (const f of viewTo) f(at("Checking the environments")); });
+      expect(r.container.querySelector("[data-status-line]")).not.toBeNull();
+      r.unmount();
+    }
+  });
+
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
     const moods = ["thinking", "asking", "working", "done", "asleep", "idle", "listening", "stuck"] as const;
@@ -341,7 +359,7 @@ describe("MOSS's window", () => {
       expect(r.container.querySelector("[data-bot-row=juniper] [data-mood-words]")?.textContent).toBeTruthy();
       if (mood === "done" || mood === "asleep" || mood === "idle" || mood === "listening" || mood === "stuck") expect(r.container.querySelector("[data-status-line]")).toBeNull();
       else if (mood === "asking") expect(r.container.querySelector(`[data-status-line] ${face}`)).not.toBeNull();
-      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-turn-dots]")).not.toBeNull();
+      else expect(r.container.querySelector("[data-status-line] .bubble--bot [data-step]")).not.toBeNull();
     }
     r.unmount();
   });
@@ -574,6 +592,18 @@ describe("MOSS's window", () => {
     await act(async () => { for (const f of saidTo) f("card_zzz", "<b>not this one</b>"); await new Promise((res) => setTimeout(res, 10)); });
     expect(r.container.querySelectorAll("[data-card-said]").length).toBe(1);
     r.unmount();
+  });
+
+  test("the no-internet card starts small and takes the height its page says; any other card starts at the usual one", async () => {
+    frameOf = (id) => `about:blank#${id}`;
+    try {
+      const r = await draw(view({ cards: [{ id: "card_net", bot: "juniper", kind: "change", short: true, place: "conversation" }, { id: "card_tool", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });
+      const height = (id: string) => (r.container.querySelector(`[data-card-frame=${id}]`) as HTMLElement).style.height;
+      expect([height("card_net"), height("card_tool")]).toEqual(["120px", "220px"]);
+      await act(async () => { for (const f of heightTo) f("card_net", 146); });
+      expect(height("card_net")).toBe("146px");
+      r.unmount();
+    } finally { frameOf = undefined; }
   });
 
   test("the cards go where the router placed them", async () => {
@@ -930,6 +960,21 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("with the local model here the guide says one can start without a provider, and the conversation says what answers until then", async () => {
+    const local = { ...NOT_SET, localModel: { model: "local/small", name: "Small" } };
+    const guide = await withGuide(view({ setup: local }), { setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", auth: [{ index: 0, method: "api-key", state: "signed-out" }] }] });
+    expect(guide.container.querySelector("[data-setup-ready]")!.textContent).toContain("Small on this environment answers");
+    expect(guide.container.ownerDocument.querySelector("[data-setup=skip]")!.textContent).toBe("Start without one");
+    guide.unmount();
+    const r = await withGuide(view({ setup: { ...local, dismissed: true } }), {});
+    expect(r.container.querySelector("[data-setup-recovery]")).toBeNull();
+    const note = r.container.querySelector(".messages [data-setup-local]")!;
+    expect(note.textContent).toContain("Small on this environment answers until you choose a provider");
+    fireEvent.click(note.querySelector("button")!);
+    expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
+    r.unmount();
+  });
+
   test("the terms come before a provider's way in", async () => {
     const r = await withGuide(view({ setup: NOT_SET }), {
       setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", terms: { text: "Be kind." }, auth: [{ index: 0, method: "api-key", state: "signed-out" }] }],
@@ -1135,48 +1180,48 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
     id, from: "question", text: "", at: Date.now(),
     question: { callId: id.split(":q")[1]!, state, questions: questions.map((question) => ({ question, header: "Pick", multiSelect: false, options: [{ label: "Use opus" }, { label: "Use fable" }] })) },
   });
-  const bubble = (text: string, quoted: string | undefined, id = "u1", answers?: string): import("../src/shared/view").Message => ({ id, from: "user", text, at: Date.now(), ...(quoted !== undefined ? { quoted } : {}), ...(answers !== undefined ? { answers } : {}) });
+  const bubble = (text: string, quoted: string | undefined, id = "u1", answers?: string, answered?: { question: string; answer: string }[]): import("../src/shared/view").Message => ({ id, from: "user", text, at: Date.now(), ...(answered !== undefined ? { answered } : {}), ...(quoted !== undefined ? { quoted } : {}), ...(answers !== undefined ? { answers } : {}) });
   const kite = async (messages: import("../src/shared/view").Message[]) => {
     pendingBot = { bot: "kite" };
     try { return await draw(view(), { bot: "kite", hasMore: false, messages }); } finally { pendingBot = undefined; }
   };
-  const lines = (el: Element) => [...el.children].map((c) => [c.tagName, c.textContent]);
 
-  test("an answered question is the person's own bubble, a small Q line over an A line, and its settled card is not drawn", async () => {
-    const r = await kite([card("answered"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_1")]);
+  test("an answered question is the person's own bubble with the answer alone, its question small above it, and its settled card is not drawn", async () => {
+    const r = await kite([card("answered"), bubble("Use opus", Q1, "u1", "call_1")]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
     const b = r.container.querySelectorAll(".bubble--user");
     expect(b.length).toBe(1);
-    expect(lines(b[0]!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Use opus"]]);
-    expect(b[0]!.querySelector("[data-quoted]")?.textContent).toBe(`Q: ${Q1}`);
+    expect(b[0]!.textContent).toBe("Use opus");
+    expect(b[0]!.previousElementSibling?.textContent).toBe(Q1);
     expect(r.container.textContent).not.toContain("You answered");
     r.unmount();
   });
 
-  test("a skipped question reads Q and A: Skipped, once, with no card", async () => {
-    const r = await kite([card("skipped"), bubble(`Q: ${Q1}\nA: Skipped`, Q1, "u1", "call_1")]);
+  test("a skipped question reads Skipped, once, with no card", async () => {
+    const r = await kite([card("skipped"), bubble("Skipped", Q1, "u1", "call_1")]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
-    expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Skipped"]]);
+    expect(r.container.querySelector(".bubble--user")!.textContent).toBe("Skipped");
     expect(r.container.textContent).not.toContain("Skipped the question");
     r.unmount();
   });
 
-  test("several questions are one Q/A pair each, in one bubble", async () => {
-    const r = await kite([card("answered", [Q1, Q2]), bubble(`Q: ${Q1}\nA: Use opus\nQ: ${Q2}\nA: ~/notes`, Q1, "u1", "call_1")]);
+  test("several questions stand one after the other in one bubble, each answer under its question", async () => {
+    const r = await kite([card("answered", [Q1, Q2]), bubble(`${Q1}\nUse opus\n\n${Q2}\n~/notes`, Q1, "u1", "call_1", [{ question: Q1, answer: "Use opus" }, { question: Q2, answer: "~/notes" }])]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
-    expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Use opus"], ["SMALL", `Q: ${Q2}`], ["SPAN", "A: ~/notes"]]);
+    const b = r.container.querySelector(".bubble--user")!;
+    expect([...b.querySelectorAll(".bubble__pair")].map((p) => [p.querySelector("[data-quoted]")!.textContent, p.lastChild!.textContent])).toEqual([[Q1, "Use opus"], [Q2, "~/notes"]]);
     r.unmount();
   });
 
   test("an open card stays; a settled card with no answer bubble for its call stays; a bubble hides only the card of its own call, even when the same question was asked again", async () => {
-    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_4")]);
+    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5"), bubble("Use opus", Q1, "u1", "call_4")]);
     const cards = [...r.container.querySelectorAll("[data-kind=question]")].map((q) => [q.closest("[data-question]")?.getAttribute("data-question"), q.getAttribute("data-state")]);
     expect(cards).toEqual([["call_2", "pending"], ["call_3", "expired"], ["call_5", "answered"]]);
     r.unmount();
   });
 
-  test("a person's own typed words that start with Q: are plain text, not a Q/A bubble", async () => {
+  test("a person's own typed words that start with Q: are plain text, not an answer bubble", async () => {
     const r = await kite([bubble("Q: is this on?", undefined)]);
     expect(r.container.querySelector(".bubble--user [data-quoted]")).toBeNull();
     expect(r.container.querySelector(".bubble--user")?.textContent).toBe("Q: is this on?");
@@ -1198,6 +1243,45 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
 
   const basic = (part: unknown) => reply(["```moss-bot", JSON.stringify(part), "```"].join("\n"));
 
+  /** The pieces of a reply as they stand: a bubble's words, or a component's kind. */
+  const pieces = async (text: string): Promise<string[]> => {
+    const r = await draw(IDLE(), reply(text));
+    const row = [...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!;
+    row.querySelectorAll(".cl-conv-code__bar").forEach((bar) => bar.replaceChildren());
+    const got = [...row.children].map((n) => n.matches(".basic-reply") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
+    expect(row.querySelector(".bubble .basic-reply")).toBeNull();
+    r.unmount();
+    return got.filter((x) => x !== "bubble__time");
+  };
+  const fence = (part: unknown) => ["```moss-bot", JSON.stringify(part), "```"].join("\n");
+  const PICKS = fence({ type: "choices", items: ["Dinner idea", "Meal plan"] });
+  const LINKS = fence({ type: "links", items: [{ title: "Recipes", url: "https://example.org/" }] });
+  const MAP = fence({ type: "map", items: [{ title: "Market", lat: 38.7, lon: -9.1 }] });
+
+  test("a bot's words stand in bubbles and its components between them, the paragraph that leads to one in a bubble of its own", async () => {
+    expect(await pieces(`I can help with recipes.\n\nWhat are you in the mood for?\n\n${PICKS}`))
+      .toEqual(["I can help with recipes.", "What are you in the mood for?", "[choices]"]);
+    expect(await pieces(`Here are the forms.\n\n**1. Choices.** Tap one.\n\n${PICKS}\n\n**2. Links.** Tap to open.\n\n${LINKS}\n\n**3. Map.** Pins.\n\n${MAP}\n\nThat's all.\n\nAsk for more.`))
+      .toEqual(["Here are the forms.", "1. Choices. Tap one.", "[choices]", "2. Links. Tap to open.", "[links]", "3. Map. Pins.", "[map]", "That's all.", "Ask for more."]);
+  });
+
+  test("a list before a component stays whole with its text; components side by side and words around nothing make no empty bubble", async () => {
+    expect(await pieces(`Two ideas:\n\n- Soup\n- Rice\n\n${PICKS}`)).toEqual(["Two ideas: Soup Rice", "[choices]"]);
+    expect(await pieces(`${PICKS}\n\n${LINKS}`)).toEqual(["[choices]", "[links]"]);
+  });
+
+  // The table every surface keeps (the engine lets the same bubbles go one by one).
+  for (const c of JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/conversation/bubble-cases.json"), "utf8")).cases as { name: string; parts: string[]; bubbles: string[] }[]) {
+    const letters = (all: string[]) => all.map((b) => b.replace(/[^\p{L}\p{N}]/gu, ""));
+    test(`an answer's bubbles: ${c.name}`, async () => expect(letters(await pieces(c.parts.join("\n\n")))).toEqual(letters(c.bubbles)));
+  }
+
+  test("a malformed block is readable text in the bubble of the paragraph before it", async () => {
+    const got = await pieces('Pick one.\n\n```moss-bot\n{"type":"choices","items":[]}\n```');
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain('"items":[]');
+  });
+
   test("a choice sends exactly its words and a link opens its destination without sending", async () => {
     sent = []; opened = [];
     const choices = await draw(IDLE(), basic({ type: "choices", items: ["Tomorrow", "Not now"] }));
@@ -1213,12 +1297,25 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     links.unmount();
   });
 
+  test("the options stand in one ground of their own and the one the person took stays marked", async () => {
+    const page = basic({ type: "choices", items: ["Soup", "Pizza", "Soup"] });
+    const r = await draw(IDLE(), page);
+    const at = () => [...r.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')].map((b) => b.getAttribute("aria-pressed"));
+    expect(at()).toEqual([null, null, null]);
+    r.unmount();
+    const after = await draw(IDLE(), { ...page, messages: [...page.messages, { id: "u1", from: "user", text: "Soup", at: Date.now() }, { id: "u2", from: "user", text: "Pizza", at: Date.now() }] });
+    const marks = [...after.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')];
+    expect(marks.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", null, null]);
+    expect(marks[0]!.querySelector("[data-moss-icon]")).not.toBeNull();
+    after.unmount();
+  });
+
   test("a session opens through the other app without sending a message", async () => {
     sent = [];
     const r = await draw(IDLE(), basic({ type: "session", title: "Review", id: "c2" }));
     const ids: string[] = [];
     window.moss!.openCodingSession = async id => { ids.push(id); return true; };
-    await realPress(r.container.querySelector(".basic-row")!);
+    await realPress(r.container.querySelector(".basic-session")!);
     expect(ids).toEqual(["c2"]);
     expect(sent).toEqual([]);
     r.unmount();

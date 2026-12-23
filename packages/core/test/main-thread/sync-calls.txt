@@ -1068,6 +1068,21 @@ links/outbox.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 links/outbox.ts | statSync | 1 | NOT YET JUDGED (LS)
 links/sidecar-binary.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 links/testing.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
+local-model/meanwhile.ts | mkdirSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/meanwhile.ts | readFileSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/meanwhile.ts | rmSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/offline.ts | readFileSync | 1 | one tiny file in MOSS's own run folder, at the start and when the internet goes
+local-model/offline.ts | rmSync | 2 | the same tiny file, removed when the internet is back
+local-model/reading.ts | readdirSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
+local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
+local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts
+local-model/service.ts | writeFileSync | 1 | one small file in MOSS's own run folder, written once
+local-model/where.ts | cpSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | existsSync | 1 | the path of an installed app, from the app's own record; never a live folder
+local-model/where.ts | readFileSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | renameSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | rmSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | statSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
 lock.ts | closeSync | 2 | NOT YET JUDGED (LS)
 lock.ts | existsSync | 1 | NOT YET JUDGED (LS)
 lock.ts | ffi CloseHandle | 1 | NOT YET JUDGED (LS)
@@ -1495,13 +1510,16 @@ registry/plugin-fence.ts | statSync | 2 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | closeSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | execFileSync | 1 | NOT YET JUDGED (LS)
-registry/plugin-helper.ts | existsSync | 4 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | existsSync | 6 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | openSync | 1 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | readFileSync | 1 | kept sync: the Info.plist of the app a helper is, a few KB in MOSS's own program, read once for each app
 registry/plugin-helper.ts | readSync | 1 | NOT YET JUDGED (LS)
-registry/plugin-helper.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | readdirSync | 1 | kept sync: a part's own small data folder in the MOSS home, read once in the home's life
+registry/plugin-helper.ts | realpathSync | 5 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | rmSync | 2 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | statSync | 2 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | writeFileSync | 1 | kept sync: an empty mark in the MOSS home, written once in the home's life
 registry/plugin-review.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-review.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-review.ts | readdirSync | 1 | NOT YET JUDGED (LS)
@@ -1767,6 +1785,7 @@ runtime-state/transcript-rekey.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-state/transcript-rekey.ts | renameSync | 2 | NOT YET JUDGED (LS)
 screen/binary.ts | existsSync | 1 | NOT YET JUDGED (LS)
 screen/binary.ts | realpathSync | 1 | NOT YET JUDGED (LS)
+screen/part.ts | existsSync | 1 | kept sync: one look at the engine's own installed program, when a helper is resolved
 screen/restore-token.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1856,6 +1875,8 @@ sessions/store.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sessions/store.ts | statSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
+sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings

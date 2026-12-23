@@ -117,6 +117,27 @@ describe("the person's own order of their bots", () => {
 });
 
 describe("a bot as engine data", () => {
+  test("a bot's line in the list shows what the person answered to its question, or that they skipped it, never the words written for the bot", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records" });
+    const all = b.side.methods({ localDevice: "studio" });
+    const call = (name: string, params: unknown) => all[name]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<Record<string, unknown>>;
+    await call("bot.create", { name: "Nova" });
+    const session = b.bots.mainSession("nova");
+    const canUseTool = b.side.questions.canUseTool(session, async () => ({ behavior: "allow", updatedInput: {} }));
+    const ask = (id: string) => canUseTool("AskUserQuestion", { questions: [
+      { question: "Which folder?", header: "Folder", multiSelect: false, options: [{ label: "Work", description: "w" }, { label: "Home", description: "h" }] },
+      { question: "What should it do?", header: "Task", multiSelect: false, options: [{ label: "Tidy", description: "t" }, { label: "Sort", description: "s" }] },
+    ] }, { signal: new AbortController().signal, toolUseID: id } as never);
+    const line = async () => ((await call("bot.summaries", {})).summaries as { last?: { text: string } }[])[0]!.last!.text;
+    await ask("call_1");
+    await call("session.answer", { id: session, callId: "call_1", answers: { "Which folder?": "Work", "What should it do?": "Anything" } });
+    expect(await line()).toBe("Work · Anything");
+    await ask("call_2");
+    await call("session.answer", { id: session, callId: "call_2", answers: {}, skipped: true });
+    expect(await line()).toBe("Skipped a question");
+    await b.shutdown();
+  });
+
   test("bot.create makes a record and its instructions file; its one conversation opens and answers; its line and unread state follow", async () => {
     const home = tempDir();
     const b = await recordsBoot(home);

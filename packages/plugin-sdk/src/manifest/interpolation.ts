@@ -6,8 +6,8 @@
 // read (the controller's ruling on #377). Secrets may appear only in `env` and `headers`; a secret's file only in a
 // stdio server's `env` and `args`. A model's `endpoint.baseUrl` and a `network:` capability's host may
 // name settings, never secrets (lane A's ask). A plugin that brings a helper (§5.2) names its socket and its data
-// folder in a stdio server's `args` and `env` only: `${helperSocket}` and `${helperData}`. Nothing else in a manifest is
-// an expression.
+// folder in a stdio server's `args` and `env` only: `${helperSocket}` and `${helperData}`, and `${helperName}`, the name
+// macOS lists its app under. Nothing else in a manifest is an expression.
 import { KEY_RE } from "./fields";
 
 export type InterpolationPart =
@@ -16,6 +16,7 @@ export type InterpolationPart =
   | { kind: "data" }
   | { kind: "helperSocket" }
   | { kind: "helperData" }
+  | { kind: "helperName" }
   | { kind: "setting"; key: string }
   | { kind: "secret"; key: string }
   | { kind: "secretFile"; key: string };
@@ -24,7 +25,7 @@ export type InterpolationPart =
  *  value, or a secret field's (a secret is a setting of type `secret`). Exhaustive by the type: a new kind added to
  *  `InterpolationPart` doesn't compile until it is classed here, and `settingFeeds` (validate.ts) reads this. */
 export const SETTING_FED_PARTS: Readonly<Record<InterpolationPart["kind"], boolean>> = {
-  text: false, plugin: false, data: false, helperSocket: false, helperData: false, setting: true, secret: true, secretFile: true,
+  text: false, plugin: false, data: false, helperSocket: false, helperData: false, helperName: false, setting: true, secret: true, secretFile: true,
 };
 
 /** The environment variable a `command` hook gets each plain setting in, as Claude Code hands a plugin's options to its
@@ -68,10 +69,11 @@ export function parseInterpolation(value: string): InterpolationResult {
     else if (body === "data") parts.push({ kind: "data" });
     else if (body === "helperSocket") parts.push({ kind: "helperSocket" });
     else if (body === "helperData") parts.push({ kind: "helperData" });
+    else if (body === "helperName") parts.push({ kind: "helperName" });
     else if (body.startsWith("setting:") && KEY_RE.test(body.slice(8))) parts.push({ kind: "setting", key: body.slice(8) });
     else if (body.startsWith("secret:") && KEY_RE.test(body.slice(7))) parts.push({ kind: "secret", key: body.slice(7) });
     else if (body.startsWith("secretFile:") && KEY_RE.test(body.slice(11))) parts.push({ kind: "secretFile", key: body.slice(11) });
-    else return { ok: false, error: `\${${body}} is not \${plugin}, \${data}, \${helperSocket}, \${helperData}, \${setting:<key>}, \${secret:<key>} or \${secretFile:<key>}` };
+    else return { ok: false, error: `\${${body}} is not \${plugin}, \${data}, \${helperSocket}, \${helperData}, \${helperName}, \${setting:<key>}, \${secret:<key>} or \${secretFile:<key>}` };
     i = end + 1;
   }
   return { ok: true, parts };
@@ -85,9 +87,9 @@ export function usesSecretFiles(parts: readonly InterpolationPart[]): boolean {
   return parts.some((p) => p.kind === "secretFile");
 }
 
-/** Whether a value names the plugin's helper (`${helperSocket}`, `${helperData}`). */
+/** Whether a value names the plugin's helper (`${helperSocket}`, `${helperData}`, `${helperName}`). */
 export function usesHelper(parts: readonly InterpolationPart[]): boolean {
-  return parts.some((p) => p.kind === "helperSocket" || p.kind === "helperData");
+  return parts.some((p) => p.kind === "helperSocket" || p.kind === "helperData" || p.kind === "helperName");
 }
 
 export function isInterpolated(value: string): boolean {
@@ -102,8 +104,8 @@ export interface InterpolationValues {
   /** The path of the file holding a secret (the core writes it, `${secretFile:k}`). */
   secretFile?(key: string): string | undefined;
   /** The plugin's helper (§5.2): the socket it listens on (`${helperSocket}`) and the folder it writes
-   *  (`${helperData}`). Absent for a plugin that brings none. */
-  helper?: { socket: string; data: string };
+   *  (`${helperData}`), and its app's name (`${helperName}`). Absent for a plugin that brings none. */
+  helper?: { socket: string; data: string; name: string };
 }
 
 /** Fills a value's placeholders. Throws on a missing setting or secret, so a server never starts half-configured. */
@@ -116,9 +118,10 @@ export function interpolate(value: string, values: InterpolationValues): string 
       case "plugin": return values.plugin;
       case "data": return values.data;
       case "helperSocket":
-      case "helperData": {
+      case "helperData":
+      case "helperName": {
         if (values.helper === undefined) throw new Error(`\${${p.kind}} names a helper, and this plugin has none here`);
-        return p.kind === "helperSocket" ? values.helper.socket : values.helper.data;
+        return p.kind === "helperSocket" ? values.helper.socket : p.kind === "helperData" ? values.helper.data : values.helper.name;
       }
       case "setting": {
         const v = values.setting(p.key);

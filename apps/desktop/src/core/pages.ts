@@ -96,6 +96,8 @@ interface SetupView {
   recommended?: Record<string, { model: string; effort?: string }>;
   /** The local servers that answered, with how many models each lists (0: none pulled yet). */
   local?: Record<string, number>;
+  /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
+  localModel?: { model: string; name: string };
   dismissed: boolean;
   /** The default model whose provider is signed out, in names a person knows (`welcome.setup`). */
   signedOutAs?: { model: string; provider: string };
@@ -236,7 +238,8 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
     };
     const next = button(t("welcome.next"), () => modelStep(), { class: "moss-page__primary", "data-moss-welcome": "next" });
     next.disabled = true;
-    page.actions.append(button("Back", () => welcomeStep(), { "data-moss-welcome": "back" }), skipButton(), next);
+    const skipping = skipButton();
+    page.actions.append(button("Back", () => welcomeStep(), { "data-moss-welcome": "back" }), skipping, next);
     // The newest read wins: an older one (started before a sign-in finished elsewhere) that answers late draws nothing.
     let newestDraw = 0;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -273,7 +276,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
         return;
       }
       const ready = providers.filter(isAdded).length;
-      page.status.textContent = ready > 0 ? t("welcome.ready", { count: ready }) : t("welcome.need-provider");
+      page.status.textContent = ready > 0 ? t("welcome.ready", { count: ready })
+        : setup?.localModel !== undefined ? t("welcome.without-one", { model: setup.localModel.name }) : t("welcome.need-provider");
+      skipping.textContent = t(ready === 0 && setup?.localModel !== undefined ? "welcome.start-without" : "welcome.skip");
       next.disabled = ready === 0;
       all = providers;
       show();

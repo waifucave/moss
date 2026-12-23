@@ -44,6 +44,8 @@ class FakeEngineClient(
         botLimit,
         /** Paired; the one card waiting is the provider-consent card, whose provider is only in its `host` field. */
         providerConsent,
+        /** Paired; the one card waiting is the engine's with no internet. */
+        noInternet,
         /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
         startAgentOld,
         /** The same, from an engine that says the card in words. */
@@ -218,6 +220,7 @@ class FakeEngineClient(
                 botList = mutableListOf(); summaryList = mutableListOf(); sessionList.clear(); cardList = mutableListOf()
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
+            Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
@@ -589,12 +592,14 @@ class FakeEngineClient(
     /** Tests: an older MOSS that keeps these pages to its own window. */
     var offersHostPages = scenario != Scenario.olderSettings
     val hostCalls = mutableListOf<Pair<String, String>>()
+    /** Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them. */
+    var keepsInstructions = false
     var typedValuesTaken = 0
         private set
 
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
-        if (!offersHostPages || !offersSettingsList) throw HostSettingsNotOffered()
+        if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
         return when (val answer = hostState.answer(request.method, request.params)) {
             is FakeHostSettings.Answer.Json -> request.answer(answer.json) { it }
@@ -849,12 +854,13 @@ class FakeEngineClient(
         val models = SampleData.options("moss-code").models.map { it.choice }
         return NewBotOptions(models, models.firstOrNull()?.id)
     }
-    override suspend fun createBot(name: String, model: String?): Bot {
+    override suspend fun createBot(name: String, model: String?, instructions: String?): Bot {
         maybeFail()
         if (botsCreated.size >= BOTS_PER_DAY) throw EngineRefusal("This phone has made $BOTS_PER_DAY bots today, the most a phone may make in a day. Try again tomorrow, or make it on ${SampleData.computerName}.")
         val id = "bot_" + name.lowercase().filter { it.isLetterOrDigit() }.take(12) + botsCreated.size
         val bot = Bot(id, name, model = model, state = BotState.idle, computer = SampleData.computerName, mainSession = "s_$id")
         botsCreated.add(name to model)
+        instructions?.let { hostState.instructions[id] = it }
         botList.add(bot)
         val hello = ChatMessage("$id-1", MessageRole.bot, "Hello, I am $name. What would you like to do?", clock())
         conversations[bot.mainSession] = mutableListOf(hello)
@@ -983,6 +989,16 @@ class FakeEngineClient(
     fun startTurn(session: String) {
         statusLines[session] = "Working"
         emit(EngineEvent.StatusLine(session, "Working"))
+    }
+
+    /** What a bot is doing right now; `null` once it answered. */
+    fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
+
+    /** A reply in the middle of a turn, which goes on. */
+    fun reply(session: String, text: String) {
+        val m = ChatMessage("reply-${conversations[session]?.size ?: 0}", MessageRole.bot, text, clock())
+        conversations.getOrPut(session) { mutableListOf() }.add(m)
+        emit(EngineEvent.Message(session, m))
     }
 
     /** Ends the running turn of a session with a reply. */
