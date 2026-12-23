@@ -2966,7 +2966,8 @@
               "session.taskSteps",
               "session.taskOutput",
               "session.stopTask",
-              "session.clearTasks"
+              "session.clearTasks",
+              "session.servers"
             ]
           },
           "params": {

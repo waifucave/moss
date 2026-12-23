@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, "../../..");
 /** The files of the apps, the SDK and the plugins that ship. */
 function sources(): string[] {
   const found = ["apps/*/src", "packages/plugin-sdk/src", "plugins/*/client", "plugins/*/src", "plugins/*/plugins/*/client", "plugins/*/plugins/*/src"]
-    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.{ts,tsx,js,mjs,html}`).scanSync({ cwd: ROOT, onlyFiles: true })]);
+    .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.{ts,tsx,js,mjs,html}`).scanSync({ cwd: ROOT, onlyFiles: true })].map((f) => f.replaceAll("\\", "/"))); // Windows gives its own separators
   return [...new Set(found)].filter((f) => !/node_modules|\/dist\/|\/tests?\/|\/gallery\/|\.min\./.test(f)).sort();
 }
 

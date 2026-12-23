@@ -102,7 +102,7 @@ async function checkLayers(page, id) {
     if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
     for (const [n, unit] of units.entries()) {
       const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
-      if (parts !== 3) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 3`);
+      if (parts !== 2) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 2 (a no and the one-time yes; the rest is in the arrow's menu)`);
       const r0 = unit.getBoundingClientRect();
       if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
     }
@@ -196,10 +196,10 @@ async function checkLayers(page, id) {
       if (body && row) {
         const fits = body.scrollHeight <= body.clientHeight + 1;
         if (fits) {
-          // From the last line of its words (their last child that takes room) to the buttons: the old spacing of 12 px (the card's 8 px gap and the button row's 4 px).
+          // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
-          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 12;
-          if (Math.abs(gap - 12) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (the old spacing is 12)`);
+          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
+          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
@@ -487,9 +487,8 @@ async function checkBarBacking(page, id, keep) {
     return [without, await settled(without)];
   };
   const [without, withLine] = await pair();
-  await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
+  const read = (shots) => page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -522,14 +521,20 @@ async function checkBarBacking(page, id, keep) {
       if (by > max) { max = by; most = `${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}`; }
     }
     return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
-  }, [without.toString("base64"), withLine.toString("base64")]);
-  if (step <= BAR_STEP && worst <= BAR_TRACE) return { has: true, worst, most, step, at, frost, ground };
+  }, shots.map((shot) => shot.toString("base64")));
+  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await read([without, withLine]);
+  const away = () => page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
+  // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
+  await page.waitForTimeout(1000);
+  const again = await read(await pair());
+  await away();
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
   const css = box.width / pxWide;
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
-  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
+  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
@@ -1202,7 +1207,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     if (id === "screen/browser-1440") {
-      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (no box or background brought back), and the
+      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (a thin box with its words at the left, on the panel's own ground: the owner's picture of 2026-12-23), and the
       // words under the frame say no page is coming until one is asked for.
       const g = await page.evaluate((id) => {
         const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
@@ -1214,15 +1219,16 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const want = getComputedStyle(probe).color;
         probe.remove();
         const cs = getComputedStyle(input);
-        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, border: cs.borderTopStyle, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
+        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, sides: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), border: cs.borderTopStyle, align: cs.textAlign, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
       }, id);
       if (g.missing) problems.push(`${theme}/${id}: no address line is drawn`);
       else {
         if (!g.placeholder) problems.push(`${theme}/${id}: the empty tab's address line has no hint`);
         else if (g.hintColour !== g.want) problems.push(`${theme}/${id}: the hint is ${g.hintColour}, not the hint colour ${g.want}`);
-        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "none") problems.push(`${theme}/${id}: the address line has a box again (${g.background}, border ${g.border})`);
+        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "solid" || g.sides !== "1px 1px 1px 1px") problems.push(`${theme}/${id}: the address isn't in a thin box on the panel's ground (${g.background}, border ${g.border} ${g.sides})`);
+        if (g.align !== "left") problems.push(`${theme}/${id}: the address's words stand at the ${g.align}, not the left`);
         if (!/Type an address/.test(g.words)) problems.push(`${theme}/${id}: the words under the frame do not say to type an address ("${g.words}")`);
-        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, no box; the frame says "${g.words}"`);
+        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, in a thin box; the frame says "${g.words}"`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {
@@ -1307,7 +1313,7 @@ if (bars.length > 0) {
         continue;
       }
       if (!backing.has) continue;
-      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most})`);
+      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
       else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
       else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
       if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);

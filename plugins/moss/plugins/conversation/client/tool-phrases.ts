@@ -1,5 +1,5 @@
-// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command",
-// "Waiting to run a command". Pure, so the sentence a run reads as is tested apart from any view.
+// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command".
+// Pure, so the sentence a run reads as is tested apart from any view.
 import { editVerb, editedFiles } from "./edits";
 import type { ToolCall, ToolStatus } from "./types";
 
@@ -100,12 +100,11 @@ function phraseFor(name: string, full = false): Phrase {
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
-/** Done, still going, held for the user's OK, or cut off by an interrupt (it may have run in part). */
-export type PhraseForm = "done" | "doing" | "waiting" | "stopped";
+/** Done, still going (one held for the user's OK too: what it waits for, its card says), or cut off by an interrupt (it may have run in part). */
+export type PhraseForm = "done" | "doing" | "stopped";
 
 export function formOf(status: ToolStatus): PhraseForm {
-  if (status === "waiting") return "waiting";
-  if (status === "running") return "doing";
+  if (status === "running" || status === "waiting") return "doing";
   if (status === "interrupted") return "stopped";
   return "done";
 }
@@ -117,8 +116,19 @@ const FILE_VERBS: Record<string, { done: string; doing: string }> = {
   Write: { done: "Wrote", doing: "Writing" },
 };
 
+/** The verbs agents start a step's few words with ("Create an empty file"), as they read while it goes on. */
+const GOING_ON: Record<string, string> = Object.fromEntries("add build bump check clean clear clone collect commit compare compile convert copy count create decode delete deploy download edit enable exercise export extract fetch filter find fix format generate get grep group import inspect install kill launch lint list load locate look make measure merge mount move open parse patch poll print probe publish pull push query read rebase rebuild record remove rename render replace rerun reset restart restore resume rewrite run save scan search see send set show sort split squash stage start stop summarize switch sync tag tail test trace try type uninstall update upgrade upload validate verify view wait watch write"
+  .split(" ").map((v) => [v, `${/(?:[^aeiou]|^)[aeiou][^aeiouwxy]$/.test(v) && !["edit", "open", "render", "filter", "deploy", "commit"].includes(v) || v === "commit" ? v + v.at(-1) : /[^e]e$/.test(v) ? v.slice(0, -1) : v}ing`]));
+
+/** An agent's words for a step under way: "Creating an empty file". Words that start with no verb it knows stay as they are. */
+export function goingOn(about: string): string {
+  const [, verb, rest] = /^([A-Za-z]+)(.*)$/s.exec(about) ?? [];
+  const now = verb === undefined || !Object.hasOwn(GOING_ON, verb.toLowerCase()) ? undefined : GOING_ON[verb.toLowerCase()];
+  return now === undefined ? about : now + rest;
+}
+
 /** One call in words, when it says enough of itself: what the agent said it is for, or a file tool's verb and its file.
- *  Undefined while it waits or after it was stopped (the general sentence says that), and for any other call. */
+ *  Undefined after it was stopped (the general sentence says that), and for any other call. */
 export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
   const form = formOf(call.status);
   if (form !== "done" && form !== "doing") return undefined;
@@ -128,7 +138,10 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
     const verb = editVerb(call.edits);
     return { words: verb.charAt(0).toUpperCase() + verb.slice(1), file: call.edits[0]!.path.split(/[\\/]/).filter(Boolean).pop() ?? call.edits[0]!.path };
   }
-  if (call.about) return { words: call.about.charAt(0).toUpperCase() + call.about.slice(1) };
+  if (call.about) {
+    const words = form === "doing" ? goingOn(call.about) : call.about;
+    return { words: words.charAt(0).toUpperCase() + words.slice(1) };
+  }
   const verbs = FILE_VERBS[call.tool ?? call.name];
   const file = call.detail?.split(/[\\/]/).filter(Boolean).pop();
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
@@ -139,7 +152,6 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   const phrase = phraseFor(name, full);
   const object = count === 1 ? phrase.one : phrase.many.replace("#", String(count));
   if (form === "doing") return `${phrase.doing} ${object}`;
-  if (form === "waiting") return `waiting to ${phrase.base} ${object}`;
   if (form === "stopped") return `stopped ${phrase.doing} ${object}`;
   return `${phrase.past} ${object}`;
 }

@@ -12,7 +12,9 @@
     ]
   },
   "capabilities": [
-    "browser"
+    "browser",
+    "sessions.read",
+    "computers.read"
   ],
   "contributes": {
     "ui": [

@@ -51,6 +51,7 @@ export const S = {
   asProjectDetail: "A main agent hands the work to lasting sessions",
   projectName: "Project name",
   pickFolder: "Choose a folder",
+  notThere: (folder: string, on: string) => `${on} has no folder named ${folder} among its last ones. Choose one, or clone it from GitHub.`,
   folderPill: (name: string) => `Folder: ${name}`,
   folderMenu: "Folder",
   findFolder: "Search folders and repositories",
