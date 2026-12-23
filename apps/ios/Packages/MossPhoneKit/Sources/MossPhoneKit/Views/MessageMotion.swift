@@ -291,6 +291,7 @@ final class Growth: Moving {
 struct Became: ViewModifier {
     let from: Becoming
     let radius: CGFloat
+    var rim = false
     @State private var growth = Growth()
     func body(content: Content) -> some View {
         let t = growth.since(in: from.room)
@@ -305,5 +306,9 @@ struct Became: ViewModifier {
             }
             // Old words and new are only ever seen inside the bubble as it stands.
             .clipShape(ground).background(Theme.botBubble, in: ground)
+            .overlay {
+                // Twice the rim's width, the outer half of it cut off: the ground on its way is no shape that can be stroked within.
+                if rim { ground.stroke(BubbleRim.colour, lineWidth: 2 * BubbleRim.width).clipShape(ground).allowsHitTesting(false).accessibilityHidden(true) }
+            }
     }
 }

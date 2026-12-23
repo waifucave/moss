@@ -194,8 +194,11 @@ for AP in light dark; do
   for part in choices all paragraphs list table; do
     shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
   done
-  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone; do
+  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone code-short code-long code-steps code-links; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  for part in sessions-three code-long; do
+    shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120

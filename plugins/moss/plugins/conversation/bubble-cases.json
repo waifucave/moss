@@ -1,5 +1,5 @@
 {
- "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table stands in one of its own, below the words that come before it (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`).",
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table and code stand in one of their own, below the words that come before them (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`). `code`: what in a block of code has which colour (`pieces`, in its order; none: it stays plain) and how its language is written over it (`name`).",
  "cases": [
   {
    "name": "three paragraphs",
@@ -80,7 +80,9 @@
    "parts": [
     "The fares:\n| Train | Price |\n|---|---|\n| Early | 20 |"
    ],
-   "first": ["The fares:"],
+   "first": [
+    "The fares:"
+   ],
    "bubbles": [
     "The fares:",
     "Train Price Early 20"
@@ -96,14 +98,90 @@
    ]
   },
   {
-   "name": "code with the paragraph that introduces it",
+   "name": "code below the paragraph that introduces it",
    "parts": [
-    "Run this:\n\n```sh\nnpm test\n\nnpm start\n```",
+    "Run this:",
+    "```sh\nnpm test\n\nnpm start\n```",
     "Then look."
    ],
    "bubbles": [
-    "Run this: npm test npm start",
+    "Run this:",
+    "npm test npm start",
     "Then look."
+   ]
+  },
+  {
+   "name": "code right under its words",
+   "parts": [
+    "Run this:\n```sh\nnpm test\n```"
+   ],
+   "first": [
+    "Run this:"
+   ],
+   "bubbles": [
+    "Run this:",
+    "npm test"
+   ]
+  },
+  {
+   "name": "code alone",
+   "parts": [
+    "```\nnpm test\n```"
+   ],
+   "bubbles": [
+    "npm test"
+   ]
+  },
+  {
+   "name": "code under a heading, and code after code",
+   "parts": [
+    "## Install",
+    "```sh\nnpm i\n```",
+    "~~~js\nstart()\n~~~",
+    "- Look\n- Wait"
+   ],
+   "bubbles": [
+    "Install",
+    "npm i",
+    "start()",
+    "Look Wait"
+   ]
+  },
+  {
+   "name": "code in a list's items: the list goes on below it",
+   "parts": [
+    "Do this:\n\n1. Get it:\n\n   ```sh\n   npm i\n   ```\n\n2. Start it.",
+    "Done."
+   ],
+   "bubbles": [
+    "Do this: Get it:",
+    "npm i",
+    "Start it.",
+    "Done."
+   ]
+  },
+  {
+   "name": "an item that goes on after its code",
+   "parts": [
+    "- Run:\n\n  ```sh\n  npm i\n  ```\n\n  It takes a minute.\n- Look.",
+    "Done."
+   ],
+   "bubbles": [
+    "Run:",
+    "npm i",
+    "It takes a minute. Look.",
+    "Done."
+   ]
+  },
+  {
+   "name": "code in a quote stays in it",
+   "parts": [
+    "> Run:\n>\n> ```sh\n> npm i\n> ```",
+    "Done."
+   ],
+   "bubbles": [
+    "Run: npm i",
+    "Done."
    ]
   },
   {
@@ -469,6 +547,297 @@
    "words": "|x| = 3",
    "head": null,
    "rows": []
+  }
+ ],
+ "code": [
+  {
+   "language": "json",
+   "name": "JSON",
+   "code": "{\n  \"question\": \"Which: one?\",\n  \"many\": false,\n  \"days\" : [1, 2.5]\n}",
+   "pieces": [
+    [
+     "type",
+     "\"question\""
+    ],
+    [
+     "string",
+     "\"Which: one?\""
+    ],
+    [
+     "type",
+     "\"many\""
+    ],
+    [
+     "keyword",
+     "false"
+    ],
+    [
+     "type",
+     "\"days\""
+    ],
+    [
+     "number",
+     "1"
+    ],
+    [
+     "number",
+     "2.5"
+    ]
+   ]
+  },
+  {
+   "language": "ts",
+   "name": "TypeScript",
+   "code": "// The newest first.\nimport { a } from \"b\";\nconst n = open(\"a//b\", 0x1f);\nexport class Price { at?: Date }\n/* two\nlines */ return `${n}`;",
+   "pieces": [
+    [
+     "comment",
+     "// The newest first."
+    ],
+    [
+     "keyword",
+     "import"
+    ],
+    [
+     "keyword",
+     "from"
+    ],
+    [
+     "string",
+     "\"b\""
+    ],
+    [
+     "keyword",
+     "const"
+    ],
+    [
+     "call",
+     "open"
+    ],
+    [
+     "string",
+     "\"a//b\""
+    ],
+    [
+     "number",
+     "0x1f"
+    ],
+    [
+     "keyword",
+     "export"
+    ],
+    [
+     "keyword",
+     "class"
+    ],
+    [
+     "type",
+     "Price"
+    ],
+    [
+     "type",
+     "Date"
+    ],
+    [
+     "comment",
+     "/* two\nlines */"
+    ],
+    [
+     "keyword",
+     "return"
+    ],
+    [
+     "string",
+     "`${n}`"
+    ]
+   ]
+  },
+  {
+   "language": "python",
+   "name": "Python",
+   "code": "def go(self):  # why\n    return Thing(1)",
+   "pieces": [
+    [
+     "keyword",
+     "def"
+    ],
+    [
+     "call",
+     "go"
+    ],
+    [
+     "keyword",
+     "self"
+    ],
+    [
+     "comment",
+     "# why"
+    ],
+    [
+     "keyword",
+     "return"
+    ],
+    [
+     "type",
+     "Thing"
+    ],
+    [
+     "number",
+     "1"
+    ]
+   ]
+  },
+  {
+   "language": "sh",
+   "name": "Shell",
+   "code": "cd ~/site && bun run dev --open # x\nfor f in \"$dir\"/*; do echo $f | grep -c 3; done",
+   "pieces": [
+    [
+     "call",
+     "cd"
+    ],
+    [
+     "call",
+     "bun"
+    ],
+    [
+     "comment",
+     "# x"
+    ],
+    [
+     "keyword",
+     "for"
+    ],
+    [
+     "keyword",
+     "in"
+    ],
+    [
+     "string",
+     "\"$dir\""
+    ],
+    [
+     "keyword",
+     "do"
+    ],
+    [
+     "call",
+     "echo"
+    ],
+    [
+     "type",
+     "$f"
+    ],
+    [
+     "call",
+     "grep"
+    ],
+    [
+     "number",
+     "3"
+    ],
+    [
+     "keyword",
+     "done"
+    ]
+   ]
+  },
+  {
+   "language": "swift",
+   "name": "Swift",
+   "code": "guard let row = rows.first else { return nil }",
+   "pieces": [
+    [
+     "keyword",
+     "guard"
+    ],
+    [
+     "keyword",
+     "let"
+    ],
+    [
+     "keyword",
+     "else"
+    ],
+    [
+     "keyword",
+     "return"
+    ],
+    [
+     "keyword",
+     "nil"
+    ]
+   ]
+  },
+  {
+   "language": "sql",
+   "name": "SQL",
+   "code": "select name from prices where at > 7 -- week",
+   "pieces": [
+    [
+     "keyword",
+     "select"
+    ],
+    [
+     "type",
+     "name"
+    ],
+    [
+     "keyword",
+     "from"
+    ],
+    [
+     "type",
+     "prices"
+    ],
+    [
+     "keyword",
+     "where"
+    ],
+    [
+     "type",
+     "at"
+    ],
+    [
+     "number",
+     "7"
+    ],
+    [
+     "comment",
+     "-- week"
+    ]
+   ]
+  },
+  {
+   "language": "yml",
+   "name": "YAML",
+   "code": "on: true # always\nname: 'x'",
+   "pieces": [
+    [
+     "keyword",
+     "true"
+    ],
+    [
+     "comment",
+     "# always"
+    ],
+    [
+     "string",
+     "'x'"
+    ]
+   ]
+  },
+  {
+   "language": "html",
+   "name": "HTML",
+   "code": "<p class=\"x\">1</p>",
+   "pieces": []
+  },
+  {
+   "language": "brainfog",
+   "name": "brainfog",
+   "code": "x = 1",
+   "pieces": []
   }
  ]
 }

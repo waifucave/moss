@@ -20,11 +20,11 @@ describe("a bot's answer in its bubbles", () => {
   for (const c of cases) {
     test(c.name, () => {
       const text = c.parts.join("\n\n");
-      const component = c.parts.at(-1)!.startsWith("```moss-bot");
+      const alone = c.parts.at(-1)!.startsWith("```");
       for (const size of [1, 2, 3, 5]) {
-        const { out, shown, logged } = come(`${text}${component ? "\n" : ""}`, size);
-        // Every bubble before the last is let go on its own; the last one is whole when the answer is (a component by itself).
-        expect(out.map((p) => p.trim())).toEqual(component ? c.parts : [...c.parts.slice(0, -1), ...(c.first ?? [])]);
+        const { out, shown, logged } = come(`${text}${alone ? "\n" : ""}`, size);
+        // Every bubble before the last is let go on its own; the last one is whole when the answer is (a component and code at their own end).
+        expect(out.map((p) => p.trim())).toEqual(alone ? c.parts : [...c.parts.slice(0, -1), ...(c.first ?? [])]);
         expect(logged.startsWith(shown)).toBe(true);
         expect(logged.trim()).toBe(text);
       }
