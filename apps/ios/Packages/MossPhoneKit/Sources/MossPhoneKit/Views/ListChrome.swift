@@ -164,7 +164,7 @@ struct NeedsYouSheet: View {
         NavigationStack {
             CardsScreen(model: cards, who: who, only: only, accent: accent)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone).buttonStyle(BarButtonStyle()) }.sharedBackgroundVisibility(.hidden) }
         }
     }
 }

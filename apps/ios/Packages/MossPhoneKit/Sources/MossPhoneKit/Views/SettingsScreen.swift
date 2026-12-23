@@ -278,7 +278,7 @@ public struct SettingsScreen: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone).buttonStyle(BarButtonStyle()) }.sharedBackgroundVisibility(.hidden) }
     }
 
     /// A tab's row on the first page: its symbol, its name and one quiet line, read by VoiceOver as the name and that line.

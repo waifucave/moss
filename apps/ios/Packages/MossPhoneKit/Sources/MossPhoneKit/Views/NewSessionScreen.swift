@@ -87,18 +87,19 @@ public struct NewSessionScreen: View {
                     if let e = model.errorText { Section { Label(e, moss: .alert).foregroundStyle(.secondary) } }
                 }
             }
-            // Room under the bar, as in Settings: the first section's header row sat inside the soft shadow of the bar's
-            // glass Start button, and the contrast audit read its grey against that shadow.
+            // Room under the bar, as in Settings: the first section's header row stands clear of the bar's buttons.
             .contentMargins(.top, 20, for: .scrollContent)
             .navigationTitle(model.creatingProject ? "New project" : "New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(model.creatingProject && model.starting) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).buttonStyle(BarButtonStyle()).disabled(model.creatingProject && model.starting) }
+                    .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
                     Button(model.creatingProject ? "Create" : "Start") {
                         Task { if let id = await model.start() { onStarted(id) } }
-                    }.disabled(!model.canStart)
+                    }.buttonStyle(BarButtonStyle(main: true)).disabled(!model.canStart)
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .task {
                 guard !opened else { return }
