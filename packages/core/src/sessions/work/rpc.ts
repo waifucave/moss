@@ -9,7 +9,7 @@
 // a base or a file a client names is looked up in what the folder has before git hears it.
 import {
   DEVICES_METHODS, MOSS_ERR, SESSION_TASKS_MAX, SESSION_WORK_CALLS, SESSIONS_METHODS, type SessionChanges, type SessionDiff,
-  type SessionTask, type SessionTurnChanges, type SessionView, type SessionWork, type SessionWorkCall,
+  SESSION_SERVERS_MAX, type SessionServer, type SessionTask, type SessionTurnChanges, type SessionView, type SessionWork, type SessionWorkCall,
 } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { LinkTransport } from "../../contracts/link-transport";
@@ -27,6 +27,7 @@ import { GuestSessions, type KeptSession } from "./guests";
 import type { GhRunner } from "./github";
 import { PullRequests } from "./pulls";
 import { branchesOf, repoOf, repositoryName } from "./repo";
+import { serversIn, type FolderServer } from "./listening";
 import type { SeenChanges } from "./seen";
 import { StepReader, type StepLog } from "./steps";
 import type { SessionTasks } from "./tasks";
@@ -94,6 +95,8 @@ export interface SessionWorkDeps {
   seen?: SeenChanges;
   /** MOSS's home, where the lines of a session's edits lie (`diffs/edit-lines.ts`). */
   home?: string;
+  /** The web servers that run in a folder here (`listening.ts`; tests give their own). */
+  serversIn?(folder: string): Promise<readonly FolderServer[]>;
 }
 
 /** Whom an answer is for: a phone's reads go through the session's own rules (`sessionFolder`). */
@@ -105,6 +108,9 @@ const RUNS = new Set(["starting", "prompting", "cancelling"]);
 /** The running ones first, as they began; then the ended, the latest first. */
 const inOrder = (tasks: SessionTask[]): SessionTask[] =>
   tasks.sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (a.state === "running" ? a.startedAt - b.startedAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
+
+/** An address's port, also where it is its scheme's own and not written. */
+const portOf = (url: string): number => { const u = new URL(url); return Number(u.port) || (u.protocol === "https:" ? 443 : 80); };
 
 const NO_SESSION = "no coding session";
 /** That computer's MOSS doesn't answer this: it has no such door, or it looks for a session of its own and has none. */
@@ -272,6 +278,22 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     async "session.taskOutput"(v, p: { task: string }) {
       return deps.host === undefined ? { text: "", cut: false } : deps.host.tasks.read(v.id, p.task);
     },
+    async "session.servers"(v) {
+      if (!codes(v)) return { servers: [] };
+      const byPort = new Map<number, SessionServer>();
+      const said = await deps.host?.tasks.servers(v.id);
+      for (const t of deps.host?.tasks.list(v.id) ?? []) {
+        const url = said?.get(t.id);
+        if (url !== undefined) byPort.set(portOf(url), { url, computer: v.computer, title: t.title.split("\n")[0]!.slice(0, 300), ...(t.inside === true ? { inside: true } : {}) });
+      }
+      const at = folderOf(v);
+      if (!("reason" in at)) {
+        for (const s of await (deps.serversIn ?? serversIn)(at.path)) {
+          if (!byPort.has(s.port)) byPort.set(s.port, { url: `${s.scheme}://localhost:${s.port}/`, computer: v.computer, title: s.program.slice(0, 300) });
+        }
+      }
+      return { servers: [...byPort].sort(([a], [b]) => a - b).slice(0, SESSION_SERVERS_MAX).map(([, s]) => s) };
+    },
     async "session.stopTask"(v, p: { task?: string }) {
       if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to stop.");
       if (p.task !== undefined) {
@@ -301,6 +323,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.tasks": return { tasks: [], running: 0, finished: 0 };
       case "session.taskSteps": return { steps: [], more: 0 };
       case "session.taskOutput": return { text: "", cut: false };
+      case "session.servers": return { servers: [], notice: older ? why : `${computer} can't be reached now, so its servers can't be looked for.` };
       default: throw new ContractError(older ? "refused" : "computer_offline", older ? `${computer}'s MOSS is older and can't do this from here. Update MOSS there.` : `${computer} can't be reached now. Nothing changed.`);
     }
   };

@@ -7,6 +7,7 @@
 // kept where a type is large; none is renamed.
 import type { Ref } from "react";
 import type { DeviceChoice, DeviceKind } from "./device";
+import type { Found } from "./Servers";
 
 // ---- Lane B's contract (mirrored) -----------------------------------------------------------------------------
 
@@ -193,6 +194,12 @@ export interface BrowserChromeProps {
     /** The area the device sits in: the container measures it to fit the device to the panel. */
     stageRef: Ref<HTMLDivElement>;
   };
+  /** Who else opens pages here, for the words of an empty page. */
+  who?: "agent" | "bot" | "none";
+  /** Looks for the session's web servers (an empty page offers it); without it there is no such offer. */
+  onDetect?: () => Promise<Found>;
+  /** The page's menu, at a point of the window; without it (no page) the button is off. */
+  onMore?: (at: { x: number; y: number }) => void;
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
   annotate?: { tool: AnnotateTool | null; onTool: (tool: AnnotateTool | null) => void };
 }

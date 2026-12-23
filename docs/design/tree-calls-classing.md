@@ -36,7 +36,7 @@ SendGate), and keeps that rule for every holder.
 | `session.diff` | moss/panel-diff | `conversation.read` (existing) | no → no | A session's changes. |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |
 | `session.nextMessages` | moss/composer | `sessions.work` (existing) | no → no | Up to three short lines the light model writes after an answer; nothing is sent or changed. |
-| `session.changes`, `session.branches`, `session.tasks`, `session.taskSteps`, `session.taskOutput`, `session.diffLines`, `session.turnChanges` | moss/panel, moss/panel-diff | `conversation.read` (existing) | no → no | Read by the computer that runs the session. |
+| `session.changes`, `session.branches`, `session.tasks`, `session.taskSteps`, `session.taskOutput`, `session.servers`, `session.diffLines`, `session.turnChanges` | moss/panel, moss/panel-diff, moss/browser-view | `conversation.read` (existing) | no → no | Read by the computer that runs the session. |
 | `agent.folders`, `agent.repositories`, `agent.cloneStatus` | MOSS's own parts (moss/canvas) | `sessions.start` (existing) | no → no | Where a session starts, on this or another of the person's environments: names and one-use tokens, never a path. Never an installed part's. |
 | `agent.clone`, `agent.cloneStop`, and `agent.start` naming an environment, a worktree, pictures or files | MOSS's own parts (moss/canvas) | `sessions.start` (existing), with `user.send` for a first message | yes → yes | The environment that holds the folder checks it. |
 | `session.export` | moss/sidebar, moss/panel | `sessions.read` (existing) | yes → yes | Main's own save dialog; a Markdown file of what the window shows, no link and no upload. |

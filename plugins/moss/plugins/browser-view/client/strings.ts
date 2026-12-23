@@ -24,8 +24,25 @@ export const S = {
   placeholderText: "The page opens here as soon as the browser has it.",
   /** A tab with no page yet (not loading): where to type, and the words under the frame say so (no page is coming until one is asked for). */
   addressHint: "Type an address",
-  emptyTabTitle: "No page yet",
-  emptyTabText: "Type an address above to open one.",
+  emptyTabTitle: (who: "agent" | "bot" | "none") => (who === "agent" ? "Browse with your agent" : who === "bot" ? "Browse with your bot" : "Open a page"),
+  emptyTabText: (who: "agent" | "bot" | "none") => (who === "none" ? "Type an address to open a site." : `Type an address, or ask the ${who} to open a site. It can read, click and type.`),
+  /** The way to the app a session works on, under the words of an empty page. */
+  servers: {
+    question: "Preview your app instead?",
+    detect: "Detect dev server",
+    again: "Look again",
+    looking: "Looking for servers…",
+    none: "No dev server is running for this session.",
+    failed: "The servers couldn't be looked for.",
+    list: "Dev servers",
+    elsewhere: (environment: string) => `Runs on ${environment}, so it can't be opened here yet`,
+    inside: "Only this session's own commands can reach it",
+  },
+  /** The page's own menu, after the address. */
+  more: "More",
+  copyAddress: "Copy address",
+  openOutside: "Open in your browser",
+  reloadAll: "Reload without the cache",
   /** A page that didn't load: this line, the reason (`whyFailed`), and the button that asks for it again. */
   failedTitle: "This page didn't load",
   tryAgain: "Try again",
