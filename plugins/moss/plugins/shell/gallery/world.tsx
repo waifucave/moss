@@ -237,7 +237,10 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
   for (const it of items) {
     switch (it.kind) {
       case "user":
-        push("user_message", it.at, { text: it.text, ...(it.device ? { device: it.device.id } : {}) });
+        push("user_message", it.at, {
+          text: it.text, ...(it.device ? { device: it.device.id } : {}),
+          ...(it.attachments ? { files: it.attachments.filter((a) => a.kind === "file").map(({ n, path }) => ({ n, path })), images: it.attachments.filter((a) => a.kind === "image").map(({ n, path }) => ({ n, path })) } : {}),
+        });
         break;
       case "bot":
         push("assistant_message", it.at, { text: it.text });

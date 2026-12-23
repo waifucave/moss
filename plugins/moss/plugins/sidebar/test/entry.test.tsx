@@ -291,10 +291,12 @@ describe("the sidebar entry", () => {
 
 
   test("chats stand together in one group, not each under its own folder", async () => {
-    await mount(undefined, { list: async () => [...SESSIONS, ...["c1", "c2"].map((id) => s(id, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/${id}`, title: `Chat ${id}` }))] });
+    await mount(undefined, { list: async () => [...SESSIONS, ...["c1", "c2"].map((id) => s(id, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/${id}`, ...(id === "c1" ? { title: "Costs of the trip" } : {}) }))] });
     const group = screen.getByRole("button", { name: /Chats$/ });
     expect(group.closest("section, li, div.cl-sidebar__project")!.querySelectorAll("[data-session]").length).toBe(2);
     expect(screen.queryByText(".moss-chats")).toBeNull();
+    // One with no title yet is a chat, not a session.
+    expect(screen.getByText("New chat")).toBeTruthy();
   });
 
   test("code sessions are grouped by their folder; a coding session's tab opens on it", async () => {

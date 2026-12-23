@@ -468,6 +468,12 @@ describe("the composer entry", () => {
     expect(opened).toEqual(["calendar", undefined]);
   });
 
+  test("a chat's own folder isn't shown: only where it runs", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, root: "home/Studio/.moss-chats/c1" }), { calls: { "session.context": () => null } });
+    expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
+    expect(document.querySelector('[data-place="folder"]')).toBeNull();
+  });
+
   test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
     const calls = { "session.context": () => null, "session.folderOpen": () => ({ ok: true }), "session.changes": () => ({ label: "main", repository: "acme/moss", added: 0, removed: 0, files: 0, uncommitted: 0, prs: [], canCreatePr: false }) } as never;
     const { core } = await mount(CODING, { calls });

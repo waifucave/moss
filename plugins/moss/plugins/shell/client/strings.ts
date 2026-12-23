@@ -3,6 +3,7 @@ import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
+  untitledChat: "New chat",
   /** The strip of open sessions at the top of the window, its fixed first tab, and the words a tab's status mark says. */
   openSessions: "Open sessions",
   startTab: "Start page",
@@ -142,3 +143,6 @@ export const S = {
   stop: "Stop",
   agentOn: (backend: string, computer: string) => `${backend} on ${computer}`,
 };
+
+/** A session's title as the window shows it; one with none yet is named by what it is. */
+export const titleOfSession = (s: { title?: string; chat?: unknown } | undefined): string => (s?.title?.trim() ? s.title : s?.chat !== undefined ? S.untitledChat : S.untitled);

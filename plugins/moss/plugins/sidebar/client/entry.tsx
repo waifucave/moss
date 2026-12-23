@@ -265,7 +265,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     });
     return {
       id: s.id,
-      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.branch ? { branch: s.branch } : {}),

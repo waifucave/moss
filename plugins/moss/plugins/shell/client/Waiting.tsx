@@ -5,7 +5,7 @@
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { Card, CardApprove, CardDeny, CardField, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { S } from "./strings";
+import { S, titleOfSession } from "./strings";
 
 /** One session that waits: its requests in the order they came, and its open questions. */
 export interface WaitingSession {
@@ -22,9 +22,9 @@ export const WAITING_LINES = 3;
 export const opensHere = (c: CardMeta | undefined): boolean => c !== undefined && (c.kind === "tool" || c.kind === "agent-permission");
 
 /** The sessions that wait, without the ones on show; the oldest request first. */
-export function waitingSessions(sessions: readonly { id: string; title?: string; kind?: string; archived?: boolean; needsYou?: { cards: number; questions: number } }[], cards: readonly CardMeta[], showing: ReadonlySet<string>): WaitingSession[] {
+export function waitingSessions(sessions: readonly { id: string; title?: string; chat?: unknown; kind?: string; archived?: boolean; needsYou?: { cards: number; questions: number } }[], cards: readonly CardMeta[], showing: ReadonlySet<string>): WaitingSession[] {
   const out = sessions.filter((s) => s.kind === "coding" && s.archived !== true && !showing.has(s.id)).map((s) => ({
-    id: s.id, title: s.title?.trim() || S.untitled, cards: cards.filter((c) => c.session === s.id), questions: s.needsYou?.questions ?? 0,
+    id: s.id, title: titleOfSession(s), cards: cards.filter((c) => c.session === s.id), questions: s.needsYou?.questions ?? 0,
   })).filter((s) => s.cards.length > 0 || s.questions > 0);
   const since = (s: WaitingSession) => s.cards[0]?.issuedAt ?? Number.MAX_SAFE_INTEGER;
   return out.sort((a, b) => since(a) - since(b));

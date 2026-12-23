@@ -273,6 +273,8 @@ describe("the shell's session list when the window opens before the core answers
       expect(title()).toBe("Untitled session");
       await act(async () => deliver!({ ...code, title: "Named later" }));
       expect(title()).toBe("Named later");
+      await act(async () => deliver!({ ...code, chat: {}, title: "" }));
+      expect(title()).toBe("New chat");
     });
   });
 

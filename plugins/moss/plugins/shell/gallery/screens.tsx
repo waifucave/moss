@@ -655,7 +655,7 @@ const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; wind
   world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...sample} /> } }] },
 });
 const chatSession = (id: string, title: string, more: Partial<SessionView> = {}): SessionView => ({
-  id, kind: "coding", computer: "Studio", backend: "moss-code", chat: {}, root: `home/Studio/.moss-chats/${id}`, title, model: "anthropic/claude-opus-5-5", effort: "medium", status: "idle", startedAt: NOW - 1_800_000, updatedAt: NOW - 60_000, ...more,
+  id, kind: "coding", computer: "Studio", backend: "MOSS's coding agent", chat: {}, root: `home/Studio/.moss-chats/${id}`, title, model: "anthropic/claude-opus-5-5", effort: "medium", status: "idle", startedAt: NOW - 1_800_000, updatedAt: NOW - 60_000, ...more,
 });
 const CHATS: SessionView[] = [chatSession("chat-trip", "Costs of the trip"), chatSession("chat-new", ""), chatSession("chat-reader", "Questions about a lease", { level: "read-only" })];
 const CHAT_ITEMS: ConversationItem[] = [

@@ -316,7 +316,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })),
       }
     : undefined;
-  const root = session?.root;
+  // A chat's folder is MOSS's own, under a name that says nothing: it isn't shown.
+  const root = session?.chat === undefined ? session?.root : undefined;
   const place = root !== undefined || where !== undefined
     ? {
         ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
