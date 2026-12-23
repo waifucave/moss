@@ -163,7 +163,7 @@ index bd668d6..55d7065 100644
                      Page::Home => home(app, ui, &mut bs, &mut out),
                      Page::New => new_page(app, ui, &mut out),
 diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
-index b68f350..946e2de 100644
+index b68f350..badb8ab 100644
 --- a/crates/ui-egui/src/backstage/print.rs
 +++ b/crates/ui-egui/src/backstage/print.rs
 @@ -29,9 +29,13 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
@@ -201,34 +201,36 @@ index b68f350..946e2de 100644
              }
              let sheet = page.get("sheet").and_then(Json::as_str).unwrap_or("");
              let range = page.get("range").and_then(Json::as_str).unwrap_or("");
-@@ -108,6 +113,26 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
+@@ -108,6 +113,28 @@ pub(super) fn print(app: &mut SheetApp, ui: &mut Ui, bs: &mut Backstage, out: &m
      });
  }
  
 +/// The face the printed page has for a cell's font. The PDF is written in the standard faces (`Font::family_for` of
-+/// `gridcraft-pdf`): Times for a serif, Courier for a monospaced one, Helvetica for every other.
-+fn printed_family(name: &str, bold: bool, italic: bool) -> egui::FontFamily {
++/// `gridcraft-pdf`): Times for a serif, Courier for a monospaced one, Helvetica for every other. With it, how much closer
++/// its letters stand, in parts of the size.
++fn printed_family(name: &str, bold: bool, italic: bool) -> (egui::FontFamily, f32) {
 +    const SERIF: [&str; 10] = ["times", "cambria", "georgia", "garamond", "serif", "book", "palatino", "baskerville", "tinos", "caladea"];
 +    const MONO: [&str; 8] = ["courier", "consolas", "mono", "menlo", "lucida console", "cousine", "code", "typewriter"];
 +    let n = name.to_ascii_lowercase();
 +    if MONO.iter().any(|m| n.contains(m)) {
-+        return theme::cell_family("Courier New", bold, italic);
++        return (theme::cell_family("Courier New", bold, italic), 0.0);
 +    }
 +    if SERIF.iter().any(|s| n.contains(s)) && !n.contains("sans") {
-+        return theme::cell_family("Times New Roman", bold, italic);
++        return (theme::cell_family("Times New Roman", bold, italic), 0.0);
 +    }
-+    // Helvetica or its like where the panel has one, else the panel's own face, which is as wide.
++    // Helvetica or its like where the panel has one, else the panel's own face, which is some 6 percent wider: its letters
++    // stand that much closer.
 +    let own = if bold { theme::UI_BOLD } else { theme::UI };
 +    ["Helvetica", "Arial"]
 +        .iter()
 +        .find(|like| crate::fonts::is_bound(&crate::fonts::role_key(like, bold, italic)))
-+        .map_or_else(|| egui::FontFamily::Name(own.into()), |like| theme::cell_family(like, bold, italic))
++        .map_or_else(|| (egui::FontFamily::Name(own.into()), 0.03), |like| (theme::cell_family(like, bold, italic), 0.0))
 +}
 +
  /// Most rows and columns one preview page draws (a page holds far fewer at any readable scale).
  const PREVIEW_ROWS: u32 = 200;
  
-@@ -115,9 +140,10 @@ const PREVIEW_COLS: u32 = 60;
+@@ -115,9 +142,10 @@ const PREVIEW_COLS: u32 = 60;
  
  /// Draws one printed page in miniature: the cells' displayed text at the page's print scale,
  /// inside the sheet's margins. `paper_w` is the page width in points.
@@ -241,7 +243,7 @@ index b68f350..946e2de 100644
      // Preview pixels per point, and per sheet pixel (sheet geometry is 96 dpi: 0.75 pt per pixel).
      let per_pt = rect.width() / paper_w;
      let print_scale =
-@@ -132,7 +158,8 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+@@ -132,7 +160,8 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
      if !body.is_positive() {
          return;
      }
@@ -251,7 +253,7 @@ index b68f350..946e2de 100644
      let last_row = range.end.row.min(range.start.row.saturating_add(PREVIEW_ROWS));
      let last_col = range.end.col.min(range.start.col.saturating_add(PREVIEW_COLS));
      let mut y = body.top();
-@@ -154,6 +181,25 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+@@ -154,6 +183,27 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
                  break;
              }
              let cell = gridcraft_engine::core::CellRef::new(row, col);
@@ -273,16 +275,19 @@ index b68f350..946e2de 100644
 +                }
 +            }
 +            let size = (style.font.size * per_pt * print_scale).clamp(3.0, 60.0);
-+            let font = egui::FontId::new(size, printed_family(&style.font.name, style.font.bold, style.font.italic));
++            let (family, tighter) = printed_family(&style.font.name, style.font.bold, style.font.italic);
++            let mut face = egui::TextFormat::simple(egui::FontId::new(size, family), ink);
++            face.extra_letter_spacing = -tighter * size;
              let text = gridcraft_engine::display::cell_text(wb, sh, cell);
              if !text.is_empty() {
                  let numeric = sh.value(cell).as_f64().is_some();
-@@ -169,7 +215,7 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
+@@ -169,7 +219,8 @@ fn paint_page(p: &egui::Painter, rect: Rect, paper_w: f32, page: &Json, wb: &gri
                  let clip = Rect::from_min_size(pos2(x, y), vec2(span, h)).intersect(body);
                  let (anchor, at) =
                      if numeric { (Align2::RIGHT_CENTER, pos2(x + w - 1.0, y + h / 2.0)) } else { (Align2::LEFT_CENTER, pos2(x + 1.0, y + h / 2.0)) };
 -                p.with_clip_rect(clip).text(at, anchor, text, font.clone(), t.cell_text);
-+                p.with_clip_rect(clip).text(at, anchor, text, font, ink);
++                let words = p.layout_job(egui::text::LayoutJob::single_section(text, face));
++                p.with_clip_rect(clip).galley(anchor.anchor_size(at, words.size()).min, words, ink);
              }
              x += w;
          }

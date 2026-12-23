@@ -56,7 +56,7 @@
         "0004-web-cell-faces-and-quiet-corner.patch": "1b08da3a087339b4b8c3190cccd24a6044f9c1ca8213ec93e24fd1e1820eb624",
         "0005-moss-icons.patch": "180c3f35f4a0b106bdb9c192e5d93cb1ae3decf5868ece97798348690813d451",
         "0006-moss-symbols.patch": "1763b6b4e50c29440de53a57ed19f357ed4ea0fe3a951fc2743ffb00463656b6",
-        "0007-quiet.patch": "98521247c232e4e0e15036235b5d2e7e7379db69f93c452bf20322a81f913161"
+        "0007-quiet.patch": "5fb41f41690e4c1bfc0d22e12e4c8479b11ca315f2378362d73f448a7972bac1"
       },
       "assets": {
         "repo": "google/fonts",
