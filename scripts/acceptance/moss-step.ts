@@ -1572,7 +1572,9 @@ async function glassRow(s: UnitState): Promise<string> {
       const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
       const y = u.bar.bottom - 6;
       const over = lum(u.box.x + u.box.w / 2, y);
-      const empty = lum(u.box.x - 40 < 4 ? u.box.x + u.box.w + 40 : u.box.x - 40, y);
+      // Beside it on the right, where the bar holds nothing: on its left stands the bot's face, and a message is as wide as its tag's letters, so a spot there was the
+      // face's edge in one run and the empty bar in the next (run 51388028565).
+      const empty = lum(u.box.x + u.box.w + 40, y);
       if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
