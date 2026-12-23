@@ -114,6 +114,8 @@ export interface ComposerProps {
    *  (spec §5.5: one hardware key press or click covers one send). */
   onSend: (message: ComposerMessage) => void;
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
+  /** Messages the person might write next, over an empty box. A press puts one into it. */
+  next?: { messages: readonly string[]; onPick: (text: string) => void };
   notice?: string;
   attachments?: ComposerAttachment[];
   onAttach?: () => void;

@@ -18,6 +18,7 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { osOpen } from "./reply-file-door";
 import type { SessionRecord } from "../contracts/session-host";
+import type { NextMessages } from "./next-messages";
 import { projectRecords } from "./wire";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
 
@@ -47,6 +48,8 @@ export interface SessionPanelDeps {
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
   connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] }>;
+  /** What the person might write next (`next-messages.ts`); absent, none. */
+  nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
@@ -121,6 +124,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       if (!listed) throw new ContractError("not_found", `${output} isn't there any more.`);
       try { await (deps.open ?? osOpen)(join(dir, output), action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${output} here.`); }
       return { ok: true as const };
+    }),
+
+    [M.sessionNextMessages.name]: handler(M.sessionNextMessages, async ({ id }, ctx) => {
+      requireUser(ctx, "ask for next messages");
+      return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {

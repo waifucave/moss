@@ -50,6 +50,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:*": both("plugins"),
   "plugin:moss/settings.appearance.textSize": code("appearance", LOOK),
   "plugin:moss/shell.appearance.shard": code("appearance", "The shard is MOSS Code's; MOSS's bots have faces."),
+  "plugin:moss/composer.nextMessages": code("models", CODING),
   "plugin:moss/notifications.needsYou": both("notifications"),
   "plugin:moss/notifications.agentDone": both("notifications"),
   "plugin:moss/notifications.routineFailed": both("notifications"),

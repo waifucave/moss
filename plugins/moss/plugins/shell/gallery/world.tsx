@@ -312,6 +312,8 @@ export interface WorldOptions {
   changes?: typeof FILES;
   /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
   keepsTurns?: boolean;
+  /** What the light model suggests to write next. */
+  nextMessages?: string[];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -430,6 +432,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
         : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);

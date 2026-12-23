@@ -786,6 +786,13 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,
     doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
   }),
+  sessionNextMessages: defineMethod({
+    name: "session.nextMessages", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({ messages: z.array(utf16(80, 1)).max(3) }),
+    doc: "What the person might write next to a coding session's agent: one to three short messages for the box, made after an answer by the light model that writes titles, once an answer and only when asked for. None while the agent works or waits for the person, for an answer older than half an hour, or without such a model. Nothing is sent: a press puts one into the box.",
+  }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: SessionParams,

@@ -148,6 +148,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.diff": SESSION_READ,
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
+  // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
+  "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,

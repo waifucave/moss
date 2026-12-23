@@ -69,6 +69,10 @@ To bring it back, drag the window's tab onto the main window's tab bar, or choos
 
 When MOSS Code opens again, these windows open where they were. A window whose screen is no longer connected opens on your main screen. A session you deleted doesn't come back. This works the same on macOS, Windows and Linux. On Linux under Wayland, a tab you drag back onto the main window stays where it is: use the menu instead.
 
+## Suggested messages
+
+After an answer, up to three short messages you might write next stand over the box. Click one to put it into the box; nothing is sent until you send it. The light model that also names your sessions writes them, once for each answer you look at, from your last message and the end of the answer. Without such a model there are none. Turn them off in Settings, **Models**, **Suggested messages**.
+
 ## How much a conversation shows
 
 Each session shows as much of the agent's work as you like. Choose **Transcript** in the session's menu, or press **Ctrl+O** to go to the next view:

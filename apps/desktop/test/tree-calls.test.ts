@@ -463,6 +463,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.diff": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
+  "session.nextMessages": { needs: ["sessions.work"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "ui.set": { needs: ["app.settings"], gesture: true },
   "ui.secret": { needs: ["plugins.manage", "bots.edit"], gesture: true },
@@ -570,6 +571,7 @@ const WORST: Record<string, Worst> = {
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "session.context": "read", // a session's last measured prompt size against its model's window
+  "session.nextMessages": "read", // up to three short lines the light model wrote after an answer; nothing is sent or changed
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
   "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
@@ -739,6 +741,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.diff":
     case "session.outputs":
     case "session.context":
+    case "session.nextMessages":
     case "session.connectors":
     case "session.changes":
     case "session.diffLines":

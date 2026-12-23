@@ -205,6 +205,7 @@
       "session.moveGo",
       "session.moveStatus",
       "session.moveStop",
+      "session.nextMessages",
       "session.organize",
       "session.outputOpen",
       "session.outputs",
