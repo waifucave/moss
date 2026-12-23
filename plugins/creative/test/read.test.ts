@@ -1,8 +1,11 @@
 // "Recognize text" in the PDF panel through the computer's own reader: the engine's half (host/read.ts) and what the editor finds in its page (client/reader.ts).
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { named, systemReader, type HostReads } from "../client/reader";
 import { servePanel } from "../host/index";
-import { PageReader, PICTURE_MAX, type ReadRun } from "../host/read";
+import { PageReader, PICTURE_MAX, programIn, type ReadRun } from "../host/read";
 
 const LINES = [[["Größere", 10, 20, 90, 40, 100], ["Äpfel", 100, 20, 150, 40, 100]]];
 const said = (args: readonly string[]): string => (args[0] === "languages" ? JSON.stringify({ languages: ["en-US", "de-DE", "zh-Hans", "zh-Hant", "; rm"], preferred: "de-DE" }) : JSON.stringify({ language: "de-DE", lines: LINES }));
@@ -45,6 +48,18 @@ describe("the engine's half", () => {
     r.close();
     await expect(b).rejects.toThrow("cancelled");
     expect(ended).toHaveLength(2);
+  });
+
+  test("the program's home is a folder of the plugin's own, where macOS keeps its prepared reader", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "creative-read-"));
+    try {
+      const run = programIn(folder, process.execPath);
+      // No signal: this suite's stand-in browser puts its own AbortSignal in the place of Bun's, which a program doesn't take.
+      const homes = await run(["-e", "console.log(JSON.stringify([process.env.HOME, process.env.CFFIXED_USER_HOME]))"], undefined, undefined as never, 1000);
+      expect(JSON.parse(homes)).toEqual([join(folder, "reader"), join(folder, "reader")]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test("only the PDF panel is answered", async () => {

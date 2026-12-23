@@ -3056,10 +3056,10 @@ index 3b43427..bdd5559 100644
                      tl!("Recognizing text… page {d} of {t}"),
                      &[("d", &(done + 1).min(total.max(1)).to_string()), ("t", &total.max(1).to_string())],
                  );
-+                // MOSS: macOS prepares its reader at the first use, for about half a minute.
++                // MOSS: macOS prepares its reader at the first use, for up to a minute.
 +                if done == 0 && crate::quiet::reads_slowly(ctx.input(|i| i.time)) {
 +                    label.push_str("\n");
-+                    label.push_str(tl!("The first time takes about half a minute."));
++                    label.push_str(tl!("The first time takes up to a minute."));
 +                }
                  notices::set_progress(self, ProgressKey::Ocr, ProgressNotice { label, fraction: ocr_fraction(done, total), cancellable: true });
              }
