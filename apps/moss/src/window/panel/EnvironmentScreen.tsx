@@ -5,8 +5,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ScreenView, type ScreenSources } from "../../../../../plugins/moss/plugins/screen-view/client/ScreenView";
-import type { RemoteScreenPort } from "../../shared/remote-screen";
-import { remoteScreenPort, startRemoteView, type RemoteViewHooks } from "./remote-view";
+import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
+import { remoteScreenPort, startRemoteView, type RemoteViewHooks } from "@waifucave/moss-plugin-sdk/screen-viewer";
 
 export function EnvironmentScreen(props: { host: HTMLElement; hidden?: boolean; pick?: { computer: string; n: number }; port?: RemoteScreenPort; hooks?: Partial<RemoteViewHooks> }) {
   const port = props.port ?? remoteScreenPort(window.moss ?? {});

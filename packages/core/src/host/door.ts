@@ -114,7 +114,7 @@ export interface HostDoor {
   dispose(): void;
 }
 
-interface ViewStream { connId: number; tab: string; program: Program | undefined; stop?: () => void }
+interface ViewStream { connId: number; tab: string; watch?: true; program: Program | undefined; stop?: () => void }
 
 export function hostDoor(deps: HostDoorDeps): HostDoor {
   const log = deps.log ?? (() => {});
@@ -144,7 +144,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   /** A window left a tab (its view closed, or its connection went): a tab still held, with no other view of it open, is given back. */
   const leftTab = (tabId: string): void => {
     if (deps.releaseTab === undefined) return;
-    for (const v of views.values()) if (v.tab === tabId) return;
+    for (const v of views.values()) if (v.tab === tabId && v.watch !== true) return;
     if (deps.tab(tabId)?.heldByUser !== true) return;
     try { deps.releaseTab(tabId); } catch (e) { log(`[host] giving tab ${tabId} back after its view closed failed: ${(e as Error).message}`); }
   };
@@ -256,7 +256,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       if (!viewMayShow(program, tab, deps.botsShownIn?.())) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, program === "moss" ? "MOSS's window shows only bots' tabs" : "MOSS Code's window shows no bot's tab");
       if (host === undefined) throw new MossRpcError(ERR.RETRY, "the background host isn't running; it starts again by itself");
       const stream = `view-${randomUUID()}`;
-      const view: ViewStream = { connId: conn.connId, tab: tab.id, program };
+      const view: ViewStream = { connId: conn.connId, tab: tab.id, program, ...(p.watch === true ? { watch: true as const } : {}) };
       views.set(stream, view);
       // Each frame goes on as this view's own picture: the window hears its stream id, never the tab stream's.
       view.stop = deps.frames.subscribe(tab.id, (f: TabFrame) => {
@@ -269,7 +269,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const v = views.get(p.stream);
       if (v === undefined || v.connId !== conn.connId) throw new MossRpcError(ERR.INVALID_PARAMS, "no such view on this connection");
       closeView(p.stream);
-      leftTab(v.tab);
+      if (v.watch !== true) leftTab(v.tab);
       return { ok: true };
     },
     [HOST_METHODS.browserViewInput.name]: async (conn, raw) => {
@@ -277,7 +277,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const program = programOf(conn);
       if (conn.role !== "app" || (program !== "code" && program !== "moss")) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only a MOSS window forwards the person's input");
       const v = views.get(p.stream);
-      if (v === undefined || v.connId !== conn.connId) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "input goes only to a view this window opened");
+      if (v === undefined || v.connId !== conn.connId || v.watch === true) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "input goes only to a view this window opened to take it");
       const tab = deps.tab(v.tab);
       if (tab === undefined) throw new MossRpcError(ERR.INVALID_PARAMS, "the tab is gone");
       if (!viewTakesInput(program, tab, deps.botsShownIn?.())) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "this tab takes no input from a view");
@@ -302,13 +302,13 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       if (conn.role !== "app" || (program !== "code" && program !== "moss")) return false;
       const tab = deps.tab(tabId);
       if (tab === undefined || !viewTakesInput(program, tab, deps.botsShownIn?.())) return false;
-      for (const v of views.values()) if (v.connId === conn.connId && v.tab === tabId) return true;
+      for (const v of views.values()) if (v.connId === conn.connId && v.tab === tabId && v.watch !== true) return true;
       return false;
     },
     stopHost,
     closed(conn) {
       const left = new Set<string>();
-      for (const [id, v] of [...views]) if (v.connId === conn.connId) { closeView(id); left.add(v.tab); }
+      for (const [id, v] of [...views]) if (v.connId === conn.connId) { closeView(id); if (v.watch !== true) left.add(v.tab); }
       for (const tabId of left) leftTab(tabId);
       deps.frames.ownerGone(conn.connId);
       hostClosed(conn);
