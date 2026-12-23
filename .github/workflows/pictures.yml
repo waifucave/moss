@@ -138,6 +138,10 @@ jobs:
           git checkout HEAD -- apps/moss/src/main/test-runs.ts apps/moss/src/main/render-marker.ts
           git status --short | head -60
 
+      - name: Scroll bars only while scrolling, as on a Mac with a trackpad (the website's scenes)
+        if: ${{ startsWith(inputs.scenes, 'site-') }}
+        run: defaults write NSGlobalDomain AppleShowScrollBars -string WhenScrolling
+
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render
         if: ${{ !inputs.readme_only }}
