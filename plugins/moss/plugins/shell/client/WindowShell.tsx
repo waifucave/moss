@@ -3,11 +3,11 @@
 // code): the app's commands (Settings from ⌘, or the menu, a bot's tab or a session from a notification or `app.show`),
 // a window act a bot's own plugin asked for through `shell.*` (`shell-act`: main checked the capability, whose tab shows
 // and the user's press), which chrome parts a bot's plugin provides (`shell-provides`), the window's material behind
-// its sidebar, and its title areas that move it. A command starts the shell again at that place.
+// its sidebar, and its title areas that move it. A command goes to its place as a press in the window would.
 import { useState } from "react";
 import { useLayerMessage, useMountContext, useSessionWindows, useShellReport, useWindowDrag } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryProps } from "@waifucave/moss-plugin-sdk";
-import { Shell, type ShellProps, type ShellStart } from "./Shell";
+import { Shell, type ShellProps, type ShellRoute } from "./Shell";
 
 export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const ctx = useMountContext();
@@ -18,8 +18,8 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   const [tabKey, setTabKey] = useState<ShellProps["tabKey"]>(undefined);
   const [project, setProject] = useState<{ model?: string; effort?: string }>();
   const [escape, setEscape] = useState(0);
-  const [at, setAt] = useState<{ n: number; start?: ShellStart }>({ n: 0 });
-  const go = (start: ShellStart) => setAt((s) => ({ n: s.n + 1, start }));
+  const [asked, setAsked] = useState<ShellProps["asked"]>(undefined);
+  const go = (route: ShellRoute) => setAsked((a) => ({ n: (a?.n ?? 0) + 1, route }));
   useLayerMessage((m) => {
     if (m.type === "shell-act") setAct((a) => ({ n: (a?.n ?? 0) + 1, act: m.act }));
     if (m.type === "shell-provides") setProvides((p) => (p.sidebar === m.sidebar && p.drag === m.drag ? p : { sidebar: m.sidebar, drag: m.drag }));
@@ -35,20 +35,20 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
     // Escape pressed in a browser page of the panel (its keys never reach this document): the shell may put the split back.
     if (m.name === "panel-escape") { setEscape((n) => n + 1); return; }
     if (m.name === "open-settings") {
-      go({ route: { route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } } });
+      go({ route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } });
     }
-    if (m.name === "open-bot" && args.bot !== undefined) go({ route: { route: "bot", params: { bot: args.bot } } });
-    if (m.name === "open-new-session") go({ route: { route: "new", params: {} } });
+    if (m.name === "open-bot" && args.bot !== undefined) go({ route: "bot", params: { bot: args.bot } });
+    if (m.name === "open-new-session") go({ route: "new", params: {} });
     if (m.name === "open-session" && args.session !== undefined) {
       // A bot's main conversation is its tab; any other session is an agent's or a coding session's.
       const main = /^([a-z0-9-]+):main$/.exec(args.session);
-      go({ route: main !== null ? { route: "bot", params: { bot: main[1]! } } : { route: "agent", params: { session: args.session } } });
+      go(main !== null ? { route: "bot", params: { bot: main[1]! } } : { route: "agent", params: { session: args.session } });
     }
   });
   const report = useShellReport();
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(at.start !== undefined ? { start: at.start } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
-  return <Shell key={at.n} props={shell} tokens={tokens} entry={entry} />;
+  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), report, provides, translucent: ctx.material !== "none", ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  return <Shell props={shell} tokens={tokens} entry={entry} />;
 }
