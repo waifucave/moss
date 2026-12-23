@@ -365,7 +365,7 @@
   background: var(--moss-color-accent);
   color: var(--moss-color-accent-text);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   pointer-events: none;
 }
