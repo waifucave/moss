@@ -44,6 +44,26 @@
   margin: 0 24px 2px;
 }
 
+/* A chat's greeting: in the serif, with the shard before it. */
+.cv-start__head[data-chat] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  margin-bottom: 24px;
+}
+
+.cv-start__head[data-chat] > .cv-start__title {
+  margin: 0;
+  font-family: var(--moss-font-serif);
+}
+
+.cv-start__head[data-chat] > .cv-start__shard {
+  flex: none;
+  order: -1;
+  margin: 0;
+}
+
 .cv-start__box {
   display: flex;
   flex-direction: column;

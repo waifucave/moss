@@ -72,8 +72,9 @@ export const offeredShortcuts = (kind: SessionKind, shortcuts: readonly PanelVie
 /** A button's room, held while its panel has not said yet whether anything fills it. */
 const Slot = ({ what }: { what: string }) => <span className="cl-panel-toggle cl-panel-toggle--slot" data-slot={what} aria-hidden="true" />;
 
-export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "" }: PanelTogglesProps) {
+export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "", quiet = false }: PanelTogglesProps) {
   const have = offeredShortcuts(kind, shortcuts);
+  const bar = SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id) && !(quiet && NOT_FOR_CHATS.includes(id)));
   // The room held while loading stays held for a button that never comes, until the session changes: a gap closing later would move every button to its right.
   const held = useRef<{ key: string; ids: Set<string> }>({ key: roomKey, ids: new Set() });
   if (held.current.key !== roomKey) held.current = { key: roomKey, ids: new Set() };
@@ -84,13 +85,16 @@ export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, colu
       {/* A button that arrives late takes the room held for it, in its own place: nothing drawn moves under the pointer. */}
       {column !== undefined ? <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} /> : (loading || held.current.ids.has("session")) && VIEWS_BY_KIND[kind].includes("session") ? <Slot what="session" /> : null}
       {/* With the panel closed the shortcuts show in full; open, they are not drawn (the panel's + offers every tab type). */}
-      {!shown && SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id)).map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
+      {!shown && bar.map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
       <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPanel}>
         <IconPanel />
       </button>
     </div>
   );
 }
+
+/** The shortcuts a chat's bar leaves out: the panel's + still has them. */
+export const NOT_FOR_CHATS: readonly PanelViewId[] = ["terminal", "diff"];
 
 /** The bar's four shortcuts, in their order: each only opens its panel as a tab, or brings the tab it has to the front. */
 export const SHORTCUTS: readonly PanelViewId[] = ["terminal", "diff", "files", "browser"];

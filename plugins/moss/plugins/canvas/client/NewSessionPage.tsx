@@ -47,8 +47,14 @@ export interface NewSessionPageProps {
   belowRef?: (el: HTMLElement | null) => void;
   /** A menu open at first (the gallery's pictures). */
   initialMenu?: StartMenu;
-  /** A chat chosen at first (the gallery's pictures). */
+  /** Whether the page is to start a chat: at first, and as the window's own switch changes it. */
   initialChat?: boolean;
+  /** Told as the person chooses a chat, or a folder in its place. */
+  onChat?: (chat: boolean) => void;
+  /** The person's name, for a chat's greeting. */
+  personName?: string;
+  /** The hour it is (the gallery's and the tests' own). */
+  hour?: number;
   /** This environment is a Windows one: chats have no commands there yet. Left out: what the window says of itself. */
   windows?: boolean;
 }
@@ -127,8 +133,12 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   }, [source, refuse]);
 
+  /** The agent chosen before the chat, for a session again. */
+  const agentBefore = useRef<string | undefined>(undefined);
+  const leaveChat = () => { if (chat) { setChat(false); setAgent(agentBefore.current); } };
+  const noChat = () => { leaveChat(); if (chat) p.onChat?.(false); };
   /** The person's own pick of a folder: a session in it, not a chat. */
-  const take = (f: StartFolder, on: string | undefined, open = false) => { setChat(false); choose(f, on, open); };
+  const take = (f: StartFolder, on: string | undefined, open = false) => { noChat(); choose(f, on, open); };
 
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
@@ -309,19 +319,23 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const toggle = (which: StartMenu) => () => { setFind(""); setInner(""); setMenu((m) => (m === which ? undefined : which)); };
   const startClone = (repo: string) => {
     if (on === undefined) return;
-    setChat(false);
+    noChat();
     setRefusal(undefined);
     void source.clone(on, repo).then((id) => setCloning({ id, repo, environment: on }), refuse);
   };
 
   // A chat is with MOSS's own agent, on this environment.
-  const startChat = () => {
+  const beChat = () => {
+    if (!chat) agentBefore.current = agent;
     setChat(true);
     setRefusal(undefined);
     setProject(undefined);
     setAgent(MOSS_CODE);
     if (here !== undefined) setEnvironment(here);
   };
+  const startChat = () => { beChat(); p.onChat?.(true); };
+  // The window's switch: to a chat, or back to a session in the folder that was chosen. (A chat runs on this environment, which is known a moment later.)
+  useEffect(() => { if (p.initialChat === true) beChat(); else if (p.initialChat === false) leaveChat(); }, [p.initialChat, here]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menus. Each section is there only when it leads somewhere.
   const folderItem = (f: StartFolder, id: string): MenuItem => ({
@@ -450,10 +464,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
   );
 
   return (
-    <section className="cv-start" aria-label={S.newSession} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
+    <section className="cv-start" aria-label={chat ? S.untitledChat : S.newSession} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
       <div className="cv-start__page">
-        <div className="cv-start__head">
-          <h1 className="cv-start__title">{p.greeting ?? greetingOf(new Date().getDate())}</h1>
+        <div className="cv-start__head" data-chat={chat || undefined}>
+          <h1 className="cv-start__title">{chat ? S.chatGreeting(p.hour ?? new Date().getHours(), p.personName?.trim().split(/\s+/)[0] || undefined) : p.greeting ?? greetingOf(new Date().getDate())}</h1>
           <span className="cv-start__shard"><SessionShard size={34} mood={busy ? "working" : "idle"} /></span>
         </div>
         <div className="cv-start__box">
@@ -474,7 +488,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ))}
             </ul>
           )}
-          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={S.task} aria-label={S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : S.task} aria-label={chat ? S.chatTask : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
           <div className="cv-start__row">
             <span className="cv-start__at">
               <button ref={pills.add} type="button" className="cv-start__icon" aria-label={S.add} title={S.add} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={busy} onClick={toggle("add")}><MossIcon name="plus" size={18} /></button>
@@ -482,7 +496,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             </span>
             <input ref={files} type="file" hidden multiple onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
             {p.mic !== undefined && <span className="cv-start__mic">{p.mic(insert)}</span>}
-            {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
+            {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : chat ? S.startChat : S.startSession} title={unsent !== undefined ? S.sendMessage : chat ? S.startChat : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>
         </div>
         <div className="cv-start__under">

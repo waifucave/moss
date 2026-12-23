@@ -501,6 +501,13 @@ describe("the composer entry", () => {
     expect(opened).toEqual(["calendar", undefined]);
   });
 
+  test("a chat's box says Reply, and its levels are told by what they do there", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, level: "ask-risky" }), { calls: { "session.context": () => null } });
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Reply");
+    fireEvent.click(screen.getByText("Ask when needed"));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Read only", "Ask before every tool", "Ask when needed", "Fully automatic"]);
+  });
+
   test("a chat's own folder isn't shown: only where it runs", async () => {
     await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, root: "home/Studio/.moss-chats/c1" }), { calls: { "session.context": () => null } });
     expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");

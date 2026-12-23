@@ -390,7 +390,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
-  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
+  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -670,7 +670,7 @@ const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenCon
 ];
 // Chats: the choice on the page above, and a chat in the window. (`chat-start`, `chat-start-windows`: the page's own pictures.)
 const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; windows?: boolean; words?: string }): ScreenConfig => ({
-  start: { route: { route: "new", params: {} }, tabs: ["session-panels"] },
+  start: { route: { route: "new", params: sample.chat ? { chat: "1" } : {} }, tabs: ["session-panels"] },
   world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...sample} /> } }] },
 });
 const chatSession = (id: string, title: string, more: Partial<SessionView> = {}): SessionView => ({
@@ -690,13 +690,21 @@ const CHAT_READ_ONLY: ConversationItem[] = [
   tool(at(0, 16, 0), { name: "Read", detail: "sent-1/lease.pdf", computer: "Studio", output: "4 pages" }),
   bot(at(0, 16, 1), "Not in the first twelve months: section 4 fixes the rent until then. After that a raise needs three months' notice in writing."),
 ];
-const inChat = (id: string, items: readonly ConversationItem[]): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: CHATS } });
+const MANY_CHATS: SessionView[] = [...CHATS, ...["Ideas for a birthday", "Names for a boat", "A letter to the school", "Soup without onions", "Trains to the coast", "What a mortgage costs", "Words for a toast", "Packing list"].map((title, i) => chatSession(`chat-more-${i}`, title, { updatedAt: NOW - (i + 2) * 3_600_000 }))];
+const CHAT_CODE: ConversationItem[] = [
+  user(at(0, 16, 0), "How do I add up one column of a table?"),
+  bot(at(0, 16, 0), "Do you want it as a **formula** for a spreadsheet, or as a small **program**?"),
+  user(at(0, 16, 1), "A program"),
+  bot(at(0, 16, 1), "Then a few lines of Python do it. They read the file and add up what stands under one heading:\n\n```python\nimport csv\n\n\ndef total(path, column):\n    with open(path) as file:\n        return sum(float(row[column]) for row in csv.DictReader(file))\n\n\nprint(total(\"trip.csv\", \"amount\"))\n```\n\nPut the name of your file and of the column in the last line."),
+];
+const inChat = (id: string, items: readonly ConversationItem[], chats = CHATS): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: chats } });
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "chat-folder", title: "A chat, in the folder menu", notes: "The first choice, over the folders: a session without a folder of the person's.", config: chatStart("folder", { menu: "folder" }) },
-  { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true, words: "What did we spend on food?" }) },
+  { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true }) },
   { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
-  { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The chats stand together in one group of the sidebar.", config: inChat("chat-new", []) },
+  { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recents, and no coding session among them.", config: inChat("chat-new", []) },
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
+  { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recents shows the newest eight, the others behind View all.", config: inChat("chat-trip", CHAT_CODE, MANY_CHATS) },
   { id: "chat-read-only", title: "A chat at read-only", notes: "Its own level, in the row under the box.", config: inChat("chat-reader", CHAT_READ_ONLY) },
 ];
 const TAB_SIZES = [

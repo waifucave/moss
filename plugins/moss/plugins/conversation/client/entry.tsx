@@ -129,6 +129,9 @@ const RENDERERS = spotRenderers();
 
 /** The view a press of the key goes on to. */
 const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
+/** A chat is short unless every step was asked for: one line for a turn's work, then the answer. (The engine keeps the usual view as none.) */
+const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
+const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
@@ -211,7 +214,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind) });
-      setChosen({ session: props.session, view: v.transcript ?? "standard" });
+      setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
     }, () => undefined);
     return () => {
       live = false;
@@ -387,17 +390,18 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }), [agentStatus, own, props.session]);
 
   // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
-  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView; chat?: boolean } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
+  const isChat = chosen?.session === props.session && chosen.chat === true;
   const show: TranscriptView = code && said !== undefined ? said.view : "standard";
   useEffect(() => {
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
-      if (me?.id === props.session) setChosen({ session: me.id, view: me.transcript ?? "standard" });
+      if (me?.id === props.session) setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
     });
   }, [core, archived, props.session]);
   const frame = useRef<HTMLDivElement>(null);
@@ -411,7 +415,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
       if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
       e.preventDefault();
-      const next = { session: props.session, view: NEXT_VIEW[show] };
+      const next = { session: props.session, view: nextView(show, isChat), ...(isChat ? { chat: true } : {}) };
       if (archived || !core) return setChosen(next);
       setAsked(next);
       // Of several presses only the last one's answer counts; a refused one leaves the view the session has.
@@ -420,7 +424,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [code, show, core, archived, props.session]);
+  }, [code, show, isChat, core, archived, props.session]);
 
   const nameOf = useBackendNames();
   const { names, here } = useNames(api, nameOf);

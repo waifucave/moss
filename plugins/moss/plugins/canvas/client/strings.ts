@@ -43,6 +43,13 @@ export const S = {
   close: "Close",
   // The new session page.
   greetings: ["What shall we build?", "Where do we start?", "What's next?", "What needs doing?", "What are we making today?"],
+  /** A chat's, by the hour, with the person's name where they gave one. */
+  chatGreeting: (hour: number, name?: string) => {
+    const to = name === undefined ? "" : `, ${name}`;
+    return hour < 5 || hour >= 23 ? `Still awake${to}?` : `${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${to}`;
+  },
+  chatTask: "How can I help you today?",
+  startChat: "Start the chat",
   task: "Describe a task or ask a question",
   startSession: "Start the session",
   sendMessage: "Send",

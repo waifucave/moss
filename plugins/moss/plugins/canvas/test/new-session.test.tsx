@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useState } from "react";
 import { NewSessionPage, type NewSessionPageProps } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
+import { S } from "../client/strings";
 import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -50,10 +51,10 @@ function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = 
   render(<Page />);
   return { started, sent };
 }
-const box = () => screen.getByRole("textbox", { name: "Describe a task or ask a question" });
+const box = () => screen.getByRole("textbox", { name: /^(Describe a task or ask a question|How can I help you today\?)$/ });
 const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
-const send = () => screen.getByRole("button", { name: "Start the session" }) as HTMLButtonElement;
-const noSend = () => expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
+const send = () => screen.getByRole("button", { name: /^Start the (session|chat)$/ }) as HTMLButtonElement;
+const noSend = () => expect(screen.queryByRole("button", { name: /^Start the (session|chat)$/ })).toBeNull();
 const pill = (name: RegExp) => screen.findByRole("button", { name });
 
 describe("the new session page", () => {
@@ -121,6 +122,41 @@ describe("the new session page", () => {
     press(send());
     await waitFor(() => expect(started).toEqual(["s_new"]));
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+  });
+
+  test("the window's switch makes it a chat's page and back: a greeting by the hour with the person's first name, and the agent chosen before", async () => {
+    const d = door();
+    const told: boolean[] = [];
+    let turn!: (chat: boolean) => void;
+    function Page() {
+      const [draft, setDraft] = useState("");
+      const [chat, setChat] = useState(false);
+      turn = setChat;
+      return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} greeting="Hello" initialChat={chat} onChat={(c) => { told.push(c); setChat(c); }} personName="Sam Example" hour={9} />;
+    }
+    render(<Page />);
+    await pill(/^Folder: web-app/);
+    const agent = (await pill(/^Agent:/)).getAttribute("aria-label");
+    expect(screen.getByRole("heading").textContent).toBe("Hello");
+    act(() => turn(true));
+    await pill(/^Chat$/);
+    expect(screen.getByRole("heading").textContent).toBe("Good morning, Sam");
+    expect(box().getAttribute("placeholder")).toBe("How can I help you today?");
+    act(() => turn(false));
+    await pill(/^Folder: web-app/);
+    expect((await pill(/^Agent:/)).getAttribute("aria-label")).toBe(agent);
+    expect(told).toEqual([]);
+    // Chosen in the folder menu, the window is told, so its switch follows.
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    fireEvent.click(await pill(/^Chat$/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    await pill(/^Folder: docs-site/);
+    expect(told).toEqual([true, false]);
+  });
+
+  test("a chat's greeting without a name, over the day", () => {
+    expect([4, 8, 13, 20, 23].map((h) => S.chatGreeting(h))).toEqual(["Still awake?", "Good morning", "Good afternoon", "Good evening", "Still awake?"]);
   });
 
   test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {

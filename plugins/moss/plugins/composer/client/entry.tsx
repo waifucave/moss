@@ -25,7 +25,7 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { CHAT_LEVEL_WORDS, modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
@@ -33,7 +33,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
-import { MOSS_LEVELS } from "./levels";
+import { chatLevels, MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash } from "./types";
 
@@ -545,7 +545,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               computer: computer.name,
               // A coding session's own level; without one it follows its computer's.
               level: session?.level ?? computer.level,
-              levels: MOSS_LEVELS,
+              ...(session?.chat !== undefined ? { levels: chatLevels(session.level ?? computer.level), words: CHAT_LEVEL_WORDS } : { levels: MOSS_LEVELS }),
               ...(kind === "coding" && host !== undefined ? {
                 follows: computer.level,
                 // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
@@ -560,7 +560,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(branches && !beside ? { branches } : {})}
       {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
-      {...(slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

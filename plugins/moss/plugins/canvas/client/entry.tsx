@@ -33,7 +33,9 @@ export interface CanvasStartProps {
   clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
-  params?: { session?: string; computer?: string; folder?: string };
+  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string };
+  /** The person's name, for a chat's greeting. */
+  personName?: string;
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
@@ -174,6 +176,8 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
+      initialChat={props.params?.chat !== undefined} {...(props.personName !== undefined ? { personName: props.personName } : {})}
+      {...(props.navigate !== undefined ? { onChat: (chat: boolean) => props.navigate!({ route: "new", params: chat ? { chat: "1" } : {} }) } : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {
