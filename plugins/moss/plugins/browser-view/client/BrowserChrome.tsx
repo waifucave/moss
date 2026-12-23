@@ -9,14 +9,15 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
+import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconMore, IconPage, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
+import { Servers } from "./Servers";
 import { S } from "./strings";
 import { whyFailed } from "./why-failed";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onMore }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -60,7 +61,7 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
         )}
         {failed && !live && (
           <div className="cl-browser__placeholder" role="status">
-            <IconGlobe />
+            <IconPage />
             <p className="cl-browser__placeholder-title">{S.failedTitle}</p>
             <p className="cl-browser__placeholder-text">{whyFailed(failed.reason)}</p>
             <button type="button" className="cl-browser__retry" disabled={tab?.loading === true} onClick={failed.onRetry}>{tab?.loading === true ? S.tryingAgain : S.tryAgain}</button>
@@ -68,9 +69,10 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
         )}
         {!paused && !failed && !live && (
           <div className="cl-browser__placeholder">
-            <IconGlobe />
-            <p className="cl-browser__placeholder-title">{tab ? (empty ? S.emptyTabTitle : S.placeholderTitle) : S.noTab}</p>
-            {tab && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText : S.placeholderText}</p>}
+            <IconPage />
+            <p className="cl-browser__placeholder-title">{empty ? S.emptyTabTitle(who) : tab ? S.placeholderTitle : S.noTab}</p>
+            {(tab || empty) && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText(who) : S.placeholderText}</p>}
+            {empty && onDetect && <Servers look={onDetect} onOpen={(url) => { setDraft({ tab: tab?.id ?? "", text: url }); void submit(url); }} />}
           </div>
         )}
       </div>
@@ -125,11 +127,13 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
               {S.giveBack}
             </button>
           )}
-          {device && tab && (
-            <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <IconDevice />
-            </button>
-          )}
+          <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} disabled={!device || !tab} onClick={() => setOpen((o) => !o)}>
+            <IconDevice />
+          </button>
+          <button type="button" className="cl-browser__button" aria-label={S.more} title={S.more} aria-haspopup="menu" disabled={!onMore}
+            onClick={(e) => { const at = e.currentTarget.getBoundingClientRect(); onMore?.({ x: at.left, y: at.bottom + 4 }); }}>
+            <IconMore />
+          </button>
         </div>
         {device && tab && open && (
           <div className="cl-browser__device" role="group" aria-label={S.device.label} onKeyDown={(e) => e.key === "Escape" && closeMenu()}>

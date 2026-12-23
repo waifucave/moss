@@ -394,6 +394,7 @@ export interface DaemonAgentsInput {
   /** Each agent or coding session's turn as it starts (what the conversation saw, as a bot's turn reports it). */
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
+  tellPerson?: AgentsOptions["tellPerson"];
   memoryFolder?: AgentsOptions["memoryFolder"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
@@ -856,6 +857,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
+            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),

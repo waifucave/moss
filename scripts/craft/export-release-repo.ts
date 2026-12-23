@@ -55,7 +55,7 @@ export function upstreamLicences(): { folder: string; repo: string; commit: stri
     if (e.assets !== undefined) {
       for (const [name, from] of Object.entries(e.assets.notices ?? {})) {
         const src = e.assets.files[from];
-        if (src !== undefined) out.push({ folder: `${id}-assets`, repo: e.assets.repo, commit: e.assets.commit, paths: [`${src.from}=>${name}`] });
+        if (src !== undefined) out.push({ folder: `${id}-assets`, repo: src.repo ?? e.assets.repo, commit: src.commit ?? e.assets.commit, paths: [`${src.from}=>${name}`] });
       }
     }
   }
