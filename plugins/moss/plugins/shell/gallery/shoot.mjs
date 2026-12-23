@@ -433,7 +433,15 @@ async function checkBarBacking(page, id) {
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
     main.append(line);
   }, id);
-  const withLine = await page.screenshot({ clip, caret: "hide" });
+  // The bar is drawn anew in pieces: read it once two pictures in a row are the same (and no longer the one without the line).
+  let withLine = await page.screenshot({ clip, caret: "hide" });
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(100);
+    const next = await page.screenshot({ clip, caret: "hide" });
+    const still = next.equals(withLine) && !next.equals(without);
+    withLine = next;
+    if (still) break;
+  }
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const { worst, step, at } = await page.evaluate(async ([a, b]) => {

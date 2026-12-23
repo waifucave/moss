@@ -37,6 +37,8 @@ export interface CanvasStartProps {
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
+  /** The new session page's empty place under its box, for what the window says there (sessions that wait). */
+  belowRef?: (el: HTMLElement | null) => void;
   /** The gallery's pictures only. */
   initial?: CanvasProps["initial"];
 }
@@ -167,7 +169,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
   return (
     <NewSessionPage
-      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice}
+      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });

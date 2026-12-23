@@ -1047,6 +1047,20 @@ describe("the shell", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  test("on the page that starts a session, a request another session waits with has its line; opened there it is a card this window draws, and gone once answered", async () => {
+    const { approvals } = await mount({ route: { route: "new", params: {} } });
+    await act(() => settle());
+    expect(document.querySelector(".cl-waiting")).toBeNull();
+    act(() => approvals.set([card("c-line", { kind: "tool", session: "code-1" })]));
+    await act(() => settle());
+    fireEvent.click(document.querySelector<HTMLElement>(".cl-waiting__open")!);
+    await act(() => settle());
+    expect(document.querySelector('.cl-waiting [data-moss-card="c-line"]')).toBeTruthy();
+    act(() => approvals.set([]));
+    await act(() => settle());
+    expect(document.querySelector(".cl-waiting")).toBeNull();
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));

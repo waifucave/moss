@@ -10,7 +10,8 @@
     "css": [
       "client/styles.css",
       "client/close-guard.css",
-      "client/panel-tabs.css"
+      "client/panel-tabs.css",
+      "client/waiting.css"
     ]
   },
   "capabilities": [

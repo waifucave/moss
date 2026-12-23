@@ -25,7 +25,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { SEALED_CARDS } from "../../conversation/gallery/fixtures";
+import { SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -540,7 +540,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: SEALED_CARDS }).sealedText!;
+  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS } }).sealedText!;
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {

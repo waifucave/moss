@@ -25,6 +25,7 @@ type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
 import { usePersonColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
@@ -37,6 +38,7 @@ import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
+import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
 
@@ -374,7 +376,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
   // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
   const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
-  const cardPending = cards.some((c) => !ownChange(c) && (c.session === undefined || showing.has(c.session)));
+  // On the page that starts a session: the sessions that wait, and the one whose request the person opened there (a card this window draws).
+  const [below, setBelow] = useState<HTMLElement | null>(null);
+  const [openedRequest, openRequest] = useState<string | undefined>();
+  const onNew = shown?.route === "new";
+  const waiting = useMemo(() => (onNew ? waitingSessions(sessions ?? [], cards, new Set(agent !== undefined ? [agent] : [])) : []), [onNew, sessions, cards, agent]);
+  const cardPending = cards.some((c) => !ownChange(c) && (c.session === undefined || showing.has(c.session) || (onNew && c.session === openedRequest)));
   // A card waiting in the conversation (the tab's own, or one raised from a dialog, which the window draws there): the panel cannot fill
   // the area over it, since a hidden card cannot be answered. The split comes back while it waits and the panel fills the area again
   // once it is answered (the choice is kept in the tab's panel state). A person's own change card is drawn by Settings or the window's
@@ -697,6 +704,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
   const ownNew = <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />;
+  const ownPage = <>{ownNew}<div className="cl-waiting-place" ref={setBelow} /></>;
   const main = !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
@@ -719,11 +727,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     />
   ) : shown.route === "new" ? (
     // Where a session is started: a plugin's entry keyed `new`, or the shell's own page when none fills it or its entry stops.
+    <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
-      fallback={ownNew} stopped={ownNew}
+      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      fallback={ownPage} stopped={ownPage}
     />
+    {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    </>
   ) : (
     <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar }} fallback={<NothingHere title={S.nothingHere} />} />
   );

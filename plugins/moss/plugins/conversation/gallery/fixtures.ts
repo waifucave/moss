@@ -188,6 +188,8 @@ export const BLENDER_CALL_ID = runE.call.callId;
 // ---------------------------------------------------------------- approvals
 
 export const APPROVAL_PENDING_CARD = "card-push";
+/** A request of a session that is not on show: its line stands under the new session page. */
+export const WAITING_CARD = "card-install";
 
 export const APPROVAL_PENDING: ConversationItem[] = [
   user(at(0, 16, 1), "Ship the branch to main."),
@@ -730,3 +732,14 @@ room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option
 extras = FormControl("Extras", CheckBoxGroup("extras", [Option("breakfast", "Breakfast"), Option("bike", "Bike hire")], $extras))
 nights = FormControl("Nights", Slider("nights", 1, 5, 1, $nights))
 notes = FormControl("Notes", TextArea("notes", "Any special requests?"), "Optional")`;
+
+/** The words of the request that waits in a session not on show; apart from the others, which the conversation's own stories hold. */
+export const WAITING_CARDS: Record<string, SealedCardData> = {
+  [WAITING_CARD]: {
+    title: "Run a command on Studio",
+    summary: "The coding agent wants to run a command on Studio",
+    preview: "bun add --dev markdown-lint",
+    always: "Always: this session may run exactly this command on Studio, in any folder",
+    risk: "Adds a package to the project",
+  },
+};

@@ -36,6 +36,8 @@ export interface NewSessionPageProps {
   /** Where another environment is added. */
   onAddEnvironment?: (() => void) | undefined;
   greeting?: string;
+  /** An empty place under the row of choices, for what the window itself says there (sessions that wait for the person). */
+  belowRef?: (el: HTMLElement | null) => void;
   /** A menu open at first (the gallery's pictures). */
   initialMenu?: StartMenu;
 }
@@ -453,6 +455,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             {unsent !== undefined && <button type="button" className="cv-start__act" onClick={() => p.onStarted(unsent)}>{S.openSession}</button>}
           </p>
         )}
+        <div ref={p.belowRef} />
       </div>
     </section>
   );
