@@ -2948,6 +2948,7 @@
             "enum": [
               "session.diff",
               "session.diffLines",
+              "session.turnChanges",
               "session.changes",
               "session.branches",
               "session.switchBranch",
@@ -2958,6 +2959,7 @@
               "session.taskOutput",
               "session.stopTask",
               "session.clearTasks",
+              "session.servers",
               "session.points",
               "session.pointLook",
               "session.goBack"

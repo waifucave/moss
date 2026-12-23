@@ -126,6 +126,7 @@ export const S = {
   questionAnswered: "You answered",
   questionSkip: "Skip",
   questionSkipped: "You skipped this question",
+  questionSkippedOne: "Skipped",
   questionExpired: (bot: string) => `No answer in time; ${bot} went on without it.`,
   questionWithdrawn: "Withdrawn when the turn ended",
   questionWithdrawnInterrupt: "Withdrawn when you interrupted",

@@ -1,0 +1,229 @@
+/* The frame of MOSS Code's pages (Page.tsx), as measured on the owner's pictures 126, 127 and 150: a column of 960, the title's middle 72
+   below the window's top, the row under it 42 lower, controls 28 high. The app puts this sheet in its layer beside the choice menu's. */
+.cl-page {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  /* The window's bar stands over the page; the title row is 28 high. */
+  padding: calc(72px - 14px - var(--moss-plugin-moss-bar-height, 45px)) 24px 48px;
+  overflow-y: auto;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+}
+
+/* What is inside scrolls itself. */
+.cl-page[data-fill] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+
+.cl-page[data-fill] > .cl-page__column {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-page button,
+.cl-page input {
+  font: inherit;
+}
+
+.cl-page__column {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.cl-page__head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 28px;
+}
+
+.cl-page__title {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--moss-font-serif);
+  font-size: 24px;
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 32px;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+.cl-page__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.cl-page__row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 28px;
+  margin-top: 14px;
+}
+
+.cl-page__start {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cl-page__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+}
+
+.cl-page button.cl-page__kind {
+  position: relative;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  white-space: nowrap;
+}
+
+.cl-page button.cl-page__kind[aria-pressed="true"]::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 1.5px;
+  background: currentColor;
+  content: "";
+}
+
+.cl-page button.cl-page__button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: none;
+  color: var(--moss-color-text);
+  white-space: nowrap;
+}
+
+.cl-page button.cl-page__button:hover,
+.cl-page button.cl-page__button[aria-expanded="true"],
+.cl-page button.cl-page__icon-button:hover,
+.cl-page button.cl-page__icon-button[aria-expanded="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-page button.cl-page__button[data-main] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+
+.cl-page button.cl-page__button[data-main]:hover,
+.cl-page button.cl-page__button[data-main][aria-expanded="true"] {
+  background: color-mix(in srgb, var(--moss-color-text) 85%, var(--moss-color-surface));
+}
+
+.cl-page button.cl-page__button:disabled {
+  opacity: 0.5;
+}
+
+.cl-page button.cl-page__icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: none;
+  color: var(--moss-color-text);
+}
+
+.cl-page__search {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 1 240px;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-muted);
+}
+
+.cl-page__search[data-wide] {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.cl-page__search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--cl-field-line, var(--moss-color-hairline-raised));
+}
+
+.cl-page__field {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+}
+
+.cl-page__field::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-page__field::-webkit-search-cancel-button {
+  display: none;
+}
+
+.cl-page__key {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: var(--moss-font-size-tiny);
+}
+
+/* A narrow window: the controls go under the title. */
+@media (max-width: 720px) {
+  .cl-page__row {
+    flex-wrap: wrap;
+  }
+}
+
+/* A title that does not fit fades out over its last 24, never an "…" (docs/brand.md). */
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}

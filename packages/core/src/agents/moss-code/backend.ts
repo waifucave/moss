@@ -543,6 +543,7 @@ export class MossCodeBackend implements AgentBackend {
       mcpServers: [],
       ...(options.execTool === true ? { scripts } : {}),
       editsOf: (id, call) => edits.take(id, call),
+      linesOf: (id) => edits.takeLines(id),
       // The bridge's essentials, and for an attached session how its computers work (and where it starts, when that isn't where it was).
       ...((instructions) => (instructions === "" || isLocalModel(spec.model ?? deps.defaultModel()) ? {} : { instructions }))([spec.instructions, routing?.instructions, files].filter((x): x is string => x !== undefined && x !== "").join("\n\n")),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),

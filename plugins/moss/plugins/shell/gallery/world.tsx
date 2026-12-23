@@ -6,7 +6,7 @@
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
 import { NOW } from "./clock";
-import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
@@ -256,6 +256,9 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
+      case "question":
+        push("question_asked", it.at, { callId: it.callId, questions: it.questions });
+        break;
       case "note":
         push("note", it.at, { text: it.text, ...(it.from?.kind === "plugin" ? { from: { kind: "plugin", pluginId: it.from.id } } : {}) });
         break;
@@ -314,6 +317,10 @@ export interface WorldOptions {
   answers?: Handlers;
   /** The files of the changes panel, instead of the usual ones. */
   changes?: typeof FILES;
+  /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
+  keepsTurns?: boolean;
+  /** What the light model suggests to write next. */
+  nextMessages?: string[];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -387,6 +394,11 @@ const coreHandlers: Handlers = {
     : { tasks: TASK_INSIDE.tasks.map((t) => ({ id: t.id, kind: "command" as const, title: t.title, state: "running" as const, startedAt: t.startedAt!, failed: 0, canStop: true })), running: 1, finished: 0 }),
   "session.taskSteps": () => ({ steps: TASK_INSIDE.steps, more: TASK_INSIDE.more }),
   "session.taskOutput": () => ({ text: "", cut: false }),
+  "session.servers": () => ({ servers: [
+    { url: "http://localhost:3000/", computer: "Laptop", title: "bun run storybook" },
+    { url: "http://localhost:5173/", computer: "Studio", title: "bun run dev" },
+    { url: "http://localhost:8787/", computer: "Studio", title: "wrangler" },
+  ] }),
   "models.list": () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, ...(m.detail ? { provider: m.detail } : {}), efforts: MODELS.efforts ?? [] })) as never }),
   "archive.list": ({ query }) => {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
@@ -415,13 +427,27 @@ export function world(options: WorldOptions = {}): UiRuntime {
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
   const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
+  /** The lines of the calls' edits, as this world's changes have them. */
+  const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
+    .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
   const core: CoreClient = {
     call(method, params) {
+      if (method === "session.organize") {
+        // What the person set of a session holds in this world too, and is told like the core tells it.
+        const { id, edit } = params as { id: string; edit: { transcript?: "short" | "standard" | "all" } };
+        const at = sessions.findIndex((s) => s.id === id);
+        if (at < 0) return fail("no session", method);
+        sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "standard" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
+        for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
+        return later({ ok: true }, method) as never;
+      }
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "agent.backends" && options.beside !== undefined
           ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
+        : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
         : options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
@@ -559,7 +585,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! } }).sealedText!;
+  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! } }).sealedText!;
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -590,6 +616,17 @@ export function world(options: WorldOptions = {}): UiRuntime {
 
 /** The push's card once more, under the search window: every world on the page shares its cards by id, and the conversation's gallery holds that one with no session. */
 export const SEARCH_CARD = "card-push-search";
+/** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */
+const REMOVAL_CARD_ID = "card-device-away";
+const REMOVAL_CARD = {
+  [REMOVAL_CARD_ID]: {
+    title: "Revoke this device?",
+    what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+    detail: "The device: Laptop\nWhat it is: desktop",
+  },
+};
+export const removalCard = (): CardMeta =>
+  card(REMOVAL_CARD_ID, { kind: "change", origin: "user", subject: "device-revoke", issuedAt: NOW, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] });
 
 /** A card waiting in a session, as plugins hear of it. */
 export const waitingCard = (id: string, session?: string): CardMeta =>

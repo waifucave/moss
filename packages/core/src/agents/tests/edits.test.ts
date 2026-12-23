@@ -14,7 +14,8 @@ import type { SessionRecord, TurnControl } from "../../contracts/session-host";
 import { COUNT_TEXT_MAX, countLines } from "../../diffs/count";
 import { projectRecords } from "../../sessions/wire";
 import { AgentDriver } from "../driver";
-import { EditWatch, editsOfCall, editsOfRecord, placeOf } from "../edits";
+import { EDIT_LINES_EVENT } from "../../diffs/edit-lines";
+import { EditWatch, editsOfCall, editsOfRecord, linesOfCall, placeOf } from "../edits";
 import type { FakeAcpStep } from "../testing/fake-acp-agent";
 import { acpHarness } from "../testing/harness";
 
@@ -105,6 +106,31 @@ describe("what a finished call did, from its diffs", () => {
   });
 });
 
+describe("the lines a finished call changed", () => {
+  const lines = (content: unknown[], more: Record<string, unknown> = {}) => {
+    const fields = { content, ...more };
+    return linesOfCall({ fields }, "/p", editsOfCall({ kind: "edit", fields }, "/p")!).map((l) => [l.path, l.file, l.patch]);
+  };
+  const ten = (word: string) => Array.from({ length: 10 }, (_, i) => (i === 4 ? word : `line ${i + 1}`)).join("\n") + "\n";
+
+  test("OpenCode's whole file: the changed line with three around it, by its numbers", () => {
+    expect(lines([diff("/p/a.ts", ten("old"), ten("new"))], { rawOutput: { metadata: { files: [] } } })).toEqual([["a.ts", "/p/a.ts", "@@ -2,7 +2,7 @@\n line 2\n line 3\n line 4\n-old\n+new\n line 6\n line 7\n line 8\n"]]);
+  });
+
+  test("Claude Code's stretches stand where its places say, the text before moved by what the earlier ones added", () => {
+    expect(lines([diff("/p/a.ts", "a\n", "a\nb\nc\n"), diff("/p/a.ts", "x\ny\n", "x\nY\n")], { locations: [{ path: "/p/a.ts", line: 3 }, { path: "/p/a.ts", line: 40 }] })).toEqual([
+      ["a.ts", "/p/a.ts", "@@ -3,1 +3,3 @@\n a\n+b\n+c\n@@ -38,2 +40,2 @@\n x\n-y\n+Y\n"],
+    ]);
+  });
+
+  test("Codex says no place for a stretch, so it has no numbers; a new and a removed file have theirs; one without numbers has no lines", () => {
+    expect(lines([diff("/p/a.ts", "a\n", "b\n", "update"), diff("/p/new.ts", null, "x\n", "add"), diff("/p/old.ts", "y\n", "", "delete")])).toEqual([
+      ["a.ts", "/p/a.ts", "@@ @@\n-a\n+b\n"], ["new.ts", "/p/new.ts", "@@ -0,0 +1,1 @@\n+x\n"], ["old.ts", "/p/old.ts", "@@ -1,1 +0,0 @@\n-y\n"],
+    ]);
+    expect(lines([diff("/p/huge.ts", "x".repeat(COUNT_TEXT_MAX + 1), "y")])).toEqual([["huge.ts", "/p/huge.ts", undefined]]);
+  });
+});
+
 describe("MOSS's own agent: the file just before and just after", () => {
   const dir = join(root, "own");
   mkdirSync(dir, { recursive: true });
@@ -117,14 +143,14 @@ describe("MOSS's own agent: the file just before and just after", () => {
     expect(await watch.before.hooks[0]!(raw, id, opts)).toEqual({});
     act();
     expect(await watch.after.hooks[0]!(raw, id, opts)).toEqual({});
-    return { edits: watch.take(id, { kind: "edit", rawInput: input }), again: watch.take(id, { kind: "other" }) };
+    return { edits: watch.take(id, { kind: "edit", rawInput: input }), again: watch.take(id, { kind: "other" }), lines: watch.takeLines(id).map((l) => [l.path, l.file, l.patch]) };
   }
 
   test("an edit everywhere at once counts every place, a new file is new, an overwritten one is not; asked once", async () => {
     const path = join(dir, "a.ts");
     writeFileSync(path, "x\nkeep\nx\n");
     const all = await run("Edit", { file_path: path, old_string: "x", new_string: "y\nz", replace_all: true }, () => writeFileSync(path, "y\nz\nkeep\ny\nz\n"));
-    expect(all).toEqual({ edits: [{ path: "a.ts", added: 4, removed: 2 }], again: undefined });
+    expect(all).toEqual({ edits: [{ path: "a.ts", added: 4, removed: 2 }], again: undefined, lines: [["a.ts", path, "@@ -1,3 +1,5 @@\n-x\n+y\n+z\n keep\n-x\n+y\n+z\n"]] });
     expect((await run("Write", { file_path: path, content: "new\n" }, () => writeFileSync(path, "new\n"))).edits).toEqual([{ path: "a.ts", added: 1, removed: 5 }]);
     const fresh = join(dir, "b.ts");
     expect((await run("Write", { file_path: fresh, content: "1\n2\n" }, () => writeFileSync(fresh, "1\n2\n"))).edits).toEqual([{ path: "b.ts", added: 2, removed: 0, change: "added" }]);
@@ -136,7 +162,8 @@ describe("MOSS's own agent: the file just before and just after", () => {
 
   test("a call that ran on another environment: an Edit by its own two texts, a Write's file with no numbers", async () => {
     const there = "/home/Studio/away/a.ts";
-    expect((await run("Edit", { file_path: there, old_string: "a\nb", new_string: "a\nc\nd" }, () => {})).edits).toEqual([{ path: there, added: 2, removed: 1 }]);
+    const away = await run("Edit", { file_path: there, old_string: "a\nb", new_string: "a\nc\nd" }, () => {});
+    expect([away.edits, away.lines]).toEqual([[{ path: there, added: 2, removed: 1 }], [[there, there, "@@ @@\n a\n-b\n\\ No newline at end of file\n+c\n+d\n\\ No newline at end of file\n"]]]);
     expect((await run("Edit", { file_path: there, old_string: "a", new_string: "b", replace_all: true }, () => {})).edits).toEqual([{ path: there }]);
     expect((await run("Write", { file_path: there, content: "a\n" }, () => {})).edits).toEqual([{ path: there }]);
   });
@@ -147,19 +174,22 @@ const spec = (): AgentStartSpec => ({
   bridge: { name: "moss-bridge", command: "/opt/moss/moss-core", args: ["bridge"], env: { MOSS_BRIDGE_TOKEN: "placeholder" }, tools: ["SendMessage", "Glossary"] },
 });
 let agents = 0;
+/** What the last run's driver handed on to be kept beside the record. */
+let kept: { [key: string]: unknown }[] = [];
 /** The frames through MOSS's ACP client, its driver and the log, as a client reads them. */
-async function told(updates: Record<string, unknown>[]) {
+async function told(updates: Record<string, unknown>[], keepsLines?: (file: string) => boolean) {
   const folder = join(root, `agent-${++agents}`);
   // The suite's agent runs in a folder of its own: its frames name files there.
   const script: FakeAcpStep[] = [{ raw: JSON.parse(JSON.stringify(updates).replaceAll('"/p/', `"${folder}/work/`)) as Record<string, unknown>[] }];
   const h = acpHarness(folder, { id: "fake", clock: new FakeClock(), quirks: WELL_BEHAVED_QUIRKS, script: [script] as never });
   const recorded: { type: string; [k: string]: unknown }[] = [];
-  const driver = new AgentDriver({ start: () => h.start(spec()), promptOf: async () => ({ text: "go" }), coalesceMs: 5, threadId: "s_agent" });
+  const driver = new AgentDriver({ start: () => h.start(spec()), promptOf: async () => ({ text: "go" }), coalesceMs: 5, threadId: "s_agent", ...(keepsLines === undefined ? {} : { keepsLines }) });
   const ctl = { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: (e: { type: string }) => recorded.push(e as never) } as unknown as TurnControl;
   await driver.turn({ from: "user", text: "go", device: "d", sentAt: 1, clientMessageId: "m1" } as never, ctl);
   await driver.stop();
   const records = JSON.parse(JSON.stringify(recorded.map((event, seq) => ({ type: "driver", seq, sessionId: "s_agent", ts: 1, event })))) as SessionRecord[];
-  return projectRecords(records, { kind: "coding" }).filter((e) => e.type === "tool_result" || e.type === "assistant_message");
+  kept = recorded.filter((e) => e.type === EDIT_LINES_EVENT).map((e) => ({ ...e }));
+  return projectRecords(records.filter((r) => (r as { event?: { type: string } }).event?.type !== EDIT_LINES_EVENT), { kind: "coding" }).filter((e) => e.type === "tool_result" || e.type === "assistant_message");
 }
 const say = (text: string) => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 const started = (content: unknown[], title = "Write a.ts") => ({ sessionUpdate: "tool_call", toolCallId: "t1", title, kind: "edit", status: "pending", content, locations: [{ path: "/p/a.ts" }] });
@@ -187,5 +217,20 @@ describe("from the agent's frames to the conversation", () => {
     expect((await told([start, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" }])).map((e) => e["edits"])).toEqual([[{ path: "a.ts", added: 1, removed: 1 }]]);
     const failed = await told([start, { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed" }]);
     expect(failed.map((e) => [e["isError"], e["edits"]])).toEqual([[true, undefined]]);
+  });
+
+  test("the lines go to the host after the numbers, again once they are known better; none of a file the session may not read", async () => {
+    const asked = started([diff("/p/a.ts", "2", "3"), diff("/p/closed.ts", "k", "l")]);
+    const end = { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed" };
+    const did = { sessionUpdate: "tool_call_update", toolCallId: "t1", content: [diff("/p/a.ts", "1\n2\n", "1\n3\n")], locations: [{ path: "/p/a.ts", line: 7 }] };
+    const files: string[] = [];
+    const heard = await told([asked, end, did], (file) => { files.push(file); return !file.endsWith("closed.ts"); });
+    expect(files.every((f) => f.startsWith("/"))).toBe(true);
+    expect(kept.map(({ call, n, path, patch }) => [call, n, path, patch])).toEqual([
+      ["t1", 0, "a.ts", "@@ @@\n-2\n\\ No newline at end of file\n+3\n\\ No newline at end of file\n"], ["t1", 0, "a.ts", "@@ -7,2 +7,2 @@\n 1\n-2\n+3\n"],
+    ]);
+    expect(JSON.stringify(heard)).not.toContain("patch");
+    await told([asked, end]);
+    expect(kept).toEqual([]);
   });
 });

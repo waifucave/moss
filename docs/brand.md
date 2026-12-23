@@ -61,7 +61,7 @@ Taken from what MOSS Code's own shell and conversation draw. Each catalogue entr
 | Tab (`control.tab.*`) | 31 px | 10 px | 12 px |
 | Toolbar (`control.toolbar.*`) | 45 px | 8 px | 8 px (its buttons) |
 
-Focus ring: a thin line (1.5 px) just inside the control's edge, following its corner, in a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes (`focus.ring.*`), shown for a keyboard focus only; a mouse press shows none. A text field draws no ring at all (its caret shows); a field in a visible box may strengthen that box's own 1 px edge to `color.hairline.raised`. Hover and selected fills are the theme's neutral steps; a press takes the selected step.
+Focus ring: a thin line (1.5 px) just inside the control's edge, following its corner, in a soft neutral grey that keeps 3:1 on the surface, canvas and raised planes (`focus.ring.*`), shown for a keyboard focus only; a mouse press shows none. A text field draws no ring at all (its caret shows); a field in a visible box may strengthen that box's own 1 px edge to `color.hairline.raised` (the browser panel's address, whose box has that edge at rest, takes `color.accent`). Hover and selected fills are the theme's neutral steps; a press takes the selected step.
 
 ## Changing the look
 

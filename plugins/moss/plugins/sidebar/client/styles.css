@@ -584,7 +584,7 @@
 
 /* Projects: a heading row with its fold and a +, then its sessions. */
 .cl-sidebar__projects {
-  gap: 18px;
+  gap: 20px;
 }
 
 .cl-sidebar__project-head {
@@ -832,4 +832,17 @@
 .cl-sidebar__outside small {
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
+}
+
+/* Why it was put away, when it wasn't the person's own press: one line under its name. */
+.cl-sidebar__why {
+  display: block;
+  min-width: 0;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-sidebar__row:has(.cl-sidebar__why) {
+  height: auto;
+  padding-block: 6px;
 }

@@ -342,7 +342,7 @@ enum Records {
         return MossPhoneKit.AskQuestion(callId: q.callId, questions: q.questions.map { part in
             .init(header: part.header, text: part.question,
                   options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect)
-        })
+        }, canSkip: q.canSkip)
     }
 }
 

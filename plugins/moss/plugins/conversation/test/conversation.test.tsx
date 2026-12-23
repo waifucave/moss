@@ -1052,7 +1052,7 @@ describe("a coding agent's question", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
     expect(screen.getByText("2 selected")).toBeTruthy();
-    expect(send().textContent).toBe("Next");
+    expect(send().firstChild!.textContent).toBe("Next");
     fireEvent.click(send());
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(onAnswerQuestion).not.toHaveBeenCalled();
@@ -1069,6 +1069,41 @@ describe("a coding agent's question", () => {
     expect(onAnswerQuestion).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("the own answer takes several lines: Shift and Enter begin a new one; a microphone puts its words where the cursor is", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion, mic: (insert) => <button type="button" aria-label="Dictate" onClick={() => insert("in the attic")} /> });
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "a box" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    field.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("a box in the attic");
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("Skip leaves the question on show without an answer: the others are sent alone, and with none answered the agent is told of the skip", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined), onSkipQuestion = mock((_id: string) => undefined);
+    const ask = () => renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }] })], onAnswerQuestion, onSkipQuestion });
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    ask();
+    skip();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(opt(/In the cloud/));
+    expect([onAnswerQuestion.mock.calls[0]![1], onSkipQuestion.mock.calls.length]).toEqual([{ answers: { "And the copy?": "In the cloud" } }, 0]);
+    cleanup();
+    ask();
+    skip();
+    skip();
+    expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {

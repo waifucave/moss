@@ -738,7 +738,9 @@ button.cl-conv-working__beside:hover {
   flex-direction: column;
   gap: 0;
   max-width: 480px;
-  padding: 12px 6px 10px;
+  padding: 11px 5px 6px;
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
@@ -746,7 +748,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-ask__question {
   margin: 0;
-  padding: 0 10px 8px;
+  padding: 0 10px 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -757,12 +759,13 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv__column .cl-conv-ask__option {
+  box-sizing: border-box;
   display: flex;
   align-items: flex-start;
-  gap: 11px;
+  gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
+  min-height: 42px;
+  padding: 7px 10px;
   border: none;
   border-radius: var(--cl-option-radius, var(--moss-radius-medium));
   background: transparent;
@@ -787,6 +790,7 @@ button.cl-conv-working__beside:hover {
   justify-content: center;
   width: 28px;
   height: 28px;
+  margin-top: 3px;
   border-radius: var(--moss-radius-small);
   background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
   color: var(--moss-color-text-muted);
@@ -817,7 +821,7 @@ button.cl-conv-working__beside:hover {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -830,32 +834,89 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-ask__tag {
-  padding: 0 7px;
+  padding: 0 6px;
   border-radius: var(--moss-radius-round);
-  background: light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), color-mix(in srgb, var(--moss-color-text) 13%, transparent));
-  color: var(--moss-color-text-secondary);
+  background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 18%, transparent);
+  color: var(--cl-person-line, var(--moss-color-text));
   font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 17px;
 }
 
 .cl-conv-ask__detail {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
+  line-height: 17px;
 }
 
 .cl-conv__column .cl-conv-ask__own {
-  align-items: center;
+  padding: 12px 10px;
   cursor: text;
 }
 
-.cl-conv-ask__input {
+.cl-conv-ask__own > .cl-conv-ask__letter {
+  margin-top: 0;
+}
+
+.cl-conv-ask__write {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
-  padding: 0;
+}
+
+/* As tall as its words, up to ten lines. */
+.cl-conv-ask__input {
+  box-sizing: border-box;
+  field-sizing: content;
+  width: 100%;
+  min-height: 28px;
+  max-height: 208px;
+  padding: 4px 0;
+  overflow-y: auto;
   border: none;
   outline: none;
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
+  resize: none;
+}
+
+/* The microphone and the arrow, under the words at the row's end: only while the person writes there or something stands there. */
+.cl-conv-ask__tools {
+  display: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-height: 28px;
+  margin: 4px 0 -1px;
+}
+
+.cl-conv-ask__own:is(:focus-within, [data-selected]) .cl-conv-ask__tools:not(:empty) {
+  display: flex;
+}
+
+.cl-conv-ask__tools .cl-voice-talk {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.cl-conv-ask__tools .cl-voice-talk__button {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-ask__tools .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+  background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 18%, transparent);
+}
+
+.cl-conv-ask__tools :is(.cl-voice-talk__status, .cl-voice-talk__note) {
+  order: -1;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  white-space: nowrap;
 }
 
 .cl-conv-ask__input::placeholder {
@@ -892,9 +953,9 @@ button.cl-conv-working__beside:hover {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  min-height: 32px;
-  margin-top: 4px;
-  padding: 0 2px 0 6px;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 0 2px 0 8px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -919,8 +980,7 @@ button.cl-conv-working__beside:hover {
   cursor: pointer;
 }
 
-.cl-conv-ask__page:hover:not(:disabled),
-.cl-conv-ask__skip:hover:not(:disabled) {
+.cl-conv-ask__page:hover:not(:disabled) {
   background: var(--moss-color-hover);
 }
 
@@ -929,34 +989,8 @@ button.cl-conv-working__beside:hover {
   cursor: default;
 }
 
-.cl-conv-ask__push {
-  flex: 1 1 0;
-}
-
-.cl-conv-ask__skip,
-.cl-conv__column .cl-conv-ask__send {
-  height: 28px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  font: inherit;
-  cursor: pointer;
-}
-
-.cl-conv-ask__skip {
-  background: transparent;
-  color: var(--moss-color-text);
-}
-
-.cl-conv__column .cl-conv-ask__send {
-  background: var(--moss-color-accent-fill);
-  color: var(--moss-color-accent-contrast);
-}
-
-.cl-conv__column .cl-conv-ask__send:disabled {
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-placeholder);
-  cursor: default;
+.cl-conv-ask__answers {
+  margin-left: auto;
 }
 
 .cl-conv-ask :is(.cl-conv-question__failed) {
@@ -1020,13 +1054,19 @@ button.cl-conv-working__beside:hover {
   border-bottom: 1px solid var(--moss-color-hairline);
 }
 
-.cl-conv-edits__title,
-.cl-conv-edits__view {
-  flex: none;
+.cl-conv-edits__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
 .cl-conv-edits__view {
+  flex: none;
+  white-space: nowrap;
   padding: 2px 6px;
   border: none;
   border-radius: var(--moss-radius-small);
@@ -1129,7 +1169,8 @@ button.cl-conv-edits__file:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-conv .cl-conv-edits__head {
+  .cl-conv .cl-conv-edits__head,
+  .cl-conv .cl-conv-edits__title {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }

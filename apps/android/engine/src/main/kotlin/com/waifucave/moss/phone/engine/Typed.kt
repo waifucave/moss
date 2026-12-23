@@ -231,7 +231,7 @@ object Typed {
         if (q == null || q.questions.isEmpty()) return null
         return AskQuestion(q.callId, q.questions.map { p ->
             AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect)
-        })
+        }, q.canSkip)
     }
 
     /** A backend a person can start here: user-startable and installed on the computer this phone is linked to. */

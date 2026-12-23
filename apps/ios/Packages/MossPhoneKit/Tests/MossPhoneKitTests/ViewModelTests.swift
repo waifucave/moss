@@ -497,10 +497,20 @@ final class ViewModelTests: XCTestCase {
         await m.loadComposer()
         let q = try? XCTUnwrap(m.question)
         XCTAssertNotNil(q)
+        XCTAssertTrue(m.canSkipQuestion)
         let skipped = await m.skipQuestion(m.question!)
         XCTAssertTrue(skipped); XCTAssertNil(m.question, "skipped: the composer is back")
         let sent = await c.questionsSkipped
         XCTAssertEqual(sent, ["ask_1"])
+
+        // An agent's question from an environment that doesn't say it takes a skip: none is offered, nothing is sent.
+        let older = fake()
+        let m0 = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c5" }!), client: older)
+        await m0.loadComposer()
+        XCTAssertNotNil(m0.question); XCTAssertFalse(m0.canSkipQuestion)
+        let none = await m0.skipQuestion(m0.question!)
+        let nothing = await older.questionsSkipped
+        XCTAssertFalse(none); XCTAssertNotNil(m0.question); XCTAssertEqual(nothing, [])
 
         let c2 = fake()
         let m2 = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c2)

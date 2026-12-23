@@ -2335,6 +2335,11 @@ button.cl-conv-diff:hover {
   font-weight: 500;
 }
 
+.cl-conv-question__answer dd[data-skipped] {
+  color: var(--moss-color-text-muted);
+  font-weight: 400;
+}
+
 .cl-conv-question__closed {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);

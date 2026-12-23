@@ -152,12 +152,15 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.diff": SESSION_READ,
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
+  // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
+  "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
   "session.offers": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,
   "session.diffLines": SESSION_READ,
+  "session.turnChanges": SESSION_READ,
   "session.branches": SESSION_READ,
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,
@@ -165,6 +168,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The messages its files can go back to, and what one does to each file, before the person says yes.
   "session.points": SESSION_READ,
   "session.pointLook": SESSION_READ,
+  "session.servers": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
@@ -211,6 +215,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
   "session.sideChat": press(SESSIONS_WORK),
   "session.branch": press(SESSIONS_WORK),
+  // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
+  // person alone). MOSS's own parts' only.
+  "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -780,6 +787,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (BESIDE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);
+  }
+  if (r.method === "session.skipQuestion") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
+    const { id, callId } = obj(r.params);
+    if (typeof id !== "string" || id === "" || typeof callId !== "string" || callId === "") throw r.refuse("which question?");
+    return r.request("session.answer", { id, callId, answers: {}, skipped: true });
   }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");

@@ -35,7 +35,7 @@ import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
-import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
+import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
   waitingStatus?: boolean;
@@ -54,7 +54,7 @@ export interface ConversationEntryProps {
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
-  onOpenChanges?: (files: readonly string[], file?: string) => void;
+  onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
@@ -127,6 +127,9 @@ function spotRenderers(): Partial<MessageRenderers> {
 }
 
 const RENDERERS = spotRenderers();
+
+/** The view a press of the key goes on to. */
+const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
 
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
@@ -206,7 +209,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   useEffect(() => {
     if (archived) return;
     let live = true;
-    conv?.get?.(props.session).then((v) => live && setKindOf({ session: props.session, kind: String(v.kind) }), () => undefined);
+    conv?.get?.(props.session).then((v) => {
+      if (!live) return;
+      setKindOf({ session: props.session, kind: String(v.kind) });
+      setChosen({ session: props.session, view: v.transcript ?? "standard" });
+    }, () => undefined);
     return () => {
       live = false;
     };
@@ -229,13 +236,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       core?.call("archive.history", { id: props.session, limit: HISTORY_PAGE }).then(
         (page) => {
           if (!live) return;
+          // Read before it is drawn: the drawing asks for the next page at once when this one doesn't fill the view, and asks only once.
+          read.loading = false;
           setEvents(page.events as CoreEvent[]);
           setHasEarlier(false);
           setLater(page.cursor);
         },
-        () => undefined,
+        () => { read.loading = false; },
       ).finally(() => {
-        read.loading = false;
         if (live) setLoadedFor(props.session);
       });
       return () => {
@@ -336,13 +344,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     core.call("archive.history", { id: session, cursor: later, limit: HISTORY_PAGE }).then(
       (page) => {
         if (reading.current !== read) return;
+        read.loading = false;
         setEvents((list) => [...list, ...(page.events as CoreEvent[])]);
         setLater(page.cursor);
       },
-      () => undefined,
-    ).finally(() => {
-      read.loading = false;
-    });
+      () => { read.loading = false; },
+    );
   }, [archived, core, later, props.session]);
 
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
@@ -379,6 +386,42 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
   }), [agentStatus, own, props.session]);
+
+  // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const code = shownKind === "coding" || shownKind === "agent" || archived;
+  // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
+  const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
+  const show: TranscriptView = code && said !== undefined ? said.view : "standard";
+  useEffect(() => {
+    if (!core || archived) return;
+    return core.on("session_changed", (e) => {
+      const me = (e as { session?: SessionView }).session;
+      if (me?.id === props.session) setChosen({ session: me.id, view: me.transcript ?? "standard" });
+    });
+  }, [core, archived, props.session]);
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!code) return;
+    // Ctrl+O, on every system: the next view. A terminal keeps the key, and of two conversations in a window it is the one with the focus, else the window's own.
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "o" || e.defaultPrevented || e.isComposing || e.repeat) return;
+      const at = e.target instanceof Element ? e.target : null;
+      const mine = frame.current?.closest(".cl-agent-tab") ?? frame.current;
+      if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
+      if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
+      e.preventDefault();
+      const next = { session: props.session, view: NEXT_VIEW[show] };
+      if (archived || !core) return setChosen(next);
+      setAsked(next);
+      // Of several presses only the last one's answer counts; a refused one leaves the view the session has.
+      const answered = () => setAsked((now) => (now === next ? undefined : now));
+      core.call("session.organize", { id: next.session, edit: { transcript: next.view } }).then(() => { setChosen(next); answered(); }, answered);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [code, show, core, archived, props.session]);
 
   const nameOf = useBackendNames();
   const { names, here } = useNames(api, nameOf);
@@ -440,12 +483,19 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return () => { live = false; };
   }, [api, core, archived]);
 
+  // The voice plugin's button beside the person's own answer, as in the box (the composer's `voice` key).
+  const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice").map((e) => `${e.pluginId}#${e.id}`).join(" ");
+  const micBot = props.bot;
+  const mic = useMemo(() => (archived || mics === "" ? undefined : (insert: (words: string) => void) => mics.split(" ").map((entry) => (
+    <Spot key={entry} name="composer.action" spotKey="voice" entry={entry} props={{ bot: micBot, session: props.session, insert }} />
+  ))), [archived, mics, micBot?.id, props.session]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
@@ -460,7 +510,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
-        {...(goTo !== undefined ? { show: goTo } : {})}
+        {...(goTo !== undefined ? { goTo } : {})}
         loaded={loadedFor === props.session}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
@@ -476,6 +526,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
+        {...(archived || !core || shownKind !== "coding" ? {} : { onSkipQuestion: (callId: string) => core.call("session.skipQuestion", { id: props.session, callId }) })}
+        {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
@@ -483,6 +535,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
         })}
         onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
+        show={show}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
         {...(props.onReplyFile !== undefined || archived || core === undefined

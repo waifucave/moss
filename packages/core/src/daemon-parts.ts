@@ -109,6 +109,8 @@ import { laneMethodHandlers, type MossHandler } from "./ipc/moss";
 import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
+import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
+import { type LightWriter, NextMessages } from "./sessions/next-messages";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { sessionSearch, type OldSession } from "./sessions/search-rpc";
 import type { GhRunner } from "./sessions/work/github";
@@ -206,6 +208,8 @@ export interface DaemonBotsInput {
   connectorsOf?: SessionPanelDeps["connectorsOf"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
+  /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
+  lightWriter?: LightWriter;
   /** The person's session icons: the one store the settings sync reads too. */
   icons?: BotSideOptions["icons"];
   /** The plugin host that runs `pill.target` entries' handlers (#323's `user.send`). */
@@ -394,6 +398,7 @@ export interface DaemonAgentsInput {
   /** Each agent or coding session's turn as it starts (what the conversation saw, as a bot's turn reports it). */
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
+  tellPerson?: AgentsOptions["tellPerson"];
   memoryFolder?: AgentsOptions["memoryFolder"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
@@ -853,6 +858,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.botWriteRoots ? { botWriteRoots: a.botWriteRoots } : {}),
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
+            ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
@@ -1054,6 +1060,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           host: s.host, self: () => runner.self, localFolder, seen: new SeenChanges(input.mossHome), log: (line) => log(`[sessions] ${line}`),
           ...(input.github === undefined ? {} : { github: input.github }),
           more: {
+            home: input.mossHome,
             awaiting: (id) => s.bots.awaitingConversation(id),
             points: () => agents?.manager.points,
             ...(treeOf && replyWiring ? { access: {
@@ -1075,6 +1082,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           view: (id) => s.host.get(id),
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
+          ...(b.lightWriter === undefined ? {} : { nextMessages: new NextMessages({
+            view: (id) => s.host.get(id), history: (id, o) => s.host.history(id, o), length: (id) => s.host.length(id), now: () => input.clock.now(), light: b.lightWriter, warn: (line) => log(`[sessions] ${line}`),
+            modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
+          }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
           connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),

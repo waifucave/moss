@@ -40,7 +40,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../../contracts/comm
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
-import { editsOfCall } from "../edits";
+import { editsOfCall, linesOfCall, type MadeLines } from "../edits";
 import { ownedByMoss } from "../session-options";
 import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
@@ -132,6 +132,8 @@ export interface OpenOptions {
   scripts?: import("../../projector/script-calls").ScriptCalls;
   /** What a finished call did to files, for an agent whose updates hold no diff (MOSS's own, `EditWatch`). */
   editsOf?: (toolCallId: string, call: { kind: string; rawInput?: unknown }) => FileEdit[] | undefined;
+  /** The lines those edits changed, asked right after `editsOf`. */
+  linesOf?: (toolCallId: string) => MadeLines[];
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -234,6 +236,7 @@ export class AcpAgentSession implements AgentSession {
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
   readonly #editsOf: OpenOptions["editsOf"];
+  readonly #linesOf: OpenOptions["linesOf"];
   readonly #root: string;
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
@@ -269,6 +272,7 @@ export class AcpAgentSession implements AgentSession {
     this.#mcpCallOf = opts.mcpCallOf;
     this.#scripts = opts.scripts;
     this.#editsOf = opts.editsOf;
+    this.#linesOf = opts.linesOf;
     this.#root = opts.cwd;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
@@ -965,6 +969,7 @@ export class AcpAgentSession implements AgentSession {
           const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
           if (output && r.edits !== undefined) r.output = output;
           this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
+          if (r.edits?.length) this.#sayLines(id, r, r.edits);
         } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
           // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
           const edits = editsOfCall(r, this.#root) ?? [];
@@ -972,6 +977,7 @@ export class AcpAgentSession implements AgentSession {
             r.edits = edits;
             this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
           }
+          if (edits.length > 0) this.#sayLines(id, r, edits);
         }
         return;
       }
@@ -1020,6 +1026,12 @@ export class AcpAgentSession implements AgentSession {
     const toolName = metaToolName(this.#quirks.subagents, src);
     if (toolName !== undefined) r.toolName = toolName;
     return r;
+  }
+
+  /** What a call's edits changed, line by line: kept beside the session's record, never in it. */
+  #sayLines(id: string, r: ToolCallRecord, edits: readonly FileEdit[]): void {
+    const lines = this.#editsOf === undefined ? linesOfCall(r, this.#root, edits) : this.#linesOf?.(id) ?? [];
+    if (lines.length > 0) this.#emit({ type: "edit_lines", id, lines });
   }
 
   /** A call that starts a subagent of the agent's own (its `subagents` quirk) is said, and said again when its name or

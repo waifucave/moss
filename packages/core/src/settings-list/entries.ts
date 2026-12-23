@@ -121,11 +121,12 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0,
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section. Every other plugin has a section of its own, in both apps (the
+ *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
+  if (pluginId === "moss/composer") return { section: "models", apps: CODE };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
@@ -449,7 +450,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
   }
   alertToggle("enabled", "Phone notifications");
-  alertToggle("message", "Bot replies on your phone");
+  alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
   alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");

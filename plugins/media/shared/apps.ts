@@ -52,7 +52,7 @@ export const STOCK_PREVIEWED_IMPORTS = ["png", "jpg", "jpeg", "gif", "webp", "bm
 export const APPS: readonly MediaApp[] = [
   {
     id: "filmcraft", panel: "video", title: "Video", editor: "FilmCraft", kind: "a video editor",
-    source: "github.com/waifucave/moss-craft", version: "0.21.1", size: 23539511,
+    source: "github.com/waifucave/moss-craft", version: "0.21.1", size: 23606304,
     glue: "filmcraft_web.js", wasm: "filmcraft_web_bg.wasm", canvasId: "filmcraft_canvas",
     opens: ["fcproj"], inPlace: ["fcproj"], copies: ["fcproj"],
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],
@@ -61,7 +61,7 @@ export const APPS: readonly MediaApp[] = [
   },
   {
     id: "effectcraft", panel: "motion", title: "Motion", editor: "EffectCraft", kind: "a motion graphics editor",
-    source: "github.com/waifucave/moss-craft", version: "0.26.0", size: 28319339,
+    source: "github.com/waifucave/moss-craft", version: "0.26.0", size: 28405686,
     glue: "effectcraft_web.js", wasm: "effectcraft_web_bg.wasm", canvasId: "effectcraft_canvas",
     opens: ["ecproj"], inPlace: ["ecproj"], copies: ["ecproj"],
     imports: [...VIDEO_IMPORTS, ...STOCK_PREVIEWED_IMPORTS],

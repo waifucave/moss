@@ -345,6 +345,15 @@ describe("the session panels' reads", () => {
     await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's file is opened from the app on this computer" });
     expect(did).toHaveLength(2);
   });
+  test("session.nextMessages: what was made for the session, none where nothing makes them, and only for the person", async () => {
+    const deps = (nextMessages?: { of(id: string): Promise<string[]> }) => ({ home: temp("next"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ reason: "none" }), ...(nextMessages ? { nextMessages } : {}) });
+    const ask = (m: ReturnType<typeof sessionPanelMethods>, ctx: never = USER) => m["session.nextMessages"]!({ id: "s_code" }, ctx);
+    const made = sessionPanelMethods(deps({ of: async (id) => [`Go on with ${id}`] }));
+    expect(await ask(made)).toEqual({ messages: ["Go on with s_code"] });
+    expect(await ask(sessionPanelMethods(deps()))).toEqual({ messages: [] });
+    await expect((async () => ask(made, { caller: { kind: "session", session: "s_code" } } as never))()).rejects.toThrow();
+  });
+
   describe("a bot listed before its conversation's copy arrives", () => {
     const m = () => methods({ awaiting: "s_bot_wait" });
     const id = { id: "s_bot_wait" };

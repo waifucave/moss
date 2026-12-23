@@ -16,6 +16,7 @@
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
 //   session's log through the agent's own words or a tool call's input.
 import type { PromptPicture } from "./acp/session";
+import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
 import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
@@ -71,6 +72,9 @@ export interface AgentDriverOptions {
   coalesceMs?: number;
   /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
   threadId?: string;
+  /** Whether the lines of a file the agent changed may be kept for the person's view of the turn: never those of a file the session's
+   *  read rules keep closed. Absent: none are kept. */
+  keepsLines?(file: string): boolean;
   /** Applied to every record and to each turn's text before they leave the driver. */
   redact?: <T>(value: T) => T;
   /** Before each prompt: what changed since the last turn reaches the agent (the pause switch, its computer's level).
@@ -130,6 +134,8 @@ export type AgentLogEvent =
   /** `subagent`: the call that started the subagent this call is a step of. */
   | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
   | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
+  /** The lines file `n` of the call changed: never in the log, kept beside it. */
+  | { type: typeof EDIT_LINES_EVENT; call: string; n: number; path: string; patch?: string }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -292,6 +298,15 @@ export class AgentDriver implements SessionDriver {
     return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text) } : end;
   }
 
+  /** What an edit changed, to the host file by file: it keeps them beside the session's record (`diffs/edit-lines.ts`). */
+  #lines(ctl: TurnControl, e: Extract<AgentEvent, { type: "edit_lines" }>): void {
+    let n = 0;
+    for (const { file, path, patch } of e.lines) {
+      if (this.#opts.keepsLines?.(file) !== true) continue;
+      this.#record(ctl, { type: EDIT_LINES_EVENT, call: e.id, n: n++, path, ...(patch === undefined || Buffer.byteLength(patch) > EDIT_LINES_MAX ? {} : { patch }) });
+    }
+  }
+
   #record(ctl: TurnControl, e: AgentLogEvent): void {
     const shown = this.#shown(e);
     ctl.record(this.#opts.redact ? this.#opts.redact(shown) : shown);
@@ -386,7 +401,7 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
+    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "edit_lines") this.#lines(ctl, e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();

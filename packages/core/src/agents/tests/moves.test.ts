@@ -2,6 +2,7 @@
 // manager, a real session host and a home of its own, over an in-memory link: what arrives, what the agent is told, that a
 // failure at any step leaves the session working where it was, and that nothing of it is left on the other side.
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -244,6 +245,8 @@ describe("a session moved", () => {
     // What MOSS keeps with it: how the person set it up, what they sent it, what it made for them.
     w.host.organize(id, { title: "The chair" });
     w.host.organize(id, { pinned: true });
+    w.host.organize(id, { transcript: "short" });
+    keepEditLines(w.p.a.mossHome, id, "c1", 0, { path: "a.txt", patch: stretch("one\n", "two\n", undefined) }, 1);
     put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
     put(join(w.p.a.mossHome, "outputs", id), { "report.txt": "report" });
     w.moves.start(id, "Laptop", true);
@@ -272,8 +275,9 @@ describe("a session moved", () => {
     for (const x of [w.p.a, w.p.b]) expect(readdirSync(join(x.mossHome, "run", "moves"))).toEqual([]);
     // Laptop keeps it now, under the same id, with all that was said; Studio's own is its copy.
     oneKeeper(w, id, "Laptop");
-    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true });
+    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, transcript: "short" });
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
+    expect(readEditLines(w.p.b.mossHome, id, ["c1"]).edits.map((e) => [e.path, e.hunks!.length])).toEqual([["a.txt", 1]]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
   });
 
@@ -379,27 +383,30 @@ describe("a session moved", () => {
       }
     });
 
-    test("name, pin and archive: the last change wins, whichever computer it was made on, away or not", async () => {
+    test("name, pin, archive and how much it shows: the last change wins, whichever computer it was made on, away or not", async () => {
       const w = world();
       const id = await moved(w);
       await idle(w, id, 2, w.there.host);
-      const both = () => [w.host, w.there.host].map((h) => { const v = h.get(id)!; return [v.title, v.pinned, v.archived]; });
+      const both = () => [w.host, w.there.host].map((h) => { const v = h.get(id)!; return [v.title, v.pinned, v.archived, v.transcript]; });
       const says = (what: unknown[]) => waitFor(() => Bun.deepEquals(both(), [what, what]), `both say ${JSON.stringify(what)}`).catch(() => { throw new Error(`${JSON.stringify(both())}, not ${JSON.stringify(what)}`); });
       const at = (w0: World, edit: object) => { w.p.a.clock.advance(1_000); w.p.b.clock.advance(1_000); return (w0 === w.p.a ? w.press : w.there.press)("session.organize", { id, edit }); };
       expect(await at(w.p.a, { title: "The chair" })).toEqual({ ok: true });
       await at(w.p.b, { pinned: true });
-      await says(["The chair", true, undefined]);
+      await at(w.p.b, { transcript: "short" });
+      await says(["The chair", true, undefined, "short"]);
       await cut(w);
       await at(w.p.a, { title: "Older, on Studio" });
       await at(w.p.b, { title: "Newer, on Laptop" });
       await at(w.p.b, { pinned: true });
       await at(w.p.a, { pinned: false });
       await at(w.p.a, { archived: true });
-      expect(both()).toEqual([["Older, on Studio", false, true], ["Newer, on Laptop", true, undefined]]);
+      await at(w.p.b, { transcript: "all" });
+      await at(w.p.a, { transcript: "standard" });
+      expect(both()).toEqual([["Older, on Studio", false, true, undefined], ["Newer, on Laptop", true, undefined, "all"]]);
       await back(w);
-      await says(["Newer, on Laptop", false, true]);
+      await says(["Newer, on Laptop", false, true, undefined]);
       await at(w.p.b, { archived: false });
-      await says(["Newer, on Laptop", false, false]);
+      await says(["Newer, on Laptop", false, false, undefined]);
     });
 
     test("a session that never moved is used here as before, and another's or a plugin's call never crosses", async () => {

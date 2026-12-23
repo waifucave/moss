@@ -1,6 +1,6 @@
 // What a coding agent's call did to files, as the conversation shows it: each file's path, the lines added and removed, and whether
 // it is new, gone or renamed. Counted here, by one count for every agent (`diffs/count.ts`), from the text before and after: never a
-// number an agent gives. The texts themselves are not kept.
+// number an agent gives. The changed lines themselves are kept beside the record (`diffs/edit-lines.ts`), never in it.
 //
 // Where the text before and after comes from:
 // * MOSS's own agent hands on no text over ACP: `EditWatch` reads the file just before and just after the call, in this process.
@@ -14,6 +14,7 @@ import type { HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import { FILE_EDITS_MAX, FILE_EDIT_PATH_MAX, FILE_EDITS_PATHS_MAX, FileEdit } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import { COUNT_TEXT_MAX, countLines } from "../diffs/count";
+import { type EditLines, stretch } from "../diffs/edit-lines";
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : undefined);
@@ -85,6 +86,36 @@ export function editsOfCall(call: { kind: string; fields: Obj }, root: string): 
   return kept(root, [...files].map(([path, f]) => edit(path, f.count, f.gone ? "deleted" : f.fresh ? "added" : f.moved ? "renamed" : undefined)));
 }
 
+/** The lines one file's edit changed, on their way to be kept; `file` is the file itself, for the read rules to judge. */
+export interface MadeLines extends EditLines { file: string }
+
+/** The lines a finished call changed, from the diffs in its ACP `content`: one entry a file `edits` names. A stretch has line numbers
+ *  where they are known: a whole file's, or those the call's `locations` give, one a stretch (Claude Code); Codex gives none. */
+export function linesOfCall(call: { fields: Obj }, root: string, edits: readonly FileEdit[]): MadeLines[] {
+  const list = (v: unknown): Obj[] => (Array.isArray(v) ? (v as unknown[]).flatMap((x) => { const o = obj(x); return o === undefined ? [] : [o]; }) : []);
+  const diffs = list(call.fields["content"]).filter((d) => d["type"] === "diff");
+  const at = list(call.fields["locations"]);
+  const whole = Array.isArray(obj(obj(call.fields["rawOutput"])?.["metadata"])?.["files"]);
+  return edits.flatMap((e) => {
+    const pieces = diffs.filter((d) => str(d["path"]) !== undefined && placeOf(root, str(d["path"])!) === e.path);
+    const file = str(pieces[0]?.["path"]);
+    if (file === undefined || (e.added === 0 && e.removed === 0)) return [];
+    if (e.added === undefined) return [{ path: e.path, file: resolve(root, file) }];
+    const starts = at.filter((l) => str(l["path"]) === file).map((l) => l["line"]);
+    let shift = 0;
+    const patch = pieces.map((d, i) => {
+      const before = text(d["oldText"]) ?? null, after = text(d["newText"]) ?? "";
+      const kind = str(obj(d["_meta"])?.["kind"]);
+      const line = starts.length === pieces.length && Number.isInteger(starts[i]) ? starts[i] as number : undefined;
+      const from = line !== undefined ? { old: line - shift, new: line } : before === null || kind === "delete" || (whole && pieces.length === 1) ? { old: 1, new: 1 } : undefined;
+      const n = countLines(before ?? "", after);
+      shift += (n?.added ?? 0) - (n?.removed ?? 0);
+      return stretch(before ?? "", after, from);
+    }).join("");
+    return [{ path: e.path, file: resolve(root, file), patch }];
+  });
+}
+
 const WATCHED: Readonly<Record<string, string>> = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" };
 /** The calls whose text before, or whose result, waits to be asked for. */
 const WATCHED_MAX = 256;
@@ -106,6 +137,7 @@ async function textAt(path: string): Promise<string | null | undefined> {
 export class EditWatch {
   readonly #before = new Map<string, { path: string; text: string | null | undefined }>();
   readonly #done = new Map<string, FileEdit[]>();
+  readonly #lines = new Map<string, MadeLines[]>();
 
   constructor(readonly root: string) {}
 
@@ -145,7 +177,9 @@ export class EditWatch {
       // No file here before or after: another environment holds it, and the call ran there.
       if (now === null) return {};
       const count = was.text === undefined || now === undefined ? undefined : countLines(was.text ?? "", now);
-      this.#keep(this.#done, file.id, kept(this.root, [edit(was.path, count, was.text === null ? "added" : undefined)]));
+      const edits = kept(this.root, [edit(was.path, count, was.text === null ? "added" : undefined)]);
+      this.#keep(this.#done, file.id, edits);
+      if (edits.length > 0) this.#keep(this.#lines, file.id, [{ path: edits[0]!.path, file: was.path, ...(count === undefined ? {} : { patch: stretch(was.text ?? "", now!, { old: 1, new: 1 }) }) }]);
       return {};
     }],
   };
@@ -162,7 +196,17 @@ export class EditWatch {
     if (call.kind !== "edit" || path === undefined) return undefined;
     const from = str(input?.["old_string"]);
     const to = str(input?.["new_string"]);
-    return kept(this.root, [edit(path, from === undefined || to === undefined || from === "" || input?.["replace_all"] === true ? undefined : countLines(from, to))]);
+    const count = from === undefined || to === undefined || from === "" || input?.["replace_all"] === true ? undefined : countLines(from, to);
+    const edits = kept(this.root, [edit(path, count)]);
+    if (edits.length > 0 && count !== undefined) this.#keep(this.#lines, id, [{ path: edits[0]!.path, file: resolve(this.root, path), patch: stretch(from!, to!, undefined) }]);
+    return edits;
+  }
+
+  /** The lines of the call `take` was asked for, once. */
+  takeLines(id: string): MadeLines[] {
+    const lines = this.#lines.get(id) ?? [];
+    this.#lines.delete(id);
+    return lines;
   }
 }
 

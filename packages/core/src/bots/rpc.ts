@@ -99,7 +99,7 @@ export interface SessionsMethodsDeps {
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, at: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
-  questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -410,7 +410,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
-      return { open: openQuestionsOf(host.openQuestions(id)) };
+      return { open: openQuestionsOf(host.openQuestions(id), (callId) => deps.questions?.canSkip(id, callId) === true) };
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
@@ -610,7 +610,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
-      const outcome = deps.questions?.answer(id, callId, answers, by, notes)
+      if (skipped === true) requireUser(ctx, "skip an agent's question");
+      const outcome = skipped === true ? deps.questions?.skip(id, callId) ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` } : deps.questions?.answer(id, callId, answers, by, notes)
         ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` };
       if (!outcome.ok) throw new ContractError(outcome.code, outcome.message);
       return { ok: true as const };
