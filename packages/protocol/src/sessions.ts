@@ -990,20 +990,26 @@ export const SESSIONS_METHODS = {
   sessionReplyFileOpen: defineMethod({
     name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.talk,
-    params: z.object({
-      id: SessionId,
-      seq: z.number().int().nonnegative(),
-      n: z.number().int().min(1).max(20),
-      /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
-      action: z.enum(["open", "reveal", "stat"]),
-    }),
+    params: z.union([
+      z.object({
+        id: SessionId,
+        seq: z.number().int().nonnegative(),
+        n: z.number().int().min(1).max(20),
+        /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
+        action: z.enum(["open", "reveal", "stat"]),
+      }),
+      /** A coding session's file by its path as the conversation has it (a tool's row, an attachment). */
+      z.object({ id: SessionId, path: utf16(4096, 1), action: z.enum(["open", "reveal", "stat"]) }),
+    ]),
     result: z.object({
       name: utf16(255, 1),
       /** For `stat`: whether the file is still there, and how big it is now. */
       exists: z.boolean().optional(),
       size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      /** Of a coding session's file: why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
+      why: utf16(500, 1).optional(),
     }),
-    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words. In a coding session the file may lie on another of the person's environments (it moved from there, or runs there): then that one is asked, judges it by its own read rules, and only a press to open brings a read-only copy here.",
   }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,
