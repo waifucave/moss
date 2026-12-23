@@ -1202,6 +1202,9 @@ if (bars.length > 0) {
   const graphics = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
   const real = await openGallery(undefined, "windows", graphics);
   await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+  // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
+  // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
+  await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
   /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
   const seen = new Set();
   for (const theme of themes) {
