@@ -72,7 +72,7 @@ describe("the pins", () => {
   test("batch 2's editors are pinned at their tags and revs, each with craft-fonts, and opt in to the shared patches it uses", () => {
     const pins = readPins();
     const want: Record<string, [string, string, string, string[] | undefined]> = {
-      vectorcraft: ["v0.25.3", "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d", "22334cf00f062aa4a34d8a4a26257e4397f46cb7", ["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch"]],
+      vectorcraft: ["v0.25.3", "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d", "22334cf00f062aa4a34d8a4a26257e4397f46cb7", ["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch", "0009-toast-room.patch"]],
       pdfcraft: ["v0.23.2", "1955e5635f37405e001a086eb00f06762d3296a7", "9888a585552d872ec94734daf064f96a0a25c41e", undefined],
       lightcraft: ["v0.22.0", "84fad67b66816941bd8b35adf86f60ec5155413c", "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39", ["0004-lightcraft-names.patch"]],
     };

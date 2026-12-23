@@ -12,7 +12,8 @@
       "0005-vector-control-names.patch": "657696300a621cbf4ef458636ddec224c7fffe78f051c4731c7d14cce7e668dd",
       "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120",
       "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387",
-      "0008-comment-card.patch": "dfe89a7948e092afdc33bad7011bfb705192a0e5798fedc5036679d81c9fb1b6"
+      "0008-comment-card.patch": "dfe89a7948e092afdc33bad7011bfb705192a0e5798fedc5036679d81c9fb1b6",
+      "0009-toast-room.patch": "8155faab6b19322f5a9684ad3e43626fe449d7c0aaeb63454f92104d555b6782"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -132,7 +133,8 @@
       "libsPatches": [
         "0002-theme-name.patch",
         "0005-vector-control-names.patch",
-        "0006-moss-disclosures.patch"
+        "0006-moss-disclosures.patch",
+        "0009-toast-room.patch"
       ],
       "patches": {
         "0001-page-palette.patch": "0808a9211c1087f4fdd76d726096f7ae54a4780da7dc0bd378ad16ecc092ecbf",
@@ -141,7 +143,7 @@
         "0004-toolbar-fit-tests.patch": "25666363267ae2b8bcc814a20ede0a68a9c7d3443da7651513819abd56ac7568",
         "0005-names-out.patch": "c0b9005c62a46243a740767ac3b57f757c42cf09d4900d45d99f9a55d3c477af",
         "0006-moss-symbols.patch": "7cf89898eebf05467dc4ec344aba919361f7c290cd60f6d22f01ec450f5c11d4",
-        "0007-quiet.patch": "c81bfeb00b0e33584bfba6c717f6b379134c6cd7665f2d7049a63f80683a14c4"
+        "0007-quiet.patch": "b5ddcbfb73282403f0f5e3cfd17e0e760c31621ce2741ff50977f68d9bde8711"
       },
       "craftFonts": true
     },
@@ -151,6 +153,14 @@
       "commit": "1955e5635f37405e001a086eb00f06762d3296a7",
       "libsRev": "9888a585552d872ec94734daf064f96a0a25c41e",
       "eguiRev": "f5025284445ea19c35f746d96fc0b75468b3f560",
+      "libsPatches": [
+        "0001-web-host-theme-message.patch",
+        "0002-theme-name.patch",
+        "0003-embedded-chrome.patch",
+        "0004-moss-control-names.patch",
+        "0006-moss-disclosures.patch",
+        "0009-toast-room.patch"
+      ],
       "patches": {
         "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",
         "0002-host-and-chrome.patch": "c38e3288a0a23350efadd584f7676ccbfb6d9a430cc36c26e5c9a42259b05e9f",
@@ -163,7 +173,7 @@
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
         "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
-        "0012-quiet.patch": "67b9f0008c7b050722d18e94ab7f35c8b101634e2cea4bfa7cd3a24f75defcf8"
+        "0012-quiet.patch": "8f11292a4ada55a65950e4ccc5466200b1ffc323fe18c51ad2cebf6f8c54a177"
       },
       "craftFonts": true
     },

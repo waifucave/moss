@@ -471,10 +471,10 @@ index 262b875..6990a5b 100644
          return Ok(json!({"open": app.ui.open_panel}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..883ee6e
+index 0000000..5efe699
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,687 @@
+@@ -0,0 +1,690 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -620,6 +620,9 @@ index 0000000..883ee6e
 +    }
 +    let places = Places::new(full);
 +    ui.painter().rect_filled(full, 0.0, p.ground);
++    // Short messages show above the bar, not over it.
++    let clear = Rect::from_min_max(full.min, pos2(full.max.x, places.bar(parts::BAR).min.y));
++    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique("moss_toast_room"), clear));
 +    let area = Rect::from_min_max(
 +        pos2(full.min.x, full.min.y + parts::TOP),
 +        pos2(full.max.x, (full.max.y - parts::FOOT).max(full.min.y + parts::TOP + 40.0)),

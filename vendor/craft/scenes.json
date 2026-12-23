@@ -58,15 +58,15 @@
     {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
   ],
   "pdfcraft": [
-    {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}]},
-    {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 277, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 277}]},
+    {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}]},
+    {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 241}]},
     {"name": "tool", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.square"}]}, {"press": "[aria-label='All options']"}]},
     {"name": "pages", "steps": [{"press": "[aria-label=Pages]"}]},
     {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},
     {"name": "file", "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "share", "steps": [{"press": "[data-quiet-main]"}]},
     {"name": "comments", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.list"}]}]},
-    {"name": "edit", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "edit.edit_text"}]}, {"x": 382, "y": 277}]},
+    {"name": "edit", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "edit.edit_text"}]}, {"x": 382, "y": 241}]},
     {"name": "stamp", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.stamp"}]}]},
     {"name": "form", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "form.prepare"}]}]},
     {"name": "organize", "steps": [{"ask": ["ui.command", {"id": "page.organize"}]}]},
