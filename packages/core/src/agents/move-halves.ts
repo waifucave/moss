@@ -343,11 +343,12 @@ export class MoveHalves {
 
   /** The session's record, a page at a time, the first with what it is. */
   async session(raw: unknown): Promise<{ ok: true }> {
-    const p = z.object({ move: z.string(), handed: Handed.optional(), records: z.array(z.record(z.string(), z.unknown())).max(20_000) }).parse(raw);
+    const p = z.object({ move: z.string(), handed: Handed.optional(), /** With `handed`: the last record that is here already. */ after: z.number().int().min(-1).default(-1), records: z.array(z.record(z.string(), z.unknown())).max(20_000) }).parse(raw);
     const c = this.#of(p.move);
     const file = join(c.dir, "session.ndjson");
-    if (p.handed !== undefined) { c.handed = p.handed; await rm(file, { force: true }); }
-    if (c.handed === undefined || c.taking !== undefined) throw refuse("The copy came out of turn.");
+    if (p.handed !== undefined) { c.handed = p.handed; if (p.after < 0) await rm(file, { force: true }); }
+    // (Of one whose folder stays, the conversation comes first.)
+    if ((c.handed === undefined && c.stays === undefined) || c.taking !== undefined) throw refuse("The copy came out of turn.");
     if (p.records.length > 0) await appendFile(file, p.records.map((r) => `${JSON.stringify(r)}\n`).join(""), { mode: 0o600 });
     return { ok: true };
   }
@@ -359,7 +360,11 @@ export class MoveHalves {
     const { over } = this.o;
     c.taking ??= (async () => {
       if (c.handed === undefined || c.root === undefined || c.session !== c.handed.view.id || over === undefined) throw refuse("The copy isn't whole yet.");
-      const records = (await readFile(join(c.dir, "session.ndjson"), "utf8").catch(() => "")).split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as SessionRecord);
+      const records: SessionRecord[] = [];
+      for (const [n, l] of (await readFile(join(c.dir, "session.ndjson"), "utf8").catch(() => "")).split("\n").entries()) {
+        if (l !== "") records.push(JSON.parse(l) as SessionRecord);
+        if (n % 1_000 === 999) await new Promise<void>((r) => setTimeout(r, 0));
+      }
       await over.arrive(c.handed, records, { move: p.move, root: c.root, ...(p.heard === undefined ? {} : { heard: p.heard }) });
       c.undo = [];
       for (const done of c.put?.splice(0) ?? []) await done().catch(() => {});

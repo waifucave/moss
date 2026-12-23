@@ -51,7 +51,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string } = {};
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[] } = { log: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -78,7 +78,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
-      actThere: actThere((c, act) => place.ask(c, "session.act", act)), settled: (id) => moves.settled(id),
+      actThere: actThere((c, act) => place.ask(c, "session.act", act)), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
     });
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
@@ -94,7 +94,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       link: { transport, registry: registry as never, level: () => w.level },
     });
     const moves = new SessionMoves({
-      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200,
+      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200, laterMs: 300, unusedFor: () => box.unusedFor ?? Infinity, log: (l) => { box.log.push(l); },
       switchTo: (id, to) => w.manager.moveSession(id, to),
       fork: async (sid) => { const as = crypto.randomUUID(); for (const key of readdirSync(dirs.projects)) if (existsSync(join(dirs.projects, key, `${sid}.jsonl`))) put(dirs.projects, { [`${key}/${as}.jsonl`]: readFileSync(join(dirs.projects, key, `${sid}.jsonl`), "utf8") }); return as; },
       ask: async (computer, call, params) => {
@@ -124,11 +124,11 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); void told.up(named(peer).computer); } }), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, moves, place, syncOf, call, press, questions, stopSync: () => sync.close() };
+    return { host, moves, place, syncOf, call, methods, press, questions, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, call: a.call, press: a.press, moves: a.moves, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
+  return { p, host: a.host, call: a.call, methods: a.methods, press: a.press, moves: a.moves, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -500,6 +500,59 @@ describe("a session on another environment", () => {
     await send(w, id, "Go on");
     await idle(w, id, 2, w.there.host);
     oneKeeper(w, id, "Laptop");
+  });
+
+  /** Several kept on Studio from before, at rest, the first the least recently used. */
+  const several = async (w: W, n: number) => {
+    w.box.broken = (c) => { if (c === "move.begin") throw new ContractError("computer_offline", "Laptop can't be reached now."); };
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) { w.p.a.clock.advance(1_000); const id = await before(w); await idle(w, id, 1); ids.push(id); }
+    return ids;
+  };
+  const went = (w: W, id: string) => w.there.host.get(id) !== undefined && w.there.host.keptHere(id) && w.host.runsElsewhere(id);
+
+  test("many at once: the latest used first, one after another, never while the link is used; an archived one when it is opened", async () => {
+    const w = world();
+    const ids = await several(w, 4);
+    await w.press("session.organize", { id: ids[3], edit: { archived: true } });
+    const order: string[] = [];
+    let at = 0, most = 0;
+    w.box.broken = (c, _to, p) => { if (c === "move.begin") { order.push(String(p["session"])); most = Math.max(most, ++at); } if (c === "move.take") at--; };
+    w.box.unusedFor = 100;
+    w.moves.up("Laptop");
+    await new Promise((r) => setTimeout(r, 700));
+    expect([order, ids.some((id) => went(w, id))]).toEqual([[], false]);
+    delete w.box.unusedFor;
+    await waitFor(() => ids.slice(0, 3).every((id) => went(w, id)), "the three that aren't archived");
+    expect(order).toEqual([ids[2]!, ids[1]!, ids[0]!]);
+    expect([most, w.host.keptHere(ids[3]!)]).toEqual([1, true]);
+    await waitFor(() => w.box.log.some((l) => /^moves: 3 sessions handed over to where they run, in \d+ s$/.test(l)), "the log's line");
+    await w.methods["session.attach"]!({ id: ids[3] }, { caller: { kind: "user", client: "app" }, stream: { send: () => {}, onClose: () => {}, follows: new Map() } } as never);
+    await waitFor(() => went(w, ids[3]!), "the archived one, opened");
+    expect(w.there.host.get(ids[3]!)?.archived).toBe(true);
+  });
+
+  test("one that can't go doesn't hold the others, is named with its reason, and is tried again later", async () => {
+    const w = world();
+    const ids = await several(w, 3);
+    let no = 1;
+    w.box.broken = (c, _to, p) => { if (c === "move.begin" && p["session"] === ids[2] && no-- > 0) throw new ContractError("refused", "There isn't room on Laptop for it."); };
+    w.moves.up("Laptop");
+    await waitFor(() => went(w, ids[0]!) && went(w, ids[1]!), "the others");
+    expect(w.box.log.filter((l) => l.includes(ids[2]!) && l.includes("later"))).toEqual([`moves: ${ids[2]} stays kept here for now, tried again later: There isn't room on Laptop for it.`]);
+    await waitFor(() => went(w, ids[2]!), "that one, later");
+  });
+
+  test("Laptop's engine stops halfway through one: it is whole on Studio, and goes when Laptop is back", async () => {
+    const w = world();
+    const ids = await several(w, 2);
+    w.box.broken = (c) => { if (c === "move.place") { void w.there.place.close(); w.box.broken = undefined; w.p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", "Laptop can't be reached now."); } };
+    w.moves.up("Laptop");
+    await waitFor(() => w.box.log.some((l) => l.includes("like all on Laptop: Laptop can't be reached now.") && l.includes(ids[1]!)) && w.box.broken === undefined, "Laptop away halfway");
+    expect(ids.map((id) => [w.host.keptHere(id), w.host.get(id)?.status])).toEqual([[true, "idle"], [true, "idle"]]);
+    await back(w);
+    await waitFor(() => ids.every((id) => went(w, id)), "both, once it is back");
+    for (const id of ids) oneKeeper(w, id, "Laptop");
   });
 
   test("a message with a picture staged just before waits for the moment and gets there", async () => {

@@ -18,7 +18,8 @@
 // * Now only MOSS's own agent: another's memory lies in its own program's folders.
 //
 // A session kept here whose agent runs on another computer already is handed over to that one quietly (`settleIn`): its folder and
-// its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest, and
+// its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest,
+// the latest used first, one after another, never while the person or an agent uses the link; an archived one when it is opened; and
 // what the person sends in that moment waits for it (`settled`).
 import type { z } from "zod";
 import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, type SessionView } from "@waifucave/moss-protocol";
@@ -33,6 +34,9 @@ import { PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveIte
 const M = SESSIONS_METHODS;
 /** How long the agent has to get ready. */
 export const PACKING_MS = 10 * 60_000;
+const LATER_MS = 15 * 60_000;
+/** The link counts as unused after this. */
+const CALM_MS = 2_000;
 /** The records of one message on the link. */
 const PAGE_BYTES = 2 * 1024 * 1024;
 const refuse = (why: string) => new ContractError("refused", why);
@@ -72,7 +76,11 @@ export interface MovesOptions {
   };
   /** A copy of the agent's saved session, under an id of its own. */
   fork(agentSession: string): Promise<string>;
+  /** How long ago the person or an agent last used the link to `computer` (`links/use.ts`), in ms. */
+  unusedFor?(computer: string): number;
   packingMs?: number;
+  /** After how long a session that couldn't be handed over quietly is tried again. */
+  laterMs?: number;
   askAgainMs?: number;
   log?(line: string): void;
 }
@@ -102,7 +110,7 @@ export class SessionMoves {
   readonly #moves = new Map<string, Move>();
   constructor(private readonly o: MovesOptions) {
     // A session that was busy when its computer's link came up goes at its next rest.
-    this.#unwatch = o.host.watch?.((v) => { if (!this.#queued.has(v.id) && !this.#cantYet(v) && this.#atRest(v)) this.#queue(v.id); });
+    this.#unwatch = o.host.watch?.((v) => this.#look(v.id));
   }
   readonly #unwatch: (() => void) | undefined;
 
@@ -120,38 +128,73 @@ export class SessionMoves {
     if (m.state.state === "ready") m.state = { state: "stopped", computer: m.to };
   }
 
-  /** The sessions kept here that `computer` runs, handed over to it one after another, the latest first. */
+  /** The sessions kept here that `computer` runs are handed over to it, one after another, the latest used first. An archived one
+   *  waits until it is opened. */
   settleIn(computer: string): Promise<void> {
-    const its = this.o.host.list().filter((v) => v.computer.toLowerCase() === computer.toLowerCase() && !this.#queued.has(v.id) && this.#atRest(v));
-    return Promise.all(its.sort((a, b) => b.updatedAt - a.updatedAt).map((v) => this.#queue(v.id))).then(() => {});
+    for (const v of this.o.host.list()) if (v.computer.toLowerCase() === computer.toLowerCase() && !this.#cantYet(v) && this.#atRest(v)) this.#queued.add(v.id);
+    return this.#drain();
   }
 
-  #queue(id: string): Promise<void> {
-    this.#queued.add(id);
-    const run = async () => {
-      this.#queued.delete(id);
-      const v = this.o.host.get(id);
-      if (this.#closed || v === undefined || this.#cantYet(v) || !this.#atRest(v)) return;
-      await this.#settleIn(v).catch((err: unknown) => {
-        // Tried again when that computer's link is next up; the session works as before meanwhile. One that is away or too old is so for all.
-        const all = err instanceof OlderPlace || (err instanceof ContractError && err.code === "computer_offline");
-        this.#notYet.add(all ? v.computer.toLowerCase() : id);
-        this.o.log?.(`moves: ${id} stays kept here for now: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    };
-    return (this.#line = this.#line.then(run));
+  /** The person opened a session: an archived one goes now. */
+  opened(id: string): void {
+    if (this.o.host.get(id)?.archived !== true || this.#opened.has(id)) return;
+    this.#opened.add(id);
+    this.#look(id);
   }
-  #line: Promise<void> = Promise.resolve();
+  readonly #opened = new Set<string>();
+
+  #look(id: string): void {
+    const v = this.o.host.get(id);
+    if (this.#closed || v === undefined || this.#queued.has(id) || this.#cantYet(v) || !this.#atRest(v)) return;
+    this.#queued.add(id);
+    void this.#drain();
+  }
+
+  #drain(): Promise<void> {
+    return (this.#draining ??= (async () => {
+      let went = 0;
+      const began = Date.now();
+      while (this.#queued.size > 0 && !this.#closed) {
+        const v = [...this.#queued].map((id) => this.o.host.get(id)).filter((x) => x !== undefined).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        if (v === undefined) { this.#queued.clear(); break; }
+        this.#queued.delete(v.id);
+        if (this.#cantYet(v) || !this.#atRest(v)) continue;
+        try {
+          if (await this.#settleIn(v)) went++;
+        } catch (err) {
+          if (this.#closed) break;
+          // It works on as before meanwhile. A computer that is away or too old is so for all its sessions: its next link; one session
+          // that can't go doesn't hold the others, and is tried again later.
+          const all = err instanceof OlderPlace || (err instanceof ContractError && err.code === "computer_offline");
+          if (all) this.#notYet.set(v.computer.toLowerCase(), undefined);
+          else {
+            const t = setTimeout(() => { this.#notYet.delete(v.id); this.#look(v.id); }, this.o.laterMs ?? LATER_MS);
+            t.unref?.();
+            this.#notYet.set(v.id, t);
+          }
+          this.o.log?.(`moves: ${v.id} stays kept here for now, ${all ? `like all on ${v.computer}` : "tried again later"}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      if (went > 0) this.o.log?.(`moves: ${went} session${went === 1 ? "" : "s"} handed over to where ${went === 1 ? "it runs" : "they run"}, in ${Math.round((Date.now() - began) / 1000)} s`);
+    })().finally(() => { this.#draining = undefined; if (this.#queued.size > 0 && !this.#closed) void this.#drain(); }));
+  }
+  #draining: Promise<void> | undefined;
   readonly #queued = new Set<string>();
-  /** Computers, and sessions, that wait for that computer's next link. */
-  readonly #notYet = new Set<string>();
+  /** Computers that wait for their next link, and sessions that wait for theirs or for a while. */
+  readonly #notYet = new Map<string, ReturnType<typeof setTimeout> | undefined>();
   readonly #letting = new Map<string, Promise<void>>();
   #cantYet(v: SessionView): boolean { return this.#notYet.has(v.id) || this.#notYet.has(v.computer.toLowerCase()); }
 
+  /** Waits while the person or an agent uses the link to `computer`: nobody notices what goes over it by itself. */
+  async #calm(computer: string): Promise<void> {
+    while (!this.#closed && (this.o.unusedFor?.(computer) ?? Infinity) < CALM_MS) await new Promise((r) => setTimeout(r, 250));
+    if (this.#closed) throw new ContractError("closed", "MOSS is closing.");
+  }
+
   /** A link to `computer` is up (again). */
   up(computer: string): void {
-    this.#notYet.delete(computer.toLowerCase());
-    for (const id of [...this.#notYet]) if (this.o.host.get(id)?.computer.toLowerCase() === computer.toLowerCase()) this.#notYet.delete(id);
+    const its = (key: string) => key === computer.toLowerCase() || this.o.host.get(key)?.computer.toLowerCase() === computer.toLowerCase();
+    for (const [key, t] of [...this.#notYet]) if (its(key)) { clearTimeout(t); this.#notYet.delete(key); }
     this.askAgain(computer);
     void this.settleIn(computer);
   }
@@ -162,39 +205,63 @@ export class SessionMoves {
   /** Kept here, run elsewhere, and nothing going on in it. */
   #atRest(v: SessionView): boolean {
     const { host } = this.o;
-    return v.kind === "coding" && v.bot === undefined && v.project === undefined && v.root !== undefined && v.computer.toLowerCase() !== this.o.self().toLowerCase()
+    return v.kind === "coding" && v.bot === undefined && v.project === undefined && v.root !== undefined && (v.archived !== true || this.#opened.has(v.id)) && v.computer.toLowerCase() !== this.o.self().toLowerCase()
       && host.keptHere(v.id) && host.handing(v.id) === undefined && (v.status === "idle" || v.status === "stopped") && (v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) === 0
       && !["packing", "ready", "moving"].includes(this.#moves.get(v.id)?.state.state ?? "") && this.o.agent(v.id) !== undefined;
   }
 
-  async #settleIn(v: SessionView): Promise<void> {
+  /** Whether it went. */
+  async #settleIn(v: SessionView): Promise<boolean> {
     const { host } = this.o;
     const m: Move = { from: this.o.self(), to: v.computer, root: v.root!, stop: new AbortController(), state: { state: "moving", computer: v.computer, step: "reading" } };
-    const length = host.length(v.id);
-    const pack = await this.o.ask<PackedHalf>(m.from, "move.pack", { stays: true, root: m.root, session: v.id, take: [] });
+    const calm = () => this.#calm(m.to);
+    const files = await this.o.ask<PackedHalf>(m.from, "move.pack", { stays: true, root: m.root, session: v.id, take: [] });
     let move: string | undefined;
     try {
-      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: v.id, stays: m.root, files: pack.files }));
-      await this.#carry(m, pack, move);
+      await calm();
+      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: v.id, stays: m.root, files: files.files }));
+      await this.#carry(m, files, move, calm);
+      // Its conversation goes ahead, so that only what is new is left for the moment it is let go of.
+      const sent = await this.#records(v.id, m.to, move, -1, calm);
+      await calm();
       await this.o.ask(m.to, "move.place", { move });
       const now = host.get(v.id);
       // Something was said meanwhile: at its next rest.
-      if (now === undefined || host.length(v.id) !== length || !this.#atRest(now)) return;
+      if (now === undefined || host.length(v.id) !== sent + 1 || !this.#atRest(now)) return false;
       const its = move;
       move = undefined;
-      const over = this.#handOver(v.id, m, its, undefined, true);
+      const over = this.#handOver(v.id, m, its, undefined, true, sent);
       this.#letting.set(v.id, over.catch(() => {}).finally(() => this.#letting.delete(v.id)));
       await over;
+      this.#opened.delete(v.id);
+      return host.handing(v.id) === undefined;
     } finally {
       if (move !== undefined) await this.o.ask(m.to, "move.drop", { move }).catch(() => {});
-      await this.o.ask(m.from, "move.drop", { move: pack.pack }).catch(() => {});
+      await this.o.ask(m.from, "move.drop", { move: files.pack }).catch(() => {});
+    }
+  }
+
+  /** The session's records after `after`, page by page to where they wait for the switch; answers the last one's. */
+  async #records(id: string, to: string, move: string, after: number, before?: () => Promise<void>): Promise<number> {
+    for (;;) {
+      const page: SessionRecord[] = [];
+      let bytes = 0;
+      for (const r of this.o.host.history(id, { afterSeq: after, limit: 500 })) {
+        bytes += JSON.stringify(r).length;
+        if (page.length > 0 && bytes > PAGE_BYTES) break;
+        page.push(r);
+      }
+      if (page.length === 0) return after;
+      await before?.();
+      await this.o.ask(to, "move.session", { move, records: page });
+      after = page.at(-1)!.seq;
     }
   }
 
   close(): void {
     this.#closed = true;
     this.#unwatch?.();
-    for (const t of this.#later.values()) clearTimeout(t);
+    for (const t of [...this.#later.values(), ...this.#notYet.values()]) clearTimeout(t);
     this.#later.clear();
     for (const id of this.#moves.keys()) this.stop(id);
   }
@@ -338,10 +405,11 @@ export class SessionMoves {
   }
 
   /** The files packed on `m.from`, piece by piece to `m.to`. */
-  async #carry(m: Move, pack: Pick<PackedHalf, "pack" | "files" | "total">, move: string): Promise<void> {
+  async #carry(m: Move, pack: Pick<PackedHalf, "pack" | "files" | "total">, move: string, before?: () => Promise<void>): Promise<void> {
     let next: { file: number; at: number } | undefined = pack.files.length === 0 ? undefined : { file: 0, at: 0 };
     let sent = 0;
     while (next !== undefined) {
+      await before?.();
       m.state = { state: "moving", computer: m.to, step: "copying", percent: pack.total === 0 ? 0 : Math.min(100, Math.floor((sent / pack.total) * 100)) };
       const got: { pieces: Piece[]; next?: { file: number; at: number } } = await this.o.ask(m.from, "move.read", { pack: pack.pack, ...next });
       await this.o.ask(m.to, "move.write", { move, pieces: got.pieces });
@@ -352,7 +420,7 @@ export class SessionMoves {
   }
 
   /** `heard`: what its agent is told there first; without it, it is told nothing and rests as it did. */
-  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string } | undefined, spoke: boolean): Promise<void> {
+  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string } | undefined, spoke: boolean, sent = -1): Promise<void> {
     const { host, record } = this.o;
     const its = record.handedRecord(id);
     if (its === undefined) { await this.o.ask(m.to, "move.drop", { move }).catch(() => {}); throw refuse("The session's record can't be read."); }
@@ -363,21 +431,8 @@ export class SessionMoves {
     host.setHanding(id, { to: m.to, move, ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}) });
     let why: unknown;
     try {
-      let after = -1;
-      let handed: unknown = { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its };
-      for (;;) {
-        const page: SessionRecord[] = [];
-        let bytes = 0;
-        for (const r of host.history(id, { afterSeq: after, limit: 2_000 })) {
-          bytes += JSON.stringify(r).length;
-          if (page.length > 0 && bytes > PAGE_BYTES) break;
-          page.push(r);
-        }
-        if (page.length === 0 && handed === undefined) break;
-        await this.o.ask(m.to, "move.session", { move, ...(handed === undefined ? {} : { handed }), records: page });
-        handed = undefined;
-        after = page.at(-1)?.seq ?? after;
-      }
+      await this.o.ask(m.to, "move.session", { move, handed: { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its }, records: [], after: sent });
+      await this.#records(id, m.to, move, sent);
       m.stop.signal.throwIfAborted();
       await this.o.ask(m.to, "move.take", { move, ...(heard === undefined ? {} : { heard }) });
     } catch (err) { why = err; }

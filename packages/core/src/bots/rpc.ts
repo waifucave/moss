@@ -57,6 +57,8 @@ export interface SessionsMethodsDeps {
   actThere?(computer: string, act: KeptAct): Promise<unknown>;
   /** Waits out the moment in which a session is handed over to the computer that runs it (`SessionMoves.settled`). */
   settled?(id: string): Promise<void>;
+  /** The person opened a session (`SessionMoves.opened`). */
+  opened?(id: string): void;
   /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
   pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
   homeReads?: HomeReads;
@@ -369,6 +371,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
     // the backlog is `session.history`'s, so a bot's lifelong conversation is never read whole.
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
+      if (ctx.caller.kind === "user") deps.opened?.(id);
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
