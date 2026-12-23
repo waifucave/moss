@@ -198,15 +198,14 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 /* ---- The left strip: the iPhone's (HostRail.swift), number for number ---- */
 .list { display: flex; flex-direction: column; min-height: 0; background: var(--list-bg); -webkit-app-region: drag; }
-.list > *, .list__top > *, .list__bottom > * { -webkit-app-region: no-drag; }
-.list__top { -webkit-app-region: drag; }
-.list__top { position: relative; display: grid; justify-items: center; flex: none; }
+.list > *, .list__top > * { -webkit-app-region: no-drag; }
+.list > .list__top { display: grid; justify-items: center; flex: none; -webkit-app-region: drag; }
 /* On a Mac the window's own three buttons stand above the plus. */
 :root[data-os="mac"] .list__top { padding-top: 38px; }
 .rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 .rail-button:not(.person):is(:hover, [aria-expanded="true"]) { background: var(--hover); }
 /* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops), as a mask. */
-.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px; scrollbar-width: none;
+.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px;
   mask-image: linear-gradient(transparent, black 12px, black calc(100% - 48px), rgb(0 0 0 / 80%) calc(100% - 36px), rgb(0 0 0 / 38%) calc(100% - 20px), transparent); }
 .rows > li { flex: none; }
 .row { display: grid; place-items: center; width: var(--list-w); height: 56px; padding: 0; border: 0; background: transparent; }
@@ -263,7 +262,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .finder__list { list-style: none; flex: 1; min-height: 0; margin: 0; padding: 0 6px 8px; overflow-y: auto; }
 .find { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: default; }
 .find.is-on { background: var(--selected); }
-.person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); }
+.person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); overflow: visible; }
+/* What the question mark says opens upwards: the menu stands at the window's foot. */
+.person-menu [data-help-text] { inset-block: auto calc(100% + 6px) !important; }
 .person-menu__rows { display: grid; gap: 2px; padding: 8px; }
 .search { flex: 1; display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-radius: 10px; background: var(--field); color: var(--muted); }
 .search svg { width: 15px; height: 15px; flex: none; }

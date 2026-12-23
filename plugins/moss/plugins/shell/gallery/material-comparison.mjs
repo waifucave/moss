@@ -36,7 +36,8 @@ function placeSamples() {
   const box = el => el.getBoundingClientRect();
   const bar = document.querySelector('[data-moss-material="bar"]');
   const composer = document.querySelector('[data-moss-material="composer"]');
-  const side = document.querySelector('[data-moss-material="sidebar"]');
+  // MOSS's strip of bots is a plain ground, not the window's material.
+  const side = document.querySelector('[data-moss-material="sidebar"], .list');
   if (!side?.closest("[data-translucent]")) throw new Error("Missing window material");
   const log = document.querySelector(".messages, .cl-conv__viewport");
   log.scrollTop = 850;
@@ -75,7 +76,7 @@ function checkSamples() {
   const point = (swatch, y) => [rect(swatch).left + rect(swatch).width * .14, y];
   return { scroll: document.querySelector(".messages, .cl-conv__viewport").scrollTop, filters,
     points: [point(first, rect(bar).bottom - 18), point(last, rect(editor).top + 9),
-      [rect(document.querySelector('[data-moss-material="sidebar"]')).left + 6, 420]] };
+      [rect(document.querySelector('[data-moss-material="sidebar"], .list')).left + 6, 420]] };
 }
 
 // Read the finished pixels over the coral swatches and at the sidebar margin.
@@ -499,14 +500,14 @@ export async function checkRest(page, name) {
     const field = document.querySelector('[data-moss-material="composer"]');
     const bar = document.querySelector('[data-moss-material="bar"]');
     const sidebar = document.querySelector('[data-moss-material="sidebar"]');
-    if ([field, bar, sidebar].some(el => !el)) throw new Error("Missing material surface");
+    if (!field || !bar || (!sidebar && !document.querySelector(".list"))) throw new Error("Missing material surface");
     const rows = document.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit");
     const gap = field.getBoundingClientRect().top - rows[rows.length - 1].getBoundingClientRect().bottom;
     if (gap < 45) throw new Error("The last message rests inside the fade: " + gap);
     if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
       throw new Error("Composer casts a shadow");
     }
-    const points = [bar, field, sidebar].map(el => {
+    const points = [bar, field, sidebar].filter(el => el).map(el => {
       const r = el.getBoundingClientRect();
       return [r.left + (el === sidebar ? 6 : r.width * .72), r.top + r.height / 2];
     });

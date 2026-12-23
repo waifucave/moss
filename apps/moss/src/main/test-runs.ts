@@ -762,7 +762,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
       { name: "sidebar-menu", go, run: `document.querySelector('[data-bot-row="tansy"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 260 }))` },
       { name: "sidebar-person", go, press: "[data-person]" },
-      { name: "sidebar-paused", lease: "paused", go, press: "[data-person]" },
+      { name: "sidebar-paused", lease: "paused", go, press: "[data-person]", after: `document.querySelector("[data-bots-run] [data-help-mark] button").focus()` },
       { name: "sidebar-panel", go: { ...go, panel: true } },
       { name: "sidebar-plugins", go: { page: "plugins", strip: false } },
       { name: "sidebar-titled", go: { ...go, os: "other" }, hover: '[data-bot-row="ember"]' },
@@ -1203,7 +1203,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           if (scene.hover !== undefined) {
             const at = await win.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(scene.hover)})?.getBoundingClientRect(); return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => undefined) as { x: number; y: number } | undefined;
             if (at !== undefined) { at.x = Math.round(at.x * (scene.zoom ?? 1)); at.y = Math.round(at.y * (scene.zoom ?? 1)); }
-            if (at === undefined) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to rest on at ${scene.hover}`); }
+            if (at === undefined) { scriptFailed = true; console.error(`${scene.name}: nothing to rest on at ${scene.hover}`); }
             else { win.webContents.sendInputEvent({ type: "mouseMove", ...at }); await sleep(900); }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
