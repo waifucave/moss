@@ -1411,6 +1411,8 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   /** Its full transcript in the tree (`bots/<bot>/agents/…`). */
   transcript: TreePath,
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
+  /** How long the turn it reports took, in ms; absent where that isn't known (an agent of another environment, an older MOSS). */
+  tookMs: z.number().int().nonnegative().optional(),
   ...delivered,
 });
 /** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up

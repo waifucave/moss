@@ -204,13 +204,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind) });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
       setChosen({ session: props.session, view: v.transcript ?? "standard" });
     }, () => undefined);
     return () => {
@@ -502,6 +502,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { goTo } : {})}
+        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
         loaded={loadedFor === props.session}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}

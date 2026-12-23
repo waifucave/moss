@@ -23,6 +23,51 @@ export function collectTurns(units: readonly Unit[]): Turn[] {
 // Only row ids live beyond a tab switch, for the lifetime of this window.
 const marks = new Map<string, Set<string>>();
 
+/** How near to the left edge the pointer wakes the marks, how long they stay after the person last scrolled, and how long a scroll counts as theirs after
+ *  their hand was on it (an answer that grows scrolls too). */
+const NEAR_EDGE = 48, STAYS_MS = 1_200, THEIRS_MS = 400;
+
+/** Whether the marks show: the pointer is near the edge they stand at, or the person scrolls. */
+function useAwake(viewport: RefObject<HTMLDivElement | null>): boolean {
+  const [near, setNear] = useState(false);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const box = el?.closest<HTMLElement>(".cl-conv");
+    if (!el || !box) return;
+    let hand = -Infinity, held = false;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const touched = () => { hand = performance.now(); };
+    const down = () => { held = true; touched(); }, up = () => { held = false; touched(); };
+    const move = (e: PointerEvent) => setNear(e.clientX - box.getBoundingClientRect().left < NEAR_EDGE);
+    const leave = () => setNear(false);
+    const scroll = () => {
+      if (!held && performance.now() - hand > THEIRS_MS) return;
+      if (!held) touched();
+      setScrolls(true);
+      clearTimeout(rest);
+      rest = setTimeout(() => setScrolls(false), STAYS_MS);
+    };
+    const hands = ["wheel", "touchmove", "keydown"] as const;
+    for (const name of hands) el.addEventListener(name, touched, { passive: true });
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    el.addEventListener("scroll", scroll);
+    box.addEventListener("pointermove", move);
+    box.addEventListener("pointerleave", leave);
+    return () => {
+      clearTimeout(rest);
+      for (const name of hands) el.removeEventListener(name, touched);
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      el.removeEventListener("scroll", scroll);
+      box.removeEventListener("pointermove", move);
+      box.removeEventListener("pointerleave", leave);
+    };
+  }, [viewport]);
+  return near || scrolls;
+}
+
 export function TurnNavigator({ session, units, viewport, onJump }: {
   session: string;
   units: readonly Unit[];
@@ -33,6 +78,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
   const [saved, setSaved] = useState(() => marks.get(session) ?? new Set<string>());
   const [current, setCurrent] = useState(-1);
   const [preview, setPreview] = useState<{ key: string; y: number }>();
+  const awake = useAwake(viewport);
   const nav = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLElement[]>([]);
@@ -93,7 +139,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
     viewport.current?.focus({ preventScroll: true });
   }
   return (
-    <nav ref={nav} className="cl-turns" aria-label={S.turns}
+    <nav ref={nav} className="cl-turns" aria-label={S.turns} data-awake={awake || turn !== undefined || undefined}
       onMouseLeave={() => setPreview(undefined)}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPreview(undefined); }}
       onKeyDown={e => {

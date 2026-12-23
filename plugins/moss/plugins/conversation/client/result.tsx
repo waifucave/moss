@@ -1,7 +1,7 @@
 import type { AgentLive } from "./context";
 import { useState, type ReactNode } from "react";
 import { clip, hostOf } from "./format";
-import { coloured } from "@waifucave/moss-plugin-sdk/code-colours";
+import { colouredLines } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Cut } from "./messages/Cut";
 import { CopyButton } from "./parts";
 import { S } from "./strings";
@@ -156,8 +156,8 @@ function Command({ text }: { text: string }) {
   return (
     <div className="cl-conv-command">
       <pre className="cl-conv-command__text">
-        {text.replace(/\n+$/, "").split("\n").map((line, i) => (
-          <span key={i} className="cl-conv-command__line" data-first={i === 0 || undefined}>{coloured(line, "sh") ?? line}{"\n"}</span>
+        {colouredLines(text.replace(/\n+$/, ""), "sh").map((line, i) => (
+          <span key={i} className="cl-conv-command__line" data-first={i === 0 || undefined}>{line}{"\n"}</span>
         ))}
       </pre>
       <CopyButton text={text} label={S.copyCommand} />

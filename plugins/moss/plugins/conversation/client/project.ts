@@ -473,6 +473,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           status: coarseStatus(end),
           end,
           ...(str(e.text) ? { report: str(e.text)! } : {}),
+          ...(typeof e.tookMs === "number" && e.tookMs >= 0 ? { durationMs: e.tookMs } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
         }), seq, e);
         break;

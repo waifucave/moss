@@ -13,10 +13,10 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
   const { task } = item;
   const facts: string[] = [];
   if (task.computer) facts.push(S.toolOnComputer(task.computer));
-  if (item.durationMs !== undefined) facts.push(formatDuration(item.durationMs));
+  if (item.durationMs !== undefined && task.kind === "command") facts.push(formatDuration(item.durationMs));
   if (task.kind === "command" && typeof task.exitCode === "number") facts.push(S.taskExitCode(task.exitCode));
   if (task.kind === "agent" && task.backend) facts.unshift(task.backend);
-  const title = task.kind === "agent" ? <><bdi className="cl-conv-folded__name">{task.name}</bdi> {END_PHRASE[endOfItem(item)]}</> : S.taskCommandStatus[item.status];
+  const title = task.kind === "agent" ? <><bdi className="cl-conv-folded__name">{task.name}</bdi> {END_PHRASE[endOfItem(item)]}{item.durationMs === undefined ? "" : `, ${S.took(formatDuration(item.durationMs))}`}</> : S.taskCommandStatus[item.status];
   const openAgent = task.kind === "agent" ? ctx.actions.onOpenAgent : undefined;
   const openFile = ctx.actions.onOpenFile;
   const foot = (

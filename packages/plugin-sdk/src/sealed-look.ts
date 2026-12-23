@@ -4,7 +4,7 @@
 // a gallery shows a sealed frame as the app does. Moved from sealed-pages.ts without a change.
 import type { TokenValue } from "./catalogs/tokens";
 import { sealedEscape } from "@waifucave/moss-protocol";
-import { pieces } from "./ui/code-pieces";
+import { byLine, pieces, type Piece } from "./ui/code-pieces";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
@@ -113,11 +113,21 @@ export function esc(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+const colouredHtml = (cut: readonly { text: string; is?: Piece }[]): string =>
+  cut.map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
+
 /** One line of a command, in the colours code wears in the conversation. The line is escaped whole first and then cut, so what is read is, letter
  *  for letter, what the frame shows without colours. */
 export function commandLineHtml(line: string): string {
   const shown = sealedEscape(line);
-  return (pieces(shown, "sh") ?? [{ text: shown }]).map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
+  return colouredHtml(pieces(shown, "sh") ?? [{ text: shown }]);
+}
+
+/** The lines of one command, each as `commandLineHtml` draws one, read together: words in quotes over several lines keep their colour in every one. */
+export function commandLinesHtml(lines: readonly string[]): string[] {
+  const shown = lines.map((l) => sealedEscape(l));
+  const cut = shown.some((l) => l.includes("\n")) ? undefined : pieces(shown.join("\n"), "sh");
+  return cut === undefined ? lines.map(commandLineHtml) : byLine(cut).map(colouredHtml);
 }
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where

@@ -26,6 +26,8 @@ export interface MessageContext {
   device?: DeviceRef;
   /** The bot's main conversation has a turn running. */
   turnLive: boolean;
+  /** The environment this session runs on: a step says where it ran only when that was another one. */
+  environment?: string;
   /** Every step stands open at first (the view "all"). */
   stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */

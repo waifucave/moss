@@ -3233,7 +3233,7 @@ export class DurableSessionHost implements SessionHost {
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
     if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
-      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
+      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`, this.#logOf(s).read(running.startedSeq, running.startedSeq + 1)[0]?.ts));
     }
     // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
     // the engine goes away instead, the turn may run again and answer anew.
@@ -3301,7 +3301,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
    *  when that one has ended. */
-  #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string): Owed {
+  #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string, began?: number): Owed {
     const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
     const bot = s.meta.bot ?? parent?.meta.bot;
     return {
@@ -3316,6 +3316,7 @@ export class DurableSessionHost implements SessionHost {
         text: agentReportText(end.text ?? ""),
         transcript: s.meta.project ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
+        ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
       },
     };

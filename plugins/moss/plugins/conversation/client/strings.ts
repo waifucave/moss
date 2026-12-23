@@ -11,6 +11,9 @@ export const S = {
   seconds: (n: number) => `${n}s`,
   minutes: (n: number) => `${n} min`,
   hours: (n: number) => `${n} h`,
+  days: (n: number) => (n === 1 ? "1 day" : `${n} days`),
+  justNow: "Just now",
+  took: (time: string) => `took ${time}`,
 
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",

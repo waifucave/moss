@@ -6,6 +6,7 @@ import { openUIFence } from "../openui/Block";
 import { ReplyPictures } from "../openui/block-context";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
+import { Ago } from "../Running";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
 import { canBranch, SendOn } from "./beside";
 import { IconBranch, IconSideChat } from "../icons";
@@ -62,7 +63,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
           {onSideChat !== undefined && item.text.trim() !== "" && (
             <button type="button" className="cl-conv-action" data-beside="side" aria-label={S.askBeside} title={S.askBeside} onClick={() => onSideChat(item.text)}><IconSideChat /></button>
           )}
-          <time className="cl-conv-bot__time" dateTime={new Date(item.at).toISOString()}>{formatTime(item.at, ctx.format)}</time>
+          <Ago className="cl-conv-bot__time" at={item.at} now={ctx.now} format={ctx.format} />
         </div>
       )}
       {note !== undefined && (

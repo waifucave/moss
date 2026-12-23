@@ -369,13 +369,18 @@ button.cl-conv-working__beside:hover {
   font-size: var(--moss-font-size-control);
 }
 
-/* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
+/* An opened run: one quiet frame, a line for each step, and each step opens in its place. Its lines are hardly there, as in the owner's pictures
+   (33 on a page of 24 in dark, #EBEBEB on white). */
+.cl-conv__column .cl-conv-tools {
+  --cl-step-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 4%, var(--moss-color-surface)));
+}
+
 .cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--moss-color-hairline);
+  border: 1px solid var(--cl-step-line);
   border-radius: var(--moss-radius-large);
 }
 
@@ -388,7 +393,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__column .cl-conv-call + .cl-conv-call,
 .cl-conv__column .cl-conv-call__children {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: 1px solid var(--cl-step-line);
 }
 
 .cl-conv__column .cl-conv-call__head {
@@ -476,7 +481,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-command {
   padding: 6px 13px 6px 13px;
-  border: 1px solid var(--moss-color-hairline);
+  border: 1px solid var(--cl-step-line, var(--moss-color-hairline));
   border-radius: var(--moss-radius-medium);
 }
 
@@ -594,7 +599,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-folded__name {
   color: var(--moss-color-text);
-  font-weight: 600;
+  font-weight: inherit;
 }
 
 .cl-conv-folded__body {
@@ -653,7 +658,7 @@ button.cl-conv-working__beside:hover {
 /* A code block: hardly lifted from the page, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  border-color: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  border: none;
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
@@ -666,7 +671,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__column .cl-conv-code__pre {
   padding: 6px 15px 14px;
-  font-size: calc(var(--moss-font-size-code) + 0.5px);
+  font-size: calc(var(--moss-font-size-code) + 1px);
   line-height: 1.68;
 }
 
@@ -686,6 +691,11 @@ button.cl-conv-working__beside:hover {
   /* It never takes a row of its own, with or without see-through materials: no line of the transcript is cut for it. */
   height: 0;
   align-items: flex-end;
+}
+
+/* The turns' marks at the left edge: nothing at rest; there while the person scrolls, the pointer is near that edge, or the keyboard is on them. */
+.cl-turns:not([data-awake], :focus-within) .cl-turns__tick {
+  color: transparent;
 }
 
 .cl-conv__footer .cl-conv__jump {

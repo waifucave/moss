@@ -587,6 +587,15 @@ describe("thinking", () => {
 });
 
 describe("tool runs", () => {
+  test("where a step ran is said only of another environment than the session's own", () => {
+    const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    expect(container.textContent).not.toContain("on Studio");
+    cleanup();
+    renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
+    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+  });
+
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
@@ -1045,7 +1054,7 @@ describe("events and notes", () => {
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByRole("button", { name: "OpenCode finished" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^OpenCode finished, took \d+ (min|h)/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
@@ -1472,6 +1481,19 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
   expect(ticks.length).toBe(4);
   expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  // They show near their edge, and while the person scrolls: not at rest, nor as an answer grows.
+  const shown = () => container.querySelector(".cl-turns")!.hasAttribute("data-awake");
+  const box = container.querySelector<HTMLElement>(".cl-conv")!;
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 300 });
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 20 });
+  expect(shown()).toBe(true);
+  fireEvent.pointerLeave(box);
+  expect(shown()).toBe(false);
+  fireEvent.wheel(log);
+  fireEvent.scroll(log);
+  expect(shown()).toBe(true);
   fireEvent.mouseEnter(ticks[0]!);
   expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
   expect(log.scrollTop).toBe(410);

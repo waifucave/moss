@@ -82,6 +82,14 @@ export function formatDuration(ms: number): string {
   return m === 0 ? S.hours(h) : `${S.hours(h)} ${S.minutes(m)}`;
 }
 
+/** How long ago, in the few words under a reply: "Just now", "5 min", "3 h", "2 days". */
+export function formatAgo(ms: number): string {
+  if (ms < MINUTE) return S.justNow;
+  if (ms < HOUR) return S.minutes(Math.floor(ms / MINUTE));
+  if (ms < 24 * HOUR) return S.hours(Math.floor(ms / HOUR));
+  return S.days(Math.floor(ms / (24 * HOUR)));
+}
+
 /** A running count: "4s", "1m 12s", "1h 5m". */
 export function formatElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom } from "../client/follow";
-import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
+import { basename, clip, dayKey, dayLabel, firstLine, formatAgo, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
 import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { buildTimeline, streamingText } from "../client/timeline";
 import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
@@ -51,6 +51,8 @@ describe("format", () => {
   });
 
   test("durations", () => {
+    const m = 60_000;
+    expect([0, 59_999, m, 59 * m, 60 * m, 23 * 60 * m, 24 * 60 * m, 72 * 60 * m].map(formatAgo)).toEqual(["Just now", "Just now", "1 min", "59 min", "1 h", "23 h", "1 day", "3 days"]);
     expect(formatDuration(200)).toBe("1s");
     expect(formatDuration(4_200)).toBe("4s");
     expect(formatDuration(12 * 60_000)).toBe("12 min");
