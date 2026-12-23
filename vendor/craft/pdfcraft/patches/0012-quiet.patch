@@ -1,0 +1,2492 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 652cc35..6ef21e9 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -6740,6 +6740,7 @@ dependencies = [
+  "js-sys",
+  "pdfcraft-ui-egui",
+  "serde_json",
++ "wasm-bindgen",
+  "wasm-bindgen-futures",
+  "web-sys",
+ ]
+diff --git a/apps/pdfcraft-web/Cargo.toml b/apps/pdfcraft-web/Cargo.toml
+index bf4b463..74d6398 100644
+--- a/apps/pdfcraft-web/Cargo.toml
++++ b/apps/pdfcraft-web/Cargo.toml
+@@ -22,6 +22,7 @@ egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"
+ serde_json = { workspace = true }
+ 
+ [target.'cfg(target_arch = "wasm32")'.dependencies]
++wasm-bindgen = "0.2"
+ wasm-bindgen-futures = "0.4"
+ web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlCanvasElement", "HtmlElement", "Location", "Url", "UrlSearchParams", "Response", "Event", "MessageEvent", "EventTarget", "CustomEvent", "CustomEventInit"] }
+ js-sys = "0.3"
+diff --git a/apps/pdfcraft-web/src/main.rs b/apps/pdfcraft-web/src/main.rs
+index 8ad3b5a..3e72ff3 100644
+--- a/apps/pdfcraft-web/src/main.rs
++++ b/apps/pdfcraft-web/src/main.rs
+@@ -10,6 +10,9 @@ mod api;
+ #[cfg(target_arch = "wasm32")]
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
++#[cfg(target_arch = "wasm32")]
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ 
+ #[cfg(target_arch = "wasm32")]
+ fn main() {
+@@ -83,6 +86,13 @@ fn main() {
+                         && chrome.host_bar
+                     {
+                         pdfcraft_ui_egui::moss::embed(chrome.command_key);
++                        // MOSS's panel: the Quiet parts.
++                        pdfcraft_ui_egui::moss_quiet::host(true);
++                        let ctx = cc.egui_ctx.clone();
++                        moss_quiet_web::connect("pdfcraft", &canvas, move |what| {
++                            pdfcraft_ui_egui::moss_quiet::ask(what);
++                            ctx.request_repaint();
++                        });
+                     }
+                     if let Some(bridge) = app_canvas().as_ref().and_then(host::Bridge::connect) {
+                         // `?author=`: the host's name for the user signs their comments,
+@@ -108,7 +118,7 @@ fn main() {
+                         app.attach_control(craft::automation::ControlChannel::new(receiver));
+                         api::install(requests);
+                     }
+-                    Ok(Box::new(app))
++                    Ok(Box::new(Shown { app }))
+                 }),
+             )
+             .await;
+@@ -121,6 +131,41 @@ fn main() {
+     });
+ }
+ 
++/// The app, and what each of its frames showed the panel around it (`moss_quiet_web`).
++#[cfg(target_arch = "wasm32")]
++struct Shown {
++    app: pdfcraft_ui_egui::PdfCraftApp,
++}
++
++#[cfg(target_arch = "wasm32")]
++impl eframe::App for Shown {
++    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
++        self.app.raw_input_hook(ctx, raw);
++    }
++
++    fn save(&mut self, storage: &mut dyn eframe::Storage) {
++        self.app.save(storage);
++    }
++
++    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
++        self.app.on_exit(gl);
++    }
++
++    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
++        self.app.logic(ctx, frame);
++    }
++
++    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
++        self.app.ui(ui, frame);
++        if pdfcraft_ui_egui::moss_quiet::hosted() {
++            moss_quiet_web::tell(&pdfcraft_ui_egui::moss_quiet::told());
++            for what in pdfcraft_ui_egui::moss_quiet::wanted() {
++                moss_quiet_web::want(what);
++            }
++        }
++    }
++}
++
+ /// The language the interface starts in: the saved preference, else the browser's.
+ #[cfg(target_arch = "wasm32")]
+ fn startup_lang(saved: Option<&str>) -> pdfcraft_ui_egui::i18n::Lang {
+@@ -137,7 +182,9 @@ fn install_runtime(cc: &eframe::CreationContext<'_>, lang: pdfcraft_ui_egui::i18
+     use craft::ui::InstallSpec;
+     let ctx = cc.egui_ctx.clone();
+     let system = craft::ui::runtime::env::SystemReader::start(move || ctx.request_repaint());
+-    let spec = InstallSpec::new(ShellInfo::default(), std::sync::Arc::new(craft::window::system::SystemWindows)).system(system);
++    // MOSS: in a web page the system is the browser's to say; the shortcuts are written and heard as it has them.
++    let shell = ShellInfo::current().os(if matches!(cc.egui_ctx.os(), eframe::egui::os::OperatingSystem::Mac | eframe::egui::os::OperatingSystem::IOS) { craft::host::target::Os::Mac } else { craft::host::target::Os::current() });
++    let spec = InstallSpec::new(shell, std::sync::Arc::new(craft::window::system::SystemWindows)).system(system);
+     craft::ui::shell::embed::install(&cc.egui_ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(lang))
+         .map(drop)
+         .map_err(|error| format!("the runtime could not be installed: {error}"))
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 6c787d8..127a01a 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -581,7 +581,10 @@ impl PdfCraftApp {
+         let system = craft::ui::runtime::env::system_text_scale(ctx).unwrap_or(1.0);
+         let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+         let mut root = RootEnv::new()
+-            .mode(crate::moss::dark().map_or(self.theme_preference, |dark| if dark { craft::theme::ModeChoice::Dark } else { craft::theme::ModeChoice::Light }))
++            .mode(
++                crate::moss::dark()
++                    .map_or(self.theme_preference, |dark| if dark { craft::theme::ModeChoice::Dark } else { craft::theme::ModeChoice::Light }),
++            )
+             .density(craft::theme::Size::Comfortable)
+             .direction(direction)
+             .scale(Scale::new(crate::ui_scale::zoom(self.ui_scale, system, native)));
+@@ -591,6 +594,15 @@ impl PdfCraftApp {
+             root.set_theme(theme);
+         }
+         root.sizes = Arc::clone(sizes);
++        if crate::moss_quiet::hosted() {
++            static QUIET: std::sync::OnceLock<Arc<craft::theme::AppSizes>> = std::sync::OnceLock::new();
++            root.sizes = Arc::clone(QUIET.get_or_init(|| {
++                let mut own = craft::theme::AppSizes::clone(sizes);
++                own.all.insert("space.inset.page_margin".into(), craft::theme::SizeValue::Number(crate::quiet::PAGE_MARGIN));
++                own.all.insert("space.inset.page_side".into(), craft::theme::SizeValue::Number(14.0));
++                Arc::new(own)
++            }));
++        }
+         // Windows caption buttons and the free title band keep the normal arrow while remaining draggable.
+         #[cfg(windows)]
+         root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
+diff --git a/crates/ui-egui/src/app/clipboard.rs b/crates/ui-egui/src/app/clipboard.rs
+index 3e0904f..a5df5d3 100644
+--- a/crates/ui-egui/src/app/clipboard.rs
++++ b/crates/ui-egui/src/app/clipboard.rs
+@@ -126,6 +126,9 @@ impl PdfCraftApp {
+     pub(crate) fn drain_text_copies(&mut self, ctx: &egui::Context) {
+         let copied = ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(_) | egui::OutputCommand::CopyImage(_))));
+         let open = |views: &[crate::DocView], doc: &DocId| views.iter().any(|v| v.id == *doc);
++        // MOSS: a web page has no lanes, so the queue's owner runs one job a pass.
++        #[cfg(target_arch = "wasm32")]
++        self.text_copies.run_inline(1);
+         while let Some(done) = self.text_copies.try_recv() {
+             if !copied && open(&self.views, &done.key) && !done.result.is_empty() {
+                 self.put_text(&done.result);
+diff --git a/crates/ui-egui/src/app/input.rs b/crates/ui-egui/src/app/input.rs
+index 607fddf..834778f 100644
+--- a/crates/ui-egui/src/app/input.rs
++++ b/crates/ui-egui/src/app/input.rs
+@@ -81,7 +81,8 @@ impl PdfCraftApp {
+             return;
+         }
+         for (name, bytes) in std::mem::take(&mut self.startup_files) {
+-            let activate = !self.startup_superseded;
++            // MOSS: a file it hands over is the one the person opened, whatever they did before.
++            let activate = !self.startup_superseded || crate::moss::embedded();
+             if let Err(error) = self.open_bytes_with_focus(ctx, &name, None, bytes.to_vec(), activate) {
+                 self.notify_fmt("Couldn't open {name}: {e}", &[("name", &name), ("e", &error)]);
+             }
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 2d06b03..0743dfa 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -1637,7 +1637,8 @@ fn text_demand(view: &DocView, visible: std::ops::Range<usize>, hand: bool) -> (
+ pub fn document_area(app: &mut PdfCraftApp, index: usize, ui: &mut egui::Ui) {
+     let rect = ui.available_rect_before_wrap();
+     // The output is for callers that place two views (Compare); a whole tab has nothing to sync.
+-    let _ = document_area_at(app, index, rect, ui);
++    let shown = document_area_at(app, index, rect, ui);
++    crate::quiet::note_pages(shown.iter().flat_map(|out| out.pages.iter().map(|page| page.rect)));
+ }
+ 
+ /// Draws the document tab at `index` in `rect`: its notice bars, then its pages in the page view (or the Organize
+@@ -1703,7 +1704,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+         return None;
+     }
+     // The room under the notice bars, inside the rect the caller gave.
+-    let rect = rect.intersect(ui.available_rect_before_wrap());
++    let rect = crate::quiet::page_rect(rect.intersect(ui.available_rect_before_wrap()), inset);
+     let (ruler_outer, rect) =
+         if app.show_rulers && !app.views[index].presenting() && !app.full_screen() { rulers::reserve(rect) } else { (None, rect) };
+ 
+@@ -1860,7 +1861,10 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+     let mut callbacks = PageCallbacks { session, momentary, cx: &cx, out: &mut body_out, parts: None, field_arrived: false };
+     let out = ui
+         .push_id(view_key, |ui| {
+-            PageView::new(tl!("Pages"), &source, state, DataColor::new(paper))
++            let pages = PageView::new(tl!("Pages"), &source, state, DataColor::new(paper));
++            // MOSS: a narrow mark over the panel's edge, wider under the pointer.
++            let pages = if crate::moss_quiet::hosted() { pages.floating_scrollbars() } else { pages };
++            pages
+                 .pixel_aligned_pages()
+                 .turn_per_line_event(cfg!(target_os = "windows"))
+                 .navigation(navigation)
+@@ -1980,7 +1984,7 @@ pub fn document_area_at(app: &mut PdfCraftApp, index: usize, rect: Rect, ui: &mu
+     let (visible_pages, rest_pages) = text_demand(view, out.visible.clone(), chosen == QuickTool::Hand);
+     view.want_text(&app.session, &visible_pages, &rest_pages);
+ 
+-    find_bar(view, info.pages.len(), rect, tool == QuickTool::EditText && can_modify, ui);
++    find_bar(view, info.pages.len(), crate::quiet::in_sight(rect), tool == QuickTool::EditText && can_modify, ui);
+     // The clipboard is read when Paste is invoked, so its menu stays enabled while the document is open.
+     let can_paste_image = true;
+     let doc = app.session.get(doc_id)?;
+diff --git a/crates/ui-egui/src/canvas/cache.rs b/crates/ui-egui/src/canvas/cache.rs
+index af69f17..ddd3f5c 100644
+--- a/crates/ui-egui/src/canvas/cache.rs
++++ b/crates/ui-egui/src/canvas/cache.rs
+@@ -115,6 +115,11 @@ impl DocView {
+     /// runs every page from the current one on). Pages whose layer is held, failed or already on its way are not asked
+     /// again, so calling it every pass submits nothing new. The queue's own wake asks for the pass a result needs.
+     pub(crate) fn want_text(&mut self, session: &pdfcraft_engine::Session, visible: &[usize], rest: &[usize]) {
++        // MOSS: a web page has no lanes, so the queue's owner runs one job a pass; without it no text ever arrived there.
++        #[cfg(target_arch = "wasm32")]
++        if let Some(queue) = self.session.text_queue.as_ref() {
++            queue.run_inline(1);
++        }
+         while let Some(done) = self.session.text_queue.as_ref().and_then(|queue| queue.try_recv()) {
+             let page = done.key;
+             let outcome = done.result;
+diff --git a/crates/ui-egui/src/canvas/find.rs b/crates/ui-egui/src/canvas/find.rs
+index bd537be..09fd6cc 100644
+--- a/crates/ui-egui/src/canvas/find.rs
++++ b/crates/ui-egui/src/canvas/find.rs
+@@ -184,17 +184,22 @@ pub(super) fn find_bar(view: &mut DocView, pages: usize, area: Rect, editing: bo
+     // One id per pane, so two panes' bars do not share a field id (and so the focus).
+     let shown = ui
+         .push_id(("find-bar", key), |ui| {
+-            TaskBar::at_edge(tl!("Find"), Align::End).show(ui, area.shrink2(egui::vec2(6.0, 12.0)), |ui, _cx| {
++            let mut fields = |ui: &mut egui::Ui| {
+                 let Find { query, options, matches, bar, replacement, replacing, .. } = &mut *find;
+                 let mut find_bar = FindBar::new(query, options, matches).state(bar).progress(searched, pages);
+                 if editing {
+                     find_bar = find_bar.replace(replacement, replacing);
+                 }
+                 find_bar.show(ui)
+-            })
++            };
++            // MOSS: on a card of its own, as everything that rests on the pages.
++            if crate::moss_quiet::hosted() {
++                return Some(crate::quiet::find_card(ui, area, fields));
++            }
++            TaskBar::at_edge(tl!("Find"), Align::End).show(ui, area.shrink2(egui::vec2(6.0, 12.0)), |ui, _cx| fields(ui)).inner
+         })
+         .inner;
+-    let Some(out) = shown.inner else { return };
++    let Some(out) = shown else { return };
+     if out.closed {
+         view.find = None;
+         return;
+diff --git a/crates/ui-egui/src/canvas/organize.rs b/crates/ui-egui/src/canvas/organize.rs
+index 0a44b20..4802036 100644
+--- a/crates/ui-egui/src/canvas/organize.rs
++++ b/crates/ui-egui/src/canvas/organize.rs
+@@ -161,20 +161,23 @@ pub(super) fn organize_grid(view: &mut DocView, doc: &pdfcraft_engine::Document,
+     };
+     let (mut earlier, mut later, mut save, mut close) = (false, false, false, false);
+     let zoom = &mut *cx.zoom;
+-    Bar::new(tl!("Organize pages"), BarKind::Tool)
+-        .trailing(|ui, _| {
+-            ThumbnailSlider::new(tl!("Page size"), Bind::bound(&mut *zoom), ORGANIZE_ZOOM).show(ui);
+-            // What the grid shows is what is saved.
+-            // PLAN: assumed `Props::tooltip(impl Into<Tooltip>)` and `TooltipSpec -> Tooltip`.
+-            let hint = craft::ui::contract::TooltipSpec::new(tl!("Save these pages as one PDF")).disabled_text(tl!("No changes to save"));
+-            save |= Button::new(tl!("Save pages")).variant(Variant::PRIMARY).enabled(dirty).tooltip(hint).show(ui).clicked();
+-            close |= Button::new(tl!("Close")).variant(Variant::GHOST).icon(IconId::new("close")).show(ui).clicked();
+-        })
+-        .show(cx.ui, |ui, _| {
+-            Text::new(label.clone()).show(ui);
+-            earlier = IconButton::new(IconId::new("chevron_left")).label(tl!("Move earlier")).enabled(editable && first > 0).show(ui).clicked();
+-            later = IconButton::new(IconId::new("chevron_right")).label(tl!("Move later")).enabled(editable && last + 1 < n).show(ui).clicked();
+-        });
++    // MOSS: the panel's own bar and its row at the bottom do this ([`crate::quiet`]).
++    if !crate::moss_quiet::hosted() {
++        Bar::new(tl!("Organize pages"), BarKind::Tool)
++            .trailing(|ui, _| {
++                ThumbnailSlider::new(tl!("Page size"), Bind::bound(&mut *zoom), ORGANIZE_ZOOM).show(ui);
++                // What the grid shows is what is saved.
++                // PLAN: assumed `Props::tooltip(impl Into<Tooltip>)` and `TooltipSpec -> Tooltip`.
++                let hint = craft::ui::contract::TooltipSpec::new(tl!("Save these pages as one PDF")).disabled_text(tl!("No changes to save"));
++                save |= Button::new(tl!("Save pages")).variant(Variant::PRIMARY).enabled(dirty).tooltip(hint).show(ui).clicked();
++                close |= Button::new(tl!("Close")).variant(Variant::GHOST).icon(IconId::new("close")).show(ui).clicked();
++            })
++            .show(cx.ui, |ui, _| {
++                Text::new(label.clone()).show(ui);
++                earlier = IconButton::new(IconId::new("chevron_left")).label(tl!("Move earlier")).enabled(editable && first > 0).show(ui).clicked();
++                later = IconButton::new(IconId::new("chevron_right")).label(tl!("Move later")).enabled(editable && last + 1 < n).show(ui).clicked();
++            });
++    }
+     if earlier {
+         view.session.pending_edit = Some(Edit::MovePages { pages: targets.clone(), to: first - 1 });
+     }
+diff --git a/crates/ui-egui/src/canvas/selection.rs b/crates/ui-egui/src/canvas/selection.rs
+index 4bc6610..9095e97 100644
+--- a/crates/ui-egui/src/canvas/selection.rs
++++ b/crates/ui-egui/src/canvas/selection.rs
+@@ -542,24 +542,36 @@ pub(super) fn selection_bar(
+     // A comment or a replacement sits on one page: across pages, only markup and Copy.
+     let across_pages = selection.pages().start() != selection.pages().end();
+     let mut chosen = None;
+-    TaskBar::fixed(tl!("Selection"), &anchor).compact(true).show(ui, body.rect, |ui, _| {
+-        for (icon, label, action) in [
+-            (comments::CommentTool::Note.icon(), tl!("Add comment"), SelectionAction::Note),
+-            (comments::CommentTool::Highlight.icon(), tl!("Highlight"), SelectionAction::Markup(comments::CommentTool::Highlight)),
+-            (comments::CommentTool::Underline.icon(), tl!("Underline"), SelectionAction::Markup(comments::CommentTool::Underline)),
+-            (comments::CommentTool::StrikeOut.icon(), tl!("Strikethrough"), SelectionAction::Markup(comments::CommentTool::StrikeOut)),
+-            (comments::CommentTool::ReplaceText.icon(), tl!("Replace text"), SelectionAction::Replace),
+-        ] {
+-            let one_page_only = matches!(action, SelectionAction::Note | SelectionAction::Replace);
+-            let enabled = can_comment && !(across_pages && one_page_only);
+-            if IconButton::new(IconId::new(icon)).label(label).enabled(enabled).show(ui).clicked() {
+-                chosen = Some(action);
++    if crate::moss_quiet::hosted() {
++        let screen: Vec<egui::Pos2> = anchor.iter().map(|p| body.view.to_screen(*p)).collect();
++        chosen = match crate::quiet::words_bubble(ui, egui::Rect::from_points(&screen), can_comment, !across_pages, can_copy) {
++            Some(0) => Some(SelectionAction::Note),
++            Some(1) => Some(SelectionAction::Markup(comments::CommentTool::Highlight)),
++            Some(2) => Some(SelectionAction::Markup(comments::CommentTool::Underline)),
++            Some(3) => Some(SelectionAction::Markup(comments::CommentTool::StrikeOut)),
++            Some(5) => Some(SelectionAction::Copy),
++            _ => None,
++        };
++    } else {
++        TaskBar::fixed(tl!("Selection"), &anchor).compact(true).show(ui, body.rect, |ui, _| {
++            for (icon, label, action) in [
++                (comments::CommentTool::Note.icon(), tl!("Add comment"), SelectionAction::Note),
++                (comments::CommentTool::Highlight.icon(), tl!("Highlight"), SelectionAction::Markup(comments::CommentTool::Highlight)),
++                (comments::CommentTool::Underline.icon(), tl!("Underline"), SelectionAction::Markup(comments::CommentTool::Underline)),
++                (comments::CommentTool::StrikeOut.icon(), tl!("Strikethrough"), SelectionAction::Markup(comments::CommentTool::StrikeOut)),
++                (comments::CommentTool::ReplaceText.icon(), tl!("Replace text"), SelectionAction::Replace),
++            ] {
++                let one_page_only = matches!(action, SelectionAction::Note | SelectionAction::Replace);
++                let enabled = can_comment && !(across_pages && one_page_only);
++                if IconButton::new(IconId::new(icon)).label(label).enabled(enabled).show(ui).clicked() {
++                    chosen = Some(action);
++                }
+             }
+-        }
+-        if IconButton::new(IconId::new("copy")).label(tl!("Copy")).enabled(can_copy).show(ui).clicked() {
+-            chosen = Some(SelectionAction::Copy);
+-        }
+-    });
++            if IconButton::new(IconId::new("copy")).label(tl!("Copy")).enabled(can_copy).show(ui).clicked() {
++                chosen = Some(SelectionAction::Copy);
++            }
++        });
++    }
+     let Some(action) = chosen else { return false };
+     if let SelectionAction::Copy = action {
+         // Copying closes the bar but keeps the words selected, for ⌘C or a second action.
+diff --git a/crates/ui-egui/src/canvas/zoom_snap.rs b/crates/ui-egui/src/canvas/zoom_snap.rs
+index c27ca53..4c79d1d 100644
+--- a/crates/ui-egui/src/canvas/zoom_snap.rs
++++ b/crates/ui-egui/src/canvas/zoom_snap.rs
+@@ -113,7 +113,7 @@ pub(crate) fn area_bar(
+     let screen = PageXform::of(placed, rotation, page_size_of(page)).view_rect(area);
+     let anchor = [screen.left_top(), screen.right_top(), screen.right_bottom(), screen.left_bottom()].map(|p| body.view.to_doc(p));
+     let mut choice = None;
+-    TaskBar::fixed(tl!("Snapshot area"), &anchor).show(ui, body.rect, |ui, _cx| {
++    TaskBar::fixed(tl!("Snapshot area"), &anchor).show(ui, crate::quiet::in_sight(body.rect), |ui, _cx| {
+         if craft::ui::buttons::Button::new(tl!("Print area…")).show(ui).clicked() {
+             choice = Some(AreaChoice::Print);
+         }
+diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
+index 9ac21f8..5453e3f 100644
+--- a/crates/ui-egui/src/chrome.rs
++++ b/crates/ui-egui/src/chrome.rs
+@@ -29,8 +29,10 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+     // Production's dialogs end with their buttons: no close x in the title row.
+     craft::ui::dialog::set_close_button(ui.ctx(), false);
+     let hidden = app.hidden_interface();
+-    let modes_visible = !hidden.mode_bar(app.native_menu.is_some());
+-    let window_ui = !hidden.window_ui;
++    // MOSS: in its panel the pages have the whole window ([`crate::quiet`]).
++    let quiet = crate::moss_quiet::hosted();
++    let modes_visible = !quiet && !hidden.mode_bar(app.native_menu.is_some());
++    let window_ui = !quiet && !hidden.window_ui;
+     let fallback_rail = window_ui && side_panels::rail_anchor(app).is_none();
+     let out = AppShell::new(WindowKey::main())
+         .toast_alignment(egui::Align2::CENTER_BOTTOM)
+@@ -40,7 +42,8 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+         // macOS with a right-to-left system language puts the traffic lights at the right: the title bar mirrors
+         // with them, Home beside the lights and the tabs reading from the right (production 4448ee940).
+         .title_follows_lights(true)
+-        .title_bar(|ui, _, app: &mut PdfCraftApp| { if !crate::moss::embedded() { title_bar(app, ui); } })
++        // MOSS: in its page there is none, nor the room for one.
++        .title_bar_if(!crate::moss::embedded(), |ui, _, app: &mut PdfCraftApp| title_bar(app, ui))
+         .top(Slot::new("modes").visible(modes_visible), |ui, _, app: &mut PdfCraftApp| mode_bar::show(app, ui))
+         .start(
+             Slot::new("view-rail-start").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::Start),
+@@ -49,7 +52,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+         .end(Slot::new("view-rail").visible(fallback_rail && app.rail_side == craft::behavior::DockSide::End), |ui, _, app: &mut PdfCraftApp| {
+             view_rail::show(app, ui)
+         })
+-        .body(|ui, _, app: &mut PdfCraftApp| window_body(app, ui))
++        .body(|ui, cx, app: &mut PdfCraftApp| window_body(app, ui, cx))
+         .show(ui, app);
+     // PLAN: assumed `set_screen_mode(&mut self, ScreenMode)` (pdf-shell-w8)
+     app.set_screen_mode(out.screen_mode);
+@@ -57,7 +60,7 @@ pub(crate) fn shell(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+ 
+ /// The dock, under the veil that shows files held over the window. Files dropped on the window open as
+ /// documents; the Combine files tab takes its own through its veil.
+-fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
++fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui, cx: &mut craft::ui::contract::BodyCx<'_>) {
+     let mut dropped = None;
+     let organize = app.active_ids().is_some_and(|(index, id)| {
+         app.session.get(id).is_some_and(|doc| doc.allows_assembly()) && app.views.get(index).is_some_and(|view| view.organize)
+@@ -68,7 +71,12 @@ fn window_body(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+         if let Some(files) = files {
+             dropped = Some(files.files.clone());
+         }
+-        side_panels::dock(app, ui);
++        if crate::moss_quiet::hosted() {
++            crate::quiet::body(app, ui, cx);
++            mode_bar::palette(app, ui);
++        } else {
++            side_panels::dock(app, ui);
++        }
+     });
+     if let Some(files) = dropped
+         && !app.combine_showing()
+diff --git a/crates/ui-egui/src/chrome/mode_bar.rs b/crates/ui-egui/src/chrome/mode_bar.rs
+index c22a375..1e81816 100644
+--- a/crates/ui-egui/src/chrome/mode_bar.rs
++++ b/crates/ui-egui/src/chrome/mode_bar.rs
+@@ -97,6 +97,11 @@ pub(super) fn show(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+                 }
+             });
+     });
++    palette(app, ui);
++}
++
++/// The palette, while it is open.
++pub(super) fn palette(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+     if app.palette_open {
+         let ctx = ui.ctx().clone();
+         let entries = palette_entries(app, &ctx);
+diff --git a/crates/ui-egui/src/commands.rs b/crates/ui-egui/src/commands.rs
+index 76729bd..41c19ec 100644
+--- a/crates/ui-egui/src/commands.rs
++++ b/crates/ui-egui/src/commands.rs
+@@ -282,6 +282,9 @@ impl PdfCraftApp {
+     /// Whether a registered command can run now. The engine judges the document (security,
+     /// contents, undo history); view state it can't see is checked here.
+     pub(crate) fn command_enabled(&self, spec: &CommandSpec) -> bool {
++        if crate::quiet::left_out(spec.id) {
++            return false;
++        }
+         // Undo and Redo act on the Combine files list while its tab shows.
+         if self.combine_showing() && matches!(spec.needs, commands::Needs::Undo | commands::Needs::Redo) {
+             return self.combine_can_undo(spec.needs == commands::Needs::Undo);
+@@ -334,6 +337,9 @@ impl PdfCraftApp {
+ 
+     /// Why the command can't run right now, for the user.
+     fn disabled_reason(&self, spec: &CommandSpec) -> String {
++        if crate::quiet::left_out(spec.id) {
++            return tl!("This is not available here yet").to_string();
++        }
+         match spec.needs {
+             commands::Needs::Undo => tl!("Nothing to undo").to_string(),
+             commands::Needs::Redo => tl!("Nothing to redo").to_string(),
+diff --git a/crates/ui-egui/src/control/host.rs b/crates/ui-egui/src/control/host.rs
+index b489a0a..a3e1e97 100644
+--- a/crates/ui-egui/src/control/host.rs
++++ b/crates/ui-egui/src/control/host.rs
+@@ -167,6 +167,8 @@ impl crate::PdfCraftApp {
+             "progress": progress,
+             "password_prompt": self.password_prompt.is_some(),
+             "close_prompt": self.close_guard.is_some(),
++            // MOSS: a save waits for the person's answer (whether to lock a placed signature), however long they take.
++            "save_waits": self.pending_lock.is_some(),
+         })
+     }
+ 
+diff --git a/crates/ui-egui/src/dialogs/signature.rs b/crates/ui-egui/src/dialogs/signature.rs
+index b58f22c..774e5b5 100644
+--- a/crates/ui-egui/src/dialogs/signature.rs
++++ b/crates/ui-egui/src/dialogs/signature.rs
+@@ -31,9 +31,13 @@ pub(crate) fn open(app: &mut PdfCraftApp, initials: bool, editing: bool) {
+         None => {}
+     }
+     draft.editing = editing;
+-    let tab = scan::tab(app.host.clone(), app.wake.clone());
+     // PLAN: assumed `dialogs::host::open<D: StackDialog>(app: &mut PdfCraftApp, dialog: D) -> DialogId` (pdf-hub-w2).
+-    crate::dialogs::host::open(app, SignaturePadDialog::new(draft).scan(tab));
++    let mut pad = SignaturePadDialog::new(draft);
++    // MOSS: a photo of a signature is cleaned in a job a web page doesn't run yet: typed, drawn and a picture as it is.
++    if !crate::quiet::left_out("signature.scan") {
++        pad = pad.scan(scan::tab(app.host.clone(), app.wake.clone()));
++    }
++    crate::dialogs::host::open(app, pad);
+ }
+ 
+ /// The pad's answer: Apply stores the slot and selects its Fill & Sign tool; Cancel changes nothing.
+diff --git a/crates/ui-egui/src/fonts.rs b/crates/ui-egui/src/fonts.rs
+index 6fcbe11..80d875f 100644
+--- a/crates/ui-egui/src/fonts.rs
++++ b/crates/ui-egui/src/fonts.rs
+@@ -58,13 +58,17 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
+     let monospace = FontRef::monospace();
+     let medium = FontRef::named(MEDIUM);
+     let semibold = FontRef::named(SEMIBOLD);
++    // MOSS: a typed signature shows in the pad as it lands on the page, in the page's handwriting face, with Inter
++    // behind it for the letters that face lacks.
++    let signature = FontRef::signature();
+     let codes: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
+     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
+     let mut emoji = Emoji::default();
+     emoji.monochrome = noto_emoji();
+     let fonts = UiFonts::new(&SCRIPTS)
+         .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
+-        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
++        .app_face("DancingScript", own_face(platform, "DancingScript", DANCING_SCRIPT), std::slice::from_ref(&signature))
++        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone(), signature])
+         .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
+         .app_face("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), std::slice::from_ref(&semibold))
+         .family(Family::named(MEDIUM).weight(500))
+@@ -85,6 +89,8 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
+     if system_fonts_off { fonts.on_demand(Arc::new(NoCandidates)) } else { fonts.on_demand(Arc::new(SystemCandidates)) }
+ }
+ 
++/// The face `pdfcraft_fonts` draws a typed signature with on the page.
++const DANCING_SCRIPT: &[u8] = include_bytes!("../../../assets/fonts/DancingScript.ttf");
+ const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.ttf");
+ const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
+ const JETBRAINS_MONO: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf");
+@@ -146,6 +152,17 @@ mod tests {
+         assert_eq!(on_interface_baseline(FontData::from_static(dancing)).tweak.fallback_align, FallbackAlign::Baseline);
+     }
+ 
++    /// MOSS: the signature pad draws a typed name with [`FontRef::signature`]: the handwriting it gets on the page, not
++    /// the interface face, which only stands in for letters the handwriting lacks. The interface keeps its own face.
++    #[test]
++    fn quiet_a_typed_signature_previews_in_the_handwriting_it_gets_on_the_page() {
++        let stack = ui_fonts(Lang::EN).stack();
++        assert_eq!(stack.chain(&FontRef::signature()).iter().take(2).collect::<Vec<_>>(), ["DancingScript", "Inter"]);
++        for family in [FontRef::proportional(), FontRef::monospace(), FontRef::named(MEDIUM), FontRef::named(SEMIBOLD)] {
++            assert!(!stack.chain(&family).iter().any(|face| face == "DancingScript"), "{family:?}");
++        }
++    }
++
+     #[test]
+     fn windows_hinting_changes_only_the_jetbrains_symmetric_rendering_field() {
+         for name in ["Inter", "Inter-Medium", "Inter-SemiBold", "JetBrainsMono"] {
+diff --git a/crates/ui-egui/src/hotbar.rs b/crates/ui-egui/src/hotbar.rs
+index f55f9d9..4d781ad 100644
+--- a/crates/ui-egui/src/hotbar.rs
++++ b/crates/ui-egui/src/hotbar.rs
+@@ -325,7 +325,7 @@ fn selected_fill_text(app: &PdfCraftApp) -> Option<(usize, usize)> {
+ }
+ 
+ /// The controls of the active tool under the rail's slots.
+-fn footer_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
++pub(crate) fn footer_controls(ui: &mut egui::Ui, app: &mut PdfCraftApp) {
+     match app.quick_tool {
+         QuickTool::Fill(FillTool::Text | FillTool::Date) => fill_text_controls(ui, app),
+         QuickTool::Comment(tool) => comment_controls(ui, app, tool),
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index c35acbd..89a59c3 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -4,6 +4,14 @@
+ 
+ use craft::ui::primitives::{AppIcons, register_app_icons};
+ 
++#[allow(dead_code)]
++mod moss_icons;
++
++/// MOSS: the drawing of `name`, painted where a part of the panel's own needs it ([`crate::quiet`]).
++pub(crate) fn mark(p: &egui::Painter, r: egui::Rect, name: &str, c: egui::Color32) {
++    moss_icons::paint(p, r, name, c, false);
++}
++
+ // PLAN: the writer round's file deletion removed every assets/icons/*.svg; the 83 files listed in `ICONS` and
+ // circle-check, triangle-alert and circle-x (the source of crates/sign/src/status_layers.rs's path data, entries kept
+ // in ATTRIBUTION.toml) must be restored from the base (`git checkout <base> -- assets/icons/<name>.svg`), byte for
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index f7235aa..6866661 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -92,15 +92,20 @@ pub(crate) mod brand;
+ pub(crate) mod colour_picker;
+ pub(crate) mod credits_data;
+ pub mod fonts;
+-pub mod moss;
+-#[cfg(test)]
+-mod moss_toolbar_fit_tests;
+ mod frame_guard;
+ mod hooks;
+ pub(crate) mod icons;
++pub mod moss;
++#[allow(dead_code)]
++pub mod moss_quiet;
++#[cfg(test)]
++mod moss_toolbar_fit_tests;
+ pub(crate) mod notices;
+ mod persist;
+ mod platform;
++pub mod quiet;
++#[cfg(test)]
++mod quiet_tests;
+ #[cfg(not(target_arch = "wasm32"))]
+ mod script_dialog;
+ mod state;
+diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
+index 45b2f02..32cedc9 100644
+--- a/crates/ui-egui/src/menus.rs
++++ b/crates/ui-egui/src/menus.rs
+@@ -486,7 +486,7 @@ impl PdfCraftApp {
+                     for tool in section.items.iter().filter(|t| t.availability == Availability::Ready) {
+                         let actions: &[&'static str] = if tool.actions.is_empty() { std::slice::from_ref(&tool.command) } else { tool.actions };
+                         for &id in actions {
+-                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) {
++                            if commands::command(id).is_none() || used.contains(&id) || seen.contains(&id) || crate::quiet::left_out(id) {
+                                 continue;
+                             }
+                             seen.push(id);
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index 38e252c..fadde26 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -67,14 +67,17 @@ pub fn dark() -> Option<bool> {
+ 
+ /// Keep the last complete theme until a new message has parsed successfully.
+ pub fn receive(json: &str, dark: bool) -> Option<()> {
+-    let mut definition = craft::theme::format::parse(json.as_bytes()).ok()?.theme;
++    let hosted = crate::moss_quiet::hosted();
++    let quiet = hosted.then(|| crate::quiet::theme(json, dark)).flatten();
++    let mut definition = craft::theme::format::parse(quiet.as_deref().unwrap_or(json).as_bytes()).ok()?.theme;
+     // MOSS: the accent family stays neutral. Tokens the theme file does not pin resolve from the
+     // accent seed, so selection, links and tool borders would take the seed's hue; pin them to
+     // the panel and text the host sent instead.
+     definition.seeds.accent = definition.seeds.neutral;
+     for pins in [&mut definition.pins.light, &mut definition.pins.dark] {
+         let solid = pins.get(craft::theme::ColorToken::StateSelected).or_else(|| pins.get(craft::theme::ColorToken::AccentSolid));
+-        if let Some(solid) = solid {
++        // In the Quiet style the accent is MOSS's own ink: it rings the current page and fills a ticked box.
++        if let Some(solid) = solid.filter(|_| !hosted) {
+             pins.colors.insert(craft::theme::ColorToken::AccentSolid, solid);
+         }
+         let text = pins.get(craft::theme::ColorToken::TextNormal);
+@@ -88,7 +91,15 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
+                 craft::theme::ColorToken::AccentStrongPressed,
+                 craft::theme::ColorToken::AccentBorder,
+             ] {
+-                pins.colors.insert(token, solid);
++                // In the Quiet style the main button's colours are the panel's own (`quiet::theme`).
++                let main = [
++                    craft::theme::ColorToken::AccentStrong,
++                    craft::theme::ColorToken::AccentStrongHover,
++                    craft::theme::ColorToken::AccentStrongPressed,
++                ];
++                if !(hosted && main.contains(&token)) {
++                    pins.colors.insert(token, solid);
++                }
+             }
+         }
+         if let Some(text) = text {
+@@ -96,7 +107,7 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
+             pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);
+             pins.colors.insert(craft::theme::ColorToken::AccentOnSoft, text);
+         }
+-        if let Some(panel) = panel {
++        if let Some(panel) = if hosted { solid } else { panel } {
+             pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
+         }
+     }
+diff --git a/crates/ui-egui/src/panels/all_tools_ui.rs b/crates/ui-egui/src/panels/all_tools_ui.rs
+index 69e8263..8bbfddc 100644
+--- a/crates/ui-egui/src/panels/all_tools_ui.rs
++++ b/crates/ui-egui/src/panels/all_tools_ui.rs
+@@ -37,7 +37,7 @@ fn matches(matcher: &Matcher, group: &ToolGroup) -> Option<Vec<&'static str>> {
+             .is_some_and(|spec| matcher.score(spec.label).is_some() || matcher.score(&crate::i18n::menu_label(spec.id, spec.label)).is_some())
+     };
+     let items: Vec<_> =
+-        group.sections.iter().flat_map(|s| s.items.iter()).filter(|i| hit(i.label) || i.actions.iter().any(action_hit)).map(|i| i.label).collect();
++        group.sections.iter().flat_map(|s| s.items.iter()).filter(|i| !crate::quiet::left_out(i.command)).filter(|i| hit(i.label) || i.actions.iter().any(action_hit)).map(|i| i.label).collect();
+     (!items.is_empty()).then_some(items)
+ }
+ 
+diff --git a/crates/ui-egui/src/panels/edit.rs b/crates/ui-egui/src/panels/edit.rs
+index f486a4e..ba2f21a 100644
+--- a/crates/ui-egui/src/panels/edit.rs
++++ b/crates/ui-egui/src/panels/edit.rs
+@@ -200,7 +200,7 @@ pub(super) fn stamp_palette(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+                 .natural_height(true)
+                 .justified()
+                 // Pictures this high keep every strip, the last of a group included, at one size across the panel.
+-                .zoom(craft::ui::tile_grid::GridZoom::Fixed(0.22))
++                .zoom(craft::ui::tile_grid::GridZoom::Fixed(if crate::moss_quiet::hosted() { 0.203 } else { 0.22 }))
+                 .caption(CaptionPlace::None)
+                 .select(SelectMode::Single)
+                 .selection(Bind::bound(&mut selection))
+@@ -253,6 +253,10 @@ fn paint_chip(
+     } else {
+         let shape = PaintShape::Rect(chip, egui::CornerRadius::same((height * 0.12).round().clamp(0.0, 255.0) as u8));
+         cx.with_draw(|draw| {
++            // MOSS: a stamp as it lies on a white page, also in the dark.
++            if crate::moss_quiet::hosted() {
++                draw.data_fill(&shape, DataColor::new(egui::Color32::WHITE));
++            }
+             draw.data_fill(&shape, DataColor::new(col.gamma_multiply(0.1)));
+             draw.stroke(&shape, StrokeWidth::Thin, DataColor::new(col));
+         });
+diff --git a/crates/ui-egui/src/panels/side_panels.rs b/crates/ui-egui/src/panels/side_panels.rs
+index adc2a59..8dfb931 100644
+--- a/crates/ui-egui/src/panels/side_panels.rs
++++ b/crates/ui-egui/src/panels/side_panels.rs
+@@ -547,6 +547,29 @@ impl DockPanels<PanelId> for Panels<'_> {
+     }
+ }
+ 
++/// MOSS: what a side panel shows, the buttons of its head and the rows of its menu, and the open tool's panel, for the
++/// cards they are in ([`crate::quiet`]).
++pub(crate) fn quiet_panel(app: &mut PdfCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>, panel: RightPanel) {
++    super::right::panel_body(app, ui, cx, panel);
++}
++
++pub(crate) fn quiet_header(app: &mut PdfCraftApp, ui: &mut Ui, panel: RightPanel) {
++    match panel {
++        RightPanel::Bookmarks => super::bookmarks::header(app, ui),
++        RightPanel::Comments => Panels { app }.comments_header(ui),
++        _ => {}
++    }
++}
++
++pub(crate) fn quiet_rows(app: &mut PdfCraftApp, panel: RightPanel) -> Vec<PanelRow> {
++    Panels { app }.panel_rows(&PanelId::from(panel))
++}
++
++pub(crate) fn quiet_tool(app: &mut PdfCraftApp, ui: &mut Ui) {
++    super::tools::left_panel(app, ui);
++    super::tools::footer(app, ui);
++}
++
+ impl Panels<'_> {
+     fn comments_header(&mut self, ui: &mut Ui) {
+         let Some((index, id)) = self.app.active_ids() else { return };
+@@ -567,7 +590,7 @@ impl Panels<'_> {
+ /// The document panel's view in `rect`: the active document alone on black in full screen, the OCR Verify screen
+ /// (its four panes under the window's tabs, menus and toolbar, which stay, #6485), the expanded All tools view, or
+ /// the page area.
+-fn document_view(app: &mut PdfCraftApp, ui: &mut Ui, rect: egui::Rect) {
++pub(crate) fn document_view(app: &mut PdfCraftApp, ui: &mut Ui, rect: egui::Rect) {
+     app.settle_document_view();
+     if app.full_screen_document() {
+         ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
+diff --git a/crates/ui-egui/src/panels/tools.rs b/crates/ui-egui/src/panels/tools.rs
+index cd429c1..ad4a896 100644
+--- a/crates/ui-egui/src/panels/tools.rs
++++ b/crates/ui-egui/src/panels/tools.rs
+@@ -175,7 +175,9 @@ fn item_row(g: &'static ToolGroup, item: &'static ToolItem) -> ListRow<'static>
+         Availability::Provider => "AI",
+     };
+     let badge = Badge::new(tl!(chip).to_owned()).variant(Variant::look(Emphasis::Soft, if ready { Tone::Good } else { Tone::Neutral }));
+-    let row = ListRow::new(tl!(item.label).to_owned()).icon(IconSpec::svg(IconId::new(item.icon))).trailing_field(badge, |_| {});
++    let row = ListRow::new(tl!(item.label).to_owned()).icon(IconSpec::svg(IconId::new(item.icon)));
++    // MOSS: what works says nothing about it.
++    let row = if ready && crate::moss_quiet::hosted() { row } else { row.trailing_field(badge, |_| {}) };
+     if ready {
+         row.hue(data_hue(g), HueTarget::Icon).tooltip(format!("{} — {}", tl!(item.label), item.command))
+     } else {
+@@ -224,11 +226,17 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static ToolGroup)
+     let mut run = None;
+     let mut lines = Vec::new();
+     for s in g.sections {
+-        lines.push(Line::Heading(s.title));
++        // MOSS: what is left of this section recognizes nothing.
++        if g.id != "scan" || !crate::quiet::left_out("ocr.recognize") {
++            lines.push(Line::Heading(s.title));
++        }
+         for item in s.items {
+             if g.id == "fill_sign" && (item.command.starts_with("sign.fill.signature") || item.command.starts_with("sign.fill.initials")) {
+                 continue;
+             }
++            if crate::quiet::left_out(item.command) {
++                continue;
++            }
+             lines.push(Line::Item(item));
+         }
+     }
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..51d2fa2
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,1237 @@
++//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
++//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
++//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::{Cell, RefCell};
++
++use craft::keymap::CommandRef;
++use craft::menu::Node;
++use craft::pages::PageDisplay;
++use craft::ui::contract::{BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::display::Divider;
++use craft::ui::menu::{Menu, MenuItem, PanelRow};
++use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
++use pdfcraft_engine::catalog::{self, Availability, TOOL_GROUPS, ToolGroup};
++use pdfcraft_engine::{Edit, Rgb};
++
++use crate::canvas::Fit;
++use crate::comments::{self, CommentTool};
++use crate::fill_sign::FillTool;
++use crate::moss_quiet::{self as parts, Look, Palette, Places, Side};
++use crate::{LeftPanel, Mode, PdfCraftApp, QuickTool, RightPanel, side_panels};
++
++thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
++    /// The document the panel was last set up for.
++    static DOCUMENT: Cell<Option<pdfcraft_engine::DocId>> = const { Cell::new(None) };
++    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// The side panel and the tool's panel as last seen: a command that opens one opens the card it is in.
++    static LEFT: Cell<bool> = const { Cell::new(false) };
++    static TOOLS: Cell<bool> = const { Cell::new(false) };
++    /// Where the parts rest, for the bubble the page itself draws.
++    static PLACES: Cell<Option<Places>> = const { Cell::new(None) };
++    /// Where the pages lie on screen, as last drawn.
++    static PAGES: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
++    /// Where a frame put its buttons, for the tests.
++    #[cfg(test)]
++    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++/// The pages as this pass drew them, for the row at the bottom that may lie over one.
++pub(crate) fn note_pages(rects: impl Iterator<Item = Rect>) {
++    PAGES.with_borrow_mut(|pages| {
++        pages.clear();
++        pages.extend(rects);
++    });
++}
++
++/// Room for the strip above the first page and for the bar and the row under the last one.
++pub(crate) const PAGE_MARGIN: f32 = 62.0;
++
++/// Where the pages go: up to the panel's upper edge, under the strip, unless a notice is there; not under the row at
++/// the bottom.
++pub(crate) fn page_rect(rect: Rect, notices: f32) -> Rect {
++    if !parts::hosted() {
++        return rect;
++    }
++    let mut r = rect;
++    if notices < 0.5 {
++        r.min.y -= parts::TOP;
++    }
++    r.max.y = (r.max.y - parts::FOOT).max(r.min.y + 40.0);
++    r
++}
++
++/// The fields of Find on a card at the right, under the strip.
++pub(crate) fn find_card<R>(ui: &mut Ui, area: Rect, fields: impl FnOnce(&mut Ui) -> R) -> R {
++    let id = ui.scope_id().with("quiet_find");
++    let size: egui::Vec2 = ui.data(|d| d.get_temp(id)).unwrap_or(vec2(380.0, 34.0));
++    let room = area.shrink2(vec2(parts::GAP, 2.0));
++    let width = (size.x + 12.0).min(room.width());
++    let rect = Rect::from_min_size(pos2(room.max.x - width, room.min.y), vec2(width, size.y + 12.0));
++    ui.interact(rect, id.with("hold"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("quiet_find").max_rect(rect.shrink(6.0)));
++    parts::ink_caret(&mut inner);
++    let out = fields(&mut inner);
++    let now = inner.min_rect().size();
++    if (now - size).abs().max_elem() > 0.5 {
++        ui.data_mut(|d| d.insert_temp(id, now));
++        ui.ctx().request_repaint();
++    }
++    out
++}
++
++/// The part of the pages' area that is in sight.
++pub(crate) fn in_sight(rect: Rect) -> Rect {
++    match PLACES.get() {
++        Some(places) if parts::hosted() => {
++            let top = places.canvas.min.y + parts::TOP;
++            Rect::from_min_max(pos2(rect.min.x, rect.min.y.max(top)), rect.max)
++        }
++        _ => rect,
++    }
++}
++
++// ---- the panel's colours ----
++
++/// The theme the panel sent (`vendor/craft/host-theme.ts`) with the ground the pages lie on. The pages stay as light as
++/// they are in the dark, so what is drawn on them is dark in both.
++pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
++    let mut v: serde_json::Value = serde_json::from_str(json).ok()?;
++    let pins = v.get_mut(if dark { "dark" } else { "light" })?.as_object_mut()?;
++    let hex = |name: &str| {
++        let n = u32::from_str_radix(pins.get(name)?.as_str()?.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
++        let [_, r, g, b] = n.to_be_bytes();
++        Some(Color32::from_rgb(r, g, b))
++    };
++    let p = Palette::of(dark, hex);
++    let written = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
++    let ground = written(p.ground);
++    // Every panel is in a card here, and has the card's colour.
++    pins.insert("surface.panel".into(), written(p.card).into());
++    for name in ["surface.canvas", "surface.canvas_pattern"] {
++        pins.insert(name.into(), ground.clone().into());
++    }
++    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.line"] {
++        pins.insert(name.into(), "#1F1F1F".into());
++    }
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        pins.insert(name.into(), written(p.strong).into());
++    }
++    pins.insert("text.on_strong".into(), written(p.on_strong).into());
++    // What can't be pressed reads on a card and on the main button alike.
++    pins.insert("text.disabled".into(), written(Color32::from_gray(if dark { 0x5E } else { 0xAB })).into());
++    pins.insert("overlay.handle_fill".into(), "#FFFFFF".into());
++    pins.insert("state.text_selection".into(), "#8080804D".into());
++    parts::set_palette(p);
++    serde_json::to_string(&v).ok()
++}
++
++// ---- before a frame ----
++
++/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
++/// not in the build.
++pub(crate) fn left_out(id: &str) -> bool {
++    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance" | "signature.scan")
++}
++
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
++fn begin(app: &mut PdfCraftApp, ui: &Ui) {
++    parts::on_paper();
++    MAC.set(crate::commands::mac_shortcuts(ui.ctx()));
++    #[cfg(test)]
++    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    let ctx = ui.ctx().clone();
++    if !STARTED.replace(true) {
++        // Nothing is open until it is asked for, and a comment doesn't open the list of comments.
++        app.set_left_open(false);
++        app.set_right(None);
++        app.comments_panel_closed = true;
++        app.last_right = RightPanel::Pages;
++        app.show_rulers = false;
++    }
++    app.all_tools_full = false;
++    let document = app.active_ids().map(|(_, id)| id);
++    if DOCUMENT.replace(document) != document
++        && let Some((index, id)) = app.active_ids()
++        && let Some(page) = app.session.get(id).and_then(|d| d.info.pages.first()).map(|p| p.width)
++        && let Some(view) = app.views.get_mut(index)
++    {
++        // A page as wide as it is on paper, or as wide as a narrow panel.
++        let wide = page * 96.0 / 72.0 + 40.0;
++        if wide > ui.available_width() {
++            view.view.fit = Fit::Width;
++        } else {
++            view.view.fit = Fit::None;
++            view.view.zoom = 1.0;
++        }
++    }
++    let redo = pdfcraft_engine::commands::command("edit.redo").is_some_and(|spec| app.command_enabled(spec));
++    if !app.full_screen_document() && parts::tell(parts::palette().ground, redo, "") {
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => {
++                let open = app.right().is_none();
++                let panel = Some(app.last_right).filter(|p| *p != RightPanel::Search && *p != RightPanel::Compare).unwrap_or(RightPanel::Pages);
++                app.set_right(open.then_some(panel));
++            }
++            "right" => parts::set_right(!parts::open().right),
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run")
++                    && let Some(spec) = pdfcraft_engine::commands::command(id)
++                {
++                    app.run_command(&ctx, spec.id);
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++/// A command that opens a side panel or a tool's panel opens the card it is in; a closed card closes its panel.
++fn follow_commands(app: &mut PdfCraftApp) {
++    let side = app.right().is_some();
++    if side != LEFT.get() {
++        parts::set_left(side);
++    } else if side && !parts::open().left {
++        app.set_right(None);
++    }
++    LEFT.set(app.right().is_some());
++    // The list of all tools is part of the options.
++    if app.left_open() && app.left == LeftPanel::AllTools {
++        app.set_left_open(false);
++        parts::set_right(true);
++    }
++    let tools = app.left_open();
++    if tools && !TOOLS.get() {
++        parts::set_right(true);
++    } else if tools && !parts::open().right {
++        app.set_left_open(false);
++    }
++    TOOLS.set(app.left_open());
++}
++
++// ---- the panel ----
++
++/// The window without the editor's own frame around it.
++pub(crate) fn body(app: &mut PdfCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>) {
++    begin(app, ui);
++    parts::ink_caret(ui);
++    let p = parts::palette();
++    let full = ui.available_rect_before_wrap();
++    if app.full_screen_document() {
++        side_panels::document_view(app, ui, full);
++        return;
++    }
++    let places = Places::new(full);
++    PLACES.set(Some(places));
++    // Short messages show above the bar, not over it.
++    let clear = Rect::from_min_max(full.min, pos2(full.max.x, places.bar(parts::BAR).min.y));
++    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique("moss_toast_room"), clear));
++    ui.painter().rect_filled(full, 0.0, p.ground);
++    let under = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), full.max);
++    // The first mark between the pages being organized stands before the first page: it needs room too.
++    let room = if organizing(app) { under.shrink2(vec2(20.0, 0.0)) } else { under };
++    let mut page = ui.new_child(egui::UiBuilder::new().id_salt("quiet_page").max_rect(room));
++    side_panels::document_view(app, &mut page, room);
++    // The strip is written on the ground, not on a page that scrolled under it.
++    let strip = Rect::from_min_max(full.min, pos2(full.max.x, under.min.y));
++    ui.interact(strip, ui.scope_id().with("quiet_strip"), Sense::click_and_drag());
++    ui.painter().rect_filled(strip, 0.0, p.ground);
++    follow_commands(app);
++    // Combine files and the recognition's review are whole pages of their own.
++    if app.active.is_none() || app.combine_showing() || app.ocr_verify.open {
++        return;
++    }
++    let open = parts::settle(places.narrow());
++    let look = p.look();
++    foot(app, ui, &places, &p, &look);
++    if app.mode == Mode::Read {
++        reading(app, ui, &places, &p, &look);
++    } else if organizing(app) {
++        pages_bar(app, ui, &places, &p, &look);
++    } else {
++        bar(app, ui, &places, &p, &look);
++        comment_bubble(app, ui, &places, &p, &look);
++    }
++    if open.left
++        && let Some(panel) = app.right()
++    {
++        parts::card(ui, &places, Side::Left, 250.0, "side", &look, |ui| side_card(app, ui, cx, &places, panel, &p));
++    }
++    if open.right {
++        parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &places, &p, &look));
++    }
++}
++
++fn organizing(app: &PdfCraftApp) -> bool {
++    app.active.and_then(|i| app.views.get(i)).is_some_and(|v| v.organize)
++}
++
++fn font() -> FontId {
++    FontId::proportional(13.0)
++}
++
++fn semibold(size: f32) -> FontId {
++    FontId::new(size, egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()))
++}
++
++#[cfg(test)]
++fn seen(id: &str, r: Rect) {
++    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
++}
++
++#[cfg(not(test))]
++fn seen(_id: &str, _r: Rect) {}
++
++/// A button of the bar or the bubble with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: &str, name: &str, on: bool, p: &Palette) -> Response {
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    crate::icons::mark(ui.painter(), parts::mark_rect(r), icon, p.text);
++    seen(id, r);
++    resp.on_hover_text(name)
++}
++
++/// A row of a card: a mark, a name.
++fn row(ui: &mut Ui, icon: &str, label: &str, on: bool, p: &Palette) -> Response {
++    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), parts::CELL), Sense::click());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, label));
++    if on || (resp.hovered() && ui.is_enabled()) {
++        ui.painter().rect_filled(r, parts::CELL_R, if on { p.selected } else { p.hover });
++    }
++    let ink = if ui.is_enabled() { p.text } else { p.muted };
++    crate::icons::mark(ui.painter(), Rect::from_center_size(pos2(r.min.x + 17.0, r.center().y), vec2(16.0, 16.0)), icon, ink);
++    ui.painter().with_clip_rect(r.intersect(ui.clip_rect())).text(pos2(r.min.x + 34.0, r.center().y), Align2::LEFT_CENTER, label, font(), ink);
++    seen(label, r);
++    resp
++}
++
++fn heading(ui: &mut Ui, word: &str, p: &Palette) {
++    parts::heading(ui, word, semibold(13.0), p.text);
++}
++
++fn chevron(ui: &Ui, at: egui::Pos2, p: &Palette) {
++    crate::icons::mark(ui.painter(), Rect::from_center_size(at, vec2(14.0, 14.0)), "chevron_down", p.muted);
++}
++
++fn menu(ui: &mut Ui, name: &str, opener: &Response, body: impl FnMut(&mut Ui, &mut BodyCx<'_>)) {
++    let _ = Menu::new(name.to_string()).opened_by(opener, Trigger::Click).show(ui, body);
++}
++
++fn item(ui: &mut Ui, id: &str) {
++    let _ = MenuItem::command(CommandRef::new(id)).show(ui);
++}
++
++fn line(ui: &mut Ui) {
++    let _ = Divider::horizontal().show(ui);
++}
++
++/// `rows` as tall as `height`, or as the card has room for: a list with its own scrolling.
++fn list(ui: &mut Ui, room: f32, height: f32, add: impl FnOnce(&mut Ui)) {
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height.clamp(90.0, room.max(90.0))), Sense::hover());
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt("quiet_list").max_rect(r));
++    inner.set_clip_rect(r.intersect(ui.clip_rect()));
++    add(&mut inner);
++}
++
++/// A card's name with a way out, and a way back or a list to choose from before it.
++fn head(ui: &mut Ui, name: &str, back: bool, p: &Palette) -> (Response, bool, bool) {
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
++    let mut x = r.min.x + 2.0;
++    let mut went = false;
++    if back {
++        let b = Rect::from_center_size(pos2(r.min.x + 9.0, r.center().y), vec2(26.0, 26.0));
++        went = mark(ui, b, "card_back", "chevron_left", tl!("Back"), false, p).clicked();
++        x += 24.0;
++    }
++    let end = ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, name, semibold(13.0), p.text).max.x;
++    let hit = Rect::from_min_max(pos2(x - 4.0, r.min.y), pos2(end + 24.0, r.max.y));
++    let resp = ui.interact(hit, ui.scope_id().with("card_name"), Sense::click());
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
++    seen("card_name", hit);
++    let close = Rect::from_center_size(pos2(r.max.x - 9.0, r.center().y), vec2(26.0, 26.0));
++    let closed = mark(ui, close, "card_close", "close", tl!("Close"), false, p).clicked();
++    ui.add_space(6.0);
++    (resp, went, closed)
++}
++
++// ---- the bar ----
++
++#[derive(Clone, Copy, PartialEq)]
++enum Tool {
++    Select,
++    Hand,
++    Highlight,
++    Note,
++    Draw,
++    EditText,
++    Sign,
++    Stamp,
++    Pages,
++    Find,
++    More,
++    Gap,
++}
++
++/// The bar's tools, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Tool, u8); 13] = [
++    (Tool::Select, 1),
++    (Tool::Hand, 8),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Highlight, 2),
++    (Tool::Note, 3),
++    (Tool::Draw, 5),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::EditText, 4),
++    (Tool::Sign, 6),
++    (Tool::Stamp, 9),
++    (Tool::Pages, 7),
++    (Tool::Find, 10),
++    (Tool::More, 0),
++];
++
++impl Tool {
++    fn name(self) -> &'static str {
++        match self {
++            Tool::Select => tl!("Select"),
++            Tool::Hand => tl!("Hand"),
++            Tool::Highlight => tl!("Highlight"),
++            Tool::Note => tl!("Comment"),
++            Tool::Draw => tl!("Draw"),
++            Tool::EditText => tl!("Edit text & images"),
++            Tool::Sign => tl!("Fill & Sign"),
++            Tool::Stamp => tl!("Add a stamp"),
++            Tool::Pages => tl!("Organize pages"),
++            Tool::Find => tl!("Find"),
++            Tool::More => tl!("More"),
++            Tool::Gap => "",
++        }
++    }
++
++    /// The comments this button makes: a group of `comments::GROUPS`.
++    fn group(self) -> Option<usize> {
++        match self {
++            Tool::Note => Some(0),
++            Tool::Highlight => Some(1),
++            Tool::Draw => Some(2),
++            _ => None,
++        }
++    }
++
++    fn icon(self, app: &PdfCraftApp) -> &'static str {
++        if let Some(tool) = self.group().and_then(|g| app.comment_prefs.group_tool.get(g)) {
++            return tool.icon();
++        }
++        match self {
++            Tool::Select => "mouse_pointer_2",
++            Tool::Hand => "hand",
++            Tool::EditText => "text-cursor-input",
++            Tool::Sign => "signature",
++            Tool::Stamp => "stamp",
++            Tool::Pages => "layout_grid",
++            Tool::Find => "search",
++            _ => "more",
++        }
++    }
++
++    fn on(self, app: &PdfCraftApp) -> bool {
++        match (self, app.quick_tool) {
++            (Tool::Select, QuickTool::Select) | (Tool::Hand, QuickTool::Hand) => true,
++            (Tool::EditText, QuickTool::EditText | QuickTool::AddText) => true,
++            (Tool::Sign, QuickTool::Fill(_)) => true,
++            (Tool::Stamp, QuickTool::Stamp(_) | QuickTool::CustomStamp(_)) => true,
++            (_, QuickTool::Comment(tool)) => self.group() == Some(tool.group()) && comments::GROUPS.iter().any(|g| g.contains(&tool)),
++            _ => false,
++        }
++    }
++
++    /// What a plain press runs; nothing for a tool with a menu.
++    fn command(self, app: &PdfCraftApp) -> Option<&'static str> {
++        if let Some(tool) = self.group().and_then(|g| app.comment_prefs.group_tool.get(g)) {
++            return Some(tool.command());
++        }
++        Some(match self {
++            Tool::Select => "view.select_tool",
++            Tool::Hand => "view.hand_tool",
++            Tool::EditText => "edit.edit_text",
++            Tool::Stamp => "comment.stamp",
++            Tool::Pages => "page.organize",
++            Tool::Find => "edit.find",
++            _ => return None,
++        })
++    }
++}
++
++fn bar(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    let mut hidden = Vec::new();
++    for ((tool, _), r) in BAR.into_iter().zip(at) {
++        match (tool, r) {
++            (Tool::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, look),
++            (Tool::Gap, None) => {}
++            (_, Some(r)) => tool_cell(app, ui, tool, r, &hidden, p),
++            (_, None) => hidden.push(tool),
++        }
++    }
++}
++
++fn tool_cell(app: &mut PdfCraftApp, ui: &mut Ui, tool: Tool, r: Rect, hidden: &[Tool], p: &Palette) {
++    let on = tool.on(app);
++    let resp = mark(ui, r, &format!("{:?}", tool.name()), tool.icon(app), tool.name(), on, p);
++    match tool {
++        // A second press on a kind of comment opens the others of its kind.
++        Tool::Highlight | Tool::Note | Tool::Draw if on => menu(ui, tool.name(), &resp, |ui, _| {
++            for t in tool.group().and_then(|g| comments::GROUPS.get(g)).copied().unwrap_or_default() {
++                item(ui, t.command());
++            }
++        }),
++        Tool::Sign => menu(ui, tool.name(), &resp, |ui, _| {
++            for t in [
++                FillTool::Signature,
++                FillTool::Initials,
++                FillTool::Text,
++                FillTool::Date,
++                FillTool::Check,
++                FillTool::Cross,
++                FillTool::Dot,
++                FillTool::Line,
++            ] {
++                item(ui, t.command());
++            }
++            line(ui);
++            item(ui, "sign.fill.signature.change");
++            item(ui, "sign.fill.initials.change");
++            item(ui, "sign.digital");
++        }),
++        Tool::More => {
++            let nodes = more(app, ui, hidden);
++            menu(ui, tool.name(), &resp, |ui, _| craft_menu::context::rows(ui, &nodes));
++        }
++        _ => {
++            if resp.clicked()
++                && let Some(id) = tool.command(app)
++            {
++                app.run_command(ui.ctx(), id);
++            }
++        }
++    }
++}
++
++/// What the bar had no room for, then the editor's own menus: everything it can do is in them. What the panel does
++/// (opening, saving, closing, the appearance) is left out.
++fn more(app: &PdfCraftApp, ui: &Ui, hidden: &[Tool]) -> Vec<Node> {
++    const PANEL: [&str; 9] = [
++        "file.open",
++        "file.pin_folder",
++        "file.save",
++        "file.save_as",
++        "file.close",
++        "file.close_all",
++        "app.quit",
++        "help.check_updates",
++        "help.discord",
++    ];
++    let mut out = Vec::new();
++    for tool in hidden {
++        match tool {
++            Tool::Sign => {}
++            _ => {
++                if let Some(id) = tool.command(app) {
++                    out.push(craft::menu::Item::new(id, tool.name()).into());
++                }
++            }
++        }
++    }
++    if !out.is_empty() {
++        out.push(Node::Separator);
++    }
++    let theme = tl!("Display theme");
++    let recent = crate::i18n::menu_label("file.open_recent", "Open Recent");
++    let bar = app.menu_bar(ui.ctx());
++    for mut m in bar.menus {
++        m.children.retain(|n| match n {
++            Node::Item(item) => !PANEL.contains(&item.command.id.as_str()),
++            Node::Submenu { label, .. } => *label != theme && *label != recent,
++            _ => true,
++        });
++        craft::menu::tidy(&mut m.children);
++        // The window's own menu is only of use with several documents.
++        if m.title == tl!("Window") {
++            m.children.extend((0..app.views.len()).filter_map(|index| {
++                let name = crate::canvas::tab_label(app, index)?;
++                Some(craft::menu::Item::new(CommandRef::with_params(crate::menus::DOCUMENT, serde_json::json!({ "index": index })), name).into())
++            }));
++        }
++        if m.children.is_empty() || (m.title == tl!("Window") && app.views.len() < 2) {
++            continue;
++        }
++        out.push(Node::submenu(m.title.clone(), m.children));
++    }
++    out
++}
++
++/// The bar while the pages are being organized.
++fn pages_bar(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    const TOOLS: [(&str, &str, &str, u8); 9] = [
++        ("page.rotate_ccw", "rotate_ccw", "Rotate counterclockwise", 3),
++        ("page.rotate", "rotate_cw", "Rotate clockwise", 2),
++        ("page.delete", "trash-2", "Delete pages", 1),
++        ("", "", "", parts::GAP_ITEM),
++        ("page.insert_blank", "file-plus-2", "Insert blank page", 5),
++        ("page.insert", "file-input", "Insert pages from file…", 4),
++        ("page.extract", "file-output", "Extract pages…", 6),
++        ("more", "more", "More", 0),
++        ("page.organize", "check", "Done", 0),
++    ];
++    let (rect, at) = parts::lay_bar(places, &TOOLS.map(|t| t.3));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    for ((id, icon, name, _), r) in TOOLS.into_iter().zip(at) {
++        let Some(r) = r else { continue };
++        if id.is_empty() {
++            parts::divider(ui.painter(), r.min.x, r.center().y, look);
++            continue;
++        }
++        let resp = mark(ui, r, name, icon, tl!(name), false, p);
++        if id == "more" {
++            menu(ui, tl!("More"), &resp, |ui, _| {
++                for id in ["page.rotate_ccw", "page.rotate", "page.delete"] {
++                    item(ui, id);
++                }
++                line(ui);
++                for id in ["page.insert_blank", "page.insert", "page.duplicate", "page.replace", "page.extract", "page.split"] {
++                    item(ui, id);
++                }
++                line(ui);
++                for id in ["page.copy", "page.cut", "page.paste", "page.reverse"] {
++                    item(ui, id);
++                }
++                line(ui);
++                for id in ["page.crop", "page.boxes", "page.number", "page.properties"] {
++                    item(ui, id);
++                }
++            });
++        } else if resp.clicked() {
++            app.run_command(ui.ctx(), id);
++        }
++    }
++}
++
++/// Reading: the pages, and one way back.
++fn reading(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (rect, at) = parts::lay_bar(places, &[0]);
++    let Some(Some(r)) = at.first().copied() else { return };
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    if mark(ui, r, "read_done", "close", tl!("Read mode"), true, p).clicked() {
++        app.run_command(ui.ctx(), "view.read_mode");
++    }
++}
++
++// ---- the row at the bottom left ----
++
++/// Which page is in view, and its size.
++fn foot(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let Some((index, id)) = app.active_ids() else { return };
++    let organize = organizing(app);
++    let Some(view) = app.views.get(index) else { return };
++    let count = app.session.get(id).map_or(0, |d| d.info.pages.len());
++    let shown = crate::i18n::fmt(tl!("Page {p} of {n}"), &[("p", &(view.current() + 1).min(count).to_string()), ("n", &count.to_string())]);
++    let percent = if organize { (app.organize_zoom * 100.0).round() } else { (view.zoom() * 100.0).round() };
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width();
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    // Over a page that lies there it rests on a ground of its own.
++    let all = Rect::from_min_max(one.min, pos2(one.max.x + 8.0 + 26.0 + 46.0 + 26.0 + 4.0, one.max.y));
++    if organize || PAGES.with_borrow(|pages| pages.iter().any(|page| page.intersects(all))) {
++        parts::surface(ui.painter(), all, parts::CARD_R, look);
++    }
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
++    ui.painter().text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);
++    seen("foot", one);
++    menu(ui, tl!("Page navigation"), &resp, |ui, _| {
++        for id in ["view.first_page", "view.previous_page", "view.next_page", "view.last_page"] {
++            item(ui, id);
++        }
++        line(ui);
++        for id in ["view.previous_view", "view.next_view"] {
++            item(ui, id);
++        }
++        line(ui);
++        let _ = MenuItem::command(CommandRef::with_params(crate::menus::PANEL, serde_json::json!({ "panel": "pages" }))).label(tl!("Pages")).show(ui);
++    });
++    let less = Rect::from_min_size(pos2(one.max.x + 8.0, cy - 15.0), vec2(26.0, 30.0));
++    let size = format!("{percent:.0}%");
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(46.0, 30.0));
++    let plus = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
++    let step = |app: &mut PdfCraftApp, larger: bool| {
++        if organize {
++            let range = craft::pages::ui::ORGANIZE_ZOOM.range();
++            let by = if larger { 1.25 } else { 0.8 };
++            app.organize_zoom = (app.organize_zoom * by).clamp(*range.start(), *range.end());
++        } else {
++            app.run_command(ui.ctx(), if larger { "view.zoom.in" } else { "view.zoom.out" });
++        }
++    };
++    if mark(ui, less, "zoom_less", "minus", tl!("Zoom out"), false, p).clicked() {
++        step(app, false);
++    }
++    if mark(ui, plus, "zoom_more", "plus", tl!("Zoom in"), false, p).clicked() {
++        step(app, true);
++    }
++    let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &size));
++    ui.painter().text(middle.center(), Align2::CENTER_CENTER, &size, font(), p.muted);
++    if !organize {
++        menu(ui, tl!("Zoom"), &resp, |ui, _| {
++            for id in ["view.zoom.actual_size", "view.zoom.fit_width", "view.zoom.page_level", "view.fit_visible"] {
++                item(ui, id);
++            }
++            line(ui);
++            item(ui, "view.marquee_zoom");
++        });
++    }
++}
++
++// ---- what is selected ----
++
++/// The bubble at selected words, drawn by the page itself ([`crate::canvas`]'s selection bar): what was pressed, as
++/// that bar counts its own buttons (0 a comment, 1 highlight, 2 underline, 3 strikethrough, 5 copy).
++pub(crate) fn words_bubble(ui: &mut Ui, around: Rect, may_comment: bool, one_page: bool, may_copy: bool) -> Option<usize> {
++    let places = PLACES.get()?;
++    let p = parts::palette();
++    let look = p.look();
++    let rect = places.bubble(around, 6, false);
++    ui.interact(rect, ui.scope_id().with("quiet_words"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &look);
++    let mut out = None;
++    for (i, (action, icon, name, enabled)) in [
++        (1, CommentTool::Highlight.icon(), tl!("Highlight"), may_comment),
++        (2, CommentTool::Underline.icon(), tl!("Underline"), may_comment),
++        (3, CommentTool::StrikeOut.icon(), tl!("Strikethrough"), may_comment),
++        (0, CommentTool::Note.icon(), tl!("Add comment"), may_comment && one_page),
++        (5, "copy", tl!("Copy"), may_copy),
++        (9, "settings-2", tl!("All options"), true),
++    ]
++    .into_iter()
++    .enumerate()
++    {
++        let r = parts::bubble_cell(rect, i);
++        let resp = ui.add_enabled_ui(enabled, |ui| mark(ui, r, &format!("w_{icon}"), icon, name, action == 9 && parts::open().right, &p)).inner;
++        if enabled && resp.clicked() {
++            if action == 9 {
++                parts::set_right(!parts::open().right);
++            } else {
++                out = Some(action);
++            }
++        }
++    }
++    out
++}
++
++/// The selected comment: its page and place there, its kind, and what of its look can change.
++struct Chosen {
++    page: usize,
++    index: usize,
++    label: String,
++    color: Option<Rgb>,
++    fill: Option<Rgb>,
++    fillable: bool,
++    width: Option<f64>,
++    opacity: f64,
++    restylable: bool,
++    locked: bool,
++    text: bool,
++}
++
++fn chosen(app: &PdfCraftApp) -> Option<Chosen> {
++    let (i, id) = app.active_ids()?;
++    let (page, index) = app.views.get(i)?.session.comments.primary()?;
++    let doc = app.session.get(id)?;
++    let a = doc.info.annotations.iter().find(|a| a.page == page && a.index == index && !a.is_reply())?;
++    let c = doc.comment_props(page, index)?;
++    Some(Chosen {
++        page,
++        index,
++        label: tl!(crate::comments_panel::kind_label(a)).to_string(),
++        color: c.color,
++        fill: c.fill,
++        fillable: c.fillable,
++        width: c.width,
++        opacity: c.opacity,
++        restylable: c.restylable && doc.allows_annotation(),
++        locked: c.locked || !doc.allows_annotation(),
++        text: a.subtype == "FreeText",
++    })
++}
++
++fn comment_bubble(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    if app.modal_open() || app.palette_open || ui.input(|i| i.pointer.is_decidedly_dragging()) {
++        return;
++    }
++    let Some(c) = chosen(app) else { return };
++    let around = (|| {
++        let (i, id) = app.active_ids()?;
++        let doc = app.session.get(id)?;
++        if doc.comments_hidden() {
++            return None;
++        }
++        let a = doc.info.annotations.iter().find(|a| a.page == c.page && a.index == c.index)?;
++        let turned = doc.info.pages.get(c.page)?.rotation;
++        Some(app.views.get(i)?.page_xform(c.page)?.user_rect(&doc.info, c.page, a.shown_rect(turned)))
++    })();
++    let clear = Rect::from_min_max(pos2(places.canvas.min.x, places.canvas.min.y + parts::TOP), places.bar(0.0).max);
++    let Some(around) = around.filter(|r| clear.intersects(*r)) else { return };
++    let rect = places.bubble(around, 4, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    let resp = parts::cell(ui, at(0), ui.scope_id().with(("quiet", "c_colour")), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Colour")));
++    ui.painter().circle(at(0).center(), 8.0, comments::color32(c.color.unwrap_or_default()), egui::Stroke::new(1.0, p.line));
++    seen("c_colour", at(0));
++    if c.restylable && !c.locked {
++        colour_popover(app, ui, resp.on_hover_text(tl!("Colour")), c.color, "quiet.comment-colour");
++    }
++    // Its words: the pop-up note, or the text box itself.
++    if mark(ui, at(1), "c_note", "message-square-text", tl!("Comment"), false, p).clicked() {
++        if c.text {
++            app.open_comment_props(ui.ctx(), c.page, c.index);
++        } else {
++            app.apply_edit(ui.ctx(), Edit::SetAnnotationPopup { page: c.page, index: c.index, rect: None, open: Some(true) });
++        }
++    }
++    if mark(ui, at(2), "c_delete", "trash-2", tl!("Delete"), false, p).clicked() && !c.locked {
++        let edit = app.active_ids().and_then(|(i, id)| {
++            let doc = app.session.get(id)?;
++            comments::delete_selected(&mut app.views.get_mut(i)?.session.comments, &doc.info)
++        });
++        if let Some(edit) = edit {
++            app.apply_edit(ui.ctx(), edit);
++        }
++        return;
++    }
++    if mark(ui, at(3), "c_all", "settings-2", tl!("All options"), parts::open().right, p).clicked() {
++        app.set_left_open(false);
++        parts::set_right(!parts::open().right);
++    }
++}
++
++/// Every colour, over the control that opens them, for the selected comments.
++fn colour_popover(app: &mut PdfCraftApp, ui: &mut Ui, opener: Response, now: Option<Rgb>, key: &str) {
++    let mut picked = None;
++    let mut asked = None;
++    let recent = app.recent_colours.clone();
++    comments::popover_from(
++        ui,
++        tl!("Colour"),
++        |_| opener,
++        |ui| {
++            let pick = comments::palette(ui, tl!("Colour"), now, key, &recent);
++            let done = pick.picked.is_some();
++            picked = picked.take().or(pick.picked);
++            asked = asked.take().or(pick.request);
++            done
++        },
++    );
++    if let Some(c) = picked {
++        set_colour(app, ui.ctx(), c);
++    }
++    if let Some(request) = asked {
++        app.open_colour_picker(crate::colour_picker::PickerHost::App, request, |app: &mut PdfCraftApp, ctx: &egui::Context, c| {
++            set_colour(app, ctx, comments::to_rgb(c));
++        });
++    }
++}
++
++/// The selected comments' colour, or with none selected that of the tool in hand.
++fn set_colour(app: &mut PdfCraftApp, ctx: &egui::Context, c: Rgb) {
++    if chosen(app).is_some() {
++        app.colour_selected_comments(ctx, c);
++    } else if let QuickTool::Comment(tool) = app.quick_tool {
++        app.comment_prefs.set_color(tool, c);
++    }
++}
++
++// ---- the side panels ----
++
++fn side_card(app: &mut PdfCraftApp, ui: &mut Ui, cx: &mut BodyCx<'_>, places: &Places, panel: RightPanel, p: &Palette) {
++    let name = crate::menus::PANELS.iter().find(|(of, ..)| *of == panel).map_or("Pages", |(.., label)| *label);
++    let (resp, _, closed) = head(ui, tl!(name), false, p);
++    chevron(ui, pos2(resp.rect.max.x - 11.0, resp.rect.center().y), p);
++    menu(ui, tl!("Side panels"), &resp, |ui, _| {
++        for (_, key, label) in crate::menus::PANELS {
++            let _ = MenuItem::command(CommandRef::with_params(crate::menus::PANEL, serde_json::json!({ "panel": key }))).label(tl!(*label)).show(ui);
++        }
++    });
++    if closed {
++        app.choose_right_panel(None);
++        return;
++    }
++    // What the panel's own head and menu had: the menu beside the way out, the rest in a row of its own.
++    let rows = side_panels::quiet_rows(app, panel);
++    if !rows.is_empty() {
++        let r = Rect::from_center_size(pos2(ui.max_rect().right() - 37.0, resp.rect.center().y), vec2(26.0, 26.0));
++        let resp = mark(ui, r, "side_more", "more", tl!("More"), false, p);
++        menu(ui, tl!("More"), &resp, |ui, _| {
++            for row in &rows {
++                if let PanelRow::Command(command) = row {
++                    let _ = MenuItem::command(command.clone()).show(ui);
++                }
++            }
++        });
++    }
++    let own_row = matches!(panel, RightPanel::Comments | RightPanel::Bookmarks);
++    if own_row {
++        ui.horizontal(|ui| side_panels::quiet_header(app, ui, panel));
++        ui.add_space(4.0);
++    }
++    let room = places.tallest() - 2.0 * parts::CARD_PAD - if own_row { 66.0 } else { 30.0 };
++    // The pictures of the pages are one column: in the middle of a wide sheet.
++    let across = ui.available_width();
++    let width = if panel == RightPanel::Pages { across.min(236.0) } else { across };
++    let height = side_height(app, panel, width);
++    list(ui, room, height, |ui| {
++        let r = ui.max_rect();
++        if panel == RightPanel::Pages && !p.dark {
++            // White pages on a white card have no edge: they lie on the ground, as in the panel.
++            ui.painter().rect_filled(r, egui::CornerRadius::same(parts::CELL_R), p.ground);
++        }
++        let mut column = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2((across - width) / 2.0, 0.0))));
++        side_panels::quiet_panel(app, &mut column, cx, panel);
++    });
++}
++
++/// About how tall what a panel lists is.
++fn side_height(app: &PdfCraftApp, panel: RightPanel, width: f32) -> f32 {
++    let Some(info) = app.active_ids().and_then(|(_, id)| app.session.get(id)).map(|d| &d.info) else { return 90.0 };
++    let rows = |n: usize, each: f32| n as f32 * each + 24.0;
++    match panel {
++        RightPanel::Pages => info.pages.iter().take(40).map(|p| (width - 60.0) * (p.height / p.width.max(1.0)).min(3.0) + 34.0).sum::<f32>() + 20.0,
++        RightPanel::Bookmarks => rows(info.outline.len().max(4), 30.0).max(200.0),
++        RightPanel::Comments => rows(crate::comments_panel::count(info).max(2), 96.0) + 60.0,
++        RightPanel::Layers => rows(info.layers.len().max(4), 30.0),
++        RightPanel::Fields => rows(info.fields.len().max(4), 30.0) + 60.0,
++        _ => 420.0,
++    }
++}
++
++// ---- all options ----
++
++fn options(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
++    if app.left_open() {
++        tool_card(app, ui, places, p);
++        return;
++    }
++    if let Some(c) = chosen(app) {
++        comment_options(app, ui, &c, p);
++        parts::rule(ui, look);
++    } else if let QuickTool::Comment(tool) = app.quick_tool {
++        tool_options(app, ui, tool, p);
++        parts::rule(ui, look);
++    } else if let QuickTool::Fill(FillTool::Text | FillTool::Date) = app.quick_tool {
++        heading(ui, tl!("Fill & Sign"), p);
++        ui.horizontal_wrapped(|ui| crate::hotbar::footer_controls(ui, app));
++        parts::rule(ui, look);
++    }
++    page_options(app, ui, p);
++    parts::rule(ui, look);
++    heading(ui, tl!("Tools"), p);
++    ui.spacing_mut().item_spacing.y = 0.0;
++    for g in TOOL_GROUPS.iter().filter(|g| g.availability != Availability::Provider) {
++        if row(ui, g.icon, tl!(g.label), false, p).clicked() {
++            app.select_tool(ui.ctx(), g.id);
++        }
++    }
++}
++
++/// A tool's own panel: its name, the way back to all of them, and what it offers.
++fn tool_card(app: &mut PdfCraftApp, ui: &mut Ui, places: &Places, p: &Palette) {
++    let (name, tall) = match app.left {
++        _ if organizing(app) => (tl!("Organize pages"), 460.0),
++        LeftPanel::CalculationOrder => (tl!("Calculation order"), 520.0),
++        LeftPanel::Tool(id) => (catalog::group(id).map_or(tl!("All tools"), |g| tl!(g.label)), 620.0),
++        LeftPanel::AllTools => (tl!("All tools"), 400.0),
++    };
++    let (_, back, closed) = head(ui, name, true, p);
++    if back || closed {
++        app.set_left_open(false);
++        if closed {
++            parts::set_right(false);
++        } else {
++            app.left = LeftPanel::AllTools;
++        }
++        return;
++    }
++    if app.left == LeftPanel::CalculationOrder {
++        crate::calc_order_ui::header(ui);
++    }
++    if let LeftPanel::Tool(id) = app.left
++        && !organizing(app)
++        && !["edit", "measure", "stamp", "form", "fill_sign", "redact", "organize"].contains(&id)
++        && let Some(g) = catalog::group(id)
++    {
++        tool_rows(app, ui, g, p);
++        return;
++    }
++    let room = places.tallest() - 2.0 * parts::CARD_PAD - 30.0;
++    list(ui, room, tall, |ui| {
++        side_panels::quiet_tool(app, ui);
++    });
++}
++
++/// What a tool can do, a row each.
++fn tool_rows(app: &mut PdfCraftApp, ui: &mut Ui, g: &'static ToolGroup, p: &Palette) {
++    ui.spacing_mut().item_spacing.y = 0.0;
++    let mut run = None;
++    for (i, s) in g.sections.iter().enumerate() {
++        let ready: Vec<_> = s.items.iter().filter(|t| t.availability == Availability::Ready && !left_out(t.command)).collect();
++        if ready.is_empty() {
++            continue;
++        }
++        if i > 0 {
++            ui.add_space(8.0);
++        }
++        if g.sections.len() > 1 {
++            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
++            ui.painter().text(r.left_center() + vec2(2.0, 0.0), Align2::LEFT_CENTER, tl!(s.title), FontId::proportional(12.0), p.muted);
++        }
++        for t in ready {
++            let enabled = pdfcraft_engine::commands::command(t.command).is_none_or(|spec| app.command_enabled(spec));
++            let resp = ui.add_enabled_ui(enabled || !t.actions.is_empty(), |ui| row(ui, t.icon, tl!(t.label), false, p)).inner;
++            if t.actions.is_empty() {
++                if resp.clicked() {
++                    run = Some(t.command);
++                }
++            } else {
++                menu(ui, tl!(t.label), &resp, |ui, _| {
++                    for id in t.actions {
++                        item(ui, id);
++                    }
++                });
++            }
++        }
++    }
++    if let Some(id) = run {
++        app.run_command(ui.ctx(), id);
++    }
++}
++
++const COLOURS: [usize; 6] = [0, 1, 2, 5, 7, 9];
++
++/// A few colours as rounds, and all the others behind the last one.
++fn colours(app: &mut PdfCraftApp, ui: &mut Ui, now: Option<Rgb>, p: &Palette) {
++    let rounds: Vec<(Color32, &str)> =
++        COLOURS.iter().filter_map(|i| comments::SWATCHES.get(*i)).map(|(name, c)| (comments::color32(*c), tl!(*name))).collect();
++    let top = ui.cursor().min;
++    if let Some(i) = parts::swatches(ui, ui.scope_id().with("colours"), &rounds, now.map(comments::color32), p)
++        && let Some((_, c)) = COLOURS.get(i).and_then(|i| comments::SWATCHES.get(*i))
++    {
++        set_colour(app, ui.ctx(), *c);
++    }
++    let at = Rect::from_center_size(pos2(top.x + 12.0 + rounds.len() as f32 * 30.0, top.y + parts::FIELD / 2.0), vec2(28.0, 28.0));
++    let resp = mark(ui, at, "more_colours", "plus", tl!("Other colours"), false, p);
++    colour_popover(app, ui, resp, now, "quiet.all-colours");
++}
++
++/// A field that says what a shape is filled with, and opens its colours.
++fn fill_field(app: &PdfCraftApp, ui: &mut Ui, now: Option<Rgb>, key: &str, p: &Palette) -> Option<Option<Rgb>> {
++    let (resp, end) = parts::field(ui, ui.available_width(), tl!("Fill colour"), if now.is_some() { "" } else { tl!("None") }, &font(), p);
++    if let Some(c) = now {
++        ui.painter().circle(pos2(end.min.x - 12.0, end.center().y), 7.0, comments::color32(c), egui::Stroke::new(1.0, p.line));
++    }
++    chevron(ui, end.center(), p);
++    let mut out = None;
++    let recent = app.recent_colours.clone();
++    comments::popover_from(
++        ui,
++        tl!("Fill colour"),
++        |_| resp,
++        |ui| {
++            let pick = comments::fill_choice(ui, now, key, &recent);
++            let done = pick.choice.is_some();
++            out = out.take().or(pick.choice);
++            done
++        },
++    );
++    out
++}
++
++/// The look of the selected comment, in place; the rest of its properties in their own window.
++fn comment_options(app: &mut PdfCraftApp, ui: &mut Ui, c: &Chosen, p: &Palette) {
++    heading(ui, &c.label, p);
++    let (page, index) = (c.page, c.index);
++    if c.restylable && !c.locked {
++        colours(app, ui, c.color, p);
++        if c.fillable
++            && let Some(fill) = fill_field(app, ui, c.fill, "quiet.comment-fill", p)
++        {
++            app.apply_edit(ui.ctx(), Edit::FillAnnotation { page, index, fill });
++        }
++        // One step back undoes a whole drag: the document changes when it ends.
++        if let Some(width) = c.width {
++            let most = width.max(12.0);
++            if let Some(w) = held(ui, "width", tl!("Thickness"), width, (0.0, most), |w| format!("{w:.1}"), p) {
++                app.apply_edit(
++                    ui.ctx(),
++                    Edit::StyleAnnotation { page, index, color: None, opacity: None, width: Some((w * 2.0).round() / 2.0), endings: None },
++                );
++            }
++        }
++        if let Some(o) = held(ui, "opacity", tl!("Opacity"), c.opacity * 100.0, (10.0, 100.0), |o| format!("{o:.0}%"), p) {
++            app.apply_edit(
++                ui.ctx(),
++                Edit::StyleAnnotation { page, index, color: None, opacity: Some(o.round() / 100.0), width: None, endings: None },
++            );
++        }
++    }
++    ui.scope(|ui| {
++        ui.spacing_mut().item_spacing.y = 0.0;
++        if row(ui, "settings-2", tl!("Properties…"), false, p).clicked() {
++            app.open_comment_props(ui.ctx(), page, index);
++        }
++        if row(ui, "pin", tl!("Make current properties default"), false, p).clicked() {
++            app.make_comment_default(page, index);
++        }
++    });
++}
++
++/// A slider whose value is taken when it is let go.
++fn held(ui: &mut Ui, id: &str, word: &str, value: f64, range: (f64, f64), shown: impl Fn(f64) -> String, p: &Palette) -> Option<f64> {
++    let key = ui.scope_id().with(("quiet_held", id));
++    let going: Option<f64> = ui.data(|d| d.get_temp(key));
++    let now = going.unwrap_or(value);
++    let (moved, resp) = parts::slider(ui, key.with("track"), word, now, range, &shown(now), &font(), p);
++    if let Some(v) = moved {
++        ui.data_mut(|d| d.insert_temp(key, v));
++        ui.ctx().request_repaint();
++    }
++    let done = resp.drag_stopped() || resp.clicked() || (moved.is_some() && !resp.dragged());
++    if !done {
++        return None;
++    }
++    ui.data_mut(|d| d.remove_temp::<f64>(key)).or(moved)
++}
++
++/// How the comments a tool makes look from now on.
++fn tool_options(app: &mut PdfCraftApp, ui: &mut Ui, tool: CommentTool, p: &Palette) {
++    heading(ui, tl!(tool.label()), p);
++    if let Some(kinds) = comments::GROUPS.get(tool.group()).filter(|g| g.contains(&tool)) {
++        for (n, some) in kinds.chunks(6).enumerate() {
++            let names: Vec<&str> = some.iter().map(|t| tl!(t.label())).collect();
++            let pressed = parts::segments(
++                ui,
++                ui.scope_id().with(("kinds", n)),
++                &names,
++                |i| some.get(i) == Some(&tool),
++                p,
++                |painter, r, i| {
++                    if let Some(t) = some.get(i) {
++                        crate::icons::mark(painter, r, t.icon(), p.text);
++                    }
++                },
++            );
++            if let Some(t) = pressed.and_then(|i| some.get(i)) {
++                app.run_command(ui.ctx(), t.command());
++            }
++        }
++    }
++    let style = app.comment_prefs.style(tool);
++    if tool != CommentTool::Eraser {
++        colours(app, ui, Some(style.color), p);
++    }
++    if tool.has_fill()
++        && let Some(fill) = fill_field(app, ui, style.fill, "quiet.tool-fill", p)
++    {
++        app.comment_prefs.set_fill(tool, fill);
++    }
++    if tool.has_width() {
++        let most = style.width.max(12.0);
++        if let (Some(w), _) = parts::slider(
++            ui,
++            ui.scope_id().with("tool_width"),
++            tl!("Thickness"),
++            style.width,
++            (0.0, most),
++            &format!("{:.1}", style.width),
++            &font(),
++            p,
++        ) {
++            app.comment_prefs.set_width(tool, (w * 2.0).round() / 2.0);
++        }
++    }
++    if tool != CommentTool::Eraser {
++        let now = style.opacity * 100.0;
++        if let (Some(o), _) =
++            parts::slider(ui, ui.scope_id().with("tool_opacity"), tl!("Opacity"), now, (10.0, 100.0), &format!("{now:.0}%"), &font(), p)
++        {
++            app.comment_prefs.set_opacity(tool, o.round() / 100.0);
++            app.comment_prefs.set_part_opacity(tool, None, None);
++        }
++    }
++    let pinned = app.comment_prefs.pinned;
++    if row(ui, "pin", tl!("Keep tool selected"), pinned, p).clicked() {
++        app.comment_prefs.pinned = !pinned;
++    }
++}
++
++/// How the pages are shown: what the rail beside them did.
++fn page_options(app: &mut PdfCraftApp, ui: &mut Ui, p: &Palette) {
++    heading(ui, tl!("Page display"), p);
++    let Some(view) = app.active.and_then(|i| app.views.get(i)) else { return };
++    let (display, continuous) = (view.view.display, view.view.continuous);
++    let shows = [
++        ("file-text", tl!("Single page"), "view.layout.single", display == PageDisplay::Single),
++        ("columns-2", tl!("Two-page view"), "view.layout.two_up", display == PageDisplay::TwoUp),
++        ("swap_vertical", tl!("Continuous scrolling"), "view.continuous", continuous),
++        ("book-open", tl!("Read mode"), "view.read_mode", app.mode == Mode::Read),
++    ];
++    let pressed = parts::segments(
++        ui,
++        ui.scope_id().with("display"),
++        &shows.map(|s| s.1),
++        |i| shows.get(i).is_some_and(|s| s.3),
++        p,
++        |painter, r, i| {
++            if let Some(s) = shows.get(i) {
++                crate::icons::mark(painter, r, s.0, p.text);
++            }
++        },
++    );
++    let turns = [
++        ("rotate_ccw", tl!("Rotate view counterclockwise"), "view.rotate.ccw", false),
++        ("rotate_cw", tl!("Rotate view clockwise"), "view.rotate.cw", false),
++        ("ruler", tl!("Rulers"), "view.rulers", app.show_rulers),
++        ("maximize", tl!("Full screen mode"), "view.full_screen", false),
++    ];
++    let turned = parts::segments(
++        ui,
++        ui.scope_id().with("turns"),
++        &turns.map(|s| s.1),
++        |i| turns.get(i).is_some_and(|s| s.3),
++        p,
++        |painter, r, i| {
++            if let Some(s) = turns.get(i) {
++                crate::icons::mark(painter, r, s.0, p.text);
++            }
++        },
++    );
++    if let Some(s) = pressed.and_then(|i| shows.get(i)).or(turned.and_then(|i| turns.get(i))) {
++        app.run_command(ui.ctx(), s.2);
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..cdb2512
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,246 @@
++//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
++
++use std::sync::Arc;
++
++use craft::host::{AppInfo, Host, ManualJobs, ScriptedFiles, Wake};
++use egui::{Rect, vec2};
++use egui_kittest::Harness;
++use egui_kittest::kittest::Queryable as _;
++
++use crate::moss_quiet as parts;
++use crate::{LeftPanel, PdfCraftApp, QuickTool, RightPanel};
++
++struct Panel {
++    h: Harness<'static, PdfCraftApp>,
++}
++
++/// Three empty letter pages, a square drawn on the first as a comment.
++fn pages() -> Vec<u8> {
++    let mut objs = vec![
++        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
++        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /MediaBox [0 0 612 792] >>".to_string(),
++    ];
++    objs.extend((0..3).map(|i| format!("<< /Type /Page /Parent 2 0 R {}>>", if i == 0 { "/Annots [6 0 R] " } else { "" })));
++    objs.push("<< /Type /Annot /Subtype /Square /Rect [200 500 320 600] /C [0 0 0] /F 4 /Contents (Here) >>".into());
++    let mut out = b"%PDF-1.7\n".to_vec();
++    let mut offsets = Vec::new();
++    for (i, o) in objs.iter().enumerate() {
++        offsets.push(out.len());
++        out.extend_from_slice(format!("{} 0 obj\n{o}\nendobj\n", i + 1).as_bytes());
++    }
++    let xref = out.len();
++    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
++    for o in offsets {
++        out.extend_from_slice(format!("{o:010} 00000 n \n").as_bytes());
++    }
++    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n", objs.len() + 1).as_bytes());
++    out
++}
++
++impl Panel {
++    fn new(width: f32) -> Self {
++        crate::moss::embed("Ctrl");
++        parts::host(true);
++        let info = AppInfo { id: "pdfcraft", name: "PDF", version: env!("CARGO_PKG_VERSION") };
++        let host = Host::builder(info).jobs(Arc::new(ManualJobs::new())).files(Arc::new(ScriptedFiles::held())).build();
++        let (intake, _) = craft::platform::open::FileIntake::new(Wake::none());
++        let clipboard = craft::platform::clipboard::Clipboard::new(craft::platform::clipboard::EventClipboard::new(|| 0, |_| Ok(0)));
++        let watch = craft::platform::watch::FileWatch::new(Wake::none()).inline();
++        let services = crate::AppServices::new(Wake::none(), clipboard, None, None, intake, watch);
++        let h = Harness::builder().with_size(vec2(width, 760.0)).build_eframe(move |cc| {
++            PdfCraftApp::install_runtime(&cc.egui_ctx);
++            let mut app = PdfCraftApp::with_host(Arc::new(host), services);
++            app.set_option(&cc.egui_ctx, "language", "en").unwrap();
++            app.open_bytes(&cc.egui_ctx, "sample.pdf", None, pages()).expect("the sample opens");
++            app
++        });
++        let mut p = Panel { h };
++        p.frames(8);
++        p
++    }
++
++    fn frames(&mut self, n: usize) {
++        self.h.run_steps(n);
++    }
++
++    fn at(&self, id: &str) -> Option<Rect> {
++        crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
++    }
++
++    fn tool(&self, name: &str) -> Option<Rect> {
++        self.at(&format!("{name:?}"))
++    }
++
++    fn press_at(&mut self, pos: egui::Pos2) {
++        self.h.event(egui::Event::PointerMoved(pos));
++        self.frames(1);
++        for pressed in [true, false] {
++            self.h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++            // Held a moment, as a hand does.
++            self.frames(if pressed { 2 } else { 1 });
++        }
++        self.frames(6);
++    }
++
++    fn ask(&mut self, what: &str) {
++        parts::ask(what.into());
++        self.frames(6);
++    }
++
++    fn app(&mut self) -> &mut PdfCraftApp {
++        self.h.state_mut()
++    }
++
++    fn run(&mut self, id: &str) {
++        let ctx = self.h.ctx.clone();
++        self.app().execute(&ctx, id);
++        self.frames(6);
++    }
++
++    fn page(&mut self, at: usize) -> Rect {
++        self.app().views[0].page_screen_rect(at).expect("the page shows")
++    }
++}
++
++#[test]
++fn the_first_page_lies_between_the_strip_and_the_edges() {
++    for width in [1286.0, 460.0] {
++        std::thread::Builder::new()
++            .stack_size(16 << 20)
++            .spawn(move || {
++                let mut p = Panel::new(width);
++                let page = p.page(0);
++                assert!(page.min.y >= parts::TOP, "{page:?} is under the strip");
++                assert!(page.min.y < parts::TOP + 40.0, "something lies between the strip and {page:?}");
++                assert!(page.min.x >= 0.0 && page.max.x <= width, "{page:?} is wider than the panel");
++                assert!((page.center().x - width / 2.0).abs() < 12.0, "{page:?} is not in the middle of {width}");
++                let (more, foot) = (p.tool("More").unwrap(), p.at("foot").unwrap());
++                assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
++                assert!(p.app().right().is_none() && !p.app().left_open(), "nothing is open until it is asked for");
++            })
++            .unwrap()
++            .join()
++            .unwrap();
++    }
++}
++
++#[test]
++fn the_last_page_can_be_brought_clear_of_the_bar() {
++    let mut p = Panel::new(1286.0);
++    p.run("view.last_page");
++    p.app().views[0].view.offset.1 = 1.0e6;
++    p.frames(6);
++    let (page, bar) = (p.page(2), p.tool("More").unwrap());
++    assert!(page.max.y <= bar.min.y, "the end of {page:?} stays under the bar at {bar:?}");
++}
++
++#[test]
++fn a_tool_of_the_bar_is_taken_up_and_opens_no_list() {
++    let mut p = Panel::new(1286.0);
++    let at = p.tool("Highlight").unwrap().center();
++    p.press_at(at);
++    assert!(matches!(p.app().quick_tool, QuickTool::Comment(_)), "{:?}", p.app().quick_tool);
++    assert!(p.app().right().is_none(), "the list of comments opened by itself");
++}
++
++#[test]
++fn the_pages_and_the_options_are_cards_that_close_again() {
++    let mut p = Panel::new(1286.0);
++    p.ask("left");
++    assert_eq!(p.app().right(), Some(RightPanel::Pages));
++    assert!(parts::open().left);
++    p.ask("left");
++    assert!(p.app().right().is_none() && !parts::open().left);
++    p.run("comment.list");
++    assert!(parts::open().left, "a command that opens a side panel opens its card");
++    p.ask("right");
++    assert!(parts::open().right);
++    p.ask("right");
++    assert!(!parts::open().right);
++}
++
++#[test]
++fn a_tool_with_a_panel_shows_it_among_the_options() {
++    let mut p = Panel::new(1286.0);
++    p.run("comment.stamp");
++    assert!(parts::open().right && p.app().left == LeftPanel::Tool("stamp"));
++    p.ask("right");
++    assert!(!p.app().left_open(), "the closed card kept the tool's panel");
++}
++
++#[test]
++fn organizing_has_a_bar_of_its_own_and_a_way_back() {
++    let mut p = Panel::new(1286.0);
++    p.run("page.organize");
++    let done = p.at("Done").expect("the way back shows").center();
++    assert!(p.tool("Highlight").is_none(), "the page's tools are over the grid");
++    p.press_at(done);
++    assert!(!p.app().views[0].organize);
++}
++
++#[test]
++fn a_narrow_panel_keeps_every_tool_behind_more() {
++    let mut p = Panel::new(380.0);
++    let more = p.tool("More").expect("More always shows");
++    assert!(more.max.x <= 380.0);
++    assert!(p.tool("Find").is_none(), "everything fits in 380 px");
++}
++
++#[test]
++fn the_panels_theme_gives_the_ground_and_keeps_what_lies_on_a_page_dark() {
++    parts::host(true);
++    let sent = r##"{"schema": "craft-design-theme", "schema_version": 1, "id": "moss.host", "name": "MOSS", "version": 1, "variants": "both", "seeds": {"neutral": "#6B6B6B", "accent": "#6B6B6B", "status": {"good": "#1E7F47", "warn": "#C27C00", "bad": "#C93C3C", "info": "#6B6B6B"}}, "light": {"surface.panel": "#FFFFFF", "text.normal": "#1F1F1F", "state.selected": "#DFDFDF"}, "dark": {"surface.panel": "#1F1F1F", "text.normal": "#EDEDED", "state.selected": "#3A3A3A"}}"##;
++    assert!(crate::moss::receive(sent, true).is_some());
++    let def = crate::moss::definition().unwrap();
++    let ground = parts::palette().ground;
++    let canvas = def.pins.dark.get(craft::theme::ColorToken::SurfaceCanvas).unwrap();
++    assert_eq!([canvas.0[0], canvas.0[1], canvas.0[2]], [ground.r(), ground.g(), ground.b()]);
++}
++
++#[test]
++fn a_picked_comment_has_a_bubble_whose_buttons_work() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("c_all").is_none(), "a bubble shows with nothing picked");
++    p.app().views[0].session.comments.select_only((0, 0));
++    p.frames(4);
++    let all = p.at("c_all").expect("the comment has a bubble").center();
++    p.press_at(all);
++    assert!(parts::open().right, "All options opens the card");
++    p.ask("right");
++    let delete = p.at("c_delete").unwrap().center();
++    p.press_at(delete);
++    let id = p.app().views[0].id;
++    assert!(p.app().session.get(id).unwrap().info.annotations.is_empty(), "the comment is still there");
++    assert!(p.at("c_all").is_none());
++}
++
++#[test]
++fn the_pages_and_a_tools_card_close_with_their_own_button() {
++    // (The options themselves have none: they open and close with the strip's button.)
++    let mut p = Panel::new(1286.0);
++    p.ask("left");
++    let close = p.at("card_close").expect("the pages have a way out").center();
++    p.press_at(close);
++    assert!(!parts::open().left, "the pages stayed");
++    p.run("comment.stamp");
++    let close = p.at("card_close").expect("a tool's card has a way out").center();
++    p.press_at(close);
++    assert!(!parts::open().right && !p.app().left_open(), "the tool's card stayed");
++}
++
++#[test]
++fn what_would_wait_forever_in_a_web_page_is_not_offered() {
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().select_tool(&ctx, "scan");
++    p.frames(6);
++    assert!(p.h.query_all_by_label_contains("Enhance camera image").next().is_some(), "the card of the scans does not show");
++    for name in ["In this file", "In multiple files", "Enhance scanned file", "Correct recognized text"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is still offered");
++    }
++    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct", "ocr.enhance"] {
++        let spec = pdfcraft_engine::commands::command(id).unwrap();
++        assert!(!p.app().command_enabled(spec), "{id} still runs");
++    }
++}
+diff --git a/crates/ui-egui/src/tools/camera_ui.rs b/crates/ui-egui/src/tools/camera_ui.rs
+index 5060a9b..e002fd6 100644
+--- a/crates/ui-egui/src/tools/camera_ui.rs
++++ b/crates/ui-egui/src/tools/camera_ui.rs
+@@ -114,56 +114,75 @@ pub(crate) fn show_quad(ui: &mut Ui, body: &PageBody<'_>, session: &mut PageSess
+     }
+ }
+ 
++/// The looks of a page just enhanced. Returns whether another was chosen.
++fn look_row(ui: &mut Ui, done: &mut CameraDone, allowed: bool) -> bool {
++    let looks = [
++        Entry::new(Look::Original, tl!("Original")),
++        Entry::new(Look::Colour, tl!("Colour")),
++        Entry::new(Look::Greyscale, tl!("Greyscale")),
++        Entry::new(Look::BlackWhite, tl!("Black and white")),
++    ];
++    let picked = Segmented::new(tl!("Look"), Bind::given(done.look), &looks).enabled(allowed).show(ui).value().copied();
++    let Some(look) = picked.filter(|look| *look != done.look) else { return false };
++    done.look = look;
++    true
++}
++
++/// Its clean-up level, its turns, where to go on (`onward`), and Done. `again`: the look changed.
++fn level_row(ui: &mut Ui, done: &mut CameraDone, allowed: bool, mut again: bool, onward: bool) -> Option<ViewAction> {
++    let mut action = None;
++    let mut level = f64::from(done.level);
++    // The slider's name shows beside it, as production's bar does.
++    Text::new(tl!("Clean-up")).show(ui);
++    let edit = Slider::new(Bind::bound(&mut level), 0.0..=f64::from(MAX_LEVEL))
++        .step(1.0)
++        .label(tl!("Clean-up"))
++        .enabled(allowed && done.look != Look::Original)
++        .show(ui);
++    done.level = level.round().clamp(0.0, f64::from(MAX_LEVEL)) as u8;
++    // Enhance again once the slider is let go (or moved with the keys).
++    again |= edit.events.committed().is_some();
++    if again && (done.look, done.level) != done.applied {
++        action = Some(ViewAction::CameraLevel);
++    }
++    if clicked(&IconButton::new(IconId::new("rotate_ccw")).label(tl!("Rotate counterclockwise")).enabled(allowed).show(ui)) {
++        action = Some(ViewAction::CameraRotate { clockwise: false });
++    }
++    if clicked(&IconButton::new(IconId::new("rotate_cw")).label(tl!("Rotate clockwise")).enabled(allowed).show(ui)) {
++        action = Some(ViewAction::CameraRotate { clockwise: true });
++    }
++    if onward && clicked(&Button::new(tl!("Crop pages")).variant(Variant::GHOST).show(ui)) {
++        action = Some(ViewAction::CameraNext("page.crop"));
++    }
++    if onward && clicked(&Button::new(tl!("Organize pages")).variant(Variant::GHOST).show(ui)) {
++        action = Some(ViewAction::CameraNext("page.organize"));
++    }
++    if clicked(&Button::new(tl!("Done")).variant(Variant::PRIMARY).show(ui)) {
++        action = Some(ViewAction::CancelCamera);
++    }
++    action
++}
++
+ /// The task bar at the top right of the document area: Enhance page and Cancel; once the page is enhanced, rotate it either
+ /// way, choose its look (original, colour, greyscale, black and white) and clean-up level, Crop pages, Organize pages, or
+ /// Done. The instructions are a notice (`ocr.enhance_camera`). Returns the action a button asked the app for.
+ pub(crate) fn bar(ui: &mut Ui, body: &PageBody<'_>, session: &mut PageSession, allowed: bool) -> Option<ViewAction> {
+     let mut action = None;
+-    TaskBar::at_edge(tl!("Camera image"), Align::End).show(ui, body.rect, |ui, _| {
++    TaskBar::at_edge(tl!("Camera image"), Align::End).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         // After Enhance page: put the page the right way up, trim it, or move on.
+         if let Some(mut done) = session.camera_done {
+-            let looks = [
+-                Entry::new(Look::Original, tl!("Original")),
+-                Entry::new(Look::Colour, tl!("Colour")),
+-                Entry::new(Look::Greyscale, tl!("Greyscale")),
+-                Entry::new(Look::BlackWhite, tl!("Black and white")),
+-            ];
+-            let mut again = false;
+-            let picked = Segmented::new(tl!("Look"), Bind::given(done.look), &looks).enabled(allowed).show(ui).value().copied();
+-            if let Some(look) = picked.filter(|look| *look != done.look) {
+-                done.look = look;
+-                again = true;
+-            }
+-            let mut level = f64::from(done.level);
+-            // The slider's name shows beside it, as production's bar does.
+-            Text::new(tl!("Clean-up")).show(ui);
+-            let edit = Slider::new(Bind::bound(&mut level), 0.0..=f64::from(MAX_LEVEL))
+-                .step(1.0)
+-                .label(tl!("Clean-up"))
+-                .enabled(allowed && done.look != Look::Original)
+-                .show(ui);
+-            done.level = level.round().clamp(0.0, f64::from(MAX_LEVEL)) as u8;
+-            // Enhance again once the slider is let go (or moved with the keys).
+-            again |= edit.events.committed().is_some();
+-            if again && (done.look, done.level) != done.applied {
+-                action = Some(ViewAction::CameraLevel);
++            // MOSS: a narrow panel has not the width for one row.
++            if crate::moss_quiet::hosted() && body.rect.width() < 980.0 {
++                ui.vertical(|ui| {
++                    let looked = ui.horizontal(|ui| look_row(ui, &mut done, allowed)).inner;
++                    let turned = ui.horizontal(|ui| level_row(ui, &mut done, allowed, looked, false)).inner;
++                    action = turned;
++                });
++            } else {
++                let looked = look_row(ui, &mut done, allowed);
++                action = level_row(ui, &mut done, allowed, looked, true);
+             }
+             session.camera_done = Some(done);
+-            if clicked(&IconButton::new(IconId::new("rotate_ccw")).label(tl!("Rotate counterclockwise")).enabled(allowed).show(ui)) {
+-                action = Some(ViewAction::CameraRotate { clockwise: false });
+-            }
+-            if clicked(&IconButton::new(IconId::new("rotate_cw")).label(tl!("Rotate clockwise")).enabled(allowed).show(ui)) {
+-                action = Some(ViewAction::CameraRotate { clockwise: true });
+-            }
+-            if clicked(&Button::new(tl!("Crop pages")).variant(Variant::GHOST).show(ui)) {
+-                action = Some(ViewAction::CameraNext("page.crop"));
+-            }
+-            if clicked(&Button::new(tl!("Organize pages")).variant(Variant::GHOST).show(ui)) {
+-                action = Some(ViewAction::CameraNext("page.organize"));
+-            }
+-            if clicked(&Button::new(tl!("Done")).variant(Variant::PRIMARY).show(ui)) {
+-                action = Some(ViewAction::CancelCamera);
+-            }
+             return;
+         }
+         let ready = allowed && session.camera.is_some();
+diff --git a/crates/ui-egui/src/tools/content_ui.rs b/crates/ui-egui/src/tools/content_ui.rs
+index a8a75bc..9c1f602 100644
+--- a/crates/ui-egui/src/tools/content_ui.rs
++++ b/crates/ui-egui/src/tools/content_ui.rs
+@@ -1094,7 +1094,7 @@ fn draft_session(
+     // Hung below the box (above when there is no room), in place of production's bar beside it; the
+     // warning for text the fonts can't draw is its first member.
+     let corners = [paper.left_top(), paper.right_top(), paper.right_bottom(), paper.left_bottom()].map(|p| body.view.to_doc(p));
+-    let _ = TaskBar::fixed(tl!("Text box actions"), &corners).compact(true).show(ui, body.rect, |ui, _| {
++    let _ = TaskBar::fixed(tl!("Text box actions"), &corners).compact(true).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         if let Some(c) = blocked {
+             let _ = Text::new(undrawable_message(c)).tone(Tone::Bad).show(ui);
+         }
+diff --git a/crates/ui-egui/src/tools/edit_text_ui/image.rs b/crates/ui-egui/src/tools/edit_text_ui/image.rs
+index 8928e6b..f04d2f8 100644
+--- a/crates/ui-egui/src/tools/edit_text_ui/image.rs
++++ b/crates/ui-egui/src/tools/edit_text_ui/image.rs
+@@ -500,7 +500,7 @@ fn crop_controls(
+         Some(craft::behavior::Mixed::Same(shown)) => shown.rect,
+         _ => before.rect,
+     });
+-    let _ = TaskBar::fixed(tl!("Crop"), &anchor).show(ui, body.rect, |ui, _| {
++    let _ = TaskBar::fixed(tl!("Crop"), &anchor).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         if has_crop {
+             reset |= Button::new(tl!("Remove Crop")).show(ui).clicks > 0;
+         }
+@@ -821,7 +821,7 @@ pub(crate) fn picture_menu(ui: &mut egui::Ui, session: &mut PageSession, menu: &
+     if item(ui, true, tl!("Create Link…")) {
+         action = Some(ImageAction::Link(page, hit));
+     }
+-    if item(ui, true, tl!("Recognize Text…")) {
++    if !crate::quiet::left_out("ocr.recognize") && item(ui, true, tl!("Recognize Text…")) {
+         action = Some(ImageAction::Recognize(page));
+     }
+     let _ = Divider::horizontal().show(ui);
+diff --git a/crates/ui-egui/src/tools/object_ui.rs b/crates/ui-egui/src/tools/object_ui.rs
+index 131a924..11a3504 100644
+--- a/crates/ui-egui/src/tools/object_ui.rs
++++ b/crates/ui-egui/src/tools/object_ui.rs
+@@ -575,6 +575,10 @@ pub(crate) fn move_error(error: &pdfcraft_engine::EditError) -> String {
+ /// The accent as outline ink: production outlines the selection and the editable paragraphs in blue, not in
+ /// the overlay grey the outline component defaults to.
+ pub(crate) fn accent_ink(ui: &egui::Ui, share: f32) -> craft::ui::style::DataColor {
++    // MOSS: the pages stay white in the dark, so what is drawn on them stays dark.
++    if crate::moss_quiet::hosted() {
++        return craft::ui::style::DataColor::new(egui::Color32::from_gray(0x1F).gamma_multiply(share));
++    }
+     let [r, g, b, a] = craft::ui::runtime::env::Env::of(ui).tokens.color.accent.solid.0;
+     craft::ui::style::DataColor::new(egui::Color32::from_rgba_unmultiplied(r, g, b, a).gamma_multiply(share))
+ }
+diff --git a/crates/ui-egui/src/viewer_prefs.rs b/crates/ui-egui/src/viewer_prefs.rs
+index 112fae8..0dcb81a 100644
+--- a/crates/ui-egui/src/viewer_prefs.rs
++++ b/crates/ui-egui/src/viewer_prefs.rs
+@@ -221,8 +221,8 @@ impl crate::PdfCraftApp {
+ 
+     fn notify_interface_hidden(&mut self) {
+         let key = pdfcraft_engine::commands::command(TOGGLE)
+-            .and_then(|c| c.shortcut_for(cfg!(target_os = "macos")))
+-            .map(|s| s.label(cfg!(target_os = "macos")))
++            .and_then(|c| c.shortcut_for(crate::quiet::mac()))
++            .map(|s| s.label(crate::quiet::mac()))
+             .unwrap_or_default();
+         self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
+     }
+diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
+index 3b43427..baa8f9c 100644
+--- a/crates/ui-egui/src/workflows/ocr_ui.rs
++++ b/crates/ui-egui/src/workflows/ocr_ui.rs
+@@ -569,6 +569,10 @@ impl PdfCraftApp {
+     /// is one undoable step, "Recognize text", and is not run again for that page after Undo.
+     /// Without an engine the page waits for one (see [`Self::await_ocr_models`]).
+     pub(crate) fn auto_ocr_scanned_page(&mut self, ctx: &egui::Context) {
++        // MOSS: nothing here reads a scan yet, so nothing starts by itself either.
++        if crate::quiet::left_out("ocr.recognize") {
++            return;
++        }
+         let Some(scan) = self.scan_to_read() else { return };
+         // the engine this run will use, not always the built-in one
+         let mut settings = self.ocr_draft.settings();

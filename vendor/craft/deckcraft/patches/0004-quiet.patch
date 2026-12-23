@@ -1,0 +1,2229 @@
+diff --git a/apps/deckcraft-web/src/web.rs b/apps/deckcraft-web/src/web.rs
+index 8309583..0375166 100644
+--- a/apps/deckcraft-web/src/web.rs
++++ b/apps/deckcraft-web/src/web.rs
+@@ -6,6 +6,8 @@ use wasm_bindgen::JsCast as _;
+ 
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ 
+ const PRESENTATION_EXTS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "txt", "md"];
+ const PICTURE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"];
+@@ -37,6 +39,7 @@ pub fn start() {
+             log::warn!("?host=parent needs a framing page on the same origin; saves download instead");
+         }
+         let app_bridge = bridge.clone();
++        let quiet_canvas = canvas.clone();
+         let mut options = eframe::WebOptions::default();
+         if query_has("webgl")
+             && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup
+@@ -60,6 +63,21 @@ pub fn start() {
+                         return Ok(Box::new(presenter) as Box<dyn eframe::App>);
+                     }
+                     deckcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
++                    // MOSS's panel: the Quiet parts, in the colours the panel sends.
++                    if app_bridge.is_some() {
++                        use deckcraft_ui_egui::moss_quiet as quiet;
++                        quiet::host(true);
++                        let ctx = cc.egui_ctx.clone();
++                        moss_quiet_web::connect("deckcraft", &quiet_canvas, move |what| {
++                            quiet::ask(what);
++                            ctx.request_repaint();
++                        });
++                        let ctx = cc.egui_ctx.clone();
++                        moss_quiet_web::colours("deckcraft", &quiet_canvas, move |dark, pin| {
++                            quiet::set_palette(quiet::Palette::of(dark, pin));
++                            ctx.request_repaint();
++                        });
++                    }
+                     let inbox: Inbox = Inbox::default();
+                     let mut services = services(inbox.clone(), cc.egui_ctx.clone());
+                     if let Some(bridge) = &app_bridge {
+@@ -179,6 +197,10 @@ impl eframe::App for WebShell {
+ 
+     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+         self.app.ui(ui);
++        // What this frame showed: its cards, or none of its parts (a presentation).
++        if self.bridge.is_some() {
++            moss_quiet_web::tell(&deckcraft_ui_egui::moss_quiet::told());
++        }
+     }
+ }
+ 
+diff --git a/crates/fonts/build.rs b/crates/fonts/build.rs
+index 6cf744f..3b14e70 100644
+--- a/crates/fonts/build.rs
++++ b/crates/fonts/build.rs
+@@ -4,8 +4,8 @@
+ //! `CRAFT_FONTS`, Latin first. Native builds additionally read
+ //! `fonts/simplified-chinese-manifest.txt`; it is optional for ordinary local builds but a required
+ //! native input (`CRAFT_FONTS_REQUIRED`) fails without it. Unset, `CRAFT_FONTS` is empty. Web
+-//! (wasm32) builds embed only Inter Regular/Bold (or a supported Variable face) and BIZ UDPGothic
+-//! Regular, to stay within the web size budget; native builds also carry BIZ UDPGothic Bold.
++//! (wasm32) builds embed only Inter Regular/SemiBold/Bold (or a supported Variable face), Carlito (MOSS: what a deck in
++//! Calibri is drawn with) and BIZ UDPGothic Regular, to stay within the web size budget; native builds also carry BIZ UDPGothic Bold.
+ //! Required builds verify the faces they promise survive exclusion (and, on wasm, the web filter),
+ //! so a pin without the Latin manifest or the native bold face fails instead of silently dropping
+ //! them. It only reads the local checkout: no network.
+@@ -149,7 +149,7 @@ fn manifest(dir: &std::path::Path, manifest: &std::path::Path, wasm: bool) -> Re
+         if is_excluded_family(family) {
+             continue;
+         }
+-        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "Bold" | "Variable")) {
++        if wasm && !matches!((*family, *style), ("BIZ UDPGothic", "Regular") | ("Inter", "Regular" | "SemiBold" | "Bold" | "Variable") | ("Carlito", _)) {
+             continue;
+         }
+         let path = dir.join(file).canonicalize().map_err(|e| format!("{file}: {e}"))?;
+@@ -387,7 +387,7 @@ mod tests {
+     }
+ 
+     /// The reviewed Latin catalog keeps 43 permitted faces plus BIZ and LXGW natively, while wasm
+-    /// remains a three-face subset.
++    /// remains a subset of eight.
+     #[test]
+     fn full_prior_latin_catalog_keeps_permitted_native_families() {
+         let fixture = InputFixture::new();
+@@ -411,7 +411,7 @@ mod tests {
+             assert!(native.contains(family), "missing prior presentation family {family}");
+         }
+         let web = input_fonts(Some(&fixture.0), true, true).unwrap();
+-        assert_eq!(web.matches("CraftFont {").count(), 3, "Inter Regular/Bold and BIZ only");
++        assert_eq!(web.matches("CraftFont {").count(), 8, "Inter Regular/SemiBold/Bold, the four Carlito faces and BIZ only");
+         for catalog in [&native, &web] {
+             assert!(!catalog.contains("Source Sans 3"));
+             assert!(!catalog.contains("Source Serif 4"));
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 845f591..9f3ae2b 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -315,8 +315,13 @@ impl SlideApp {
+         self.sync_backstage();
+         self.keyboard(&ctx);
+         self.sync_backstage();
+-        ribbon::title_bar(self, ui);
+-        if self.backstage.is_none() && self.session.active().is_some() {
++        let quiet = crate::moss_quiet::hosted();
++        if quiet {
++            crate::quiet::begin(self, &ctx);
++        } else {
++            ribbon::title_bar(self, ui);
++        }
++        if !quiet && self.backstage.is_none() && self.session.active().is_some() {
+             ribbon::show(self, ui);
+             status::status_bar(self, ui);
+         }
+@@ -324,7 +329,11 @@ impl SlideApp {
+         if self.tick_anim_preview(now) {
+             ctx.request_repaint();
+         }
+-        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
++        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(if quiet { t.canvas } else { t.chrome })).show(ui, |ui| {
++            if quiet {
++                crate::quiet::frame(self, ui);
++                return;
++            }
+             if self.backstage.is_some() {
+                 // File tab: the Backstage view replaces everything below the title bar.
+                 backstage::show(self, ui);
+diff --git a/crates/ui-egui/src/backstage.rs b/crates/ui-egui/src/backstage.rs
+index 1f5263f..3cd5f48 100644
+--- a/crates/ui-egui/src/backstage.rs
++++ b/crates/ui-egui/src/backstage.rs
+@@ -240,7 +240,8 @@ struct Outcome {
+ /// Colours of the side menu and the page, from the theme: the menu sits a step darker than the
+ /// page, as in PowerPoint.
+ fn colours(t: &Tokens) -> (Color32, Color32) {
+-    (t.chrome, t.card)
++    // MOSS: one page with the strip over it.
++    if crate::moss_quiet::hosted() { (t.canvas, t.canvas) } else { (t.chrome, t.card) }
+ }
+ 
+ /// Runs a side-menu action. Returns the page to show, or None to close the view (Some(current)
+@@ -329,6 +330,36 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+     let (nav_bg, page_bg) = colours(&t);
+     let mut out = Outcome::default();
+     let (top, bottom) = entries(has_doc);
++    // MOSS: no column of pages beside the one that is open; its name opens the others.
++    let hosted = crate::moss_quiet::hosted();
++    if hosted {
++        let head = egui::Panel::top("backstage_head").show_separator_line(false).exact_size(40.0);
++        head.frame(egui::Frame::NONE.fill(page_bg).inner_margin(egui::Margin::symmetric(16, 5))).show(ui, |ui| {
++            ui.horizontal_centered(|ui| {
++                let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
++                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
++                if resp.hovered() {
++                    ui.painter().rect_filled(r, CornerRadius::same(crate::moss_quiet::CELL_R), t.hover);
++                }
++                icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(18.0, 18.0)), Icon::BackCircle, t.text, false);
++                if resp.on_hover_text("Back (Esc)").clicked() {
++                    out.close = true;
++                }
++                let name = ui.button(RichText::new(bs.page.label()).font(theme::bold(13.0)));
++                egui::Popup::menu(&name).show(|ui| {
++                    for nav in top.iter().chain(bottom.iter()) {
++                        if ui.button(nav.label()).clicked() {
++                            commit_props(app, &bs);
++                            match act(app, *nav, bs.page) {
++                                None => out.close = true,
++                                Some(p) => out.page = Some(p),
++                            }
++                        }
++                    }
++                });
++            });
++        });
++    } else {
+     egui::Panel::left("backstage_nav").exact_size(NAV_W).resizable(false).frame(egui::Frame::NONE.fill(nav_bg)).show(ui, |ui| {
+         ui.spacing_mut().item_spacing.y = 0.0;
+         if has_doc {
+@@ -383,6 +414,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+             separator(ui, &t);
+         });
+     });
++    }
+     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(page_bg)).show(ui, |ui| {
+         // Fields, boxes and buttons sit on the page's own colour: outline them, as PowerPoint does.
+         ui.visuals_mut().text_edit_bg_color = Some(t.field_bg);
+@@ -393,11 +425,11 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+         w.hovered.bg_stroke = Stroke::new(1.0, t.accent);
+         w.active.bg_stroke = Stroke::new(1.0, t.accent);
+         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+-            egui::Frame::NONE.inner_margin(egui::Margin { left: 48, right: 36, top: 22, bottom: 32 }).show(ui, |ui| {
++            egui::Frame::NONE.inner_margin(if hosted { egui::Margin { left: 24, right: 24, top: 8, bottom: 32 } } else { egui::Margin { left: 48, right: 36, top: 22, bottom: 32 } }).show(ui, |ui| {
+                 // set_max_width can also widen: in a window narrower than CONTENT_W it would push the
+                 // page past the right margin and clip the tiles (#1421).
+                 ui.set_max_width(ui.available_width().min(CONTENT_W));
+-                if bs.page != Page::Home {
++                if bs.page != Page::Home && !hosted {
+                     ui.label(RichText::new(bs.page.label()).font(theme::bold(22.0)).color(t.text));
+                     ui.add_space(16.0);
+                 }
+diff --git a/crates/ui-egui/src/backstage/print.rs b/crates/ui-egui/src/backstage/print.rs
+index 938947c..3eb0d98 100644
+--- a/crates/ui-egui/src/backstage/print.rs
++++ b/crates/ui-egui/src/backstage/print.rs
+@@ -71,7 +71,8 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+         return;
+     };
+     let slides = print_slides(&doc, bs, current);
+-    ui.horizontal_top(|ui| {
++    let under = narrow(ui);
++    beside(ui, |ui| {
+         ui.vertical(|ui| {
+             ui.set_width(250.0);
+             let ok = slides.as_ref().is_ok_and(|s| !s.is_empty());
+@@ -171,8 +172,10 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+             }
+         });
+         ui.add_space(20.0);
+-        let (r, _) = ui.allocate_exact_size(vec2(1.0, 560.0), Sense::hover());
+-        ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        if !under {
++            let (r, _) = ui.allocate_exact_size(vec2(1.0, 560.0), Sense::hover());
++            ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        }
+         ui.add_space(20.0);
+         ui.vertical(|ui| match &slides {
+             Err(e) => dim(ui, e),
+@@ -282,12 +285,22 @@ fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &deckcraft_
+     });
+ }
+ 
++/// MOSS: a panel too narrow for two columns has the second under the first.
++fn narrow(ui: &Ui) -> bool {
++    crate::moss_quiet::hosted() && ui.available_width() < 700.0
++}
++
++fn beside<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
++    if narrow(ui) { ui.vertical(add).inner } else { ui.horizontal_top(add).inner }
++}
++
+ /// Export: tasks on the left (Create PDF Document, Create Handouts, Change File Type), the chosen
+ /// one's description and button on the right. PowerPoint's video, animated GIF and CD package
+ /// exports aren't offered.
+ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+     let t = Tokens::get(ui.ctx());
+-    ui.horizontal_top(|ui| {
++    let under = narrow(ui);
++    beside(ui, |ui| {
+         ui.vertical(|ui| {
+             ui.set_width(250.0);
+             for (task, icon, label) in [
+@@ -300,11 +313,13 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                 }
+             }
+         });
+-        let (r, _) = ui.allocate_exact_size(vec2(1.0, 420.0), Sense::hover());
+-        ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        if !under {
++            let (r, _) = ui.allocate_exact_size(vec2(1.0, 420.0), Sense::hover());
++            ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
++        }
+         ui.add_space(24.0);
+         ui.vertical(|ui| {
+-            ui.set_max_width(560.0);
++            ui.set_max_width(ui.available_width().min(560.0));
+             match bs.export {
+                 ExportTask::Pdf => {
+                     ui.label(RichText::new("Create a PDF Document").font(theme::font(16.0)).color(t.text));
+@@ -342,7 +357,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
+                     ui.add_space(8.0);
+                     for (id, label, detail) in SAVE_TYPES.iter().filter(|s| s.0 != "pdf") {
+                         let selected = bs.file_type == *id;
+-                        let (rect, resp) = ui.allocate_exact_size(vec2(520.0, 46.0), Sense::click());
++                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 46.0), Sense::click());
+                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));
+                         let p = ui.painter();
+                         if selected {
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 9a2768d..592cb67 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -69,11 +69,15 @@ pub fn layout(app: &SlideApp, avail: Rect) -> (Rect, f32) {
+     let side = |v: f64| if v.is_finite() { (v as f32).max(1.0) } else { 1.0 };
+     let (sw, sh) = (side(page.width), side(page.height));
+     let margin = 28.0;
+-    let fit = ((avail.width() - margin * 2.0) / sw).min((avail.height() - margin * 2.0) / sh).max(0.05);
++    let fit = match crate::quiet::room(avail) {
++        Some(room) => ((room.width() - margin * 2.0) / sw).min(room.height() * 0.69 / sh),
++        None => ((avail.width() - margin * 2.0) / sw).min((avail.height() - margin * 2.0) / sh),
++    }
++    .max(0.05);
+     // A zoom from outside the editor's own controls (settings, the control protocol) is kept in range.
+     let scale = app.ui.zoom.filter(|z| z.is_finite() && *z > 0.0).map_or(fit, |z| z.clamp(*crate::ZOOM_RANGE.start(), *crate::ZOOM_RANGE.end()));
+     let size = vec2(sw * scale, sh * scale);
+-    let mut r = Rect::from_center_size(avail.center(), size);
++    let mut r = Rect::from_center_size(crate::quiet::room(avail).filter(|r| size.y <= r.height()).unwrap_or(avail).center(), size);
+     if size.x > avail.width() {
+         r = Rect::from_min_size(pos2(avail.min.x + margin, r.min.y), size);
+     }
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index f866144..48f36f8 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -54,7 +54,9 @@ pub use control::{ControlRequest, ControlResponse};
+ mod app;
+ mod clock;
+ mod ime_hooks;
++pub mod moss_quiet;
+ pub mod panels;
++pub(crate) mod quiet;
+ mod services;
+ mod state;
+ 
+@@ -495,6 +497,8 @@ mod texture_limit_tests;
+ #[cfg(test)]
+ mod ui_soak_tests;
+ #[cfg(test)]
++mod quiet_tests;
++#[cfg(test)]
+ mod units_tests;
+ 
+ #[cfg(test)]
+diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
+index dee8d6b..4074300 100644
+--- a/crates/ui-egui/src/panels.rs
++++ b/crates/ui-egui/src/panels.rs
+@@ -40,18 +40,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+         .frame(egui::Frame::NONE.fill(t.card).inner_margin(egui::Margin::same(10)))
+         .show(ui, |ui| {
+             app.ui.pane_width = ui.available_width() + 20.0;
+-            let title = match pane.as_str() {
+-                "format" => "Format Shape",
+-                "background" => "Format Background",
+-                "animation" => "Animation Pane",
+-                "selection" => "Selection",
+-                "comments" => "Comments",
+-                "designer" => "Design Ideas",
+-                "smartart" => "Text Pane",
+-                "thesaurus" => "Thesaurus",
+-                "revisions" => "Revisions",
+-                _ => "Pane",
+-            };
++            let title = title(&pane);
+             ui.horizontal(|ui| {
+                 ui.label(egui::RichText::new(title).font(theme::bold(16.0)));
+                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+@@ -66,21 +55,42 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+                 });
+             });
+             ui.add_space(6.0);
+-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match pane.as_str() {
+-                "format" => format_shape(app, ui),
+-                "background" => background(app, ui),
+-                "animation" => animation(app, ui),
+-                "selection" => crate::selpane::show(app, ui),
+-                "comments" => comments(app, ui),
+-                "designer" => designer(app, ui),
+-                "smartart" => smartart(app, ui),
+-                "thesaurus" => thesaurus(app, ui),
+-                "revisions" => revisions(app, ui),
+-                _ => {}
+-            });
++            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| body(app, ui, &pane));
+         });
+ }
+ 
++/// A pane's name.
++pub(crate) fn title(pane: &str) -> &'static str {
++    match pane {
++        "format" => "Format Shape",
++        "background" => "Format Background",
++        "animation" => "Animation Pane",
++        "selection" => "Selection",
++        "comments" => "Comments",
++        "designer" => "Design Ideas",
++        "smartart" => "Text Pane",
++        "thesaurus" => "Thesaurus",
++        "revisions" => "Revisions",
++        _ => "Pane",
++    }
++}
++
++/// What a pane holds.
++pub(crate) fn body(app: &mut SlideApp, ui: &mut Ui, pane: &str) {
++    match pane {
++        "format" => format_shape(app, ui),
++        "background" => background(app, ui),
++        "animation" => animation(app, ui),
++        "selection" => crate::selpane::show(app, ui),
++        "comments" => comments(app, ui),
++        "designer" => designer(app, ui),
++        "smartart" => smartart(app, ui),
++        "thesaurus" => thesaurus(app, ui),
++        "revisions" => revisions(app, ui),
++        _ => {}
++    }
++}
++
+ fn run(app: &mut SlideApp, id: &str, p: Value) {
+     let _ = app.run(id, p);
+ }
+diff --git a/crates/ui-egui/src/panels/thumbs.rs b/crates/ui-egui/src/panels/thumbs.rs
+index 6d7e0d2..9e71ec5 100644
+--- a/crates/ui-egui/src/panels/thumbs.rs
++++ b/crates/ui-egui/src/panels/thumbs.rs
+@@ -112,6 +112,21 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+     }
+ }
+ 
++/// The slides (or the masters) alone, for a card; `pressed_in` keeps the keyboard's focus on them as the pane does.
++pub(crate) fn body(app: &mut SlideApp, ui: &mut Ui) {
++    if app.session.active().is_some_and(|d| d.selection.target != Target::Slides) {
++        master_list(app, ui);
++    } else {
++        list(app, ui);
++    }
++}
++
++pub(crate) fn pressed_in(app: &mut SlideApp, ui: &Ui, rect: Option<Rect>) {
++    if let Some(pos) = ui.input(|i| if i.pointer.primary_pressed() { i.pointer.interact_pos() } else { None }) {
++        app.slides_focused = rect.is_some_and(|r| r.contains(pos));
++    }
++}
++
+ /// Slide index -> the first section starting there, built once instead of searched per slide.
+ fn section_starts(doc: &deckcraft_model::Presentation) -> std::collections::HashMap<usize, usize> {
+     let mut index_of = std::collections::HashMap::new();
+@@ -235,7 +250,8 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
+             }
+         }
+         if selected {
+-            p.rect_stroke(img.expand(2.0), CornerRadius::same(4), Stroke::new(3.0, t.accent), egui::StrokeKind::Outside);
++            let ring = if crate::moss_quiet::hosted() { t.selected } else { t.accent };
++            p.rect_stroke(img.expand(2.0), CornerRadius::same(4), Stroke::new(3.0, ring), egui::StrokeKind::Outside);
+         } else {
+             p.rect_stroke(
+                 img,
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..85360e3
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,810 @@
++//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
++//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
++//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::{Cell, RefCell};
++
++use deckcraft_engine::{Target, ToolKind};
++use deckcraft_geom::Point;
++use deckcraft_model::{ColorRef, ShapeKind};
++use egui::{Color32, Popup, Rect, Response, Sense, Ui, pos2, vec2};
++use serde_json::{Value, json};
++
++use crate::icons::{self, Icon};
++use crate::moss_quiet::{self as parts, Palette, Places, Side};
++use crate::theme::{self, Tokens};
++use crate::{SlideApp, ViewMode, ribbon, widgets};
++
++thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
++    /// The document this has been set up for: a new one starts with nothing open.
++    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// The colours as last applied.
++    static WORN: Cell<Option<Palette>> = const { Cell::new(None) };
++    /// The card with a tab's groups is open.
++    static TAB: Cell<bool> = const { Cell::new(false) };
++    /// The pane as last seen: a command that opens one opens the card it is in.
++    static PANE: RefCell<Option<String>> = const { RefCell::new(None) };
++}
++
++const NOTES_H: f32 = 132.0;
++
++fn run(app: &mut SlideApp, id: &str, p: Value) {
++    let _ = app.run(id, p);
++}
++
++/// The part of the canvas between the strip at the top and the bar, where a slide is fitted.
++pub(crate) fn room(canvas: Rect) -> Option<Rect> {
++    if !parts::hosted() {
++        return None;
++    }
++    let bar = Places::new(canvas).bar(0.0);
++    let top = canvas.min.y + parts::TOP + 14.0;
++    Some(Rect::from_min_max(pos2(canvas.min.x, top), pos2(canvas.max.x, bar.min.y.max(top + 40.0))))
++}
++
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
++/// Before a frame draws: what the panel around the canvas asked for, and MOSS's colours when they changed.
++pub(crate) fn begin(app: &mut SlideApp, ctx: &egui::Context) {
++    parts::on_paper();
++    MAC.set(ctx.os() == egui::os::OperatingSystem::Mac);
++    if !STARTED.replace(true) {
++        app.ui.notes = false;
++        app.ui.ruler = false;
++        app.ui.pane = None;
++    }
++    let p = parts::palette();
++    if WORN.replace(Some(p)) != Some(p) {
++        app.ui.brightness = if p.dark { theme::Brightness::Dark } else { theme::Brightness::Light };
++        app.restyle = true;
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => parts::set_left(!parts::open().left),
++            "right" => parts::set_right(!parts::open().right),
++            "main" => {
++                let from = app.session.active().map_or(0, |d| d.selection.slide);
++                app.start_show(from, false);
++            }
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run").filter(|id| ribbon::known(id)) {
++                    run(app, id, json!({}));
++                } else if let Some(page) = parts::asked_for(&what, "page").and_then(crate::backstage::Page::parse) {
++                    app.open_backstage(page);
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++/// Everything under the panel's own header: the slide and what rests on it.
++pub(crate) fn frame(app: &mut SlideApp, ui: &mut Ui) {
++    parts::ink_caret(ui);
++    let t = Tokens::get(ui.ctx());
++    let all = ui.max_rect();
++    let places = Places::new(all);
++    let told = |app: &SlideApp, ui: &Ui| {
++        if parts::tell(t.canvas, ribbon::enabled(app, "edit.redo"), "") {
++            ui.ctx().request_repaint();
++        }
++    };
++    if app.backstage.is_some() {
++        parts::set_dock(0.0);
++        told(app, ui);
++        under_strip(ui, all, all.max.y, |ui| crate::backstage::show(app, ui));
++        return;
++    }
++    if app.session.active().is_none() {
++        told(app, ui);
++        return;
++    }
++    let notes = app.ui.notes && app.ui.view == ViewMode::Normal && app.session.active().is_some_and(|d| d.selection.target == Target::Slides);
++    parts::set_dock(if notes { NOTES_H } else { 0.0 });
++    let over = places.bar(0.0).min.y - parts::GAP;
++    match app.ui.view {
++        ViewMode::Sorter => under_strip(ui, all, over, |ui| crate::sorter::show(app, ui)),
++        ViewMode::NotesPage => under_strip(ui, all, over, |ui| crate::sorter::notes_page(app, ui)),
++        ViewMode::Outline => under_strip(ui, all, over, |ui| {
++            crate::sorter::outline_pane(app, ui);
++            crate::canvas::show(app, ui);
++        }),
++        ViewMode::Normal | ViewMode::Reading => crate::canvas::show(app, ui),
++    }
++    // A command that opens a pane opens the options card on it.
++    let pane = app.ui.pane.clone();
++    if PANE.with_borrow(|was| *was != pane) {
++        if pane.is_some() {
++            parts::set_right(true);
++        }
++        PANE.replace(pane);
++    }
++    if !parts::open().right && app.ui.pane.is_some() {
++        app.ui.pane = None;
++        PANE.replace(None);
++    }
++    let open = parts::settle(places.narrow());
++    told(app, ui);
++    if notes {
++        notes_card(app, ui, &places, &t);
++    } else {
++        foot(app, ui, &places, &t);
++    }
++    bar(app, ui, &places, &t);
++    bubble(app, ui, &places, &t);
++    if TAB.get() {
++        tab_card(app, ui, &places, &t);
++    }
++    let look = parts::palette().look();
++    let slides = open.left.then(|| parts::card(ui, &places, Side::Left, parts::LEFT_W, "slides", &look, |ui| crate::panels::thumbs::body(app, ui)));
++    crate::panels::thumbs::pressed_in(app, ui, slides);
++    if open.right {
++        parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &t));
++    }
++}
++
++/// A view that isn't the slide itself, in the room under the strip.
++fn under_strip(ui: &mut Ui, all: Rect, bottom: f32, add: impl FnOnce(&mut Ui)) {
++    let r = Rect::from_min_max(pos2(all.min.x, all.min.y + parts::TOP), pos2(all.max.x, bottom));
++    let mut body = ui.new_child(egui::UiBuilder::new().id_salt("quiet_view").max_rect(r));
++    body.set_clip_rect(r.intersect(ui.clip_rect()));
++    add(&mut body);
++}
++
++// ---- the bar ----
++
++#[derive(Clone, Copy, PartialEq)]
++enum Tool {
++    New,
++    Text,
++    Picture,
++    Shapes,
++    Table,
++    Chart,
++    Bold,
++    Italic,
++    Align,
++    List,
++    Move,
++    More,
++    Gap,
++}
++
++/// The bar's tools, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Tool, u8); 15] = [
++    (Tool::New, 0),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Text, 1),
++    (Tool::Picture, 2),
++    (Tool::Shapes, 3),
++    (Tool::Table, 6),
++    (Tool::Chart, 8),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Bold, 4),
++    (Tool::Italic, 9),
++    (Tool::Align, 5),
++    (Tool::List, 7),
++    (Tool::Gap, parts::GAP_ITEM),
++    (Tool::Move, 10),
++    (Tool::More, 0),
++];
++
++impl Tool {
++    fn name(self) -> &'static str {
++        match self {
++            Tool::New => "New slide",
++            Tool::Text => "Text",
++            Tool::Picture => "Picture",
++            Tool::Shapes => "Shapes",
++            Tool::Table => "Table",
++            Tool::Chart => "Chart",
++            Tool::Bold => "Bold",
++            Tool::Italic => "Italic",
++            Tool::Align => "Alignment",
++            Tool::List => "List",
++            Tool::Move => "Move on",
++            Tool::More => "More",
++            Tool::Gap => "",
++        }
++    }
++
++    fn icon(self) -> Icon {
++        match self {
++            Tool::New => Icon::NewSlide,
++            Tool::Text => Icon::Fonts,
++            Tool::Picture => Icon::Picture,
++            Tool::Shapes => Icon::Shapes,
++            Tool::Table => Icon::Table,
++            Tool::Chart => Icon::Chart,
++            Tool::Bold => Icon::Bold,
++            Tool::Italic => Icon::Italic,
++            Tool::Align => Icon::AlignLeft,
++            Tool::List => Icon::Bullets,
++            Tool::Move => Icon::PlayFromCurrent,
++            Tool::More | Tool::Gap => Icon::More,
++        }
++    }
++}
++
++fn bar(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let look = parts::palette().look();
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, &look);
++    let st = ribbon::fmt_state(app);
++    let mut hidden = Vec::new();
++    for ((tool, _), r) in BAR.into_iter().zip(at) {
++        match (tool, r) {
++            (Tool::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, &look),
++            (Tool::Gap, None) => {}
++            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, &hidden, t),
++            (_, None) => hidden.push(tool),
++        }
++    }
++}
++
++fn tool_cell(app: &mut SlideApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: &[Tool], t: &Tokens) {
++    let flag = |k: &str| st.get(k).and_then(Value::as_bool).unwrap_or(false);
++    let on = match tool {
++        Tool::Text => app.session.tool.kind == ToolKind::TextBox,
++        Tool::Shapes => matches!(app.session.tool.kind, ToolKind::Shape { .. }),
++        Tool::Bold => flag("bold"),
++        Tool::Italic => flag("italic"),
++        Tool::List => flag("bullets") || flag("numbering"),
++        Tool::More => TAB.get(),
++        _ => false,
++    };
++    let enabled = match tool {
++        Tool::Bold | Tool::Italic | Tool::Align | Tool::List => ribbon::enabled(app, "format.bold"),
++        _ => true,
++    };
++    let resp = mark(ui, r, tool.name(), tool.icon(), tool.name(), on, enabled, t);
++    match tool {
++        Tool::New => {
++            if resp.clicked() {
++                run(app, "slide.new", json!({}));
++            }
++            // The layouts, on the second button or a long press.
++            Popup::context_menu(&resp).width(420.0).show(|ui| ribbon::new_slide_menu(app, ui));
++        }
++        Tool::Text if resp.clicked() => run(app, "insert.textBox", json!({})),
++        Tool::Picture if resp.clicked() => run(app, "app.insertPictureDialog", json!({})),
++        Tool::Bold if resp.clicked() => run(app, "format.bold", json!({})),
++        Tool::Italic if resp.clicked() => run(app, "format.italic", json!({})),
++        Tool::Shapes => {
++            Popup::menu(&resp).show(|ui| {
++                if let Some(p) = ribbon::shapes_gallery(ui) {
++                    app.session.set_tool(ToolKind::Shape { preset: p.to_string() });
++                }
++            });
++        }
++        Tool::Table => {
++            Popup::menu(&resp).show(|ui| ribbon::table_menu(app, ui));
++        }
++        Tool::Chart => {
++            Popup::menu(&resp).show(|ui| ribbon::chart_menu(app, ui));
++        }
++        Tool::Align => {
++            Popup::menu(&resp).show(|ui| {
++                rows(app, ui, &ALIGN);
++            });
++        }
++        Tool::List => {
++            Popup::menu(&resp).show(|ui| {
++                rows(app, ui, &LISTS);
++            });
++        }
++        Tool::Move => {
++            if resp.clicked() {
++                open_tab(app, "Transitions");
++            }
++        }
++        Tool::More => {
++            if TAB.get() {
++                if resp.clicked() {
++                    TAB.set(false);
++                }
++            } else {
++                Popup::menu(&resp).show(|ui| more(app, ui, hidden));
++            }
++        }
++        _ => {}
++    }
++}
++
++const ALIGN: [(Icon, &str, &str); 4] = [
++    (Icon::AlignLeft, "Align Left", "format.alignLeft"),
++    (Icon::AlignCenter, "Center", "format.alignCenter"),
++    (Icon::AlignRight, "Align Right", "format.alignRight"),
++    (Icon::Justify, "Justify", "format.justify"),
++];
++const LISTS: [(Icon, &str, &str); 4] = [
++    (Icon::Bullets, "Bullets", "format.bullets"),
++    (Icon::Numbering, "Numbering", "format.numbering"),
++    (Icon::DecreaseIndent, "Decrease List Level", "format.outdent"),
++    (Icon::IncreaseIndent, "Increase List Level", "format.indent"),
++];
++
++fn rows(app: &mut SlideApp, ui: &mut Ui, rows: &[(Icon, &str, &str)]) {
++    for (icon, label, id) in rows {
++        ribbon::menu_item(app, ui, *icon, label, id, json!({}));
++    }
++}
++
++/// A button of the bar or the bubble with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: Icon, name: &str, on: bool, enabled: bool, t: &Tokens) -> Response {
++    let look = parts::palette().look();
++    let id = ui.scope_id().with(("quiet", id));
++    let resp = if enabled { parts::cell(ui, r, id, on, &look) } else { ui.interact(r, id, Sense::hover()) };
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
++    icons::paint(ui.painter(), parts::mark_rect(r), icon, t.text, !enabled);
++    resp.on_hover_text(name)
++}
++
++pub(crate) fn open_tab(app: &mut SlideApp, tab: &str) {
++    app.ui.tab = tab.to_string();
++    TAB.set(true);
++}
++
++/// What the bar had no room for, then every tab of the ribbon: each opens as a card over the bar.
++fn more(app: &mut SlideApp, ui: &mut Ui, hidden: &[Tool]) {
++    ui.set_min_width(200.0);
++    for tool in hidden {
++        match tool {
++            Tool::Text => ribbon::menu_item(app, ui, tool.icon(), tool.name(), "insert.textBox", json!({})),
++            Tool::Picture => ribbon::menu_item(app, ui, tool.icon(), tool.name(), "app.insertPictureDialog", json!({})),
++            Tool::Bold => ribbon::menu_item(app, ui, tool.icon(), tool.name(), "format.bold", json!({})),
++            Tool::Italic => ribbon::menu_item(app, ui, tool.icon(), tool.name(), "format.italic", json!({})),
++            _ => {
++                let tab = match tool {
++                    Tool::Shapes | Tool::Table | Tool::Chart => "Insert",
++                    Tool::Move => "Transitions",
++                    _ => "Home",
++                };
++                if widgets::small_button(ui, tool.icon(), tool.name(), true, false).clicked() {
++                    open_tab(app, tab);
++                    ui.close();
++                }
++            }
++        }
++    }
++    if !hidden.is_empty() {
++        ui.separator();
++    }
++    for tab in ribbon::tabs(app) {
++        if ui.button(ribbon::tab_name(tab)).clicked() {
++            open_tab(app, tab);
++            ui.close();
++        }
++    }
++    ui.separator();
++    for (name, id) in [("Find", "app.find"), ("All commands", "app.palette")] {
++        if ui.button(name).clicked() {
++            run(app, id, json!({}));
++            ui.close();
++        }
++    }
++    if ui.button("File").clicked() {
++        app.open_backstage(crate::backstage::Page::Info);
++        ui.close();
++    }
++}
++
++/// A tab of the ribbon as a card over the bar: its name, which opens the list of tabs, and its groups in a row.
++fn tab_card(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    if !ribbon::tabs(app).contains(&app.ui.tab.as_str()) {
++        app.ui.tab = "Home".into();
++    }
++    let look = parts::palette().look();
++    let mut close = false;
++    parts::card(ui, places, Side::OverBar, 920.0, "tab", &look, |ui| {
++        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
++        let name = ribbon::tab_name(&app.ui.tab).to_string();
++        let end = ui.painter().text(pos2(head.min.x + 2.0, head.center().y), egui::Align2::LEFT_CENTER, &name, theme::bold(13.0), t.text).max.x;
++        let hit = Rect::from_min_max(pos2(head.min.x - 6.0, head.min.y), pos2(end + 26.0, head.max.y));
++        let resp = ui.interact(hit, ui.scope_id().with("tab_name"), Sense::click());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Tabs"));
++        widgets::chevron(ui.painter(), pos2(end + 13.0, head.center().y), 3.0, t.text_dim);
++        Popup::menu(&resp).show(|ui| {
++            for tab in ribbon::tabs(app) {
++                if ui.button(ribbon::tab_name(tab)).clicked() {
++                    app.ui.tab = tab.to_string();
++                    ui.close();
++                }
++            }
++        });
++        let x = Rect::from_center_size(pos2(head.max.x - 11.0, head.center().y), vec2(26.0, 26.0));
++        close = mark(ui, x, "tab_close", Icon::Close, "Close", false, true, t).clicked();
++        ui.add_space(6.0);
++        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), widgets::RIBBON_H), Sense::hover());
++        ribbon::tab_body(app, ui, row, t);
++    });
++    if close {
++        TAB.set(false);
++    }
++}
++
++// ---- the row at the bottom left, and the notes ----
++
++fn foot(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let Some(st) = app.session.active() else { return };
++    let n = st.doc.slides.len();
++    let count = match st.selection.target {
++        Target::Slides => format!("Slide {} of {n}", (st.selection.slide + 1).min(n.max(1))),
++        _ => "Slide Master".to_string(),
++    };
++    let ink = parts::ink_on(t.canvas);
++    let word = |ui: &Ui, x: f32, text: &str| ui.painter().layout_no_wrap(text.to_string(), theme::font(13.0), ink).rect.width() + x;
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    // The count opens the slides.
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(word(ui, r.min.x + 22.0, &count), cy + 15.0));
++    let look = parts::palette().look();
++    let wide = !places.narrow();
++    let x = one.max.x + 4.0;
++    let two = Rect::from_min_max(pos2(x, cy - 15.0), pos2(if wide { word(ui, x + 40.0, "Notes") } else { x + parts::CELL }, cy + 15.0));
++    // Over a slide that lies there it rests on a ground of its own.
++    let all = one.union(two);
++    if app.slide_rect.is_some_and(|slide| slide.intersects(all)) {
++        parts::surface(ui.painter(), all, parts::CARD_R, &look);
++    }
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_count"), false, &look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &count));
++    ui.painter().text(pos2(one.min.x + 8.0, cy), egui::Align2::LEFT_CENTER, &count, theme::font(13.0), ink);
++    if resp.on_hover_text("Slides").clicked() {
++        parts::set_left(!parts::open().left);
++    }
++    let resp = parts::cell(ui, two, ui.scope_id().with("quiet_notes"), false, &look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Notes"));
++    icons::paint(ui.painter(), Rect::from_center_size(pos2(two.min.x + 15.0, cy), vec2(16.0, 16.0)), Icon::NotesSmall, ink, false);
++    if wide {
++        ui.painter().text(pos2(two.min.x + 30.0, cy), egui::Align2::LEFT_CENTER, "Notes", theme::font(13.0), ink);
++    }
++    if resp.clicked() {
++        app.ui.notes = true;
++    }
++    // MOSS asks for the document also while none is open yet: the answer to that is not for the person.
++    if let Some(msg) = app.fresh_status().filter(|m| !m.starts_with("command `document.inspect`")) {
++        let clip = Rect::from_min_max(pos2(two.max.x + 12.0, cy - 15.0), pos2(places.canvas.max.x - parts::GAP, cy + 15.0));
++        ui.painter().with_clip_rect(clip).text(pos2(clip.min.x, cy), egui::Align2::LEFT_CENTER, msg, theme::font(13.0), ink);
++        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
++    }
++}
++
++fn notes_card(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let rect = places.docked();
++    ui.interact(rect, ui.scope_id().with("quiet_notes_card"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
++    let inside = rect.shrink(parts::CARD_PAD);
++    ui.painter().text(pos2(inside.min.x, inside.min.y + 9.0), egui::Align2::LEFT_CENTER, "Notes", theme::bold(13.0), t.text);
++    let x = Rect::from_center_size(pos2(inside.max.x - 9.0, inside.min.y + 9.0), vec2(26.0, 26.0));
++    if mark(ui, x, "notes_close", Icon::Close, "Close", false, true, t).clicked() {
++        app.ui.notes = false;
++    }
++    let body = Rect::from_min_max(pos2(inside.min.x, inside.min.y + 26.0), inside.max);
++    let mut child = ui.new_child(egui::UiBuilder::new().id_salt("quiet_notes_body").max_rect(body));
++    child.set_clip_rect(body.expand(2.0).intersect(ui.clip_rect()));
++    crate::status::notes_pane(app, &mut child);
++}
++
++// ---- what is selected ----
++
++/// What is selected, on screen.
++fn selected_rect(app: &SlideApp) -> Option<Rect> {
++    let st = app.session.active()?;
++    let xf = crate::canvas::Xf { origin: app.slide_rect?.min, scale: app.canvas_scale };
++    let mut out = Rect::NOTHING;
++    for sh in st.selected_shapes() {
++        let x = deckcraft_engine::cmd::xfrm_of(&st.doc, &st.selection, sh);
++        let a = x.affine();
++        for q in [Point::new(0.0, 0.0), Point::new(x.w, 0.0), Point::new(x.w, x.h), Point::new(0.0, x.h)] {
++            out.extend_with(xf.to_screen(a * q));
++        }
++    }
++    Some(out).filter(|r| r.is_finite() && app.canvas_rect.is_some_and(|c| c.intersects(*r)))
++}
++
++/// Whether the words of what is selected are what its options are about.
++fn is_text(app: &SlideApp) -> bool {
++    let Some(st) = app.session.active() else { return false };
++    st.selection.text.is_some()
++        || st.selected_shapes().iter().all(|s| {
++            matches!(s.kind, ShapeKind::Shape) && (s.ph.is_some() || s.text.as_ref().is_some_and(|t| t.paragraphs.iter().any(|p| !p.runs.is_empty())))
++        })
++}
++
++fn bubble(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
++    let idle = app.session.tool.kind == ToolKind::Select && !app.session.tool.dragging() && app.session.tool.marquee.is_none();
++    if !idle || !matches!(app.ui.view, ViewMode::Normal) || app.session.active().is_none_or(|d| d.selection.shapes.is_empty()) {
++        return;
++    }
++    let Some(around) = selected_rect(app) else { return };
++    // The handle that turns it stands over it.
++    let rect = places.bubble(around.with_min_y(around.min.y - 26.0), 5, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, &parts::palette().look());
++    let at = |i: usize| parts::bubble_cell(rect, i);
++    let sc = scheme(app);
++    if is_text(app) {
++        let st = ribbon::fmt_state(app);
++        let bold = st.get("bold").and_then(Value::as_bool).unwrap_or(false);
++        if mark(ui, at(0), "b_bold", Icon::Bold, "Bold", bold, true, t).clicked() {
++            run(app, "format.bold", json!({}));
++        }
++        let resp = colour_cell(ui, at(1), "Text color", text_colour(app, &st));
++        widgets::color_popup(&resp).show(|ui| {
++            if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
++                run(app, "format.color", json!({"color": ribbon::cref_param(&c)}));
++            }
++        });
++        let resp = mark(ui, at(2), "b_align", Icon::AlignLeft, "Alignment", false, true, t);
++        Popup::menu(&resp).show(|ui| {
++            rows(app, ui, &ALIGN);
++        });
++        let resp = mark(ui, at(3), "b_size", Icon::FontGrow, "Font size", false, true, t);
++        Popup::menu(&resp).show(|ui| {
++            for s in deckcraft_engine::cmd::format::SIZES.iter() {
++                if ui.button(widgets::fmt_num(*s, "")).clicked() {
++                    run(app, "format.size", json!({"size": s}));
++                    ui.close();
++                }
++            }
++        });
++    } else {
++        let resp = colour_cell(ui, at(0), "Fill", fill_colour(app));
++        let en = ribbon::enabled(app, "shape.fill");
++        if en {
++            widgets::color_popup(&resp).show(|ui| match widgets::color_grid(ui, &sc, Some("No Fill")) {
++                Some(Some(c)) => run(app, "shape.fill", json!({"color": ribbon::cref_param(&c)})),
++                Some(None) => run(app, "shape.fill", json!({"none": true})),
++                None => {}
++            });
++        }
++        let resp = mark(ui, at(1), "b_place", Icon::AlignObjects, "Alignment", false, true, t);
++        Popup::menu(&resp).show(|ui| ribbon::align_menu(app, ui));
++        let resp = mark(ui, at(2), "b_order", Icon::Arrange, "Order", false, true, t);
++        Popup::menu(&resp).show(|ui| ribbon::arrange_menu(app, ui));
++        if mark(ui, at(3), "b_copy", Icon::Copy, "Duplicate", false, true, t).clicked() {
++            run(app, "edit.duplicate", json!({}));
++        }
++    }
++    if mark(ui, at(4), "b_all", Icon::EffectOptions, "All options", parts::open().right, true, t).clicked() {
++        parts::set_right(!parts::open().right);
++    }
++}
++
++fn scheme(app: &SlideApp) -> deckcraft_color::ColorScheme {
++    app.session.active().and_then(|d| d.doc.masters.first().map(|m| m.scheme())).unwrap_or_else(|| deckcraft_model::Theme::default().colors)
++}
++
++/// The words' colour; the deck's own ink for words nobody gave one.
++fn text_colour(app: &SlideApp, st: &Value) -> Option<Color32> {
++    own_colour(app, st).or_else(|| Some(theme::to_color32(scheme(app).get(deckcraft_color::SchemeSlot::Dk1))))
++}
++
++/// The words' colour: a hex, or one of the deck's own (`{"scheme": "accent1"}`).
++fn own_colour(app: &SlideApp, st: &Value) -> Option<Color32> {
++    use deckcraft_color::SchemeSlot as Slot;
++    let c = st.get("color")?;
++    if let Some(hex) = c.as_str() {
++        return deckcraft_color::Rgba::from_hex(hex).map(theme::to_color32);
++    }
++    let name = c.get("scheme")?;
++    let slots = [Slot::Tx1, Slot::Dk1, Slot::Lt1, Slot::Dk2, Slot::Lt2, Slot::Accent1, Slot::Accent2, Slot::Accent3, Slot::Accent4, Slot::Accent5, Slot::Accent6];
++    let slot = slots.into_iter().find(|s| ribbon::cref_param(&ColorRef::scheme(*s)).get("scheme") == Some(name))?;
++    let sc = scheme(app);
++    Some(theme::to_color32(sc.get(if slot == Slot::Tx1 { Slot::Dk1 } else { slot })))
++}
++
++/// The fill of what is selected, when it is one colour.
++fn fill_colour(app: &SlideApp) -> Option<Color32> {
++    let st = app.session.active()?;
++    match &st.selected_shapes().first()?.fill {
++        Some(deckcraft_model::Fill::Solid { color }) => Some(theme::to_color32(color.resolve(&scheme(app), None))),
++        _ => None,
++    }
++}
++
++fn colour_cell(ui: &Ui, r: Rect, name: &str, colour: Option<Color32>) -> Response {
++    let p = parts::palette();
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet_colour", name)), false, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
++    ui.painter().circle_filled(r.center(), 9.0, colour.unwrap_or(p.field));
++    ui.painter().circle_stroke(
++        r.center(),
++        8.5,
++        egui::Stroke::new(1.0, if p.dark { Color32::from_white_alpha(38) } else { Color32::from_black_alpha(26) }),
++    );
++    resp.on_hover_text(name)
++}
++
++// ---- all options ----
++
++fn options(app: &mut SlideApp, ui: &mut Ui, t: &Tokens) {
++    let p = parts::palette();
++    let look = p.look();
++    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
++    // A pane a command opened (comments, the animations, the background…) has the card to itself, until it is closed.
++    if let Some(pane) = app.ui.pane.clone().filter(|x| x != "format") {
++        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::hover());
++        ui.painter().text(head.left_center(), egui::Align2::LEFT_CENTER, crate::panels::title(&pane), theme::bold(13.0), t.text);
++        let x = Rect::from_center_size(pos2(head.max.x - 9.0, head.center().y), vec2(26.0, 26.0));
++        if mark(ui, x, "pane_close", Icon::Close, "Close", false, true, t).clicked() {
++            app.ui.pane = None;
++        }
++        ui.add_space(4.0);
++        crate::panels::body(app, ui, &pane);
++        return;
++    }
++    let selected = app.session.active().is_some_and(|d| !d.selection.shapes.is_empty());
++    if selected && ribbon::enabled(app, "format.bold") && is_text(app) {
++        text_options(app, ui, &p, t);
++        parts::rule(ui, &look);
++    }
++    if selected {
++        parts::heading(ui, "Color", theme::bold(13.0), t.text);
++        colours(app, ui, &p);
++        parts::rule(ui, &look);
++    }
++    slide_options(app, ui, &p, t);
++    if selected {
++        parts::rule(ui, &look);
++        crate::panels::body(app, ui, "format");
++    }
++}
++
++fn text_options(app: &mut SlideApp, ui: &mut Ui, p: &Palette, t: &Tokens) {
++    let st = ribbon::fmt_state(app);
++    let font = theme::font(13.0);
++    parts::heading(ui, "Text", theme::bold(13.0), t.text);
++    let family = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
++    let w = ui.available_width();
++    let (resp, end) = parts::field(ui, w, "", &family, &font, p);
++    widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
++    Popup::menu(&resp).width(w).show(|ui| {
++        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
++            for f in ribbon::font_families(app) {
++                if ui.button(&f).clicked() {
++                    run(app, "format.font", json!({"family": f}));
++                    ui.close();
++                }
++            }
++        });
++    });
++    if app.session.active().is_some_and(|d| d.missing_fonts.iter().any(|f| f.eq_ignore_ascii_case(&family))) {
++        ui.add(egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(theme::font(12.0)).color(t.text_dim)).wrap());
++    }
++    ui.horizontal(|ui| {
++        let size = st.get("size").and_then(Value::as_f64).map(|s| widgets::fmt_num(s, "")).unwrap_or_default();
++        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "Size", &size, &font, p);
++        widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
++        Popup::menu(&resp).show(|ui| {
++            for s in deckcraft_engine::cmd::format::SIZES.iter() {
++                if ui.button(widgets::fmt_num(*s, "")).clicked() {
++                    run(app, "format.size", json!({"size": s}));
++                    ui.close();
++                }
++            }
++        });
++        let (resp, end) = parts::field(ui, (w - 6.0) / 2.0, "", "Spacing", &font, p);
++        widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
++        Popup::menu(&resp).show(|ui| {
++            for v in [1.0, 1.5, 2.0, 2.5, 3.0] {
++                if ui.button(format!("{v:.1}")).clicked() {
++                    run(app, "format.lineSpacing", json!({"lines": v}));
++                }
++            }
++            if ui.button("Paragraph…").clicked() {
++                run(app, "format.paragraphDialog", json!({}));
++            }
++        });
++    });
++    let flag = |k: &str| st.get(k).and_then(Value::as_bool).unwrap_or(false);
++    let style = [
++        (Icon::Bold, "Bold", "format.bold", "bold"),
++        (Icon::Italic, "Italic", "format.italic", "italic"),
++        (Icon::Underline, "Underline", "format.underline", "underline"),
++        (Icon::Strikethrough, "Strikethrough", "format.strikethrough", "strike"),
++    ];
++    let id = ui.scope_id();
++    let pressed = parts::segments(
++        ui,
++        id.with("style"),
++        &style.map(|s| s.1),
++        |i| style.get(i).is_some_and(|s| flag(s.3)),
++        p,
++        |painter, r, i| {
++            if let Some(s) = style.get(i) {
++                icons::paint(painter, r, s.0, t.text, false);
++            }
++        },
++    );
++    if let Some(s) = pressed.and_then(|i| style.get(i)) {
++        run(app, s.2, json!({}));
++    }
++    let align = st.get("align").and_then(Value::as_str).unwrap_or("").to_string();
++    let pressed = parts::segments(
++        ui,
++        id.with("align"),
++        &ALIGN.map(|s| s.1),
++        |i| ["l", "ctr", "r", "just"].get(i) == Some(&align.as_str()),
++        p,
++        |painter, r, i| {
++            if let Some(s) = ALIGN.get(i) {
++                icons::paint(painter, r, s.0, t.text, false);
++            }
++        },
++    );
++    if let Some(s) = pressed.and_then(|i| ALIGN.get(i)) {
++        run(app, s.2, json!({}));
++    }
++}
++
++/// The deck's own colours for the words or the shape, and all the others behind the last round.
++fn colours(app: &mut SlideApp, ui: &mut Ui, p: &Palette) {
++    use deckcraft_color::SchemeSlot as Slot;
++    let sc = scheme(app);
++    let slots = [Slot::Tx1, Slot::Accent1, Slot::Accent2, Slot::Accent3, Slot::Accent4, Slot::Accent5];
++    let base = |s: Slot| if s == Slot::Tx1 { sc.get(Slot::Dk1) } else { sc.get(s) };
++    let rounds: Vec<(Color32, &str)> = slots.iter().map(|s| (theme::to_color32(base(*s)), s.label())).collect();
++    let text = is_text(app);
++    let now = if text { { let st = ribbon::fmt_state(app); text_colour(app, &st) } } else { fill_colour(app) };
++    let set = |app: &mut SlideApp, c: &ColorRef| {
++        run(app, if text { "format.color" } else { "shape.fill" }, json!({"color": ribbon::cref_param(c)}));
++    };
++    let id = ui.scope_id().with("colours");
++    let top = ui.cursor().min;
++    if let Some(s) = parts::swatches(ui, id, &rounds, now, p).and_then(|i| slots.get(i)) {
++        set(app, &ColorRef::scheme(*s));
++    }
++    let at = Rect::from_center_size(pos2(top.x + 12.0 + slots.len() as f32 * 30.0, top.y + parts::FIELD / 2.0), vec2(28.0, 28.0));
++    let resp = mark(ui, at, "more_colours", Icon::Plus, "More colors", false, true, &Tokens::get(ui.ctx()));
++    widgets::color_popup(&resp).show(|ui| {
++        if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
++            set(app, &c);
++        }
++    });
++}
++
++fn slide_options(app: &mut SlideApp, ui: &mut Ui, p: &Palette, t: &Tokens) {
++    let font = theme::font(13.0);
++    parts::heading(ui, "Slide", theme::bold(13.0), t.text);
++    let (layout, kind) = app
++        .session
++        .active()
++        .and_then(|d| {
++            let s = d.current_slide()?;
++            let name = d.doc.masters.iter().flat_map(|m| &m.layouts).find(|l| l.id == s.layout).map(|l| l.name.clone())?;
++            Some((name, s.transition.as_ref().map_or_else(|| "none".to_string(), |x| x.kind.clone())))
++        })
++        .unwrap_or_default();
++    let w = ui.available_width();
++    let (resp, end) = parts::field(ui, w, "Layout", &layout, &font, p);
++    widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
++    Popup::menu(&resp).width(420.0).show(|ui| ribbon::layout_menu(app, ui, "slide.layout"));
++    let list = deckcraft_model::anim::TRANSITIONS;
++    let shown = list.iter().find(|x| x.0 == kind).map_or("None", |x| x.1);
++    let (resp, end) = parts::field(ui, w, "Move on", shown, &font, p);
++    widgets::chevron(ui.painter(), end.center(), 3.0, t.text_dim);
++    Popup::menu(&resp).show(|ui| {
++        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
++            for x in list {
++                if ui.button(x.1).clicked() {
++                    run(app, "transition.set", json!({"kind": x.0}));
++                    ui.close();
++                }
++            }
++        });
++    });
++    let (resp, end) = parts::field(ui, w, "", "Background…", &font, p);
++    icons::paint(ui.painter(), end, Icon::ChevronRight, t.text_dim, false);
++    if resp.clicked() {
++        run(app, "view.pane", json!({"pane": "background"}));
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..d190f07
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,168 @@
++//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
++
++use egui::accesskit::Role;
++use egui_kittest::{Harness, kittest::Queryable};
++
++use super::*;
++use crate::moss_quiet as parts;
++
++fn panel(width: f32) -> Harness<'static, SlideApp> {
++    parts::host(true);
++    let mut h = Harness::builder().with_context_setup(crate::framework::install_headless).with_size(egui::vec2(width, 698.0)).build_ui_state(
++        |ui, app: &mut SlideApp| {
++            app.logic(ui.ctx());
++            app.ui(ui);
++        },
++        SlideApp::new(Session::with_new(), Services::default()),
++    );
++    h.run_steps(3);
++    h
++}
++
++fn text_box(h: &mut Harness<'static, SlideApp>) {
++    let made = h.state_mut().session.execute("insert.textBox", &json!({"text": "Hello", "rect": [120.0, 160.0, 300.0, 60.0]})).unwrap();
++    let id = made.get("id").and_then(Value::as_u64).unwrap();
++    h.state_mut().session.execute("edit.select", &json!({"ids": [id]})).unwrap();
++    h.run_steps(3);
++}
++
++/// A press of the mouse on the button `name`: down, held a moment as a hand does, up.
++fn press(h: &mut Harness<'static, SlideApp>, name: &str) {
++    let pos = h.query_all_by_role_and_label(Role::Button, name).next().unwrap_or_else(|| panic!("{name} does not show")).rect().center();
++    h.event(egui::Event::PointerMoved(pos));
++    h.run_steps(1);
++    for pressed in [true, false] {
++        h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
++        h.run_steps(2);
++    }
++    h.run_steps(2);
++}
++
++fn has(h: &Harness<'static, SlideApp>, name: &str) -> bool {
++    h.query_all_by_role_and_label(Role::Button, name).next().is_some()
++}
++
++#[test]
++fn the_slide_rests_between_the_strip_and_the_bar() {
++    for width in [1286.0, 470.0] {
++        std::thread::spawn(move || {
++            let h = panel(width);
++            let (canvas, slide) = (h.state().canvas_rect.unwrap(), h.state().slide_rect.unwrap());
++            // The test window has a frame of 8 around what it shows.
++            assert_eq!(canvas.width(), width - 16.0, "the canvas is the whole panel");
++            let bar = parts::Places::new(canvas).bar(0.0);
++            assert!(slide.min.y >= canvas.min.y + parts::TOP, "{slide:?} is under the strip");
++            assert!(slide.max.y <= bar.min.y, "{slide:?} is behind the bar {bar:?}");
++            assert!(slide.min.x >= canvas.min.x + 20.0 && slide.max.x <= canvas.max.x - 20.0, "{slide:?} has no margins");
++        })
++        .join()
++        .unwrap();
++    }
++}
++
++#[test]
++fn the_ribbon_and_the_docked_panes_are_out_of_sight() {
++    let h = panel(1286.0);
++    assert!(!has(&h, "Paste") && !has(&h, "Format Painter"), "the ribbon is drawn");
++    assert!(!parts::open().left && !parts::open().right);
++}
++
++#[test]
++fn every_tab_of_the_ribbon_opens_over_the_bar() {
++    let mut h = panel(1286.0);
++    text_box(&mut h);
++    for tab in crate::ribbon::tabs(h.state()) {
++        crate::quiet::open_tab(h.state_mut(), tab);
++        h.run_steps(3);
++        assert!(has(&h, "Tabs"), "{tab} has no card");
++    }
++}
++
++#[test]
++fn the_tabs_and_the_notes_close_with_their_own_button() {
++    let mut h = panel(1286.0);
++    crate::quiet::open_tab(h.state_mut(), "Insert");
++    h.run_steps(3);
++    assert!(has(&h, "Tabs"));
++    press(&mut h, "Close");
++    assert!(!has(&h, "Tabs"));
++    h.state_mut().ui.notes = true;
++    h.run_steps(3);
++    press(&mut h, "Close");
++    assert!(!h.state().ui.notes);
++}
++
++#[test]
++fn a_narrow_bar_keeps_what_it_drops_in_more() {
++    let mut h = panel(360.0);
++    assert!(has(&h, "New slide") && has(&h, "More") && !has(&h, "Move on"));
++    h.get_by_role_and_label(Role::Button, "More").click();
++    h.run_steps(3);
++    assert!(has(&h, "Move on") && has(&h, "Transitions") && has(&h, "View"));
++}
++
++#[test]
++fn a_selection_has_its_bubble_and_all_options() {
++    let mut h = panel(1286.0);
++    assert!(!has(&h, "All options"));
++    text_box(&mut h);
++    assert!(has(&h, "All options") && has(&h, "Text color") && has(&h, "Font size"));
++    press(&mut h, "All options");
++    assert!(parts::open().right);
++    assert!(has(&h, "Underline") && h.query_all_by_role_and_label(Role::ComboBox, "Layout").next().is_some());
++}
++
++#[test]
++fn the_strip_asks_and_a_presentation_has_nothing_over_it() {
++    let mut h = panel(1286.0);
++    parts::ask("left".into());
++    h.run_steps(2);
++    assert!(parts::open().left);
++    assert!(!parts::told().contains("away"));
++    parts::ask("page:export".into());
++    h.run_steps(2);
++    assert_eq!(h.state().backstage.as_ref().map(|b| b.page), Some(crate::backstage::Page::Export));
++    h.state_mut().backstage = None;
++    parts::ask("main".into());
++    h.run_steps(2);
++    assert!(h.state().show.is_some(), "it presents");
++    parts::told();
++    h.run_steps(1);
++    assert_eq!(parts::told(), r#"{"away":true}"#);
++}
++
++#[test]
++fn a_pane_a_command_opens_is_in_the_options_card() {
++    let mut h = panel(1286.0);
++    let _ = h.state_mut().run("view.pane", json!({"pane": "comments"}));
++    h.run_steps(3);
++    assert!(parts::open().right);
++    parts::set_right(false);
++    h.run_steps(3);
++    assert_eq!(h.state().ui.pane, None, "closing the card closes the pane");
++}
++
++#[test]
++fn it_wears_the_panels_colours_in_both_appearances() {
++    let mut h = panel(1286.0);
++    for dark in [true, false] {
++        let p = parts::Palette::base(dark);
++        parts::set_palette(p);
++        h.run_steps(3);
++        for theme in [egui::Theme::Dark, egui::Theme::Light] {
++            assert_eq!(h.ctx.style_of(theme).visuals.dark_mode, dark);
++        }
++        assert_eq!(crate::theme::Tokens::get(&h.ctx).canvas, p.ground);
++    }
++}
++
++#[test]
++fn a_mac_reads_its_own_signs_for_the_shortcuts() {
++    let mut h = panel(1286.0);
++    for (os, said) in [(egui::os::OperatingSystem::Mac, "⌘⇧P"), (egui::os::OperatingSystem::Windows, "Ctrl+Shift+P")] {
++        h.ctx.set_os(os);
++        h.run_steps(2);
++        assert_eq!(crate::ribbon::pretty_shortcut("Cmd+Shift+P"), said);
++    }
++}
+diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
+index 90a3869..9bbf486 100644
+--- a/crates/ui-egui/src/ribbon.rs
++++ b/crates/ui-egui/src/ribbon.rs
+@@ -44,8 +44,10 @@ use draw::draw;
+ pub use galleries::{cref_param, effects_menu, outline_menu, paint_preset, shapes_gallery};
+ pub use home::font_families;
+ use home::home;
++pub(crate) use home::{layout_menu, new_slide_menu};
+ use insert::insert;
+ pub use insert::table_grid_picker;
++pub(crate) use insert::{chart_menu, table_menu};
+ use masters::{handout_master, notes_master, slide_master};
+ use picture_format::picture_format;
+ use playback::playback;
+@@ -194,92 +196,105 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+         ui.painter().rect_filled(card.translate(vec2(0.0, 1.0)), CornerRadius::same(10), t.card_border);
+         ui.painter().rect_filled(card, CornerRadius::same(10), t.card);
+         let inner = Rect::from_min_size(pos2(card.min.x + 10.0, card.min.y + 5.0), vec2(card.width() - 20.0, RIBBON_H));
+-        let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+-        cui.set_clip_rect(inner.expand2(vec2(0.0, 3.0)));
+-        // Reserve a gutter on both sides for the overflow chevrons. They are painted and
+-        // interacted in that gutter, never on top of the first/last visible button: the bar they
+-        // reveal must not steal the click they were meant to make reachable.
+-        let edge = 18.0_f32.min(inner.width() * 0.25);
+-        let scroll_rect = inner.shrink2(vec2(edge, 0.0));
+-        let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(scroll_rect));
+-        sui.set_clip_rect(scroll_rect.expand2(vec2(0.0, 3.0)));
+-        let tab = app.ui.tab.clone();
+-        // The card used to clip a too-wide group row with no way to reach the rest. A horizontal
+-        // scroll area plus edge chevrons keeps every group reachable at the default 1440 px
+-        // window, including Home's Editing group (Replace Fonts…). The bar is hidden; the
+-        // chevrons are the visible overflow control and are accessible buttons of their own.
+-        let request_id = cui.make_persistent_id(("ribbon_scroll_request", tab.as_str()));
+-        let requested = cui.ctx().data_mut(|d| d.remove_temp::<f32>(request_id));
+-        let mut area = egui::ScrollArea::horizontal().id_salt(("ribbon_scroll", tab.as_str()));
+-        if let Some(offset) = requested {
+-            area = area.horizontal_scroll_offset(offset);
+-        }
+-        let scroll =
+-            area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink([false, false]).show(&mut sui, |ui| {
+-                ui.set_min_height(RIBBON_H);
+-                ui.horizontal_top(|ui| {
+-                    ui.spacing_mut().item_spacing.x = 1.0;
+-                    match tab.as_str() {
+-                        "Home" => home(app, ui),
+-                        "Insert" => insert(app, ui),
+-                        "Draw" => draw(app, ui),
+-                        "Design" => design(app, ui),
+-                        "Transitions" => transitions(app, ui),
+-                        "Animations" => animations(app, ui),
+-                        "Slide Show" => slide_show(app, ui),
+-                        "Record" => record(app, ui),
+-                        "Review" => review(app, ui),
+-                        "View" => view(app, ui),
+-                        "Shape Format" => shape_format(app, ui),
+-                        "Picture Format" => picture_format(app, ui),
+-                        "Table Design" => table_design(app, ui),
+-                        "Layout" => table_layout(app, ui),
+-                        "Chart Design" => chart_design(app, ui),
+-                        DIAGRAM_TAB_ID => smartart_design(app, ui),
+-                        "Playback" => playback(app, ui),
+-                        "Slide Master" => slide_master(app, ui),
+-                        "Handout Master" => handout_master(app, ui),
+-                        "Notes Master" => notes_master(app, ui),
+-                        _ => {}
+-                    }
+-                });
+-            });
+-        let r = scroll.inner_rect;
+-        // A gallery sized from this reads it on the next frame, so a change (a resize, a tab
+-        // shown for the first time) asks for one; within half a point it is the same layout.
+-        let spare = r.width() - scroll.content_size.x;
+-        let moved = ui.ctx().data_mut(|d| {
+-            let was = d.get_temp::<f32>(spare_room_id(&tab));
+-            d.insert_temp(spare_room_id(&tab), spare);
+-            was.is_none_or(|was| (was - spare).abs() > 0.5)
+-        });
+-        if moved {
+-            ui.ctx().request_repaint();
+-        }
+-        let overflow = (scroll.content_size.x - r.width()).max(0.0);
+-        let offset = scroll.state.clamped_offset().x;
+-        // Record the rendered offset for `InputTarget`: the same window point hits a different
+-        // button when the ribbon scrolls between queueing and delivering a control click.
+-        app.ribbon_scroll.insert(tab.clone(), offset.to_bits());
+-        let step = 160.0;
+-        let mut next = None;
+-        if offset > 1.0 {
+-            let left = Rect::from_min_max(pos2((r.left() - edge).max(inner.left()), r.top()), pos2(r.left(), r.bottom()));
+-            if edge_cue(&mut cui, left, "‹", "Scroll ribbon left", &t) {
+-                next = Some(offset - step);
+-            }
+-        }
+-        if overflow - offset > 1.0 {
+-            let right = Rect::from_min_max(pos2(r.right(), r.top()), pos2((r.right() + edge).min(inner.right()), r.bottom()));
+-            if edge_cue(&mut cui, right, "›", "Scroll ribbon right", &t) {
+-                next = Some(offset + step);
++        tab_body(app, ui, inner, &t);
++    });
++}
++
++/// The tabs there are now: the ten, then those of what is selected.
++pub(crate) fn tabs(app: &SlideApp) -> Vec<&'static str> {
++    TABS.into_iter().chain(contextual(app)).collect()
++}
++
++pub(crate) fn tab_name(id: &str) -> &str {
++    tab_label(id)
++}
++
++/// The groups of the tab that is open, in `inner`; what is wider scrolls.
++pub(crate) fn tab_body(app: &mut SlideApp, ui: &mut Ui, inner: Rect, t: &Tokens) {
++    let mut cui = ui.new_child(egui::UiBuilder::new().max_rect(inner));
++    cui.set_clip_rect(inner.expand2(vec2(0.0, 3.0)));
++    // Reserve a gutter on both sides for the overflow chevrons. They are painted and
++    // interacted in that gutter, never on top of the first/last visible button: the bar they
++    // reveal must not steal the click they were meant to make reachable.
++    let edge = 18.0_f32.min(inner.width() * 0.25);
++    let scroll_rect = inner.shrink2(vec2(edge, 0.0));
++    let mut sui = ui.new_child(egui::UiBuilder::new().max_rect(scroll_rect));
++    sui.set_clip_rect(scroll_rect.expand2(vec2(0.0, 3.0)));
++    let tab = app.ui.tab.clone();
++    // The card used to clip a too-wide group row with no way to reach the rest. A horizontal
++    // scroll area plus edge chevrons keeps every group reachable at the default 1440 px
++    // window, including Home's Editing group (Replace Fonts…). The bar is hidden; the
++    // chevrons are the visible overflow control and are accessible buttons of their own.
++    let request_id = cui.make_persistent_id(("ribbon_scroll_request", tab.as_str()));
++    let requested = cui.ctx().data_mut(|d| d.remove_temp::<f32>(request_id));
++    let mut area = egui::ScrollArea::horizontal().id_salt(("ribbon_scroll", tab.as_str()));
++    if let Some(offset) = requested {
++        area = area.horizontal_scroll_offset(offset);
++    }
++    let scroll = area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).auto_shrink([false, false]).show(&mut sui, |ui| {
++        ui.set_min_height(RIBBON_H);
++        ui.horizontal_top(|ui| {
++            ui.spacing_mut().item_spacing.x = 1.0;
++            match tab.as_str() {
++                "Home" => home(app, ui),
++                "Insert" => insert(app, ui),
++                "Draw" => draw(app, ui),
++                "Design" => design(app, ui),
++                "Transitions" => transitions(app, ui),
++                "Animations" => animations(app, ui),
++                "Slide Show" => slide_show(app, ui),
++                "Record" => record(app, ui),
++                "Review" => review(app, ui),
++                "View" => view(app, ui),
++                "Shape Format" => shape_format(app, ui),
++                "Picture Format" => picture_format(app, ui),
++                "Table Design" => table_design(app, ui),
++                "Layout" => table_layout(app, ui),
++                "Chart Design" => chart_design(app, ui),
++                DIAGRAM_TAB_ID => smartart_design(app, ui),
++                "Playback" => playback(app, ui),
++                "Slide Master" => slide_master(app, ui),
++                "Handout Master" => handout_master(app, ui),
++                "Notes Master" => notes_master(app, ui),
++                _ => {}
+             }
++        });
++    });
++    let r = scroll.inner_rect;
++    // A gallery sized from this reads it on the next frame, so a change (a resize, a tab
++    // shown for the first time) asks for one; within half a point it is the same layout.
++    let spare = r.width() - scroll.content_size.x;
++    let moved = ui.ctx().data_mut(|d| {
++        let was = d.get_temp::<f32>(spare_room_id(&tab));
++        d.insert_temp(spare_room_id(&tab), spare);
++        was.is_none_or(|was| (was - spare).abs() > 0.5)
++    });
++    if moved {
++        ui.ctx().request_repaint();
++    }
++    let overflow = (scroll.content_size.x - r.width()).max(0.0);
++    let offset = scroll.state.clamped_offset().x;
++    // Record the rendered offset for `InputTarget`: the same window point hits a different
++    // button when the ribbon scrolls between queueing and delivering a control click.
++    app.ribbon_scroll.insert(tab.clone(), offset.to_bits());
++    let step = 160.0;
++    let mut next = None;
++    if offset > 1.0 {
++        let left = Rect::from_min_max(pos2((r.left() - edge).max(inner.left()), r.top()), pos2(r.left(), r.bottom()));
++        if edge_cue(&mut cui, left, "‹", "Scroll ribbon left", t) {
++            next = Some(offset - step);
+         }
+-        if let Some(x) = next {
+-            ui.ctx().data_mut(|d| d.insert_temp(request_id, x.clamp(0.0, overflow)));
+-            ui.ctx().request_repaint();
++    }
++    if overflow - offset > 1.0 {
++        let right = Rect::from_min_max(pos2(r.right(), r.top()), pos2((r.right() + edge).min(inner.right()), r.bottom()));
++        if edge_cue(&mut cui, right, "›", "Scroll ribbon right", t) {
++            next = Some(offset + step);
+         }
+-    });
++    }
++    if let Some(x) = next {
++        ui.ctx().data_mut(|d| d.insert_temp(request_id, x.clamp(0.0, overflow)));
++        ui.ctx().request_repaint();
++    }
+ }
+ 
+ fn spare_room_id(tab: &str) -> egui::Id {
+@@ -344,7 +359,7 @@ fn tip(id: &str, label: &str) -> String {
+ }
+ 
+ pub fn pretty_shortcut(s: &str) -> String {
+-    if cfg!(target_os = "macos") {
++    if crate::quiet::mac() {
+         s.replace("Cmd+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥").replace("Ctrl+", "⌃")
+     } else {
+         s.replace("Cmd+", "Ctrl+")
+diff --git a/crates/ui-egui/src/ribbon/home.rs b/crates/ui-egui/src/ribbon/home.rs
+index f3b8d1f..5b7bb65 100644
+--- a/crates/ui-egui/src/ribbon/home.rs
++++ b/crates/ui-egui/src/ribbon/home.rs
+@@ -48,7 +48,7 @@ fn clipboard_group(app: &mut SlideApp, ui: &mut Ui) {
+     });
+ }
+ 
+-pub(super) fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
++pub(crate) fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
+     let layouts: Vec<(String, deckcraft_model::LayoutId)> = app
+         .session
+         .active()
+@@ -121,7 +121,7 @@ fn slides_group(app: &mut SlideApp, ui: &mut Ui) {
+ }
+ 
+ /// The New Slide button's menu: layouts, duplication, outline import and slide reuse.
+-fn new_slide_menu(app: &mut SlideApp, ui: &mut Ui) {
++pub(crate) fn new_slide_menu(app: &mut SlideApp, ui: &mut Ui) {
+     layout_menu(app, ui, "slide.new");
+     ui.separator();
+     if ui.button("Duplicate Selected Slides").clicked() {
+diff --git a/crates/ui-egui/src/ribbon/insert.rs b/crates/ui-egui/src/ribbon/insert.rs
+index ac54e23..c4fd0ed 100644
+--- a/crates/ui-egui/src/ribbon/insert.rs
++++ b/crates/ui-egui/src/ribbon/insert.rs
+@@ -27,6 +27,36 @@ fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
+     }
+ }
+ 
++/// A table by its size, by its numbers, or drawn.
++pub(crate) fn table_menu(app: &mut SlideApp, ui: &mut Ui) {
++    if let Some((rr, cc)) = table_grid_picker(ui) {
++        run(app, "insert.table", json!({"rows": rr, "cols": cc}));
++        ui.close();
++    }
++    ui.separator();
++    if ui.button("Insert Table…").clicked() {
++        app.dialog = Some(crate::dialogs::Dialog::new("table"));
++        ui.close();
++    }
++    if ui.button("Draw Table").clicked() {
++        app.session.set_tool(deckcraft_engine::ToolKind::Shape { preset: deckcraft_engine::tools::DRAW_TABLE.into() });
++        ui.close();
++    }
++}
++
++pub(crate) fn chart_menu(app: &mut SlideApp, ui: &mut Ui) {
++    for k in chart_menu_types() {
++        if k.is_none() {
++            ui.separator();
++        }
++        if let Some(k) = k
++            && ui.button(k.label()).clicked()
++        {
++            run(app, "insert.chart", json!({"type": format!("{k:?}")}));
++        }
++    }
++}
++
+ // ---------- Insert ----------
+ 
+ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
+@@ -41,21 +71,7 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
+     });
+     group(ui, |ui| {
+         let r = big_button(ui, Icon::Table, "Table", enabled(app, "insert.table"));
+-        egui::Popup::menu(&r).show(|ui| {
+-            if let Some((rr, cc)) = table_grid_picker(ui) {
+-                run(app, "insert.table", json!({"rows": rr, "cols": cc}));
+-                ui.close();
+-            }
+-            ui.separator();
+-            if ui.button("Insert Table…").clicked() {
+-                app.dialog = Some(crate::dialogs::Dialog::new("table"));
+-                ui.close();
+-            }
+-            if ui.button("Draw Table").clicked() {
+-                app.session.set_tool(deckcraft_engine::ToolKind::Shape { preset: deckcraft_engine::tools::DRAW_TABLE.into() });
+-                ui.close();
+-            }
+-        });
++        egui::Popup::menu(&r).show(|ui| table_menu(app, ui));
+     });
+     group(ui, |ui| {
+         big(app, ui, Icon::Picture, "Pictures", "app.insertPictureDialog", json!({}));
+@@ -74,18 +90,7 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
+         egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(340.0).show(|ui| icon_library(app, ui));
+         big(app, ui, Icon::SmartArt, "Diagram", "app.dialog", json!({"id": "smartart"}));
+         let r = big_button(ui, Icon::Chart, "Chart", enabled(app, "insert.chart"));
+-        egui::Popup::menu(&r).show(|ui| {
+-            for k in chart_menu_types() {
+-                if k.is_none() {
+-                    ui.separator();
+-                }
+-                if let Some(k) = k
+-                    && ui.button(k.label()).clicked()
+-                {
+-                    run(app, "insert.chart", json!({"type": format!("{k:?}")}));
+-                }
+-            }
+-        });
++        egui::Popup::menu(&r).show(|ui| chart_menu(app, ui));
+     });
+     group(ui, |ui| {
+         let r = big_button(ui, Icon::Zoom, "Zoom", enabled(app, "insert.zoom"));
+diff --git a/crates/ui-egui/src/ribbon/transitions.rs b/crates/ui-egui/src/ribbon/transitions.rs
+index a3b1ad3..94245a3 100644
+--- a/crates/ui-egui/src/ribbon/transitions.rs
++++ b/crates/ui-egui/src/ribbon/transitions.rs
+@@ -30,7 +30,8 @@ pub(super) fn transitions(app: &mut SlideApp, ui: &mut Ui) {
+         if let Some(i) = widgets::gallery(
+             ui,
+             shown.len(),
+-            vec2(54.0, 56.0),
++            // MOSS: wide enough for "Random Bars".
++            vec2(if crate::moss_quiet::hosted() { 62.0 } else { 54.0 }, 56.0),
+             sel,
+             |p, r, i| paint_transition_tile(p, r, shown.get(i).map(|x| (x.0, x.1)).unwrap_or(("", ""))),
+             |i| shown.get(i).map(|x| x.1.to_string()).unwrap_or_default(),
+@@ -173,12 +174,14 @@ pub(super) fn option_label(o: &str) -> String {
+ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &str)) {
+     let t = Tokens::get(p.ctx());
+     let pic = Rect::from_min_size(r.min + vec2(4.0, 2.0), vec2(r.width() - 8.0, r.height() - 18.0));
+-    let blue = Color32::from_rgb(0x2E, 0x6F, 0xD8);
+-    let light = Color32::from_rgb(0xBF, 0xD4, 0xF5);
++    // MOSS: the pictures of the movements are in its greys.
++    let hosted = crate::moss_quiet::hosted();
++    let blue = if hosted { t.text_dim } else { Color32::from_rgb(0x2E, 0x6F, 0xD8) };
++    let light = if hosted { t.selected } else { Color32::from_rgb(0xBF, 0xD4, 0xF5) };
+     p.rect_filled(pic, CornerRadius::same(2), light);
+     match id {
+         "none" => {
+-            p.rect_filled(pic, CornerRadius::same(2), Color32::from_rgb(0xE6, 0xEC, 0xF5));
++            p.rect_filled(pic, CornerRadius::same(2), if hosted { t.field_bg } else { Color32::from_rgb(0xE6, 0xEC, 0xF5) });
+         }
+         "fade" | "dissolve" | "flash" => {
+             p.rect_filled(pic, CornerRadius::same(2), blue.gamma_multiply(0.5));
+@@ -234,8 +237,12 @@ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &st
+             p.add(egui::Shape::convex_polygon(pts, blue, Stroke::NONE));
+         }
+     }
+-    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, Color32::from_rgb(0x9B, 0xB4, 0xDB)), egui::StrokeKind::Inside);
+-    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(10.0), t.text);
++    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, if hosted { t.border } else { Color32::from_rgb(0x9B, 0xB4, 0xDB) }), egui::StrokeKind::Inside);
++    // MOSS: a name longer than its tile is written smaller, never cut.
++    let room = r.width();
++    let wide = if hosted { p.layout_no_wrap(label.to_string(), theme::font(10.0), t.text).rect.width() } else { 0.0 };
++    let size = if wide > room { (10.0 * room / wide).max(8.0) } else { 10.0 };
++    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(size), t.text);
+ }
+ 
+ /// One row of Transitions ▸ Effect Options: the stored option and whether it is the current one.
+diff --git a/crates/ui-egui/src/status.rs b/crates/ui-egui/src/status.rs
+index 2b25e65..3a4f8e6 100644
+--- a/crates/ui-egui/src/status.rs
++++ b/crates/ui-egui/src/status.rs
+@@ -193,119 +193,128 @@ pub fn notes_pane(app: &mut SlideApp, ui: &mut Ui) {
+         }
+     }
+     let notes = app.session.active().and_then(|st| st.current_slide()).map(|s| s.notes.clone()).unwrap_or_default();
+-    egui::Panel::bottom("notes")
+-        .resizable(true)
+-        .default_size(app.ui.notes_height)
+-        .size_range(36.0..=400.0)
+-        .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(8, 6)))
+-        .show(ui, |ui| {
++    let carded = crate::moss_quiet::hosted();
++    let height = app.ui.notes_height;
++    let mut write = |ui: &mut Ui| {
++        if !carded {
+             app.ui.notes_height = ui.available_height() + 12.0;
+             let rect = ui.max_rect();
+             ui.painter()
+                 .line_segment([pos2(rect.min.x - 8.0, rect.min.y - 6.0), pos2(rect.max.x + 8.0, rect.min.y - 6.0)], Stroke::new(1.0, t.separator));
+-            // Keep a local draft per slide, following the notes while the field isn't focused.
+-            if app.notes_buf.0 != uid || app.notes_buf.1 != idx || (!focused && app.notes_buf.2.body != notes) {
+-                app.notes_buf = (uid, idx, crate::notes::Draft::new(&notes));
+-            }
+-            let mut draft = app.notes_buf.2.clone();
+-            let look = crate::notes::Look { size: 13.0, color: None };
+-            // Long notes scroll inside the pane instead of spilling over the slide (#221).
+-            let out = egui::ScrollArea::vertical()
+-                .max_height(ui.available_height())
+-                .auto_shrink([false, false])
+-                .show(ui, |ui| {
+-                    crate::notes::editor(ui, &mut draft, &look, |e| {
+-                        e.id(id).hint_text("Click to add notes").frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(2)
+-                    })
++        }
++        // Keep a local draft per slide, following the notes while the field isn't focused.
++        if app.notes_buf.0 != uid || app.notes_buf.1 != idx || (!focused && app.notes_buf.2.body != notes) {
++            app.notes_buf = (uid, idx, crate::notes::Draft::new(&notes));
++        }
++        let mut draft = app.notes_buf.2.clone();
++        let look = crate::notes::Look { size: 13.0, color: None };
++        // Long notes scroll inside the pane instead of spilling over the slide (#221).
++        let out = egui::ScrollArea::vertical()
++            .max_height(ui.available_height())
++            .auto_shrink([false, false])
++            .show(ui, |ui| {
++                crate::notes::editor(ui, &mut draft, &look, |e| {
++                    e.id(id).hint_text("Click to add notes").frame(egui::Frame::NONE).desired_width(f32::INFINITY).desired_rows(2)
+                 })
+-                .inner;
+-            let r = out.response.response.clone();
+-            let mut buf = draft.text.clone();
+-            // Spelling squiggles under misspelt words of the notes.
+-            let lang = app.session.active().and_then(|d| d.doc.slides.get(idx)).and_then(|s| notes_lang(s)).unwrap_or_else(|| "en-US".into());
+-            let caret = out.cursor_range.map(|c| c.primary.index.0);
+-            for (a, b) in app.squiggles.notes(&buf, &lang, caret, Some(ui.ctx())) {
+-                let (ra, rb) = (out.galley.pos_from_cursor(egui::text::CCursor::new(a)), out.galley.pos_from_cursor(egui::text::CCursor::new(b)));
+-                // One underline per row the word is on (a word doesn't wrap, so normally one).
+-                if (ra.bottom() - rb.bottom()).abs() < 1.0 {
+-                    let y = ra.bottom() - 1.0;
+-                    let o = out.galley_pos.to_vec2();
+-                    crate::squiggles::paint(ui.painter(), egui::pos2(ra.left(), y) + o, egui::pos2(rb.left(), y) + o, 1.0);
+-                }
++            })
++            .inner;
++        let r = out.response.response.clone();
++        let mut buf = draft.text.clone();
++        // Spelling squiggles under misspelt words of the notes.
++        let lang = app.session.active().and_then(|d| d.doc.slides.get(idx)).and_then(|s| notes_lang(s)).unwrap_or_else(|| "en-US".into());
++        let caret = out.cursor_range.map(|c| c.primary.index.0);
++        for (a, b) in app.squiggles.notes(&buf, &lang, caret, Some(ui.ctx())) {
++            let (ra, rb) = (out.galley.pos_from_cursor(egui::text::CCursor::new(a)), out.galley.pos_from_cursor(egui::text::CCursor::new(b)));
++            // One underline per row the word is on (a word doesn't wrap, so normally one).
++            if (ra.bottom() - rb.bottom()).abs() < 1.0 {
++                let y = ra.bottom() - 1.0;
++                let o = out.galley_pos.to_vec2();
++                crate::squiggles::paint(ui.painter(), egui::pos2(ra.left(), y) + o, egui::pos2(rb.left(), y) + o, 1.0);
+             }
+-            // Right-click on a flagged word: its corrections, Ignore All, Add to Dictionary.
+-            if r.secondary_clicked()
+-                && let Some(pos) = r.interact_pointer_pos()
+-            {
+-                let at = out.galley.cursor_from_pos(pos - out.galley_pos).index.0;
+-                let hit = app.squiggles.notes(&buf, &lang, None, None).into_iter().find(|(a, b)| at >= *a && at <= *b);
+-                app.squiggles.notes_menu = hit.and_then(|(a, _)| {
+-                    let before: String = buf.chars().take(a).collect();
+-                    let line_start = before.rfind('\n').map_or(0, |i| before[..i].chars().count() + 1);
+-                    let line = buf.chars().skip(line_start).take_while(|c| *c != '\n').collect::<String>();
+-                    crate::squiggles::menu_word(
+-                        &deckcraft_model::Paragraph::new(&line),
+-                        &lang,
+-                        crate::squiggles::Tag::Notes { start: line_start },
+-                        a - line_start,
+-                    )
+-                });
+-            }
+-            let mut changed: Option<String> = None;
+-            if app.squiggles.notes_menu.is_some() {
+-                r.context_menu(|ui| {
+-                    let Some(w) = app.squiggles.notes_menu.clone() else { return };
+-                    let crate::squiggles::Tag::Notes { start: ls } = w.tag else { return };
+-                    let chars: Vec<char> = buf.chars().collect();
+-                    let end = ls + w.start + w.word.chars().count();
+-                    let splice = |from: usize, to: &str| -> String {
+-                        chars[..from.min(chars.len())]
+-                            .iter()
+-                            .chain(to.chars().collect::<Vec<_>>().iter())
+-                            .chain(chars[end.min(chars.len())..].iter())
+-                            .collect()
+-                    };
+-                    if let Some(from) = w.delete_from {
+-                        if ui.button(egui::RichText::new("Delete Repeated Word").strong()).clicked() {
+-                            changed = Some(splice(ls + from, ""));
+-                            ui.close();
+-                        }
+-                    } else if w.suggestions.is_empty() {
+-                        ui.label(egui::RichText::new("(no spelling suggestions)").weak());
+-                    }
+-                    for to in &w.suggestions {
+-                        if ui.button(egui::RichText::new(to).strong()).clicked() {
+-                            changed = Some(splice(ls + w.start, to));
+-                            ui.close();
+-                        }
+-                    }
+-                    if ui.button("Ignore All").clicked() {
+-                        app.squiggles.ignore(&w.word);
++        }
++        // Right-click on a flagged word: its corrections, Ignore All, Add to Dictionary.
++        if r.secondary_clicked()
++            && let Some(pos) = r.interact_pointer_pos()
++        {
++            let at = out.galley.cursor_from_pos(pos - out.galley_pos).index.0;
++            let hit = app.squiggles.notes(&buf, &lang, None, None).into_iter().find(|(a, b)| at >= *a && at <= *b);
++            app.squiggles.notes_menu = hit.and_then(|(a, _)| {
++                let before: String = buf.chars().take(a).collect();
++                let line_start = before.rfind('\n').map_or(0, |i| before[..i].chars().count() + 1);
++                let line = buf.chars().skip(line_start).take_while(|c| *c != '\n').collect::<String>();
++                crate::squiggles::menu_word(
++                    &deckcraft_model::Paragraph::new(&line),
++                    &lang,
++                    crate::squiggles::Tag::Notes { start: line_start },
++                    a - line_start,
++                )
++            });
++        }
++        let mut changed: Option<String> = None;
++        if app.squiggles.notes_menu.is_some() {
++            r.context_menu(|ui| {
++                let Some(w) = app.squiggles.notes_menu.clone() else { return };
++                let crate::squiggles::Tag::Notes { start: ls } = w.tag else { return };
++                let chars: Vec<char> = buf.chars().collect();
++                let end = ls + w.start + w.word.chars().count();
++                let splice = |from: usize, to: &str| -> String {
++                    chars[..from.min(chars.len())]
++                        .iter()
++                        .chain(to.chars().collect::<Vec<_>>().iter())
++                        .chain(chars[end.min(chars.len())..].iter())
++                        .collect()
++                };
++                if let Some(from) = w.delete_from {
++                    if ui.button(egui::RichText::new("Delete Repeated Word").strong()).clicked() {
++                        changed = Some(splice(ls + from, ""));
+                         ui.close();
+                     }
+-                    if w.delete_from.is_none() && ui.button("Add to Dictionary").clicked() {
+-                        if let Err(e) = app.session.execute("review.addToDictionary", &json!({"word": w.word})) {
+-                            app.set_status(e.to_string());
+-                        }
++                } else if w.suggestions.is_empty() {
++                    ui.label(egui::RichText::new("(no spelling suggestions)").weak());
++                }
++                for to in &w.suggestions {
++                    if ui.button(egui::RichText::new(to).strong()).clicked() {
++                        changed = Some(splice(ls + w.start, to));
+                         ui.close();
+                     }
+-                });
+-            }
+-            if let Some(new) = changed {
+-                // A correction is typed into the formatted draft, then saved.
+-                buf = new;
+-                app.squiggles.notes_menu = None;
+-                draft.text = buf.clone();
+-                deckcraft_model::edit::replace_text(&mut draft.body, &buf);
+-                draft.edited = false;
+-                let _ = app.run("slide.notes", json!({"body": draft.body, "index": idx}));
+-            }
+-            if r.lost_focus() && draft.edited {
+-                draft.edited = false;
+-                let _ = app.run("slide.notes", json!({"body": draft.body, "index": idx}));
+-            }
+-            app.notes_buf.2 = draft;
+-        });
++                }
++                if ui.button("Ignore All").clicked() {
++                    app.squiggles.ignore(&w.word);
++                    ui.close();
++                }
++                if w.delete_from.is_none() && ui.button("Add to Dictionary").clicked() {
++                    if let Err(e) = app.session.execute("review.addToDictionary", &json!({"word": w.word})) {
++                        app.set_status(e.to_string());
++                    }
++                    ui.close();
++                }
++            });
++        }
++        if let Some(new) = changed {
++            // A correction is typed into the formatted draft, then saved.
++            buf = new;
++            app.squiggles.notes_menu = None;
++            draft.text = buf.clone();
++            deckcraft_model::edit::replace_text(&mut draft.body, &buf);
++            draft.edited = false;
++            let _ = app.run("slide.notes", json!({"body": draft.body, "index": idx}));
++        }
++        if r.lost_focus() && draft.edited {
++            draft.edited = false;
++            let _ = app.run("slide.notes", json!({"body": draft.body, "index": idx}));
++        }
++        app.notes_buf.2 = draft;
++    };
++    if carded {
++        write(ui);
++        return;
++    }
++    egui::Panel::bottom("notes")
++        .resizable(true)
++        .default_size(height)
++        .size_range(36.0..=400.0)
++        .frame(egui::Frame::NONE.fill(t.chrome).inner_margin(egui::Margin::symmetric(8, 6)))
++        .show(ui, write);
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index 25f10b1..f50973d 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -117,13 +117,53 @@ impl Tokens {
+             shadow: Color32::from_black_alpha(90),
+         }
+     }
++    /// MOSS's panel: its colours, and the one accent. The page stays white in the dark, so what is drawn on it is dark.
++    fn moss(p: &crate::moss_quiet::Palette) -> Self {
++        let ink = if p.dark { Color32::from_gray(0x70) } else { p.text };
++        Tokens {
++            dark: p.dark,
++            chrome: p.card,
++            card: p.card,
++            card_border: p.line,
++            text_field: p.field,
++            canvas: p.ground,
++            text: p.text,
++            text_dim: p.muted,
++            text_faint: p.faint,
++            border: p.line,
++            separator: p.line,
++            hover: p.hover,
++            pressed: p.selected,
++            selected: p.selected,
++            accent: p.strong,
++            accent_text: p.on_strong,
++            contextual: p.text,
++            selection: ink,
++            handle_fill: Color32::WHITE,
++            handle_stroke: ink,
++            guide: Color32::from_gray(0x7A),
++            caret: Color32::BLACK,
++            text_selection: Color32::from_black_alpha(38),
++            field_bg: p.field,
++            control: p.selected,
++            control_hover: p.selected,
++            control_pressed: p.selected,
++            shadow: Color32::from_black_alpha(if p.dark { 90 } else { 28 }),
++        }
++    }
+     pub fn for_brightness(b: Brightness) -> Self {
++        if crate::moss_quiet::hosted() {
++            return Self::moss(&crate::moss_quiet::palette());
++        }
+         match b {
+             Brightness::Light => Self::light(),
+             Brightness::Dark => Self::dark(),
+         }
+     }
+     pub fn get(ctx: &egui::Context) -> Self {
++        if crate::moss_quiet::hosted() {
++            return Self::moss(&crate::moss_quiet::palette());
++        }
+         if ctx.global_style().visuals.dark_mode { Self::dark() } else { Self::light() }
+     }
+ }
+@@ -141,6 +181,12 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+     v.menu_corner_radius = CornerRadius::same(8);
+     v.selection.bg_fill = t.accent.gamma_multiply(0.85);
+     v.selection.stroke = Stroke::new(1.0, t.accent_text);
++    // MOSS: a chosen row or tab is a quiet step, and its words stay as they are.
++    if crate::moss_quiet::hosted() {
++        let p = crate::moss_quiet::palette();
++        v.selection.bg_fill = p.selected;
++        v.selection.stroke = Stroke::new(1.0, p.faint);
++    }
+     v.hyperlink_color = t.accent;
+     v.override_text_color = Some(t.text);
+     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+@@ -158,8 +204,7 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+     v.widgets.open.weak_bg_fill = t.pressed;
+     v.window_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: t.shadow };
+     v.popup_shadow = egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: t.shadow };
+-    ctx.set_visuals(v);
+-    ctx.global_style_mut(|s| {
++    let style = |s: &mut egui::Style| {
+         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
+         s.spacing.button_padding = egui::vec2(6.0, 3.0);
+         s.spacing.interact_size.y = 22.0;
+@@ -167,7 +212,21 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+         s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
+         s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
+         s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(18.0));
+-    });
++    };
++    if crate::moss_quiet::hosted() {
++        // The browser says which of egui's two styles is in use, a moment after MOSS has said which colours: both get them.
++        v.window_corner_radius = CornerRadius::same(crate::moss_quiet::CARD_R);
++        v.menu_corner_radius = CornerRadius::same(crate::moss_quiet::CARD_R);
++        for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
++            w.corner_radius = CornerRadius::same(crate::moss_quiet::CELL_R);
++        }
++        ctx.set_visuals_of(egui::Theme::Dark, v.clone());
++        ctx.set_visuals_of(egui::Theme::Light, v);
++        ctx.all_styles_mut(style);
++        return;
++    }
++    ctx.set_visuals(v);
++    ctx.global_style_mut(style);
+ }
+ 
+ /// UI fonts: Inter (from craft-fonts) when embedded, a Japanese UI face for CJK, then egui's.
+@@ -258,10 +317,23 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
+ }
+ 
+ pub fn bold(size: f32) -> egui::FontId {
++    let size = moss_size(size);
+     egui::FontId::new(size, FontFamily::Name("bold".into()))
+ }
+ 
++/// MOSS's two sizes of small type, 13 and 12, for the many the editor has.
++fn moss_size(size: f32) -> f32 {
++    match size {
++        s if !crate::moss_quiet::hosted() => s,
++        s if s < 10.0 => 11.0,
++        s if s < 12.0 => 12.0,
++        s if s < 14.0 => 13.0,
++        s => s,
++    }
++}
++
+ pub fn font(size: f32) -> egui::FontId {
++    let size = moss_size(size);
+     egui::FontId::proportional(size)
+ }
+ 
+diff --git a/crates/ui-egui/src/toast.rs b/crates/ui-egui/src/toast.rs
+index 896f904..d304f06 100644
+--- a/crates/ui-egui/src/toast.rs
++++ b/crates/ui-egui/src/toast.rs
+@@ -34,6 +34,10 @@ pub fn note_missing_fonts(app: &mut SlideApp) {
+     if !app.fonts_noted.insert(d.uid) {
+         return;
+     }
++    // MOSS: no report on opening a file; a missing font is said where the text's font is (crate::quiet).
++    if crate::moss_quiet::hosted() {
++        return;
++    }
+     if let Some(text) = missing_fonts_message(&d.missing_fonts) {
+         app.toast = Some(Toast { text, at: crate::now_ms() });
+     }
+@@ -49,7 +53,7 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
+     let t = Tokens::get(ctx);
+     let text = toast.text.clone();
+     let mut close = false;
+-    egui::Area::new(egui::Id::unique("toast")).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -44.0)).order(egui::Order::Foreground).show(ctx, |ui| {
++    egui::Area::new(egui::Id::unique("toast")).anchor(Align2::CENTER_BOTTOM, vec2(0.0, if crate::moss_quiet::hosted() { -128.0 } else { -44.0 })).order(egui::Order::Foreground).show(ctx, |ui| {
+         egui::Frame::NONE
+             .fill(t.card)
+             .stroke(Stroke::new(1.0, t.card_border))
+@@ -57,7 +61,7 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
+             .inner_margin(Margin::symmetric(14, 10))
+             .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 8, spread: 0, color: t.shadow })
+             .show(ui, |ui| {
+-                ui.set_max_width(520.0);
++                ui.set_max_width((ctx.content_rect().width() - 60.0).min(520.0));
+                 ui.horizontal(|ui| {
+                     ui.add(egui::Label::new(egui::RichText::new(&text).font(theme::font(13.0)).color(t.text)).wrap());
+                     let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), egui::Sense::click());
+diff --git a/crates/ui-egui/src/widgets.rs b/crates/ui-egui/src/widgets.rs
+index 4332179..4af8514 100644
+--- a/crates/ui-egui/src/widgets.rs
++++ b/crates/ui-egui/src/widgets.rs
+@@ -262,12 +262,13 @@ pub fn check_item(ui: &mut Ui, label: &str, enabled: bool, on: bool) -> Response
+ /// A square icon toggle (B, I, U, alignment…).
+ pub fn icon_toggle(ui: &mut Ui, icon: Icon, tip: &str, enabled: bool, on: bool) -> Response {
+     let t = Tokens::get(ui.ctx());
+-    let (rect, resp) = ui.allocate_exact_size(vec2(24.0, 22.0), if enabled { Sense::click() } else { Sense::hover() });
++    let size = if crate::moss_quiet::hosted() { vec2(28.0, 28.0) } else { vec2(24.0, 22.0) };
++    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+     let painter = ui.painter_at(rect);
+     if let Some(c) = bg(ui, &resp, on, &t) {
+         painter.rect_filled(rect, CornerRadius::same(4), c);
+     }
+-    icons::paint(&painter, rect.shrink(3.0), icon, t.text, !enabled);
++    icons::paint(&painter, rect.shrink(if crate::moss_quiet::hosted() { 5.0 } else { 3.0 }), icon, t.text, !enabled);
+     // Named for screen readers (and tests) by its tooltip.
+     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tip));
+     resp.on_hover_text(tip)
+@@ -333,13 +334,14 @@ pub fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+ /// value, so an empty box is still announced by its purpose and never by an internal key (#1956).
+ pub fn dropdown(ui: &mut Ui, label: &str, current: &str, width: f32, enabled: bool, add_items: impl FnOnce(&mut Ui)) -> Response {
+     let t = Tokens::get(ui.ctx());
+-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 22.0), if enabled { Sense::click() } else { Sense::hover() });
++    let quiet = crate::moss_quiet::hosted();
++    let (rect, resp) = ui.allocate_exact_size(vec2(width, if quiet { 28.0 } else { 22.0 }), if enabled { Sense::click() } else { Sense::hover() });
+     let painter = ui.painter_at(rect);
+     painter.rect(
+         rect,
+         CornerRadius::same(4),
+         t.field_bg,
+-        Stroke::new(1.0, if resp.hovered() { t.text_faint } else { t.border }),
++        if quiet { Stroke::NONE } else { Stroke::new(1.0, if resp.hovered() { t.text_faint } else { t.border }) },
+         egui::StrokeKind::Inside,
+     );
+     let clip = rect.shrink2(vec2(6.0, 0.0));

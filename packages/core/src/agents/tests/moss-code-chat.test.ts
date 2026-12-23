@@ -17,6 +17,7 @@ import { AgentManager } from "../manager";
 import { chatTools, MOSS_CODE_ID, MOSS_CODE_QUIRKS, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { SessionMoves } from "../moves";
 import { agentMethods } from "../rpc";
+import { mayTellPerson } from "../../notify/core-updates";
 import { Besides } from "../beside";
 import { forkSaved } from "../saved-fork";
 import { deleteSession } from "../../deletion/session-rpc";
@@ -120,10 +121,10 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect([tools.includes("Read"), tools.includes("EnterPlanMode")]).toEqual([true, false]);
   }, 60_000);
 
-  test("the person's own start makes one, with attaching on for coding sessions: it gets no environment tools, no messages to sessions, and send_file", async () => {
+  test("the person's own start makes one, with attaching on for coding sessions: it gets no environment tools, no messages to sessions, but send_file, and a word to the person", async () => {
     const api = anthropic();
     const routed: (string | undefined)[] = [];
-    const w = make(spawn, api.url, { shellMode: () => "attached" }, {
+    const w = make(spawn, api.url, { shellMode: () => "attached", tellPerson: { may: mayTellPerson, say: () => "Sent to the user's phone." } }, {
       routing: (s) => { routed.push(s.shellMode); return undefined; },
       chatFiles: ({ folder }) => chatSendFile({ folder, checks: {} as Parameters<typeof chatSendFile>[0]["checks"], record: () => true }),
     });
@@ -132,7 +133,7 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await waitFor(() => ends(w, id) === 1, "the first turn");
     expect([w.host.get(id)?.shellMode, ...routed]).toEqual([undefined, undefined]);
     const { tools } = await w.manager.bridgeHandlers().tools(id);
-    expect(tools.map((t) => t.name)).toEqual(["Glossary"]);
+    expect(tools.map((t) => t.name)).toEqual(["Glossary", "NotifyPerson"]);
     expect(api.asked[0]!.tools.filter((t) => /send_file/.test(t))).toHaveLength(1);
   }, 60_000);
 
