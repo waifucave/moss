@@ -18,6 +18,7 @@ import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
+import { underWish, withWish } from "../../src/approvals/wanted-by";
 import { confirmChange } from "../../src/settings-list/bot-tools";
 
 const FILE = join(import.meta.dir, "engine-cards.json");
@@ -75,6 +76,11 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
   for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
+  // The same in a turn another bot started, and two of the engine's own cards raised for it: each says who wanted it.
+  await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }), nameOf: () => "Luna", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Environment: "Beta", Setting: "Appearance", Now: "Match the system", To: "Dark" });
+  const wished = (r: MossApprovalRequest) => raised(underWish("The bot Luna", () => withWish(r as never)) as MossApprovalRequest);
+  add("deletion/person.ts", wished(deletionCard({ change: "bot-delete", title: "Delete this bot?", what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.", rows: [{ label: "The bot", value: "Fern" }, { label: "Its id", value: "fern" }] }) as MossApprovalRequest));
+  add("registry/ok-cards.ts", wished({ kind: "plugin-ok", origin: "user", computers: [], effect: "other", pluginId: "notes", fields: { title: { type: "text", text: "Turn on this plugin?" }, what: { type: "list", items: ["It adds a tool: Add a note.", "It reads and keeps its own data."] }, source: { type: "text", text: "From the folder you picked" } } } as never));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);

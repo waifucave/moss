@@ -51,6 +51,31 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+describe("a row's branch and pull requests", () => {
+  const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
+  test("the branch with how much changed on it, from the session's view and as it moves", async () => {
+    let say: ((v: SessionView) => void) | undefined;
+    const row = { ...SESSIONS[1]!, branch: "fix", changes: 2, added: 14, removed: 3 };
+    await mount(undefined, { list: async () => [row], onWatch: (l) => { say = l; } });
+    expect(screen.getByLabelText("On fix, 2 files changed, +14 −3").textContent).toBe("+14 −3");
+    act(() => say!({ ...row, branch: "main", changes: 0, added: 0, removed: 0 }));
+    expect(screen.getByLabelText("On main").textContent).toBe("");
+  });
+
+  test("its pull requests stand beside the branch: the open one's state and checks, and how many there are", async () => {
+    await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, branch: "fix", prs: [pr(3, "merged"), pr(2, "open", "failed")] }, { ...SESSIONS[2]!, branch: "docs", prs: [pr(1, "draft")] }] });
+    const two = screen.getByLabelText("2 pull requests, open, checks failed");
+    expect([two.textContent, two.getAttribute("data-state"), two.getAttribute("data-checks")]).toEqual(["2", "open", "failed"]);
+    expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
+    expect(screen.getByLabelText("On fix")).toBeTruthy();
+  });
+
+  test("a session whose folder has no git shows neither", async () => {
+    await mount();
+    expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
+  });
+});
+
 describe("closing a session's tab", () => {
   const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
   test("with the shell's say (onClose) only the shown tab's finished row has the close button; it asks the shell, by id", async () => {

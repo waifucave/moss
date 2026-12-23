@@ -42,7 +42,7 @@ export interface SettingsSources {
   defaultModel?(): string | undefined;
   /** The apps the person answered a card about, with the mouse and keyboard and their own browser (approvals/app-access.ts):
    *  empty until the first answer; how one is changed, and an app's icon by its entry's id. */
-  apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number }[];
+  apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
@@ -181,14 +181,76 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   return { self, apps, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
 }
 
-/** Builds this environment's list now. A part whose handler fails is left out (its section reads as empty), never the
- *  whole list. */
-export async function buildOwnSettings(s: SettingsSources, state: Awaited<ReturnType<typeof readSettingsState>>, failed: () => void): Promise<OwnSetting[]> {
-  const { self, main, relay, screen, sandbox } = state;
-  const out: OwnSetting[] = [];
+export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
+export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
+/** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
+ *  (and whose change nobody would then notice) doesn't compile. */
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
+
+/** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
+const TURN_MS = 8;
+
+/** Everything else the list shows, read from the parts that own it. A part whose handler fails is left out (its section reads as empty),
+ *  never the whole list. */
+export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<ReturnType<typeof readSettingsState>>, "model">, failed: () => void) {
   const quiet = async <T>(p: () => Promise<T>): Promise<T | undefined> => {
     try { return await p(); } catch { failed(); return undefined; }
   };
+  let turn = performance.now();
+  const rest = async (): Promise<void> => {
+    if (performance.now() - turn < TURN_MS) return;
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    turn = performance.now();
+  };
+  point("settings list: reading environment settings");
+  const ui = await quiet(() => during("settings list: UI choices", () => s.call("ui.settings", {}) as Promise<UiSettings>));
+  const pluginUi = await quiet(async () => s.appearance
+    ? { plugins: blocking("settings list: themes and languages", s.appearance) }
+    : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
+  const model = await quiet(async () => s.defaultModel
+    ? state.model
+    : (await s.call("models.list", {}) as { default?: string }).default);
+  await rest();
+  const keys = (await quiet(() => during("settings list: saved sign-in states", () => s.storedKeys(failed)))) ?? [];
+  const bots = (await quiet(() => during("settings list: local bots", () => s.botsHere()))) ?? [];
+  const fields: { pluginId: string; views: PluginSettingView[] }[] = [];
+  const botFields: { pluginId: string; bots: Record<string, PluginSettingView[]> }[] = [];
+  const views = async (params: { id: string; bot?: string }) => (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", params)) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+  for (const pluginId of blocking("settings list: which plugins have settings", () => s.pluginsWithSettings())) {
+    await rest();
+    point("settings list: reading plugin fields");
+    const all = await views({ id: pluginId });
+    fields.push({ pluginId, views: all.filter((v) => v.scope !== "bot") });
+    if (!all.some((v) => v.scope === "bot" && v.hidden !== true)) continue;
+    const per: Record<string, PluginSettingView[]> = {};
+    for (const bot of bots) {
+      await rest();
+      point("settings list: reading bot fields");
+      per[bot.id] = await views({ id: pluginId, bot: bot.id });
+    }
+    botFields.push({ pluginId, bots: per });
+  }
+  await rest();
+  const tools = s.toolRows ? undefined
+    : (await quiet(() => during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>))?.plugins;
+  return {
+    ui, pluginUi, model, keys, fields, botFields, tools,
+    // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
+    toolType: s.toolType?.(),
+  };
+}
+
+/** This environment's list now: everything read, then the entries. */
+export async function buildOwnSettings(s: SettingsSources, state: SettingsState, failed: () => void): Promise<OwnSetting[]> {
+  return settingsEntries(s, state, await gatherSettings(s, state, failed));
+}
+
+/** The entries of what was read. Nothing is asked here and nothing waits: the engine's main thread is held for just this. */
+export function settingsEntries(s: SettingsSetters, state: SettingsState, parts: SettingsParts): OwnSetting[] {
+  const { self, main, relay, screen, sandbox } = state;
+  const { ui, pluginUi, model, bots } = parts;
+  const out: OwnSetting[] = [];
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
@@ -205,31 +267,21 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
     });
   }
 
-  const putToolType = (bot?: string) => {
-    if (!s.toolType || !s.setToolType) return;
+  const putToolType = (toolType: "normal" | "script" | undefined, bot?: string) => {
+    if (toolType === undefined || !s.setToolType) return;
     put({
       id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
       section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
       help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn.",
       apps: bot === undefined ? CODE : MOSS, kind: "choice",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
-      value: s.toolType(bot), belongs: bot === undefined ? "person" : { bot }, rule: "open",
+      value: toolType, belongs: bot === undefined ? "person" : { bot }, rule: "open",
     }, async (value) => {
       if (value !== "normal" && value !== "script") throw new ContractError("invalid", "Unknown tool type.");
       await s.setToolType!(value, bot);
     });
   };
 
-  const yieldTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-  point("settings list: reading environment settings");
-  const ui = await quiet(() => during("settings list: UI choices", () => s.call("ui.settings", {}) as Promise<UiSettings>));
-  await yieldTurn();
-  const pluginUi = await quiet(async () => s.appearance
-    ? { plugins: blocking("settings list: themes and languages", s.appearance) }
-    : s.call("plugin.ui", {}) as Promise<{ plugins: AppearancePlugin[] }>);
-  const model = await quiet(async () => s.defaultModel
-    ? state.model
-    : (await s.call("models.list", {}) as { default?: string }).default);
   const pluginName = (id: string): string => (id === "moss/base-theme" ? "Plain" : plainText(pluginUi?.plugins.find((p) => p.pluginId === id)?.name) || id);
 
   // ---- Account
@@ -239,7 +291,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
 
   // ---- Keys
-  for (const k of (await quiet(() => during("settings list: saved sign-in states", () => s.storedKeys(failed)))) ?? []) {
+  for (const k of parts.keys) {
     put({ id: `key:${k.pluginId}#${k.index}`, section: "keys", title: cut(k.name, 200), help: "Replace the key, or remove it. A key is never shown again.", apps: BOTH, kind: "secret", set: true, belongs: "person", rule: "open" }, async (value) => {
       if (value === null) await s.call("plugin.auth.signOut", { id: k.pluginId, index: k.index });
       else await s.call("plugin.auth.signIn", { id: k.pluginId, index: k.index, key: value });
@@ -280,7 +332,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }, async (value) => {
     await s.setAttach(value as "attached" | "by-folder");
   });
-  putToolType();
+  putToolType(parts.toolType);
 
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
@@ -299,8 +351,6 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   });
 
   // ---- Phone notifications, owned by this environment.
-  await yieldTurn();
-  const bots = (await quiet(() => during("settings list: local bots", () => s.botsHere()))) ?? [];
   if (state.alerts && !state.alerts.ready) {
     put({ id: "push.setup", section: "notifications", title: "Notifications need a set-up step", apps: BOTH,
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
@@ -317,17 +367,9 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
 
   // ---- The plugins' declared settings: account and device fields here; bot fields under each bot.
   const later: OwnSetting[] = [];
-  const botFields = new Map<string, PluginSettingView[]>();
-  for (const pluginId of s.pluginsWithSettings()) {
-    await yieldTurn();
-    point("settings list: reading plugin fields");
-    const views = (await quiet(() => during("settings list: reading plugin fields", () => s.call("plugin.settings.get", { id: pluginId })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
+  for (const { pluginId, views } of parts.fields) {
     for (const v of views) {
       if (v.hidden === true) continue;
-      if (v.scope === "bot") {
-        botFields.set(pluginId, [...(botFields.get(pluginId) ?? []), v]);
-        continue;
-      }
       const place = pluginPlace(pluginId, v.key);
       const field = pluginField(v);
       if (place === "skip" || field === undefined) continue;
@@ -350,11 +392,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   }
 
   // ---- Tools: one entry per plugin, for all of its tools (each tool's own value stays on the Tools page).
-  await yieldTurn();
-  const tools = await quiet(async () => s.toolRows
-    ? { plugins: state.tools ?? [] }
-    : during("settings list: tool permissions", () => s.call("tool.permissions", {})) as Promise<{ plugins: ReturnType<NonNullable<SettingsSources["toolRows"]>> }>);
-  for (const p of (tools?.plugins ?? []).slice(0, 64)) {
+  for (const p of (state.tools ?? parts.tools ?? []).slice(0, 64)) {
     const values = new Set(p.tools.map((t) => t.permission));
     put({
       id: `tools:${p.pluginId}`, section: "tools", title: cut(p.name || p.pluginId, 200), help: "What every tool of this plugin may do. Ask follows the environment's level.", apps: BOTH, kind: "choice",
@@ -371,7 +409,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;
     put({
-      id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), apps: BOTH, kind: "choice",
+      id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), ...(a.help !== undefined ? { help: a.help } : {}), apps: BOTH, kind: "choice",
       choices: APP_ACCESS_ANSWERS.map((value) => ({ value, title: APP_ANSWER_TITLES[value] })),
       value: a.answer, belongs: "computer", rule: "open",
     }, async (value) => {
@@ -394,9 +432,6 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
   for (const bot of bots) {
-    // Each field read below already yields, including the first one for
-    // this bot. Avoid consecutive timer turns with no work between reads.
-    if (!botFields.size) await yieldTurn();
     const section = `bot:${bot.id}`;
     const belongs = { bot: bot.id };
     const name = cut(plainText(bot.name) || bot.id, 200);
@@ -425,16 +460,13 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
       value: bot.face?.material ?? "flat", belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { face: { material: value } } });
     });
-    putToolType(bot.id);
+    putToolType(bot.toolType, bot.id);
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Choices, links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
     });
-    for (const [pluginId, fields] of botFields) {
-      await yieldTurn();
-      point("settings list: reading bot fields");
-      const views = (await quiet(() => during("settings list: reading bot fields", () => s.call("plugin.settings.get", { id: pluginId, bot: bot.id })) as Promise<{ settings: PluginSettingView[] }>))?.settings ?? [];
-      for (const v of views) {
-        if (v.scope !== "bot" || v.hidden === true || !fields.some((f) => f.key === v.key) || v.asks === true) continue;
+    for (const { pluginId, bots: per } of parts.botFields) {
+      for (const v of per[bot.id] ?? []) {
+        if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
         const field = pluginField(v);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;

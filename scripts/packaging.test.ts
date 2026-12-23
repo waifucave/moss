@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
 import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
-import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import { AFTER_INSTALL_MARK, checkPackage, checkRecommended, COMPUTER_USE_PACKAGES, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import * as buildPackages from "./build-packages";
 import { screenBinaryName } from "../packages/core/src/screen/binary";
 import { caskFrom } from "./release-lib";
@@ -538,6 +538,15 @@ describe("build-packages.ts", () => {
     expect(packageArchNames("arm64")).toEqual({ deb: "arm64", rpm: "aarch64", appImage: "arm64" });
   });
 
+  test("a built package recommends what computer use works with, and requires none of it", () => {
+    const deb = "libappindicator3-1, gnome-keyring, python3-gi, gir1.2-atspi-2.0, gir1.2-gtk-3.0, xdotool, xclip\n";
+    const rpm = "python3-gobject\nxclip\nxdotool >= 3\n";
+    expect(checkRecommended("deb", deb, "libgtk-3-0, bubblewrap")).toEqual([]);
+    expect(checkRecommended("rpm", rpm, "gtk3\n(libXtst or libXtst6)\n/bin/sh\n")).toEqual([]);
+    expect(checkRecommended("deb", deb.replace(", xclip", ""), "libgtk-3-0, xdotool (>= 3)")).toEqual(["deb: it requires xdotool, which it should only recommend", "deb: it doesn't recommend xclip"]);
+    expect(checkRecommended("rpm", "", "")).toHaveLength(3);
+  });
+
   test("a package is checked for the daemon, the link sidecar, plugin Bun, the AppArmor profile and packaging/linux's after-install", () => {
     const debListing = [
       "drwxr-xr-x root/root 0 2026-11-05 12:00 ./opt/moss-code/",
@@ -649,6 +658,10 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
       expect(mossBuilder[format].desktop.desktopActions.Quit).toEqual({ Name: "Quit MOSS", Exec: "/opt/moss/moss-app --quit" });
     }
     expect(mossBuilder.deb.recommends).toEqual(builder.deb.recommends);
+    expect(mossBuilder.rpm.fpm).toEqual(builder.rpm.fpm);
+    // What computer use works with is recommended, never required.
+    for (const name of COMPUTER_USE_PACKAGES.deb) expect([name, builder.deb.recommends.includes(name), builder.deb.depends.includes(name)]).toEqual([name, true, false]);
+    for (const name of COMPUTER_USE_PACKAGES.rpm) expect([name, builder.rpm.fpm.includes(`--rpm-tag=Recommends: ${name}`), builder.rpm.depends.includes(name)]).toEqual([name, true, false]);
     expect(mossBuilder.deb.depends).toContain("bubblewrap");
     expect(mossBuilder.deb.depends).toContain("libsecret-1-0");
   });

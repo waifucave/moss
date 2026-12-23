@@ -26,7 +26,7 @@
 // expands a glob by walking its folder at each command, and its folders have no such privacy settings.
 import { realpathSync } from "node:fs";
 import { posix } from "node:path";
-import { pathWithin } from "./fold";
+import { keyWithin, pathKey } from "./fold";
 import type { Os } from "@waifucave/moss-protocol";
 import { secretReadPlaces } from "../contracts/fence";
 import { anyCase } from "./sandbox-settings";
@@ -69,24 +69,21 @@ function withGlobAt(path: string, index: number): string | undefined {
   return names.join("/");
 }
 
-/** macOS only (`runtimeDenyForms`): by fold.ts's one comparison (lane WS8). */
-function inside(path: string, root: string): boolean {
-  return pathWithin(path, root, "macos");
-}
-
 /** The deny entries as the runtime is handed them on macOS (see the file's header); elsewhere, as they are. An entry
  *  no spelling makes resolvable is kept as it is (the runtime then fails closed, as before). */
 export function runtimeDenyForms(paths: readonly string[], o: { os: Os; userHome?: string; realpath?: (p: string) => string }): string[] {
   if (o.os !== "macos") return [...paths];
   const realpath = o.realpath ?? realpathSync;
   const home = o.userHome?.replace(/\/+$/, "");
-  const secrets = home === undefined || home === "" ? [] : secretReadPlaces("macos", home).map((s) => s.path);
+  const secrets = home === undefined || home === "" ? [] : secretReadPlaces("macos", home).map((s) => ({ path: s.path, key: pathKey(s.path, "macos") }));
   const out: string[] = [];
   for (const path of paths) {
     if (!posix.isAbsolute(path)) { out.push(path); continue; }
     // A secret place, or a path under one: from the place's own name, whatever the disk says now (the place itself is
     // never opened). Any other entry: only one that wouldn't resolve, from its last name.
-    const secret = secrets.find((s) => inside(path, s));
+    // By fold.ts's one comparison (lane WS8), each path's and place's key made once.
+    const key = pathKey(path, "macos");
+    const secret = secrets.find((s) => keyWithin(key, s.key))?.path;
     const from = secret !== undefined ? secret.split("/").length - 1 : resolvesInRuntime(path, realpath) ? undefined : path.split("/").length - 1;
     if (from === undefined) { out.push(path); continue; }
     // The deepest name from there whose glob spelling resolves: its folder then keeps the runtime's ancestor fence

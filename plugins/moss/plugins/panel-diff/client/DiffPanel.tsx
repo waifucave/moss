@@ -4,7 +4,8 @@
 // controls, zero-width ones, tags, variation selectors) show as visible marks in names and lines, and a
 // file holding any says so.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { gapsOf, type Gap } from "./gaps";
 import { hasHidden, ShowHidden } from "./hidden";
 import { splitRows } from "./split";
 import { S } from "./strings";
@@ -22,10 +23,20 @@ export function fileHasHidden(file: DiffFile): boolean {
   return hasHidden(file.path) || (file.from !== undefined && hasHidden(file.from)) || (file.hunks ?? []).some((h) => h.lines.some((l) => hasHidden(l.text)));
 }
 
-export function DiffTitle({ base, target, targets, onTarget }: DiffTitleProps) {
+export function DiffTitle({ base, bases, onBase, target, targets, onTarget }: DiffTitleProps) {
   return (
     <div className="cl-diff-title" aria-label={S.compare(base, target)}>
-      <span className="cl-diff-title__base">{base}</span>
+      {bases && bases.length > 1 && onBase ? (
+        <select className="cl-diff-title__select cl-diff-title__base" aria-label={S.base} value={base} onChange={(e) => onBase(e.target.value)}>
+          {[...new Set([base, ...bases])].map((b) => (
+            <option key={b} value={b}>
+              {b}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="cl-diff-title__base">{base}</span>
+      )}
       <span className="cl-diff-title__arrow" aria-hidden="true">
         <MossIcon name="arrow-right" size={14} />
       </span>
@@ -63,9 +74,11 @@ function Num({ value }: { value: number | undefined }) {
 function Unified({ hunk }: { hunk: DiffHunk }) {
   return (
     <>
-      <div className="cl-diff-hunk">
-        <ShowHidden text={hunk.header} />
-      </div>
+      {hunk.header !== "" && (
+        <div className="cl-diff-hunk">
+          <ShowHidden text={hunk.header} />
+        </div>
+      )}
       {hunk.lines.map((line, i) => (
         <div key={i} className="cl-diff-line" data-kind={line.kind}>
           <Num value={line.old} />
@@ -85,9 +98,11 @@ function Unified({ hunk }: { hunk: DiffHunk }) {
 function Split({ hunk }: { hunk: DiffHunk }) {
   return (
     <>
-      <div className="cl-diff-hunk">
-        <ShowHidden text={hunk.header} />
-      </div>
+      {hunk.header !== "" && (
+        <div className="cl-diff-hunk">
+          <ShowHidden text={hunk.header} />
+        </div>
+      )}
       {splitRows(hunk.lines).map((row, i) => (
         <div key={i} className="cl-diff-split">
           <div className="cl-diff-line" data-kind={row.left ? row.left.kind : "empty"}>
@@ -108,14 +123,51 @@ function Split({ hunk }: { hunk: DiffHunk }) {
   );
 }
 
-function FileRow({ file, open, onToggle, layout, onOpenFile }: { file: DiffFile; open: boolean; onToggle: () => void; layout: DiffLayout; onOpenFile?: (path: string) => void }) {
+/** The unchanged lines a diff leaves out at one place: a row that unfolds them, and what it unfolded. */
+function Unfold({ gap, path, layout, readLines }: { gap: Gap; path: string; layout: DiffLayout; readLines: NonNullable<DiffPanelProps["readLines"]> }) {
+  const [lines, setLines] = useState<string[]>([]);
+  const [total, setTotal] = useState<number | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  // Nothing more to show here, whatever the diff said: the file changed since, or can't be read.
+  const [over, setOver] = useState(false);
+  const from = gap.from + lines.length;
+  const to = gap.to ?? total;
+  const left = to === undefined ? undefined : to - from + 1;
+  const more = () => {
+    setBusy(true);
+    readLines(path, from, Math.min(to ?? Number.MAX_SAFE_INTEGER, from + 999)).then(
+      (r) => {
+        setLines((had) => [...had, ...r.lines]);
+        setTotal(r.total);
+        if (r.lines.length === 0) setOver(true);
+      },
+      () => setOver(true),
+    ).finally(() => setBusy(false));
+  };
+  const shown: DiffHunk = { header: "", lines: lines.map((text, i) => ({ kind: "context", old: gap.from + i + gap.shift, new: gap.from + i, text })) };
+  const done = over || (left !== undefined && left <= 0);
+  return (
+    <>
+      {lines.length > 0 && (layout === "split" ? <Split hunk={shown} /> : <Unified hunk={shown} />)}
+      {!done && (
+        <button type="button" className="cl-diff-unfold" disabled={busy} onClick={more}>
+          {left === undefined ? S.rest : S.more(left)}
+        </button>
+      )}
+    </>
+  );
+}
+
+function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }: { file: DiffFile; open: boolean; onToggle: () => void; layout: DiffLayout } & Pick<DiffPanelProps, "onOpenFile" | "onSeen" | "readLines">) {
   const slash = file.path.lastIndexOf("/");
   const name = file.path.slice(slash + 1);
   const folder = slash > 0 ? file.path.slice(0, slash) : "";
   const canOpen = !file.tooLarge && !file.binary && (file.hunks?.length ?? 0) > 0;
   const hidden = fileHasHidden(file);
+  const gaps = open && canOpen && readLines ? gapsOf(file) : undefined;
+  const unfold = (gap: Gap | undefined) => gap && readLines && <Unfold gap={gap} path={file.path} layout={layout} readLines={readLines} />;
   return (
-    <li className="cl-diff-file" data-status={file.status} data-open={open || undefined}>
+    <li className="cl-diff-file" data-status={file.status} data-open={open || undefined} data-seen={file.seen || undefined}>
       <div className="cl-diff-file__row">
         <button
           type="button"
@@ -144,22 +196,34 @@ function FileRow({ file, open, onToggle, layout, onOpenFile }: { file: DiffFile;
           <span className="cl-diff-file__added">+{file.added}</span>
           <span className="cl-diff-file__removed">−{file.removed}</span>
         </button>
-        {onOpenFile && (
+        {onSeen && file.mark !== undefined && (
+          <button type="button" className="cl-diff-file__open cl-diff-file__seen" aria-pressed={file.seen === true} aria-label={S.markSeen(file.path, file.seen === true)} title={S.seen} onClick={() => onSeen(file, file.seen !== true)}>
+            <MossIcon name="check" className="cl-diff-icon" size={16} />
+          </button>
+        )}
+        {onOpenFile && file.status !== "deleted" && (
           <button type="button" className="cl-diff-file__open" aria-label={S.open(file.path)} title={S.open(file.path)} onClick={() => onOpenFile(file.path)}>
             <OpenIcon />
           </button>
         )}
       </div>
       {open && canOpen && (
-        <div className="cl-diff-file__body" data-layout={layout}>
-          {file.hunks!.map((hunk, i) => (layout === "split" ? <Split key={i} hunk={hunk} /> : <Unified key={i} hunk={hunk} />))}
+        // Another edit of the file draws it anew: what was unfolded was of the file before.
+        <div key={file.mark} className="cl-diff-file__body" data-layout={layout}>
+          {file.hunks!.map((hunk, i) => (
+            <Fragment key={i}>
+              {unfold(gaps?.[i])}
+              {layout === "split" ? <Split hunk={hunk} /> : <Unified hunk={hunk} />}
+            </Fragment>
+          ))}
+          {unfold(gaps?.[file.hunks!.length])}
         </div>
       )}
     </li>
   );
 }
 
-export function DiffPanel({ files, layout, initialOpen, onOpenFile, notice }: DiffPanelProps) {
+export function DiffPanel({ files, layout, initialOpen, onOpenFile, onSeen, readLines, notice }: DiffPanelProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(initialOpen ?? []));
   const toggle = (path: string) =>
     setOpen((prev) => {
@@ -176,7 +240,9 @@ export function DiffPanel({ files, layout, initialOpen, onOpenFile, notice }: Di
       ) : (
         <ul className="cl-diff__files" aria-label={S.files}>
           {files.map((file) => (
-            <FileRow key={file.path} file={file} open={open.has(file.path)} onToggle={() => toggle(file.path)} layout={layout} onOpenFile={onOpenFile} />
+            <FileRow key={file.path} file={file} open={open.has(file.path)} onToggle={() => toggle(file.path)} layout={layout} onOpenFile={onOpenFile}
+              // Seen, it folds; the next one is what is left to look at.
+              onSeen={onSeen && ((f, seen) => { if (seen && open.has(f.path)) toggle(f.path); onSeen(f, seen); })} readLines={readLines} />
           ))}
         </ul>
       )}

@@ -105,7 +105,7 @@ import { entryDifference } from "./entry-compare";
 import { holdCard } from "./hold-card";
 import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
-import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, windowsThreadWatch } from "./stall-watch";
+import { prepareStacks, diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines, windowsThreadWatch } from "./stall-watch";
 import { helloTimedOutOnce, helloTimingLines, silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
@@ -2733,7 +2733,7 @@ async function main(): Promise<void> {
   if (shards > 1) return orchestrate();
   console.error(`acceptance: target ${target}${appBundle ? ` (${appBundle})` : ` (${REPO})`}; temp folder ${root}${shardUnits !== undefined ? `; units ${shardUnits.join(", ")}` : ""}`);
   if (diagnosing() && process.platform === "win32" && shardUnits?.includes("computers")) watchWindowsThread = windowsThreadWatch(logs);
-  if (diagnosing()) { startRunnerLog(logs); watchPingLines({ logs, say, apps: () => children.filter((c) => /app$/.test(c.name) && c.proc.pid !== undefined).map((c) => ({ name: c.name, pid: c.proc.pid!, alive: () => alive(c.proc) })) }); say(`the machine at the start: ${runnerState().split("\n").join("; ")}`); }
+  if (diagnosing()) { void prepareStacks(); startRunnerLog(logs); watchPingLines({ logs, say, apps: () => children.filter((c) => /app$/.test(c.name) && c.proc.pid !== undefined).map((c) => ({ name: c.name, pid: c.proc.pid!, alive: () => alive(c.proc) })) }); say(`the machine at the start: ${runnerState().split("\n").join("; ")}`); }
   if (target === "packaged") {
     const refused = checkTestBuild();
     if (refused !== "") {

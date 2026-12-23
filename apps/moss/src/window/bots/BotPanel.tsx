@@ -187,15 +187,6 @@ function BuiltIn(props: {
     case "instructions":
       return (
         <section className="settings-section" data-settings="instructions">
-          <div className="ma2-row">
-            <span className="ma2-row__label">Manage settings and use saved secrets</span>
-            <label className="ma2-switch">
-              <input type="checkbox" role="switch" checked={rec.manageSettings === true} disabled={rec.isDefault}
-                aria-label="Manage settings and use saved secrets"
-                onChange={(e) => void edit({ manageSettings: e.target.checked }, "Settings access saved.")} />
-              <span aria-hidden="true" />
-            </label>
-          </div>
           <Instructions name={rec.name} bytes={rec.instructionsBytes} state={props.instructions} onSave={(instructions) => edit({ instructions }, "Instructions saved.")} />
         </section>
       );

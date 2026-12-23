@@ -79,9 +79,12 @@ export function pathKey(path: string, os: Os): string {
 /** Whether `path` is `root` or lies under it, by `pathKey` (a relative or drive-relative path is inside no absolute
  *  root, and the reverse). */
 export function pathWithin(path: string, root: string, os: Os): boolean {
-  const p = pathKey(path, os), r = pathKey(root, os);
-  if (p === r) return true;
-  return p.startsWith(r.endsWith("/") ? r : `${r}/`);
+  return keyWithin(pathKey(path, os), pathKey(root, os));
+}
+
+/** `pathWithin` for two keys already made: for many paths against many roots, where making each pair's again is the whole cost. */
+export function keyWithin(p: string, r: string): boolean {
+  return p === r || p.startsWith(r.endsWith("/") ? r : `${r}/`);
 }
 
 /** The second wall, as B's contract builds it (`nonAsciiAlias`, B-M1 #179; the controller's ruling): a name that

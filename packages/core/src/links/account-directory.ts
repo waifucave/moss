@@ -42,6 +42,9 @@ export interface AccountDirectoryOptions {
   clock: { now(): number };
   localAddr(): Promise<Omit<AddrPlaintext, "v" | "at">>;
   onDialNow?(peer: string): void;
+  /** Whether a dial to this peer asks it to dial back now. Not while this dial is itself the answer to its "dial now": two computers that
+   *  each asked back in answer would dial each other without end. Always, when absent. */
+  asksBack?(peer: string): boolean;
   /** The account's lease, as the socket pushes it (the main computer's lease follows it). */
   onLease?(lease: LeaseRecord): void;
   /** Another device of the account came online or went offline (a hint to dial, or to sync the device list). */
@@ -80,7 +83,7 @@ export class AccountDirectory implements PeerDirectory {
     const key = publicKeyFromBase64(d.publicKey);
     if (!key) return undefined;
     // "Dial now", so the peer dials back at once (S1): both directions race, and the first through wins.
-    void this.dialNow(device).catch(() => undefined);
+    if (this.#o.asksBack?.(device) !== false) void this.dialNow(device).catch(() => undefined);
     const addr = await this.addr(device).catch(() => undefined);
     if (!addr) return { key };
     return {

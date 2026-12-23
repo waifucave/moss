@@ -1,0 +1,634 @@
+// A coding session's work (`sessions/work/`): what its folder is compared with, unfolding lines, switching a branch without
+// losing anything, its pull requests from recorded answers of GitHub, how often GitHub is asked, its tasks and their steps,
+// and the same calls from the person's other computer. Temporary repositories and a bare one in GitHub's place; the GitHub
+// CLI is a stand-in that gives recorded answers, never the real one.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import type { SessionRecord } from "../../contracts/session-host";
+import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
+import { metaParentCall } from "../../agents/subagents";
+import { folderCounts, folderDiff, folderDiffLines } from "../diff";
+import { switchBranch } from "../work/branches";
+import { createPr } from "../work/create-pr";
+import { WorkFeed, type WorkHost } from "../work/feed";
+import { askGithub, askQuery, type GhRunner } from "../work/github";
+import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
+import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
+import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
+import { SeenChanges } from "../work/seen";
+import { StepReader } from "../work/steps";
+import { SessionTasks } from "../work/tasks";
+
+const temps: string[] = [];
+afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `moss-a-${name}-`)));
+  temps.push(d);
+  return d;
+};
+const git = (dir: string, ...args: string[]): string => {
+  const r = Bun.spawnSync(["git", ...args], { cwd: dir, env: { PATH: process.env.PATH ?? "", HOME: dir, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" } });
+  if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+  return r.stdout.toString().trim();
+};
+const commit = (dir: string, file: string, text: string, message: string) => {
+  writeFileSync(join(dir, file), text);
+  git(dir, "add", file);
+  git(dir, "commit", "-q", "-m", message);
+};
+
+/** A clone whose `origin` reads as a GitHub repository, with a bare folder in GitHub's place; on branch `fix`, one commit in. */
+function clone(): { dir: string; bare: string } {
+  const bare = temp("bare");
+  git(bare, "init", "-q", "--bare", "-b", "main");
+  const dir = temp("clone");
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", `url.${bare}.insteadOf`, "https://github.com/acme/app.git");
+  git(dir, "remote", "add", "origin", "https://github.com/acme/app.git");
+  commit(dir, "a.txt", Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join("\n") + "\n", "first");
+  git(dir, "push", "-q", "-u", "origin", "main");
+  git(dir, "remote", "set-head", "origin", "main");
+  git(dir, "switch", "-q", "-c", "fix");
+  commit(dir, "a.txt", readFileSync(join(dir, "a.txt"), "utf8").replace("line 20\n", "line twenty\n"), "Say twenty");
+  return { dir, bare };
+}
+
+/** One pull request as GitHub's GraphQL answers it. */
+const node = (o: { number: number; state?: string; isDraft?: boolean; checks?: string; owner?: string; closedAt?: string; title?: string }) => ({
+  number: o.number, title: o.title ?? `PR ${o.number}`, url: `https://github.com/acme/app/pull/${o.number}`, state: o.state ?? "OPEN", isDraft: o.isDraft ?? false,
+  createdAt: "2026-01-02T00:00:00Z", closedAt: o.closedAt ?? null, headRepositoryOwner: { login: o.owner ?? "acme" }, repository: { nameWithOwner: "acme/app" },
+  commits: { nodes: [{ commit: { statusCheckRollup: o.checks === undefined ? null : { state: o.checks } } }] },
+});
+const answer = (nodes: unknown[][], remaining = 4_900) => ({ ok: true, err: "", out: JSON.stringify({ data: { rateLimit: { remaining, resetAt: "2026-01-02T01:00:00Z" }, ...Object.fromEntries(nodes.map((n, i) => [`a${i}`, { pullRequests: { nodes: n } }])) } }) });
+const ASK = { owner: "acme", name: "app", branch: "fix", heads: ["acme"] };
+
+describe("what a session's changes are compared with", () => {
+  test("a branch opens against the one it left, commits and uncommitted work together; the other choices are its own branch and its last commit", async () => {
+    const { dir } = clone();
+    writeFileSync(join(dir, "new.txt"), "a\nb\n");
+    const d = await folderDiff(dir);
+    expect([d.base, d.target, d.targets, d.bases]).toEqual(["main", "working tree", ["working tree", "last commit"], ["main", "fix"]]);
+    expect(d.files.map((f) => [f.path, f.added, f.removed])).toEqual([["a.txt", 1, 1], ["new.txt", 2, 0]]);
+    expect((await folderDiff(dir, undefined, { base: "fix" })).files.map((f) => f.path)).toEqual(["new.txt"]);
+    expect((await folderDiff(dir, undefined, { target: "last commit" })).files.map((f) => f.path)).toEqual(["a.txt"]);
+    // The row's counts are the panel's.
+    expect(await folderCounts(dir, (await repoOf(dir))!)).toEqual({ base: "main", added: 3, removed: 1, files: 2, uncommitted: 1 });
+  });
+
+  test("what main gained since isn't shown as removed; on main itself, commits not pushed yet count", async () => {
+    const { dir } = clone();
+    git(dir, "switch", "-q", "main");
+    commit(dir, "later.txt", "x\n", "later");
+    const ahead = await folderDiff(dir);
+    expect([ahead.base, ahead.files.map((f) => f.path)]).toEqual(["origin/main", ["later.txt"]]);
+    git(dir, "push", "-q", "origin", "main");
+    expect(await folderDiff(dir)).toMatchObject({ base: "main", files: [] });
+    git(dir, "switch", "-q", "fix");
+    expect((await folderDiff(dir)).files.map((f) => f.path)).toEqual(["a.txt"]);
+  });
+
+  test("a base that isn't there gives the usual comparison and says so; a word that is no branch never reaches git", async () => {
+    const { dir } = clone();
+    for (const base of ["gone", "--output=x", "HEAD~1"]) {
+      const d = await folderDiff(dir, undefined, { base });
+      expect([d.base, d.notice]).toEqual(["main", `${base} isn't there to compare with now, so this is the usual comparison.`]);
+    }
+    expect(existsSync(join(dir, "x"))).toBe(false);
+  });
+
+  test("a file's mark stays while its changes do, and changes with them", async () => {
+    const { dir } = clone();
+    const mark = async () => (await folderDiff(dir)).files[0]!.mark;
+    const first = await mark();
+    expect(first).toBeString();
+    expect(await mark()).toBe(first);
+    writeFileSync(join(dir, "a.txt"), "other\n");
+    expect(await mark()).not.toBe(first);
+  });
+
+  test("the lines between the changes unfold, from the folder or the commit; only of a file that changed", async () => {
+    const { dir } = clone();
+    expect(await folderDiffLines(dir, { path: "a.txt", from: 1, to: 3 })).toEqual({ lines: ["line 1", "line 2", "line 3"], total: 40 });
+    writeFileSync(join(dir, "a.txt"), "short\n");
+    expect(await folderDiffLines(dir, { path: "a.txt", from: 1, to: 9 })).toEqual({ lines: ["short"], total: 1 });
+    expect((await folderDiffLines(dir, { path: "a.txt", target: "last commit", from: 20, to: 20 })).lines).toEqual(["line twenty"]);
+    writeFileSync(join(dir, "same.txt"), "x\n");
+    git(dir, "add", "same.txt"); git(dir, "commit", "-q", "-m", "same");
+    for (const path of ["../a.txt", "/etc/hosts", ".git/config"]) await expect(folderDiffLines(dir, { path, from: 1, to: 2 })).rejects.toThrow("isn't among these changes");
+    await expect(folderDiffLines(dir, { path: "same.txt", base: "fix", from: 1, to: 2 })).rejects.toThrow("isn't among these changes");
+    await expect(folderDiffLines(dir, { path: "a.txt", from: 1, to: 2 }, async () => false)).rejects.toThrow("isn't among these changes");
+  });
+});
+
+describe("switching a branch", () => {
+  test("goes to a branch here, to one only the remote has, and to a new one; what isn't committed comes along", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "main:shared");
+    git(dir, "fetch", "-q", "origin");
+    writeFileSync(join(dir, "note.txt"), "mine\n");
+    expect(branchesOf((await repoOf(dir))!).map((b) => [b.name, b.remote === true]).sort()).toEqual([["fix", false], ["main", false], ["shared", true]]);
+    for (const [branch, create] of [["main", false], ["shared", false], ["fresh/one", true]] as const) {
+      expect(await switchBranch(dir, branch, create)).toEqual({ branch });
+      expect([git(dir, "branch", "--show-current"), readFileSync(join(dir, "note.txt"), "utf8")]).toEqual([branch, "mine\n"]);
+    }
+  });
+
+  test("changes that don't fit stay as they are, and the person is told which: edited, untracked and ignored files", async () => {
+    const { dir } = clone();
+    writeFileSync(join(dir, "a.txt"), "my work\n");
+    await expect(switchBranch(dir, "main")).rejects.toThrow("Changes you haven't committed don't fit main: a.txt. Nothing changed. Commit them first.");
+    expect([git(dir, "branch", "--show-current"), readFileSync(join(dir, "a.txt"), "utf8")]).toEqual(["fix", "my work\n"]);
+    git(dir, "checkout", "-q", "a.txt");
+    git(dir, "switch", "-q", "main");
+    commit(dir, "local.env", "theirs\n", "env");
+    git(dir, "switch", "-q", "fix");
+    writeFileSync(join(dir, "local.env"), "mine\n");
+    await expect(switchBranch(dir, "main")).rejects.toThrow("files that would replace ones here that git doesn't track: local.env");
+    writeFileSync(join(dir, ".git", "info", "exclude"), "local.env\n");
+    await expect(switchBranch(dir, "main")).rejects.toThrow("Nothing changed");
+    expect(readFileSync(join(dir, "local.env"), "utf8")).toBe("mine\n");
+  });
+
+  test("a branch another folder has open, one that isn't there and a name git doesn't take are refused in plain words", async () => {
+    const { dir } = clone();
+    git(dir, "worktree", "add", "-q", join(temp("other"), "w"), "main");
+    await expect(switchBranch(dir, "main")).rejects.toThrow("main is open in another folder");
+    await expect(switchBranch(dir, "gone")).rejects.toThrow("gone isn't there any more");
+    await expect(switchBranch(dir, "--detach", true)).rejects.toThrow("git doesn't take that as a branch name");
+    await expect(switchBranch(dir, "fix", true)).rejects.toThrow("already a branch called fix");
+  });
+});
+
+describe("what GitHub says of a branch", () => {
+  test("a repository's address in each form, and none for another host", () => {
+    for (const url of ["https://github.com/acme/app.git", "https://github.com/acme/app", "git@github.com:acme/app.git", "git@github.com-work:acme/app.git", "ssh://git@github.com/acme/app.git"]) expect([url, githubRepoOf(url)]).toEqual([url, { owner: "acme", name: "app" }]);
+    for (const url of ["https://gitlab.com/acme/app", "https://github.com.evil.example/acme/app", "/srv/app.git", "https://github.com/acme"]) expect([url, githubRepoOf(url)]).toEqual([url, undefined]);
+  });
+
+  test("the state of each pull request and of its checks; another person's fork with a branch of that name is left out", async () => {
+    const gh: GhRunner = async () => answer([[node({ number: 5, checks: "PENDING" }), node({ number: 4, isDraft: true, checks: "FAILURE" }), node({ number: 3, state: "MERGED", checks: "SUCCESS", closedAt: "2026-01-03T00:00:00Z" }), node({ number: 2, state: "CLOSED" }), node({ number: 1, owner: "stranger" })]]);
+    const r = await askGithub(gh, [ASK]);
+    expect(r.ok && r.found.get("acme/app#fix")!.map((p) => [p.number, p.state, p.checks])).toEqual([[5, "open", "running"], [4, "draft", "failed"], [3, "merged", "passed"], [2, "closed", undefined]]);
+  });
+
+  test("many branches are one question, their names sent as values", () => {
+    const q = askQuery([ASK, { ...ASK, branch: 'x"){evil' }]);
+    expect(q.query).not.toContain("evil");
+    expect(q.variables).toEqual({ o0: "acme", n0: "app", b0: "fix", o1: "acme", n1: "app", b1: 'x"){evil' });
+  });
+
+  test("no GitHub CLI, no sign-in and the hourly limit are told apart; one repository that can't be read doesn't spoil the rest", async () => {
+    const of = async (r: Awaited<ReturnType<GhRunner>>) => { const a = await askGithub(async () => r, [ASK]); return a.ok ? "ok" : a.why; };
+    expect(await of({ ok: false, out: "", err: "", missing: true })).toBe("signed-out");
+    expect(await of({ ok: false, out: "", err: "To get started with GitHub CLI, please run:  gh auth login" })).toBe("signed-out");
+    expect(await of({ ok: false, out: "", err: "gh: API rate limit exceeded for user ID 1 (HTTP 403)" })).toBe("limited");
+    expect(await of({ ok: false, out: "", err: "error connecting to api.github.com" })).toBe("failed");
+    const part = await askGithub(async () => ({ ...answer([[], [node({ number: 7 })]]), ok: false, err: "gh: Could not resolve to a Repository" }), [{ ...ASK, name: "gone" }, ASK]);
+    expect(part.ok && [part.found.get("acme/gone#fix"), part.found.get("acme/app#fix")!.length]).toEqual([[], 1]);
+  });
+});
+
+/** A clock whose timers fire as it is moved on. */
+function clock() {
+  let now = 1_000_000;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  let n = 0;
+  const timer: PullsTimer = { set: (fn, ms) => { timers.set(++n, { at: now + ms, fn }); return n; }, clear: (h) => { timers.delete(h as number); } };
+  return {
+    timer, now: () => now, waiting: () => timers.size,
+    async go(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const next = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (next === undefined) break;
+        timers.delete(next[0]);
+        now = Math.max(now, next[1].at);
+        next[1].fn();
+        for (let i = 0; i < 20; i++) await Promise.resolve();
+      }
+      now = end;
+    },
+  };
+}
+
+describe("how often GitHub is asked", () => {
+  const setup = (say: (asks: number) => Awaited<ReturnType<GhRunner>>) => {
+    const c = clock();
+    const asked: number[] = [];
+    const pulls = new PullRequests({ gh: async (_a, o) => { asked.push(Object.keys((JSON.parse(o.input!) as { variables: object }).variables).length / 3); return say(asked.length); }, changed: () => {}, now: c.now, timer: c.timer });
+    return { c, asked, pulls };
+  };
+
+  test("a hundred sessions' branches are three questions, half a minute apart", async () => {
+    const { c, asked, pulls } = setup(() => answer([]));
+    for (let i = 0; i < 100; i++) pulls.note({ ...ASK, branch: `b${i}` }, "sha");
+    await c.go(0);
+    expect(asked).toEqual([40]);
+    await c.go(ASK_GAP_MS - 1);
+    expect(asked).toEqual([40]);
+    await c.go(ASK_GAP_MS + 1);
+    expect(asked).toEqual([40, 40, 20]);
+  });
+
+  test("a branch with no pull request is asked about when it is pushed, or when its turn ended a minute on: never on a clock", async () => {
+    const { c, asked, pulls } = setup(() => answer([[]]));
+    pulls.note(ASK, "one");
+    await c.go(24 * 3600_000);
+    expect([asked.length, c.waiting()]).toEqual([1, 0]);
+    pulls.note(ASK, "one");
+    await c.go(AGAIN_MS);
+    expect(asked.length).toBe(1);
+    pulls.note(ASK, "one", true);
+    await c.go(0);
+    pulls.note(ASK, "two");
+    await c.go(ASK_GAP_MS);
+    expect(asked.length).toBe(3);
+  });
+
+  test("an open one is asked again every ten minutes, every minute while its checks run, and not at all once it is merged", async () => {
+    const says = [node({ number: 1, checks: "PENDING" }), node({ number: 1, checks: "SUCCESS" }), node({ number: 1, state: "MERGED", closedAt: "2026-01-03T00:00:00Z" })];
+    const { c, asked, pulls } = setup((n) => answer([[says[Math.min(n, 3) - 1]]]));
+    pulls.note(ASK, "one");
+    await c.go(0);
+    await c.go(CHECKS_EVERY_MS);
+    expect([asked.length, pulls.of("acme/app#fix")[0]!.checks]).toEqual([2, "passed"]);
+    await c.go(OPEN_EVERY_MS - 1);
+    expect(asked.length).toBe(2);
+    await c.go(1);
+    expect([asked.length, pulls.of("acme/app#fix")[0]!.state]).toEqual([3, "merged"]);
+    pulls.note(ASK, "one", true);
+    await c.go(24 * 3600_000);
+    expect(asked.length).toBe(3);
+  });
+
+  test("the hourly limit, or little of it left, holds every question until it starts over", async () => {
+    const limited = setup(() => ({ ok: false, out: "", err: "API rate limit exceeded" }));
+    limited.pulls.note(ASK, "one");
+    await limited.c.go(29 * 60_000);
+    expect(limited.asked.length).toBe(1);
+    const low = setup(() => answer([[]], 500));
+    low.pulls.note(ASK, "one");
+    await low.c.go(0);
+    low.pulls.note(ASK, "two");
+    await low.c.go(60 * 60_000);
+    expect(low.asked.length).toBe(1);
+  });
+
+  test("a branch no session has any more is let go", async () => {
+    const { c, asked, pulls } = setup(() => answer([[node({ number: 1 })]]));
+    pulls.note(ASK, "one");
+    await c.go(0);
+    pulls.keep(new Set());
+    await c.go(24 * 3600_000);
+    expect([asked.length, pulls.of("acme/app#fix"), c.waiting()]).toEqual([1, [], 0]);
+  });
+});
+
+/** A signed-in GitHub CLI: what it was told to make, and the answers it gives. */
+function ghStandIn(o: { signedIn?: boolean; create?: { ok: boolean; out: string; err: string }; nodes?: () => unknown[] } = {}) {
+  const calls: { args: string[]; input?: string }[] = [];
+  const gh: GhRunner = async (args, x) => {
+    calls.push({ args, ...(x.input === undefined ? {} : { input: x.input }) });
+    if (args[0] === "auth") return { ok: o.signedIn !== false, out: "", err: "" };
+    if (args[0] === "pr") return o.create ?? { ok: true, out: "https://github.com/acme/app/pull/9\n", err: "" };
+    return answer(Object.keys((JSON.parse(x.input!) as { variables: object }).variables).filter((k) => k.startsWith("b")).map(() => o.nodes?.() ?? []));
+  };
+  return { gh, calls, made: () => calls.filter((c) => c.args[0] === "pr") };
+}
+
+describe("making a pull request", () => {
+  test("publishes the branch and makes it from its own commit, and what isn't committed stays out", async () => {
+    const { dir, bare } = clone();
+    writeFileSync(join(dir, "draft.txt"), "later\n");
+    const s = ghStandIn({ nodes: () => [node({ number: 9, title: "Say twenty", checks: "PENDING" })] });
+    const pulls = new PullRequests({ gh: s.gh, changed: () => {} });
+    expect(await createPr(dir, {}, { gh: s.gh, pulls })).toEqual({ number: 9, repo: "acme/app", title: "Say twenty", url: "https://github.com/acme/app/pull/9", state: "open", checks: "running" });
+    expect(git(bare, "rev-parse", "fix")).toBe(git(dir, "rev-parse", "HEAD"));
+    expect(git(bare, "ls-tree", "--name-only", "fix")).toBe("a.txt");
+    expect(s.made().map((c) => [c.args.slice(2, 10), c.input])).toEqual([[["--repo", "acme/app", "--head", "fix", "--base", "main", "--title", "Say twenty"], ""]]);
+    pulls.close();
+  });
+
+  test("several commits take the session's title and are listed; the caller's own words win", async () => {
+    const { dir } = clone();
+    commit(dir, "b.txt", "b\n", "Add b");
+    const s = ghStandIn();
+    const x = { gh: s.gh, pulls: new PullRequests({ gh: s.gh, changed: () => {} }) };
+    await createPr(dir, { sessionTitle: "Twenty and b" }, x);
+    await createPr(dir, { title: "Mine", body: "Words", draft: true }, x);
+    expect(s.made().map((c) => [c.args[c.args.indexOf("--title") + 1], c.input, c.args.includes("--draft")])).toEqual([["Twenty and b", "- Say twenty\n- Add b", false], ["Mine", "Words", true]]);
+    x.pulls.close();
+  });
+
+  test("no sign-in, nothing committed, on main itself, or not on GitHub: refused with the reason, and nothing is published", async () => {
+    const out = ghStandIn({ signedIn: false });
+    const x = { gh: out.gh, pulls: new PullRequests({ gh: out.gh, changed: () => {} }) };
+    const { dir, bare } = clone();
+    await expect(createPr(dir, {}, x)).rejects.toThrow("You aren't signed in to GitHub");
+    git(dir, "switch", "-q", "-c", "empty", "origin/main");
+    await expect(createPr(dir, {}, x)).rejects.toThrow("Nothing is committed on empty yet");
+    git(dir, "switch", "-q", "main");
+    await expect(createPr(dir, {}, x)).rejects.toThrow("The folder is on main itself");
+    git(dir, "switch", "-q", "fix");
+    git(dir, "remote", "set-url", "origin", bare);
+    await expect(createPr(dir, {}, x)).rejects.toThrow("isn't on GitHub");
+    expect([git(bare, "branch", "--list"), out.made().length]).toEqual(["* main", 0]);
+  });
+
+  test("a remote with newer commits on the branch is said as such, and GitHub is asked for nothing", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "fix");
+    git(dir, "commit", "-q", "--amend", "-m", "Rewritten");
+    const s = ghStandIn();
+    await expect(createPr(dir, {}, { gh: s.gh, pulls: new PullRequests({ gh: s.gh, changed: () => {} }) })).rejects.toThrow("GitHub has newer commits on fix. Pull them first.");
+    expect(s.made().length).toBe(0);
+  });
+});
+
+const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 1, updatedAt: 2, root: "home/Studio/work", ...o }) as SessionView;
+const driver = (seq: number, event: Record<string, unknown>, id = "s_code"): SessionRecord => ({ type: "driver", seq, sessionId: id, ts: seq * 10, event }) as unknown as SessionRecord;
+
+/** A session host as the work needs it, over plain views and records. */
+function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> = {}) {
+  const watchers = new Set<(v: SessionView) => void>();
+  const taps = new Set<(e: { record: SessionRecord; view: SessionView }) => void>();
+  const branches = new Map<string, readonly string[]>();
+  const cleared = new Map<string, number>();
+  const stopped: string[] = [];
+  const work = new Map<string, SessionWork>();
+  const tasks = new SessionTasks(() => 100);
+  const host: WorkHost & NonNullable<SessionWorkDeps["host"]> = {
+    list: () => views.map((v) => ({ ...v })), get: (id) => views.find((v) => v.id === id),
+    watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); }, tap: (fn) => { taps.add(fn); return () => taps.delete(fn); },
+    setWork: (id, w) => { if (w === undefined) work.delete(id); else work.set(id, w); },
+    workBranches: (id) => branches.get(id) ?? [], setWorkBranches: (id, b) => { branches.set(id, b); },
+    history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
+    tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
+  };
+  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+}
+const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
+
+describe("a session's row", () => {
+  test("says its branch, repository, counts and pull requests; follows a turn's work and a switch made in a terminal", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "fix");
+    const s = ghStandIn({ nodes: () => [node({ number: 9, checks: "SUCCESS" }), node({ number: 2, state: "CLOSED", closedAt: "2020-01-01T00:00:00Z" })] });
+    // It began long after number 2, an older branch of the same name, was closed.
+    const h = hostOf([view({ startedAt: Date.parse("2026-01-01T00:00:00Z") })]);
+    const pulls: PullRequests = new PullRequests({ gh: s.gh, changed: () => feed.pullsChanged() });
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: () => dir, firstLookMs: 0, gapMs: 0, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.prs !== undefined);
+    expect(h.work.get("s_code")).toEqual({ branch: "fix", repository: "acme/app", changes: 1, added: 1, removed: 1, prs: [{ number: 9, repo: "acme/app", title: "PR 9", url: "https://github.com/acme/app/pull/9", state: "open", checks: "passed" }] });
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    expect([h.work.get("s_code")!.added, h.branches.get("s_code")]).toEqual([3, ["fix"]]);
+    // The branch its turn ended on keeps its pull request when the folder moves on.
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
+    expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a session whose branch was never pushed, or on main, asks GitHub nothing; a folder with no git says nothing", async () => {
+    const { dir } = clone();
+    const plain = temp("plain");
+    const s = ghStandIn();
+    const h = hostOf([view(), view({ id: "s_plain", root: "home/Studio/plain" }), view({ id: "s_old", archived: true })]);
+    const pulls = new PullRequests({ gh: s.gh, changed: () => {} });
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: (v) => (v.id === "s_plain" ? plain : dir), firstLookMs: 0 });
+    await feed.look("s_code");
+    await feed.look("s_plain");
+    git(dir, "switch", "-q", "main");
+    await feed.look("s_code");
+    expect([s.calls, [...h.work.keys()], h.work.get("s_code")!.branch]).toEqual([[], ["s_code"], "main"]);
+    feed.close();
+  });
+});
+
+describe("the calls", () => {
+  const USER = { caller: { kind: "user", client: "app" } } as never;
+  function service(o: { views?: SessionView[]; dir?: string; records?: Record<string, SessionRecord[]>; gh?: ReturnType<typeof ghStandIn>; more?: Partial<SessionWorkDeps> } = {}) {
+    const h = hostOf(o.views ?? [view()], o.records);
+    const gh = o.gh ?? ghStandIn();
+    const pulls = new PullRequests({ gh: gh.gh, changed: () => {} });
+    const folder = (v: SessionView) => (o.dir !== undefined && v.computer === "Studio" ? o.dir : undefined);
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: folder });
+    const w = sessionWork({ view: h.host.get, localFolder: () => (o.dir === undefined ? { reason: "This environment has no folder tree." } : { path: o.dir }), self: () => "Studio", host: h.host, feed, pulls, gh: gh.gh, ...o.more });
+    return { h, gh, feed, w, call: (m: SessionWorkCall, p: object = {}, ctx = USER) => w.handlers[m]!({ id: "s_code", ...p }, ctx) as Promise<any> };
+  }
+
+  test("the overview's changes, and that a pull request could be made: signed in, a branch of its own with commits, none open", async () => {
+    const { dir } = clone();
+    writeFileSync(join(dir, "n.txt"), "1\n");
+    expect(await service({ dir }).call("session.changes")).toEqual({ label: "fix", base: "main", repository: "acme/app", added: 2, removed: 1, files: 2, uncommitted: 1, prs: [], canCreatePr: true });
+    expect((await service({ dir, gh: ghStandIn({ signedIn: false }) }).call("session.changes")).canCreatePr).toBe(false);
+    expect(await service({ dir: temp("none") }).call("session.changes")).toBeNull();
+    expect(await service({ dir: temp("none") }).call("session.branches")).toEqual({ branches: [] });
+  });
+
+  test("a file marked as seen stays so until it changes, after a restart too; it can be taken back", async () => {
+    const { dir } = clone();
+    const home = temp("home");
+    const s = () => service({ dir, more: { seen: new SeenChanges(home) } });
+    const file = async () => (await s().call("session.diff")).files[0];
+    const { mark, seen } = await file();
+    expect(seen).toBeUndefined();
+    await s().call("session.markSeen", { path: "a.txt", mark, seen: true });
+    expect((await file()).seen).toBe(true);
+    await s().call("session.markSeen", { path: "a.txt", mark, seen: false });
+    expect((await file()).seen).toBeUndefined();
+    await s().call("session.markSeen", { path: "a.txt", mark, seen: true });
+    writeFileSync(join(dir, "a.txt"), "again\n");
+    expect((await file()).seen).toBeUndefined();
+  });
+
+  test("a branch isn't switched while an agent works in that folder, this session or another", async () => {
+    const { dir } = clone();
+    for (const views of [[view({ status: "prompting" })], [view(), view({ id: "s_two", status: "prompting" })]]) {
+      await expect(service({ dir, views }).call("session.switchBranch", { branch: "main" })).rejects.toThrow("An agent is working in this folder");
+    }
+    const s = service({ dir, views: [view(), view({ id: "s_two", status: "prompting", root: "home/Studio/elsewhere" })] });
+    expect(await s.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });
+    expect(s.h.work.get("s_code")!.branch).toBe("main");
+  });
+
+  test("only the person acts: a session, a bot's and a plugin's connection are refused each press", async () => {
+    const { dir } = clone();
+    const s = service({ dir });
+    for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+    }
+    expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
+  });
+
+  test("its tasks: commands, its agent's own agents and the sessions it started, with failed steps; stopping one, all, and clearing", async () => {
+    const child = view({ id: "s_child", title: "Tests", parent: "s_code", status: "prompting", startedAt: 50 });
+    const done = view({ id: "s_done", title: "Docs", startedBy: { kind: "session", session: "s_code" }, startedAt: 10, updatedAt: 40 });
+    const s = service({
+      views: [view({ subagents: [{ id: "c1", name: "Explore", state: "done", startedAt: 5, endedAt: 30 }] }), child, done, view({ id: "s_other" })],
+      records: {
+        s_code: [driver(0, { type: "agent_tool_call", id: "x1", title: "Read a", status: "pending", subagent: "c1" }), driver(1, { type: "agent_tool_call_update", id: "x1", status: "failed" }), driver(2, { type: "agent_tool_call", id: "own", title: "Mine", status: "pending" })],
+        s_child: [driver(0, { type: "agent_tool_call", id: "t1", title: "bun test", status: "pending" }), driver(1, { type: "agent_tool_call_update", id: "t1", status: "failed" }), driver(2, { type: "agent_tool_call", id: "t2", title: "Edit", displayTitle: "Edit a.ts", status: "pending" })],
+      },
+    });
+    const ended: string[] = [];
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Dev server\nmore", stop: () => { ended.push("cmd1"); s.h.tasks.ended("s_code", "cmd1"); } });
+    s.h.tasks.started("s_code", "cmd2", { kind: "command", title: "Build" });
+    s.h.tasks.ended("s_code", "cmd2", true);
+    const all = await s.call("session.tasks");
+    expect([all.running, all.finished]).toEqual([2, 3]);
+    expect(all.tasks.map((t: any) => [t.id, t.kind, t.title, t.state, t.failed, t.canStop, t.session])).toEqual([
+      ["s_child", "session", "Tests", "running", 1, true, "s_child"], ["cmd1", "command", "Dev server", "running", 0, true, undefined],
+      ["cmd2", "command", "Build", "failed", 0, false, undefined], ["s_done", "session", "Docs", "done", 0, false, "s_done"], ["c1", "agent", "Explore", "done", 1, false, undefined],
+    ]);
+    expect(await s.call("session.taskSteps", { task: "s_child" })).toEqual({ steps: [{ id: "t1", title: "bun test", state: "failed", startedAt: 0, endedAt: 10 }, { id: "t2", title: "Edit a.ts", state: "running", startedAt: 20 }], more: 0 });
+    expect((await s.call("session.taskSteps", { task: "s_child", limit: 1 })).more).toBe(1);
+    expect((await s.call("session.taskSteps", { task: "c1" })).steps.map((x: any) => x.title)).toEqual(["Read a"]);
+    expect((await s.call("session.taskSteps", { task: "s_other" })).steps).toEqual([]);
+    await expect(s.call("session.stopTask", { task: "s_other" })).rejects.toThrow("can't be stopped on its own");
+    expect(await s.call("session.stopTask")).toEqual({ stopped: 2 });
+    expect([ended, s.h.stopped]).toEqual([["cmd1"], ["s_child"]]);
+    await s.call("session.clearTasks");
+    expect((await s.call("session.tasks")).tasks.map((t: any) => t.id)).toEqual(["s_child"]);
+  });
+
+  test("what a command printed so far is read from its file, its end when it is long", async () => {
+    const s = service();
+    const file = join(temp("out"), "o.txt");
+    writeFileSync(file, "hello\n");
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "x" });
+    expect(await s.call("session.taskOutput", { task: "cmd1" })).toEqual({ text: "", cut: false });
+    s.h.tasks.outputAt("s_code", "cmd1", file);
+    expect(await s.call("session.taskOutput", { task: "cmd1" })).toEqual({ text: "hello\n", cut: false });
+    writeFileSync(file, `${"x".repeat(150_000)}\n${"y".repeat(150_000)}\nend\n`);
+    const long = await s.call("session.taskOutput", { task: "cmd1" });
+    expect([long.cut, long.text.endsWith("end\n"), long.text.includes("x"), long.text.length <= 200_000]).toEqual([true, true, false, true]);
+    await expect(s.call("session.taskOutput", { task: "other" })).rejects.toThrow("isn't in the list");
+  });
+});
+
+describe("a session on another of the person's computers", () => {
+  /** Two computers with one link between them, as `mountSessionWork` and `askComputer` use it: Laptop looks, Studio runs it. */
+  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn> } = {}) {
+    const doors = new Map<string, Map<string, (p: unknown, from: string) => unknown>>([["studio", new Map()], ["laptop", new Map()]]);
+    const transport = (self: string, peer: string) => ({
+      handle: (m: string, fn: (p: unknown, from: string) => unknown) => { doors.get(self)!.set(m, fn); return () => { doors.get(self)!.delete(m); }; },
+      connect: async () => ({ request: async (m: string, p: unknown) => { const fn = doors.get(peer)!.get(m); if (fn === undefined) throw Object.assign(new Error(`${peer} serves no \`${m}\``), {}); return structuredClone(await fn(structuredClone(p), self)); } }),
+      links: () => [{ peer, up: true }], watch: () => () => {},
+    }) as never;
+    const device = (id: string, computer: string) => ({ id, computer, runsCore: true, kind: "desktop", ...(o.paired === false ? { revokedAt: 1 } : {}) });
+    const registry = { get: (id: string) => (id === "laptop" ? device("laptop", "Laptop") : device("studio", "Studio")), list: () => [device("studio", "Studio")] } as never;
+    const studio = hostOf([view()]);
+    const gh = o.gh ?? ghStandIn();
+    const pulls = new PullRequests({ gh: gh.gh, changed: () => {} });
+    const feed = new WorkFeed({ host: studio.host, pulls, folderOf: () => dir });
+    const there = sessionWork({ view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh });
+    mountSessionWork({ transport: transport("studio", "laptop"), registry, self: () => "Studio", level: () => o.level ?? "ask-risky", view: studio.host.get, setWork: studio.host.setWork, watchViews: studio.host.watch, service: there, feed, gatherMs: 0 });
+    const laptop = hostOf([view(), { ...view(), id: "s_here", computer: "Laptop" }]);
+    const nothing = new WorkFeed({ host: laptop.host, pulls: new PullRequests({ gh: gh.gh, changed: () => {} }), folderOf: () => undefined });
+    const mine = sessionWork({ view: laptop.host.get, localFolder: () => ({ reason: "not here" }), self: () => "Laptop", host: laptop.host, elsewhere: askComputer({ transport: transport("laptop", "studio"), registry, self: () => "Laptop" }) });
+    mountSessionWork({ transport: transport("laptop", "studio"), registry, self: () => "Laptop", level: () => "ask", view: laptop.host.get, setWork: laptop.host.setWork, watchViews: laptop.host.watch, service: mine, feed: nothing, gatherMs: 0 });
+    return { studio, laptop, feed, gh, doors, call: (m: SessionWorkCall, p: object = {}) => mine.handlers[m]!({ id: "s_code", ...p }, { caller: { kind: "user", client: "app" } } as never) as Promise<any> };
+  }
+
+  test("its changes, branches and tasks come from there, and a press is done there", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    expect((await p.call("session.changes")).label).toBe("fix");
+    expect((await p.call("session.diff")).files.map((f: any) => f.path)).toEqual(["a.txt"]);
+    expect((await p.call("session.diffLines", { path: "a.txt", from: 1, to: 1 })).lines).toEqual(["line 1"]);
+    p.studio.tasks.started("s_code", "cmd1", { kind: "command", title: "Server", stop: () => p.studio.tasks.ended("s_code", "cmd1") });
+    expect((await p.call("session.tasks")).running).toBe(1);
+    expect(await p.call("session.stopTask", { task: "cmd1" })).toEqual({ stopped: 1 });
+    expect((await p.call("session.createPr")).pr.number).toBe(9);
+    expect(await p.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });
+    expect(git(dir, "branch", "--show-current")).toBe("main");
+  });
+
+  test("its row says the same here, as it changes there", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    await p.feed.look("s_code");
+    await until(() => p.laptop.work.get("s_code") !== undefined);
+    expect(p.laptop.work.get("s_code")).toMatchObject({ branch: "fix", repository: "acme/app", added: 1, removed: 1 });
+  });
+
+  test("a row follows only the computer that runs its session: what another one says of it is left out", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    const heard = p.doors.get("laptop")!.get("link.session.workChanged")!;
+    await heard({ computer: "Studio", sessions: [{ id: "s_here", work: { branch: "theirs" } }] }, "studio");
+    expect(p.laptop.work.get("s_here")).toBeUndefined();
+    expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
+  });
+
+  test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {
+    const p = pair(clone().dir);
+    p.doors.get("studio")!.clear();
+    const offline = sessionWork({ view: p.laptop.host.get, localFolder: () => ({ reason: "" }), self: () => "Laptop" });
+    const call = (m: SessionWorkCall, x: object = {}) => offline.handlers[m]!({ id: "s_code", ...x }, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
+    expect((await call("session.diff")).notice).toBe("Studio can't be reached now, so its changes can't be shown.");
+    expect([await call("session.changes"), await call("session.branches"), await call("session.tasks")]).toEqual([null, { branches: [] }, { tasks: [], running: 0, finished: 0 }]);
+    await expect(call("session.switchBranch", { branch: "main" })).rejects.toThrow("Studio can't be reached now. Nothing changed.");
+  });
+
+  test("read only there: nothing is switched or published from here; a computer that isn't paired, or names another, gets nothing", async () => {
+    const { dir } = clone();
+    const p = pair(dir, { level: "read-only" });
+    for (const [m, x] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}]] as const) await expect(p.call(m, x)).rejects.toThrow("Studio is set to read only");
+    expect((await p.call("session.changes")).label).toBe("fix");
+    const door = p.doors.get("studio")!.get("link.session.work")!;
+    await expect(door({ id: "s_code", computer: "Other", call: "session.changes", params: {} }, "laptop")).rejects.toThrow("names another environment");
+    await expect(door({ id: "s_gone", computer: "Laptop", call: "session.changes", params: {} }, "laptop")).rejects.toThrow("no coding session");
+    await expect(door({ id: "s_code", computer: "Laptop", call: "session.delete", params: {} }, "laptop")).rejects.toThrow("not a call");
+    await expect(pair(dir, { paired: false }).call("session.changes")).rejects.toThrow("only a paired environment");
+    expect(git(dir, "branch", "--show-current")).toBe("fix");
+  });
+});
+
+describe("what a runtime tells of its background tasks", () => {
+  test("a command's name, its end, how to stop it and the file it prints to; a foreground one isn't listed", async () => {
+    const told: unknown[] = [];
+    const stopped: string[] = [];
+    const frames = [
+      { type: "system", subtype: "task_started", task_id: "t-1", tool_use_id: "u1", description: "Run the server", task_type: "local_bash", is_backgrounded: true },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1", content: "background task t-1 started\noutput_file: /tmp/t-1.txt" }] } },
+      { type: "system", subtype: "task_started", task_id: "t-2", tool_use_id: "u2", description: "Quick", is_backgrounded: false },
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u2", content: "background task t-1 started\noutput_file: /elsewhere" }] } },
+      { type: "system", subtype: "task_notification", task_id: "t-1", status: "failed" },
+    ];
+    const q = Object.assign((async function* () { yield* frames; })(), { stopTask: async (id: string) => { stopped.push(id); } });
+    let stop: (() => unknown) | undefined;
+    for await (const _ of reportingTasks(q as never, {
+      started: (id, info) => { told.push(["started", id, info?.kind, info?.title]); stop = info?.stop; },
+      ended: (id, failed) => told.push(["ended", id, failed]), output: (id, file) => told.push(["output", id, file]), gone: () => told.push(["gone"]),
+    })) { /* read on */ }
+    expect(told).toEqual([["started", "t-1", "command", "Run the server"], ["output", "t-1", "/tmp/t-1.txt"], ["ended", "t-1", true], ["gone"]]);
+    await stop!();
+    expect(stopped).toEqual(["t-1"]);
+    expect(backgroundOutputOf({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u", content: "text\nbackground task t-1 started\noutput_file: /x" }] } })).toBeUndefined();
+  });
+
+  test("an outside agent's call names the subagent it is a step of", () => {
+    const quirk = { tools: ["Task"], toolNameAt: "claudeCode.toolName", name: ["description"] } as never;
+    expect(metaParentCall(quirk, { _meta: { claudeCode: { toolName: "Read", parentToolUseId: "c1" } } })).toBe("c1");
+    expect(metaParentCall(quirk, { _meta: { claudeCode: { toolName: "Read" } } })).toBeUndefined();
+    expect(metaParentCall({ tools: ["Agent"], toolNameAt: "title", name: [] } as never, { _meta: {} })).toBeUndefined();
+  });
+
+  test("a turn's end closes its open steps, and a call MOSS closed is no failure", async () => {
+    const records = [driver(0, { type: "tool_call", callId: "a", name: "Bash" }), driver(1, { type: "tool_result", callId: "a", isError: true, output: "" }), driver(2, { type: "tool_call", callId: "b", name: "Read" }), { type: "turn_ended", seq: 3, sessionId: "s_code", ts: 30, end: {} } as unknown as SessionRecord];
+    const h = hostOf([view()], { s_code: records });
+    const steps = new StepReader(h.host);
+    expect(await steps.of("s_code")).toMatchObject({ failed: 1, count: 2, steps: [{ title: "Bash", state: "failed" }, { title: "Read", state: "done", endedAt: 30 }] });
+    records.push(driver(4, { type: "tool_call", callId: "c", name: "Edit" }));
+    expect((await steps.of("s_code")).count).toBe(3);
+  });
+});
