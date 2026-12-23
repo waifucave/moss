@@ -95,7 +95,18 @@ async function picture(page, file) {
   console.log(`${file} ${colours} colours`);
 }
 
-const shown = (page, query) => page.evaluate(async ([id, query]) => (await globalThis[id].request("ui.inspect", { query, limit: 40 })).widgets ?? [], [id, query]);
+// The names of what shows. The first question only turns them on; the next frame has them, so it is asked again.
+async function shown(page, query) {
+  for (let i = 0; ; i++) {
+    const said = await page.evaluate(async ([id, query]) => {
+      try { return (await globalThis[id].request("ui.inspect", { query, limit: 40 })).widgets ?? []; } catch (e) { return String(e?.message ?? e); }
+    }, [id, query]);
+    if (typeof said !== "string") return said;
+    if (i === 8 || !said.includes("draw a frame")) throw new Error(said);
+    await page.mouse.move(600 + i, 12);
+    await settle(page);
+  }
+}
 
 async function step(page, size, s, base) {
   if (s.at) {
