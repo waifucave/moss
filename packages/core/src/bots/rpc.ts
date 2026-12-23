@@ -15,7 +15,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
+import { SIDE_CHATS_FEATURE, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -377,8 +377,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
     [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
-      // A phone has no place for a side chat yet, so it isn't told of one (`session_changed` neither, ipc/core-events.ts).
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller))),
+      // A phone app that doesn't show side chats isn't told of one (`session_changed` neither, ipc/core-events.ts).
+      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
     })),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({

@@ -99,6 +99,8 @@ export type MossHandler = (conn: MossConn, params: unknown) => Promise<unknown> 
  *  params and who calls, with the connection's event stream for a method that follows a session. */
 export type LaneMethodHandler = (params: unknown, ctx: {
   caller: Caller;
+  /** What the connection's client said it can do (`MossHelloParams.features`). */
+  features?: readonly string[];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
@@ -106,7 +108,7 @@ export type LaneMethodHandler = (params: unknown, ctx: {
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** K-M3b: `moss-core code-agent`'s sessions (agents/code-agent/service.ts). `codeAgent.open` binds a `cli`
