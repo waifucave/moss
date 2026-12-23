@@ -1,0 +1,425 @@
+// A coding session's folder and its tasks, for the person's clients (`SESSION_WORK_CALLS`): its changes, its branches, its
+// pull requests and what runs beside its conversation. Each call is answered by the computer that runs the session: here,
+// or over the link by the person's other one (`link.session.work`), which checks everything again with its own view of the
+// session. A read of a session whose computer can't be reached answers empty (the changes panel says why); a press is
+// refused with the reason.
+//
+// The acts (switching a branch, making a pull request, stopping or clearing tasks) are the person's own press: `userOnly`,
+// never an agent's, a bot's or a plugin's. The folder always comes from the engine's own view of the session, and a branch,
+// a base or a file a client names is looked up in what the folder has before git hears it.
+import {
+  DEVICES_METHODS, MOSS_ERR, SESSION_TASKS_MAX, SESSION_WORK_CALLS, SESSIONS_METHODS, type SessionChanges, type SessionDiff,
+  type SessionTask, type SessionView, type SessionWork, type SessionWorkCall,
+} from "@waifucave/moss-protocol";
+import { ContractError, type Unsubscribe } from "../../contracts/common";
+import type { LinkTransport } from "../../contracts/link-transport";
+import type { FileDeviceRegistry } from "../../devices/registry";
+import { deviceOfComputer, peerComputer, servesNo } from "../../links/bot-relay";
+import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../../rpc/handler";
+import { folderDiff, folderDiffLines } from "../diff";
+import { sessionFolder, type PanelAccess } from "../session-folder";
+import { couldCreatePr, createPr } from "./create-pr";
+import { switchBranch } from "./branches";
+import type { WorkFeed } from "./feed";
+import type { GhRunner } from "./github";
+import type { PullRequests } from "./pulls";
+import { branchesOf, repoOf, repositoryName } from "./repo";
+import type { SeenChanges } from "./seen";
+import { StepReader, type StepLog } from "./steps";
+import type { SessionTasks } from "./tasks";
+
+const ACTS: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.markSeen", "session.stopTask", "session.clearTasks"]);
+/** The calls that carry the folder's file contents: a plugin's own connection needs `files` for them. */
+const FILE_READS: ReadonlySet<SessionWorkCall> = new Set(["session.diff", "session.diffLines"]);
+export const DIFF_PLUGIN_CAPABILITY = "files";
+
+/** Keep a reply inside one frame of a link or a phone, including escaped characters and line numbers. */
+export function phoneDiff(diff: SessionDiff, notice = "Some changes are too large to show on this phone.", max = 900 * 1024): SessionDiff {
+  let left = max;
+  const files: SessionDiff["files"] = [];
+  let cut = false;
+  for (const original of diff.files) {
+    let file = original;
+    let cost = Buffer.byteLength(JSON.stringify(file)) + 1;
+    if (cost > left && file.hunks) {
+      const { hunks: _lines, ...details } = file;
+      file = { ...details, tooLarge: true };
+      cost = Buffer.byteLength(JSON.stringify(file)) + 1;
+      cut = true;
+    }
+    if (cost > left) { cut = true; break; }
+    left -= cost;
+    files.push(file);
+  }
+  return cut ? { ...diff, files, notice } : diff;
+}
+
+/** What the tasks need of the session host. */
+export interface TasksHost extends StepLog {
+  list(): SessionView[];
+  tasks: SessionTasks;
+  tasksClearedAt(id: string): number;
+  clearTasks(id: string): void;
+  stop(id: string, reason?: string): Promise<void>;
+}
+
+export interface SessionWorkDeps {
+  view(id: string): SessionView | undefined;
+  awaiting?(id: string): boolean;
+  access?: PanelAccess;
+  /** A tree path as a folder on this computer, or why it isn't one. */
+  localFolder(root: string): { path: string } | { reason: string };
+  grantsOf?(pluginId: string): readonly string[];
+  /** This computer's name; absent, every session is taken to run here. */
+  self?(): string;
+  /** Asks the computer that runs a session (`askComputer`). */
+  elsewhere?(computer: string, id: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean): Promise<unknown>;
+  feed?: WorkFeed;
+  pulls?: PullRequests;
+  gh?: GhRunner;
+  host?: TasksHost;
+  seen?: SeenChanges;
+}
+
+/** Whom an answer is for: a phone's reads go through the session's own rules (`sessionFolder`). */
+interface For { phone?: { device?: string; client: "ios" | "android" } }
+
+const PULL_WORDS = "Pull requests aren't available here.";
+const RUNS = new Set(["starting", "prompting", "cancelling"]);
+
+export interface SessionWorkService {
+  handlers: Record<string, MethodHandler>;
+  /** One call for a session that runs here, its params checked with the method's own schema. */
+  serve(id: string, call: SessionWorkCall, params: unknown, who: For): Promise<unknown>;
+}
+
+export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
+  const M = SESSIONS_METHODS;
+  const specs = Object.fromEntries(Object.values(M).map((m) => [m.name, m])) as unknown as Record<SessionWorkCall, (typeof M)["sessionDiff"]>;
+  const steps = deps.host === undefined ? undefined : new StepReader(deps.host);
+  const making = new Set<string>();
+
+  const viewOf = (id: string): SessionView => {
+    const v = deps.view(id);
+    if (v === undefined) throw new ContractError("not_found", `no session ${id}`);
+    return v;
+  };
+  const codes = (v: SessionView): boolean => v.kind === "coding" || v.kind === "agent";
+  const none = (notice: string): SessionDiff => ({ base: "", target: "working tree", targets: [], files: [], notice });
+  const folderOf = (v: SessionView): { path: string } | { reason: string } =>
+    v.root === undefined ? { reason: "This session has no folder, so it has no changes to show." } : deps.localFolder(v.root);
+  /** The folder for a press: a plain refusal where there is none. */
+  const pressFolder = (v: SessionView): string => {
+    if (!codes(v)) throw new ContractError("refused", "Only a coding session has a folder of its own.");
+    const at = folderOf(v);
+    if ("reason" in at) throw new ContractError("refused", at.reason);
+    return at.path;
+  };
+  const phoneFolder = async (v: SessionView, who: For) => {
+    if (who.phone === undefined) return undefined;
+    if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
+    const folder = sessionFolder(deps.access, v, { kind: "user", client: who.phone.client, ...(who.phone.device === undefined ? {} : { device: who.phone.device }) });
+    if (!await folder.allowed("")) throw new ContractError("refused", "This session cannot read that folder");
+    return folder.allowed;
+  };
+
+  /** The sessions `id` started, as its tasks. */
+  const started = (id: string): SessionView[] =>
+    deps.host?.list().filter((v) => v.id !== id && codes(v) && (v.parent === id || (v.startedBy?.kind === "session" && v.startedBy.session === id))) ?? [];
+
+  async function tasksOf(v: SessionView): Promise<SessionTask[]> {
+    const host = deps.host;
+    if (host === undefined || steps === undefined) return [];
+    const cleared = host.tasksClearedAt(v.id);
+    const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
+      id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
+      state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
+      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.kind === "command" ? { output: true } : {}),
+    }));
+    for (const s of v.subagents ?? []) {
+      const of = await steps.of(v.id, s.id);
+      out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: false, ...(of.count > 0 ? { steps: true } : {}) });
+    }
+    for (const c of started(v.id)) {
+      const ended = c.status === "failed" || c.failure !== undefined ? "failed" as const : "done" as const;
+      const waits = (c.waiting?.tasks ?? 0) + (c.waiting?.children ?? 0) > 0 || (c.needsYou?.cards ?? 0) + (c.needsYou?.questions ?? 0) > 0;
+      const running = RUNS.has(c.status) || (c.status !== "stopped" && c.status !== "failed" && waits);
+      const of = await steps.of(c.id);
+      out.push({
+        id: c.id, kind: "session", title: c.title?.trim() || "Agent", state: running ? "running" : ended, startedAt: c.startedAt, ...(running ? {} : { endedAt: Math.max(c.startedAt, c.updatedAt) }),
+        failed: of.failed, session: c.id, canStop: running, ...(of.count > 0 ? { steps: true } : {}),
+      });
+    }
+    return out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared)
+      .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (a.state === "running" ? a.startedAt - b.startedAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
+  }
+
+  /** Stops one task of `v`'s; false when there is none such to stop. */
+  async function stopOne(v: SessionView, task: string): Promise<boolean> {
+    const host = deps.host!;
+    if (started(v.id).some((c) => c.id === task)) {
+      await host.stop(task, "stopped by the user");
+      return true;
+    }
+    return host.tasks.stop(v.id, task);
+  }
+
+  type Params = { id: string; [key: string]: unknown };
+  const here: Record<SessionWorkCall, (v: SessionView, p: never, who: For) => Promise<unknown>> = {
+    async "session.diff"(v, p: { base?: string; target?: string }, who) {
+      const at = folderOf(v);
+      if ("reason" in at) return none(at.reason);
+      const allowed = await phoneFolder(v, who);
+      const read = await folderDiff(at.path, allowed, p);
+      const diff = deps.seen?.mark(v.id, read) ?? read;
+      return who.phone === undefined ? diff : phoneDiff(diff);
+    },
+    async "session.diffLines"(v, p: { path: string; base?: string; target?: string; from: number; to: number }, who) {
+      const at = folderOf(v);
+      if ("reason" in at) throw new ContractError("not_found", at.reason);
+      return folderDiffLines(at.path, p, await phoneFolder(v, who));
+    },
+    async "session.markSeen"(v, p: { path: string; mark: string; seen: boolean }) {
+      if (deps.seen === undefined || !codes(v)) throw new ContractError("refused", "That can't be kept here.");
+      deps.seen.set(v.id, p.path, p.mark, p.seen);
+      return { ok: true as const };
+    },
+    async "session.changes"(v): Promise<SessionChanges | null> {
+      const at = folderOf(v);
+      if (!codes(v) || "reason" in at) return null;
+      const state = await deps.feed?.look(v.id);
+      if (state?.counts === undefined) return null;
+      const { repo, counts } = state;
+      const prs = deps.feed!.prsOf(deps.view(v.id) ?? v, repo);
+      // One that is open already is the branch's: another can't be made beside it.
+      const canCreatePr = deps.pulls !== undefined && !prs.some((p) => p.state === "open" || p.state === "draft") && await couldCreatePr(at.path, repo) && await deps.pulls.signedIn();
+      return {
+        label: (repo.branch ?? "HEAD").slice(0, 256), base: counts.base, repository: repositoryName(repo),
+        added: counts.added, removed: counts.removed, files: counts.files, uncommitted: counts.uncommitted, prs, canCreatePr,
+      };
+    },
+    async "session.branches"(v) {
+      const at = folderOf(v);
+      const repo = !codes(v) || "reason" in at ? undefined : await repoOf(at.path);
+      return repo === undefined ? { branches: [] } : { ...(repo.branch === undefined ? {} : { current: repo.branch }), branches: branchesOf(repo) };
+    },
+    async "session.switchBranch"(v, p: { branch: string; create?: boolean }) {
+      const dir = pressFolder(v);
+      // The branch would change under an agent's hands: every session that works in this folder counts, not only this one.
+      const busy = [v, ...(deps.host?.list() ?? [])].some((o) => codes(o) && RUNS.has(o.status) && o.root !== undefined && (o.id === v.id || o.root === v.root));
+      if (busy) throw new ContractError("refused", "An agent is working in this folder. Switch when it has finished, or stop it first.");
+      try {
+        return await switchBranch(dir, p.branch, p.create);
+      } finally {
+        await deps.feed?.look(v.id);
+      }
+    },
+    async "session.createPr"(v, p: { title?: string; body?: string; base?: string; draft?: boolean }) {
+      const dir = pressFolder(v);
+      if (deps.pulls === undefined || deps.gh === undefined) throw new ContractError("refused", PULL_WORDS);
+      if (making.has(dir)) throw new ContractError("refused", "Its pull request is being made already.");
+      making.add(dir);
+      try {
+        const branch = (await repoOf(dir))?.branch;
+        const pr = await createPr(dir, { ...p, ...(v.title === undefined ? {} : { sessionTitle: v.title }) }, { gh: deps.gh, pulls: deps.pulls });
+        if (branch !== undefined) deps.feed?.own(v.id, branch);
+        await deps.feed?.look(v.id);
+        return { pr };
+      } finally {
+        making.delete(dir);
+      }
+    },
+    async "session.tasks"(v) {
+      const all = await tasksOf(v);
+      const running = all.filter((t) => t.state === "running").length;
+      return { tasks: all.slice(0, SESSION_TASKS_MAX), running, finished: all.length - running };
+    },
+    async "session.taskSteps"(v, p: { task: string; limit?: number }) {
+      const child = started(v.id).find((c) => c.id === p.task);
+      const sub = child === undefined && v.subagents?.some((s) => s.id === p.task);
+      const of = steps === undefined || (child === undefined && !sub) ? { count: 0, steps: [] } : await (child === undefined ? steps.of(v.id, p.task) : steps.of(child.id));
+      const shown = of.steps.slice(-(p.limit ?? 50));
+      return { steps: shown, more: of.count - shown.length };
+    },
+    async "session.taskOutput"(v, p: { task: string }) {
+      return deps.host === undefined ? { text: "", cut: false } : deps.host.tasks.read(v.id, p.task);
+    },
+    async "session.stopTask"(v, p: { task?: string }) {
+      if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to stop.");
+      if (p.task !== undefined) {
+        if (!await stopOne(v, p.task)) throw new ContractError("refused", "That task has ended, or can't be stopped on its own.");
+        return { stopped: 1 };
+      }
+      let stopped = 0;
+      for (const t of await tasksOf(v)) if (t.canStop && await stopOne(v, t.id).catch(() => false)) stopped++;
+      return { stopped };
+    },
+    async "session.clearTasks"(v) {
+      if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to clear.");
+      deps.host.clearTasks(v.id);
+      return { ok: true as const };
+    },
+  };
+
+  /** What a read answers for a session whose computer can't be asked now. */
+  const unreachable = (call: SessionWorkCall, computer: string, err: unknown): unknown => {
+    const older = servesNo(err, DEVICES_METHODS.linkSessionWork.name);
+    const why = older ? `${computer}'s MOSS is older and can't show this here. Update MOSS there.` : `${computer} can't be reached now, so its changes can't be shown.`;
+    switch (call) {
+      case "session.diff": return none(why);
+      case "session.changes": return null;
+      case "session.branches": return { branches: [] };
+      case "session.tasks": return { tasks: [], running: 0, finished: 0 };
+      case "session.taskSteps": return { steps: [], more: 0 };
+      case "session.taskOutput": return { text: "", cut: false };
+      default: throw new ContractError(older ? "refused" : "computer_offline", older ? `${computer}'s MOSS is older and can't do this from here. Update MOSS there.` : `${computer} can't be reached now. Nothing changed.`);
+    }
+  };
+
+  const answer = async (call: SessionWorkCall, p: Params, ctx: MethodContext): Promise<unknown> => {
+    const caller = ctx.caller;
+    if (ACTS.has(call)) requireUser(ctx, "do that");
+    if (caller.kind === "plugin" && FILE_READS.has(call) && !(deps.grantsOf?.(caller.pluginId) ?? []).includes(DIFF_PLUGIN_CAPABILITY)) {
+      throw new MethodError(MOSS_ERR.CAPABILITY_REFUSED, `${call} needs the capability ${DIFF_PLUGIN_CAPABILITY} as well, which ${caller.pluginId}'s OK doesn't list`);
+    }
+    if (deps.view(p.id) === undefined && deps.awaiting?.(p.id) === true) {
+      if (call === "session.diff") return none("This conversation's copy is on its way, so it has no changes to show yet.");
+      return unreachable(call, "It", undefined);
+    }
+    const v = viewOf(p.id);
+    const who: For = caller.kind === "user" && (caller.client === "ios" || caller.client === "android") ? { phone: { client: caller.client, ...(caller.device === undefined ? {} : { device: caller.device }) } } : {};
+    const self = deps.self?.();
+    // A person's read of a session on another computer goes there; anything that came over the link already is answered here.
+    if (codes(v) && self !== undefined && v.computer.toLowerCase() !== self.toLowerCase() && caller.kind !== "peer") {
+      if (deps.elsewhere === undefined) return unreachable(call, v.computer, undefined);
+      const { id, ...rest } = p;
+      try {
+        const spec = specs[call];
+        return spec.result.parse(await deps.elsewhere(v.computer, id, call, rest, who.phone !== undefined));
+      } catch (err) {
+        if (servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && ["offline", "computer_offline", "timeout", "closed"].includes(err.code))) return unreachable(call, v.computer, err);
+        throw err;
+      }
+    }
+    return here[call](v, p as never, who);
+  };
+
+  return {
+    handlers: Object.fromEntries(SESSION_WORK_CALLS.map((call) => [call, handler(specs[call], (p, ctx) => answer(call, p as Params, ctx) as never)])),
+    async serve(id, call, params, who) {
+      const parsed = specs[call].params.safeParse({ ...(params as Record<string, unknown>), id });
+      if (!parsed.success) throw new ContractError("invalid", `${call}: bad params`);
+      const out = await here[call](viewOf(id), parsed.data as never, who);
+      return call === "session.diff" ? phoneDiff(out as SessionDiff, "Some changes are too large to show from another environment.", 8 * 1024 * 1024) : out;
+    },
+  };
+}
+
+// -------------------------------------------------------------------------------------------------
+// Over the link
+// -------------------------------------------------------------------------------------------------
+
+const WORK = DEVICES_METHODS.linkSessionWork;
+const CHANGED = DEVICES_METHODS.linkSessionWorkChanged;
+/** Longer than a push and GitHub's answer take. */
+const ASK_TIMEOUT_MS = 200_000;
+const READ_TIMEOUT_MS = 30_000;
+
+/** Asks the computer that runs a session, over the link. */
+export function askComputer(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string }): NonNullable<SessionWorkDeps["elsewhere"]> {
+  return async (computer, id, call, params, phone) => {
+    const device = deviceOfComputer(o.registry, computer);
+    if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now`);
+    const link = await o.transport.connect(device);
+    const r = await link.request<{ result: unknown }>(WORK.name, { id, computer: o.self(), call, params, ...(phone ? { phone: true } : {}) }, { timeoutMs: ACTS.has(call) ? ASK_TIMEOUT_MS : READ_TIMEOUT_MS });
+    return r?.result;
+  };
+}
+
+/** This computer's door for the person's calls from their other computers, and what it hears of their sessions. */
+export function mountSessionWork(o: {
+  transport: Pick<LinkTransport, "handle" | "connect" | "links" | "watch">;
+  registry: Pick<FileDeviceRegistry, "get" | "list">;
+  self: () => string;
+  /** This computer's level: nothing is changed here from another computer while it is read only, as with terminals. */
+  level: () => string;
+  view(id: string): SessionView | undefined;
+  setWork(id: string, work: SessionWork): void;
+  /** Every change of a session's view: a copy may arrive after what its computer said of its work. */
+  watchViews(fn: (view: SessionView) => void): Unsubscribe;
+  service: SessionWorkService;
+  feed: WorkFeed;
+  isStale?(epoch: number, scope?: string): boolean;
+  /** How long changes gather before they are sent. */
+  gatherMs?: number;
+}): Unsubscribe {
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const offs: Unsubscribe[] = [];
+  offs.push(o.transport.handle(WORK.name, async (raw, from) => {
+    const p = WORK.params.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "not a call about a session's folder");
+    peerComputer(o.registry, from, p.data.computer, raw, o.isStale);
+    const { id, call, params, phone } = p.data;
+    const v = o.view(id);
+    if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `no coding session ${id} here`);
+    if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
+    if ((call === "session.switchBranch" || call === "session.createPr") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
+    return { result: await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from } } : {}) };
+  }));
+
+  // Another computer's sessions, as it says: only of sessions this computer's own copies say run there.
+  offs.push(o.transport.handle(CHANGED.name, (raw, from) => {
+    const p = CHANGED.params.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "not a session's work");
+    const computer = peerComputer(o.registry, from, p.data.computer, raw, o.isStale);
+    for (const s of p.data.sessions) {
+      const v = o.view(s.id);
+      if (v === undefined) {
+        early.set(s.id, { computer, work: s.work });
+        if (early.size > 500) early.delete(early.keys().next().value!);
+      } else if (same(v.computer, computer)) o.setWork(s.id, s.work);
+    }
+    return { ok: true as const };
+  }));
+  const early = new Map<string, { computer: string; work: SessionWork }>();
+  offs.push(o.watchViews((v) => {
+    const e = early.get(v.id);
+    if (e === undefined) return;
+    early.delete(v.id);
+    if (same(v.computer, e.computer)) o.setWork(v.id, e.work);
+  }));
+
+  const send = (device: string, sessions: { id: string; work: SessionWork }[]): void => {
+    if (o.registry.get(device)?.runsCore !== true) return;
+    void (async () => {
+      const link = await o.transport.connect(device);
+      for (let i = 0; i < sessions.length; i += 100) await link.request(CHANGED.name, { computer: o.self(), sessions: sessions.slice(i, i + 100) }, { timeoutMs: READ_TIMEOUT_MS });
+    })().catch(() => { /* an older MOSS, or it went away: it hears all of them when it is back */ });
+  };
+  let waiting: Map<string, SessionWork> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  offs.push(o.feed.watch(({ id, work }) => {
+    (waiting ??= new Map()).set(id, work);
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      const sessions = [...(waiting ?? [])].map(([sid, w]) => ({ id: sid, work: w }));
+      waiting = undefined;
+      for (const l of o.transport.links()) if (l.up) send(l.peer, sessions);
+    }, o.gatherMs ?? 1_000);
+    (timer as { unref?: () => void }).unref?.();
+  }));
+  const up = new Set<string>();
+  const heard = (l: { peer: string; up: boolean }): void => {
+    if (!l.up) { up.delete(l.peer); return; }
+    if (up.has(l.peer)) return;
+    up.add(l.peer);
+    const all = o.feed.all();
+    if (all.length > 0) send(l.peer, all);
+  };
+  offs.push(o.transport.watch(heard));
+  for (const l of o.transport.links()) heard(l);
+  return () => {
+    clearTimeout(timer);
+    for (const off of offs) off();
+  };
+}

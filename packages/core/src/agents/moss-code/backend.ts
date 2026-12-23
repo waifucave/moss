@@ -35,6 +35,7 @@ import { UserSelections } from "../acp/selections";
 import { AcpAgentSession, type AgentProcess } from "../acp/session";
 import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
+import type { TaskInfo } from "../../sessions/work/tasks";
 import { agentPolicyOf, fileToolDenials, homeReach } from "../memory";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
@@ -170,8 +171,10 @@ export interface MossCodeDeps {
 
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
 export interface SessionTaskReporter {
-  started(session: string, task: string): void;
-  ended(session: string, task: string): void;
+  started(session: string, task: string, info?: TaskInfo): void;
+  ended(session: string, task: string, failed?: boolean): void;
+  /** The file the runtime keeps a command's output in. */
+  output?(session: string, task: string, file: string): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
 }
@@ -406,8 +409,9 @@ export class MossCodeBackend implements AgentBackend {
     const scripts = new ScriptCalls();
     let activeSession: AcpAgentSession | undefined;
     const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
-      started: (task) => tasks.started(spec.sessionId, task),
-      ended: (task) => tasks.ended(spec.sessionId, task),
+      started: (task, info) => tasks.started(spec.sessionId, task, info),
+      ended: (task, failed) => tasks.ended(spec.sessionId, task, failed),
+      output: (task, file) => tasks.output?.(spec.sessionId, task, file),
       gone: () => tasks.gone(spec.sessionId),
     }, scripts);
     const wire = deps.wire?.(spec.sessionId) ?? {};
@@ -812,8 +816,9 @@ function stoppingTasksWhilePaused(q: AcpQuery, gate: AgentPauseGate | undefined,
 
 /** One session's background tasks, as `reportingTasks` tells them. */
 export interface TaskFrames {
-  started(task: string): void;
-  ended(task: string): void;
+  started(task: string, info?: TaskInfo): void;
+  ended(task: string, failed?: boolean): void;
+  output?(task: string, file: string): void;
   gone(): void;
 }
 
@@ -840,8 +845,44 @@ export function noteToolFrames(m: unknown, names: Map<string, string>, log: (lin
   }
 }
 
+/** What a `task_started` frame says the task is, for the session's list of tasks. */
+function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined): TaskInfo {
+  const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown };
+  const agent = (typeof m.subagent_type === "string" && m.subagent_type !== "") || (typeof m.task_type === "string" && /agent/i.test(m.task_type));
+  const title = typeof m.description === "string" && m.description.trim() !== "" ? m.description.trim() : agent ? "Agent" : "Background command";
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }) };
+}
+
+/** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its
+ *  first line counts: what a command prints never passes for it. */
+export function backgroundOutputOf(raw: unknown): { call: string; task: string; path: string } | undefined {
+  const m = raw as { type?: unknown; message?: { content?: unknown } };
+  if (m?.type !== "user" || !Array.isArray(m.message?.content)) return undefined;
+  for (const b of m.message.content as { type?: unknown; tool_use_id?: unknown; content?: unknown }[]) {
+    if (b?.type !== "tool_result" || typeof b.tool_use_id !== "string") continue;
+    const text = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? (b.content as { text?: unknown }[]).map((c) => (typeof c?.text === "string" ? c.text : "")).join("") : "";
+    const at = /^background task ([\w-]{1,128}) started\noutput_file: ([^\n]+)/.exec(text);
+    if (at) return { call: b.tool_use_id, task: at[1]!, path: at[2]!.trim() };
+  }
+  return undefined;
+}
+
 export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void): AcpQuery {
   const names = new Map<string, string>();
+  /** What a task that began in the foreground runs, for when a later frame sends it to the background. */
+  const what = new Map<string, TaskInfo>();
+  const calls = new Map<string, string>();
+  const answers = new Map<string, { task: string; path: string }>();
+  const outputs = () => {
+    for (const [call, a] of answers) {
+      const task = calls.get(call);
+      if (task === undefined) continue;
+      answers.delete(call);
+      calls.delete(call);
+      if (task === a.task) say(() => tell.output?.(task, a.path));
+    }
+  };
+  const stopTask = (q as { stopTask?: (id: string, o?: { by?: "host" }) => Promise<unknown> }).stopTask;
   const say = (fn: () => void) => {
     try { fn(); } catch { /* a report never stops the agent */ }
   };
@@ -857,12 +898,20 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
               }
+              // The answer to the very call that started the task (either may come first).
+              const file = backgroundOutputOf(m);
+              if (file !== undefined) answers.set(file.call, file);
+              if (msg?.type === "system" && msg.subtype === "task_started" && typeof msg.task_id === "string" && typeof (m as { tool_use_id?: unknown }).tool_use_id === "string") calls.set((m as { tool_use_id: string }).tool_use_id, msg.task_id);
               if (msg?.type === "system" && typeof msg.task_id === "string" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const id = msg.task_id;
                 const patch = msg.subtype === "task_updated" ? msg.patch : undefined;
-                if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) say(() => tell.ended(id));
-                else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id));
+                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined));
+                if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) {
+                  what.delete(id);
+                  say(() => tell.ended(id, patch?.status === "failed" || (m as { status?: unknown }).status === "failed"));
+                } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id, what.get(id)));
               }
+              outputs();
               yield m;
             }
           } finally {

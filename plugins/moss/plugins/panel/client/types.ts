@@ -5,6 +5,33 @@ export type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
 export type SessionAgentStatus = "running" | "needs-you" | "completed" | "failed" | "crashed" | "sign-in" | "stopped" | "stalled";
 
+/** One thing that runs or ran beside the conversation: an agent, a background command. */
+export interface SessionTaskRow {
+  id: string;
+  title: string;
+  backend: string;
+  status: SessionAgentStatus;
+  /** A command, not an agent. */
+  command?: boolean;
+  /** When it began, and ended: how long it runs or took. */
+  startedAt?: number;
+  endedAt?: number;
+  /** How many of its steps failed. */
+  failed?: number;
+  canStop?: boolean;
+  /** It has a transcript of its own to open. */
+  opens?: boolean;
+}
+
+export interface SessionPr {
+  id: string;
+  title: string;
+  repo: string;
+  number: number;
+  state: "open" | "draft" | "merged" | "closed";
+  checks?: "running" | "passed" | "failed";
+}
+
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
  *  tab, the slim column: the bot's agents and tasks, its context and its outputs, and nothing about a
  *  folder. Each part is optional. */
@@ -13,7 +40,12 @@ export interface SessionViewProps {
    *  context and outputs. */
   kind?: SessionKind;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
-  agents?: { id: string; title: string; backend: string; status: SessionAgentStatus }[];
+  agents?: SessionTaskRow[];
+  /** Stops one of them, or all that run. */
+  onStopTask?: (id: string) => void;
+  onStopTasks?: () => void;
+  /** Takes the finished ones out of the list. */
+  onClearTasks?: () => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;
   /** The agent open in the panel now. */
@@ -28,7 +60,10 @@ export interface SessionViewProps {
     level?: { label: string; requested?: string; onChange?: () => void };
     /** The folders it works in, as paths on that computer. */
     folders: { name: string; path: string }[];
+    repository?: string;
     branch?: string;
+    /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. */
+    branches?: BranchMenuProps;
   };
   /** How much of the model's context the session uses, 0 to 1. */
   /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
@@ -51,7 +86,18 @@ export interface SessionViewProps {
     files: number;
     onOpenDiff?: () => void;
     onCreatePr?: () => void;
-    prs: { id: string; title: string; repo: string; number: number; state: "open" | "draft" | "merged" }[];
+    /** Its pull request is being made. */
+    creating?: boolean;
+    /** Why it couldn't be made. */
+    problem?: string;
+    prs: SessionPr[];
     onOpenPr?: (id: string) => void;
   };
+}
+
+export interface BranchMenuProps {
+  read: () => Promise<{ name: string; remote?: boolean; elsewhere?: boolean }[]>;
+  /** Switches to a branch, or makes it from here; a refusal's words are shown. */
+  onSwitch: (branch: string, create: boolean) => Promise<unknown>;
+  onCopy: () => void;
 }

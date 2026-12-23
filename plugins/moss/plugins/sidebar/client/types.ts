@@ -71,8 +71,12 @@ export interface SidebarSession {
   title: string;
   /** The git branch it works on. */
   branch?: string;
-  /** Files it has changed on that branch. */
+  /** Files it has changed on that branch, and their lines added and removed. */
   changes?: number;
+  added?: number;
+  removed?: number;
+  /** Its pull requests, the newest first. */
+  prs?: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[];
   status: AgentStatus | "idle";
   /** Live shard mood from real session state (`idle`, `thinking`, `working`, `done`, `asleep`). */
   mood?: ShardMood;

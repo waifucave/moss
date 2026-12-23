@@ -610,10 +610,78 @@
                   "minLength": 1,
                   "maxLength": 256
                 },
+                "repository": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
                 "changes": {
                   "type": "integer",
                   "minimum": 0,
                   "maximum": 9007199254740991
+                },
+                "added": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "removed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "prs": {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "number": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "repo": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "url": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "draft",
+                          "merged",
+                          "closed"
+                        ]
+                      },
+                      "checks": {
+                        "type": "string",
+                        "enum": [
+                          "running",
+                          "passed",
+                          "failed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "number",
+                      "repo",
+                      "title",
+                      "url",
+                      "state"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "routine": {
                   "type": "string",
@@ -1255,10 +1323,78 @@
                 "minLength": 1,
                 "maxLength": 256
               },
+              "repository": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
               "changes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "prs": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "repo": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "checks": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "passed",
+                        "failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "repo",
+                    "title",
+                    "url",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "routine": {
                 "type": "string",
@@ -1640,7 +1776,7 @@
       }
     },
     "session.diff": {
-      "doc": "A coding session's or an agent's changes in its folder, read only: the working tree against HEAD (untracked files as added), per file with its hunks, bounded per file and in total. A folder that isn't a git repository, or isn't on this computer, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
+      "doc": "A coding session's or an agent's changes in its folder, read only, from the computer that runs it: its branch against the branch it left (or its last commit), untracked files as added, per file with its hunks, bounded per file and in total. `base` and `target` are ones the last answer offered (`bases`, `targets`). A folder that isn't a git repository, or whose computer can't be reached, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -1661,8 +1797,14 @@
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
           },
+          "base": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
           "target": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 256
           }
         },
@@ -1677,6 +1819,14 @@
           "base": {
             "type": "string",
             "maxLength": 256
+          },
+          "bases": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 256
+            }
           },
           "target": {
             "type": "string",
@@ -1781,6 +1931,14 @@
                 },
                 "binary": {
                   "type": "boolean"
+                },
+                "mark": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "seen": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -1802,6 +1960,861 @@
           "target",
           "targets",
           "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.diffLines": {
+      "doc": "Unchanged lines of one file `session.diff` listed, by their numbers on the new side (`from` to `to`, at most 1000 a call), with how many lines the file has: what unfolds between a diff's hunks. Same access as `session.diff`, a layer's `files` capability included.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "from": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "to": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "from",
+          "to"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "lines": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 100000
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "lines",
+          "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.markSeen": {
+      "doc": "The person has seen one file's changes (or takes that back): `mark` is the one `session.diff` gave it. It reads as seen until the file changes again, on every device.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "mark": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "seen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "mark",
+          "seen"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.changes": {
+      "doc": "What a coding session changed (its branch against its base, as `session.diff` opens): counts, its repository and its pull requests, read fresh from the computer that runs it. Null for a folder with no git, or whose computer can't be reached.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "base": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "repository": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "uncommitted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "prs": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "repo": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "checks": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "passed",
+                        "failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "repo",
+                    "title",
+                    "url",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "canCreatePr": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "label",
+              "added",
+              "removed",
+              "files",
+              "uncommitted",
+              "prs",
+              "canCreatePr"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "session.branches": {
+      "doc": "The branches of a coding session's repository, the most lately used first, and the one its folder is on: names only. None for a folder with no git.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "branches": {
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "remote": {
+                  "type": "boolean"
+                },
+                "elsewhere": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.switchBranch": {
+      "doc": "Switches a coding session's folder to another branch (`create`: to a new one, from here), on the computer that runs it. What isn't committed comes along; where git can't carry it, nothing changes and the refusal says why. Refused while an agent works in that folder.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "create": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "branch"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "branch"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.createPr": {
+      "doc": "Pushes a coding session's branch and makes its pull request on GitHub, with the person's own sign-in on the computer that runs it (the GitHub CLI's; MOSS holds no key). Left out, the title and text come from the branch's commits. What isn't committed stays out.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "base": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "draft": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pr": {
+            "type": "object",
+            "properties": {
+              "number": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "repo": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "draft",
+                  "merged",
+                  "closed"
+                ]
+              },
+              "checks": {
+                "type": "string",
+                "enum": [
+                  "running",
+                  "passed",
+                  "failed"
+                ]
+              }
+            },
+            "required": [
+              "number",
+              "repo",
+              "title",
+              "url",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "pr"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.tasks": {
+      "doc": "What runs and ran beside a coding session's conversation, from the computer that runs it: its background commands, its agents and the sessions it started, running ones first, each with when it began, how long it took and how many of its steps failed; the counts are of all of them. An outside agent's own background commands are not seen.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "command",
+                    "agent",
+                    "session"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "startedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "endedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "failed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "canStop": {
+                  "type": "boolean"
+                },
+                "steps": {
+                  "type": "boolean"
+                },
+                "output": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "title",
+                "state",
+                "startedAt",
+                "failed",
+                "canStop"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "running": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "finished": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tasks",
+          "running",
+          "finished"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.taskSteps": {
+      "doc": "The steps of one of a session's tasks (its agent's tool calls), the newest `limit` (50) in order, each with its state; `more` counts the earlier ones.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "id",
+          "task"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "steps": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "startedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "endedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "state",
+                "startedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "more": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "steps",
+          "more"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.taskOutput": {
+      "doc": "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "task"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200000
+          },
+          "cut": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "cut"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.stopTask": {
+      "doc": "Stops one of the things `session.tasks` lists with `canStop`, or, with no `task`, all of them; the session goes on.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "stopped"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.clearTasks": {
+      "doc": "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -6280,10 +7293,77 @@
                 "minLength": 1,
                 "maxLength": 256
               },
+              "repository": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
               "changes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "added": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "removed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "prs": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "repo": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "open",
+                        "draft",
+                        "merged",
+                        "closed"
+                      ]
+                    },
+                    "checks": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "passed",
+                        "failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "repo",
+                    "title",
+                    "url",
+                    "state"
+                  ]
+                }
               },
               "routine": {
                 "type": "string",

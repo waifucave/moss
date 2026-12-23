@@ -129,6 +129,38 @@ export type ArchivedSessionView = z.infer<typeof ArchivedSessionView>;
 export const SessionIcon = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type SessionIcon = z.infer<typeof SessionIcon>;
 
+/** A pull request a coding session's branch became, as GitHub last said (`SessionView.prs`, `session.changes`). `checks`: how
+ *  its newest commit's checks stand; absent when it has none. */
+export const SessionPullRequest = z.object({
+  number: z.number().int().positive(),
+  /** `owner/name`: where the pull request is (the upstream repository, for a fork's branch). */
+  repo: utf16(200, 1),
+  title: utf16(300),
+  url: utf16(500, 1),
+  state: z.enum(["open", "draft", "merged", "closed"]),
+  checks: z.enum(["running", "passed", "failed"]).optional(),
+});
+export type SessionPullRequest = z.infer<typeof SessionPullRequest>;
+/** How many of a session's pull requests its view carries, the newest first. */
+export const SESSION_PRS_MAX = 10;
+
+/** What a coding session's folder says of its work, read by the computer that runs the session and carried by every view of
+ *  it: the row's branch, counts and pull requests. Every field is absent until it was read, and for a folder with no git. */
+export const SessionWork = z.object({
+  /** The git branch its folder is on (never a detached commit). */
+  branch: utf16(256, 1).optional(),
+  /** Its repository: `owner/name` on GitHub, else the name of the repository's folder. */
+  repository: utf16(200, 1).optional(),
+  /** How many files the branch changed against its base, what isn't committed yet included: the count its changes panel opens with. */
+  changes: z.number().int().nonnegative().optional(),
+  /** The lines added and removed in those files. */
+  added: z.number().int().nonnegative().optional(),
+  removed: z.number().int().nonnegative().optional(),
+  /** Its pull requests, the newest first. Absent: none known. */
+  prs: z.array(SessionPullRequest).max(SESSION_PRS_MAX).optional(),
+});
+export type SessionWork = z.infer<typeof SessionWork>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -152,10 +184,8 @@ export const SessionView = z.object({
   effort: utf16(32).optional(),
   /** An agent's root folder in the tree (§9.1). */
   root: TreePath.optional(),
-  /** A coding session's or an agent's git branch in its root, for the sidebar's badge (lane F's ask). */
-  branch: utf16(256, 1).optional(),
-  /** How many files it changed that aren't committed yet: a count only, for the sidebar's badge (lane F's ask). */
-  changes: z.number().int().nonnegative().optional(),
+  /** A coding session's or an agent's git branch, its repository, what it changed and its pull requests (`SessionWork`). */
+  ...SessionWork.shape,
   /** A routine run's routine. */
   routine: utf16(128).optional(),
   /** How the session's calls pick their computer, as recorded when it started: `attached` (one current computer) or
@@ -304,20 +334,88 @@ export const SessionDiffFile = z.object({
   hunks: z.array(SessionDiffHunk).optional(),
   tooLarge: z.boolean().optional(),
   binary: z.boolean().optional(),
+  /** Changes whenever this file's changes do: what a client keeps to know the person has seen exactly these. */
+  mark: utf16(64, 1).optional(),
+  /** The person marked it as seen (`session.markSeen`), and it hasn't changed since. */
+  seen: z.boolean().optional(),
 });
 export type SessionDiffFile = z.infer<typeof SessionDiffFile>;
 export const SessionDiff = z.object({
-  /** What it compares against: the folder's branch (or `HEAD`), or that it has no commits yet. Empty for no repo. */
+  /** What it compares against: a branch (from where this one left it), the folder's own branch (or `HEAD`: its last commit),
+   *  or that it has no commits yet. Empty for no repo. */
   base: utf16(256),
-  /** What it compares: the working tree. */
+  /** The bases `session.diff {base}` takes, the default one first. */
+  bases: z.array(utf16(256)).max(64).optional(),
+  /** What it compares: `working tree`, or `last commit` (leaves out what isn't committed). */
   target: utf16(256),
-  /** Other targets the panel may offer: none yet. */
+  /** The targets `session.diff {target}` takes. */
   targets: z.array(utf16(256)).max(16),
   files: z.array(SessionDiffFile).max(1_000),
   /** Why the list is empty or short (no folder, not a git repository, on another computer, what the bounds cut). */
   notice: utf16(1_000).optional(),
 });
 export type SessionDiff = z.infer<typeof SessionDiff>;
+
+/** What a coding session changed, for its overview (`session.changes`): the same comparison its changes panel opens with. */
+export const SessionChanges = z.object({
+  /** The branch the changes are on, against `base`. */
+  label: utf16(256),
+  base: utf16(256).optional(),
+  repository: utf16(200, 1).optional(),
+  added: z.number().int().nonnegative(),
+  removed: z.number().int().nonnegative(),
+  files: z.number().int().nonnegative(),
+  /** How many of those files hold something not committed yet. */
+  uncommitted: z.number().int().nonnegative(),
+  prs: z.array(SessionPullRequest).max(SESSION_PRS_MAX),
+  /** `session.createPr` would make one now: a branch of its own with commits, on GitHub, with a sign-in there. */
+  canCreatePr: z.boolean(),
+});
+export type SessionChanges = z.infer<typeof SessionChanges>;
+
+/** One branch of a session's repository (`session.branches`). `remote`: only the remote has it; `elsewhere`: another
+ *  folder has it checked out, so this one can't. */
+export const SessionBranch = z.object({ name: utf16(256, 1), remote: z.boolean().optional(), elsewhere: z.boolean().optional() });
+export type SessionBranch = z.infer<typeof SessionBranch>;
+
+/** One thing running or finished beside a session's conversation (`session.tasks`): a background `command`, an `agent` its
+ *  own agent started inside itself, or a `session` it started. A session it started is `done` once its turn ended and nothing
+ *  waits for it; a message starts it again. */
+export const SessionTask = z.object({
+  id: utf16(128, 1),
+  kind: z.enum(["command", "agent", "session"]),
+  title: utf16(300),
+  state: z.enum(["running", "done", "failed"]),
+  startedAt: Timestamp,
+  /** Set once it isn't running: how long it took. */
+  endedAt: Timestamp.optional(),
+  /** How many of its own steps failed (`session.taskSteps`); 0 for a command. */
+  failed: z.number().int().nonnegative(),
+  /** The session that is it: its transcript, what it started itself (`session.tasks` on it), and where a message to it goes
+   *  (`session.send`). Absent: it has none. */
+  session: SessionId.optional(),
+  /** `session.stopTask` reaches it. */
+  canStop: z.boolean(),
+  /** It has steps to unfold (`session.taskSteps`). */
+  steps: z.boolean().optional(),
+  /** What it printed can be read (`session.taskOutput`). */
+  output: z.boolean().optional(),
+});
+export type SessionTask = z.infer<typeof SessionTask>;
+/** One step of a task: a tool call its agent made. */
+export const SessionTaskStep = z.object({
+  id: utf16(128, 1), title: utf16(300), state: z.enum(["running", "done", "failed"]), startedAt: Timestamp, endedAt: Timestamp.optional(),
+});
+export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
+export const SESSION_TASKS_MAX = 200;
+/** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
+export const SESSION_WORK_CALLS = [
+  "session.diff", "session.diffLines", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
+  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
+] as const;
+export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
+/** The most lines one `session.diffLines` call reads. */
+export const DIFF_LINES_MAX = 1_000;
 
 /** A model as a picker lists it (`models.list`). */
 export const ModelListing = z.object({
@@ -493,9 +591,71 @@ export const SESSIONS_METHODS = {
   }),
   sessionDiff: defineMethod({
     name: "session.diff", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
-    params: z.object({ id: SessionId, target: utf16(256).optional() }),
+    params: z.object({ id: SessionId, base: utf16(256, 1).optional(), target: utf16(256, 1).optional() }),
     result: SessionDiff,
-    doc: "A coding session's or an agent's changes in its folder, read only: the working tree against HEAD (untracked files as added), per file with its hunks, bounded per file and in total. A folder that isn't a git repository, or isn't on this computer, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
+    doc: "A coding session's or an agent's changes in its folder, read only, from the computer that runs it: its branch against the branch it left (or its last commit), untracked files as added, per file with its hunks, bounded per file and in total. `base` and `target` are ones the last answer offered (`bases`, `targets`). A folder that isn't a git repository, or whose computer can't be reached, answers no files and a notice. A plugin's own connection (a layer) also needs the capability files, since the diff carries file contents.",
+  }),
+  sessionDiffLines: defineMethod({
+    name: "session.diffLines", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: z.object({ id: SessionId, path: utf16(4_096, 1), base: utf16(256, 1).optional(), target: utf16(256, 1).optional(), from: z.number().int().positive(), to: z.number().int().positive() }),
+    result: z.object({ lines: z.array(utf16(100_000)).max(DIFF_LINES_MAX), total: z.number().int().nonnegative() }),
+    doc: "Unchanged lines of one file `session.diff` listed, by their numbers on the new side (`from` to `to`, at most 1000 a call), with how many lines the file has: what unfolds between a diff's hunks. Same access as `session.diff`, a layer's `files` capability included.",
+  }),
+  sessionMarkSeen: defineMethod({
+    name: "session.markSeen", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, path: utf16(4_096, 1), mark: utf16(64, 1), seen: z.boolean() }), result: Ok,
+    doc: "The person has seen one file's changes (or takes that back): `mark` is the one `session.diff` gave it. It reads as seen until the file changes again, on every device.",
+  }),
+  sessionChanges: defineMethod({
+    name: "session.changes", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: SessionParams, result: SessionChanges.nullable(),
+    doc: "What a coding session changed (its branch against its base, as `session.diff` opens): counts, its repository and its pull requests, read fresh from the computer that runs it. Null for a folder with no git, or whose computer can't be reached.",
+  }),
+  sessionBranches: defineMethod({
+    name: "session.branches", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: SessionParams,
+    result: z.object({ current: utf16(256, 1).optional(), branches: z.array(SessionBranch).max(500) }),
+    doc: "The branches of a coding session's repository, the most lately used first, and the one its folder is on: names only. None for a folder with no git.",
+  }),
+  sessionSwitchBranch: defineMethod({
+    name: "session.switchBranch", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, branch: utf16(256, 1), create: z.boolean().optional() }),
+    result: z.object({ branch: utf16(256, 1) }),
+    doc: "Switches a coding session's folder to another branch (`create`: to a new one, from here), on the computer that runs it. What isn't committed comes along; where git can't carry it, nothing changes and the refusal says why. Refused while an agent works in that folder.",
+  }),
+  sessionCreatePr: defineMethod({
+    name: "session.createPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, title: utf16(300, 1).optional(), body: utf16(20_000).optional(), base: utf16(256, 1).optional(), draft: z.boolean().optional() }),
+    result: z.object({ pr: SessionPullRequest }),
+    doc: "Pushes a coding session's branch and makes its pull request on GitHub, with the person's own sign-in on the computer that runs it (the GitHub CLI's; MOSS holds no key). Left out, the title and text come from the branch's commits. What isn't committed stays out.",
+  }),
+  sessionTasks: defineMethod({
+    name: "session.tasks", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: SessionParams,
+    result: z.object({ tasks: z.array(SessionTask).max(SESSION_TASKS_MAX), running: z.number().int().nonnegative(), finished: z.number().int().nonnegative() }),
+    doc: "What runs and ran beside a coding session's conversation, from the computer that runs it: its background commands, its agents and the sessions it started, running ones first, each with when it began, how long it took and how many of its steps failed; the counts are of all of them. An outside agent's own background commands are not seen.",
+  }),
+  sessionTaskSteps: defineMethod({
+    name: "session.taskSteps", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: z.object({ id: SessionId, task: utf16(128, 1), limit: z.number().int().min(1).max(200).optional() }),
+    result: z.object({ steps: z.array(SessionTaskStep).max(200), more: z.number().int().nonnegative() }),
+    doc: "The steps of one of a session's tasks (its agent's tool calls), the newest `limit` (50) in order, each with its state; `more` counts the earlier ones.",
+  }),
+  sessionTaskOutput: defineMethod({
+    name: "session.taskOutput", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    params: z.object({ id: SessionId, task: utf16(128, 1) }),
+    result: z.object({ text: utf16(200_000), cut: z.boolean() }),
+    doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+  }),
+  sessionStopTask: defineMethod({
+    name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: z.object({ id: SessionId, task: utf16(128, 1).optional() }), result: z.object({ stopped: z.number().int().nonnegative() }),
+    doc: "Stops one of the things `session.tasks` lists with `canStop`, or, with no `task`, all of them; the session goes on.",
+  }),
+  sessionClearTasks: defineMethod({
+    name: "session.clearTasks", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    params: SessionParams, result: Ok,
+    doc: "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
   }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
