@@ -151,7 +151,7 @@ describe.if(enabled)("a card with two approvals fits its card, in the island and
       writeFileSync(input, JSON.stringify({ cases: all, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
       delete env.ELECTRON_RUN_AS_NODE;
-      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 280_000 });
+      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 280_000, killSignal: "SIGKILL" });
       expect(existsSync(out), `${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-3000)).toBe(true);
       const got = JSON.parse(readFileSync(out, "utf8")) as Measured[];
       // Each case once (a row has no classic-bars pass: its frames' pages are measured by sealed-layout.test.ts both ways).

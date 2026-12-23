@@ -167,7 +167,10 @@ class ConversationModel(
         private set
     val initialLoadFailed get() = messages.isEmpty() && errorText == UNREACHABLE_TEXT
 
-    suspend fun load() {
+    /** Reads the newest page. What is heard while it is on its way waits its turn, so the page never takes its place. */
+    suspend fun load() = turn.withLock { read() }
+
+    private suspend fun read() {
         try {
             val p = page(null)
             sessionID = p.session
@@ -374,7 +377,7 @@ class ConversationModel(
             // Back after a failed read: read now what was missed.
             is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
-                if (messages.isEmpty()) load() else reread()
+                if (messages.isEmpty()) read() else reread()
             }
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {

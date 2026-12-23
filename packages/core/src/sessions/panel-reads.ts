@@ -9,12 +9,14 @@
 // plugin's own connection (a `layer`) also needs `files` for `session.diff`, since the diff carries the folder's file
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
 import { readdirSync, statSync } from "node:fs";
+import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
+import { osOpen } from "./reply-file-door";
 import type { SessionRecord } from "../contracts/session-host";
 import { projectRecords } from "./wire";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
@@ -37,12 +39,16 @@ export interface SessionPanelDeps {
   length(id: string): number;
   /** A tree path as a folder on this computer, or why it isn't one (another computer's, not in the tree). */
   localFolder(root: string): { path: string } | { reason: string };
+  /** This computer's own device id: an app of another one opens nothing here. */
+  localDevice?: string;
   /** The MOSS home, where the outputs folders are. */
   home: string;
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] }>;
+  /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
+  open?(path: string, reveal: boolean): Promise<void>;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
    *  plugin caller holds nothing, so `session.diff` refuses every plugin. */
   grantsOf?(pluginId: string): readonly string[];
@@ -88,6 +94,33 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
         .sort((a, b) => b.at - a.at || a.n.localeCompare(b.n));
       const max = limit ?? 20;
       return { items: files.slice(0, max).map((f) => ({ id: f.n, name: f.n, kind: kindOf(f.n) })), more: Math.max(0, files.length - max) };
+    }),
+
+    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id }, ctx) => {
+      const caller = requireUser(ctx, "open a folder");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's folder is opened from the app on this computer");
+      const root = viewOf(id).root;
+      const at = root === undefined ? undefined : deps.localFolder(root);
+      if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this computer.");
+      let folder = false;
+      try { folder = (await stat(at.path)).isDirectory(); } catch { /* gone */ }
+      if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
+      try { await (deps.open ?? osOpen)(at.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      return { ok: true as const };
+    }),
+
+    // A file the session delivered, opened at the person's press in their own app here. The name is one the list above gives: a plain
+    // file of that folder itself, never a path.
+    [M.sessionOutputOpen.name]: handler(M.sessionOutputOpen, async ({ id, output, action }, ctx) => {
+      const caller = requireUser(ctx, "open a file");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's file is opened from the app on this computer");
+      viewOf(id);
+      const dir = outdirPath(deps.home, id);
+      let listed = false;
+      try { listed = !output.startsWith(".") && (await readdir(dir)).includes(output) && (await lstat(join(dir, output))).isFile(); } catch { /* the folder is gone */ }
+      if (!listed) throw new ContractError("not_found", `${output} isn't there any more.`);
+      try { await (deps.open ?? osOpen)(join(dir, output), action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${output} here.`); }
+      return { ok: true as const };
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {

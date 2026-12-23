@@ -1329,6 +1329,35 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       expect([appears, grew]).toEqual([appears, appears ? 1 : 0]);
     }
   }, 30_000);
+  test.skipIf(process.platform === "win32")("rule 8c: while the disk doesn't answer, the look at a running command waits beside the engine; once it does, a protected path that appeared meanwhile is seen, and after the command has ended nothing is looked at", async () => {
+    for (const answers of [true, false]) {
+      const m = machine();
+      const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
+      const launcher = join(dir, "sleepy-srt.sh");
+      writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
+      chmodSync(launcher, 0o755);
+      const exec = m.deps.exec;
+      let answer!: () => void;
+      const disk = new Promise<void>((r) => { answer = r; });
+      let waits = 0;
+      const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, diskAnswers: () => { waits++; return disk; },
+        exec: (argv, o) => exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o) };
+      const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      const candidate = profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!;
+      let grew = 0;
+      const run = s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
+      await Bun.sleep(700);
+      mkdirSync(candidate, { recursive: true });
+      await Bun.sleep(300);
+      // One look is waiting, not one more at each tick, and nothing was decided without the disk.
+      expect([waits, grew]).toEqual([1, 0]);
+      if (answers) answer();
+      expect(await run).not.toMatchObject({ kind: "refused" });
+      answer();
+      await Bun.sleep(100);
+      expect([answers, grew]).toEqual([answers, answers ? 1 : 0]);
+    }
+  }, 30_000);
   test.skipIf(process.platform === "win32")("rule 8c's baseline is the grant in force: a place that appeared before the command but that the grant doesn't hold yet (its refresh failed) ends it", async () => {
     const m = machine();
     const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));

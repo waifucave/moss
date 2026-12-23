@@ -27,10 +27,12 @@ describe("moss.json (spec §5.9, format 1)", () => {
     for (const c of manifest.capabilities) expect([c, CAPABILITIES.has(c)]).toEqual([c, true]);
   });
 
-  test("the canvas contributes the start page and its bar only", async () => {
+  test("the canvas contributes the start page with its bar, and the page a session is started from", async () => {
     const entry = await import(join(root, manifest.client.entry));
     expect(manifest.contributes.ui).toEqual([
-      { spot: "main", key: "start", component: "CanvasStart" },
+      { spot: "main", id: "start", key: "start", component: "CanvasStart" },
+      // It draws the voice plugin's microphone, the composer's own spot.
+      { spot: "main", id: "new", key: "new", component: "NewSessionStart", declares: { "composer.action": expect.objectContaining({ shape: "keyed" }) } },
       { spot: "page.bar", key: "start", component: "CanvasBar", title: "Sessions" },
     ]);
     for (const ui of manifest.contributes.ui) expect([ui.component, typeof entry[ui.component]]).toEqual([ui.component, "function"]);

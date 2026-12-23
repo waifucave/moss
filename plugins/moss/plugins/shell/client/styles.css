@@ -45,17 +45,17 @@
   background: var(--moss-plugin-moss-sidebar-solid);
 }
 
+/* Quiet words on glass stand on whatever desktop shows through: a step nearer the text's colour, so they read at 4.5:1 over a red and a bright
+   one in both schemes (measured in a real window: apps/desktop/scripts/glass-probe.ts). */
+.cl-window[data-translucent] {
+  --cl-quiet-on-glass: color-mix(in srgb, var(--moss-color-text-muted) 72%, var(--moss-color-text));
+}
+
 .cl-window[data-translucent] .cl-window__sidebar {
+  --moss-color-text-muted: var(--cl-quiet-on-glass);
   --cl-solid: var(--moss-plugin-moss-sidebar-solid);
   --cl-tint: var(--moss-plugin-moss-sidebar-tint);
-  /* The desktop shows softly at the top and is gone by the first folder: the system's material behind, the sidebar's own ground over
-     it, thin at the top edge and whole from 300 px down, so the rows below always stand on one plain colour. */
-  --cl-material-fill: linear-gradient(to bottom,
-    color-mix(in srgb, var(--cl-solid) 30%, transparent),
-    color-mix(in srgb, var(--cl-solid) 58%, transparent) 44px,
-    color-mix(in srgb, var(--cl-solid) 84%, transparent) 120px,
-    color-mix(in srgb, var(--cl-solid) 95%, transparent) 200px,
-    var(--cl-solid) 300px);
+  /* Glass over its whole height: the system's own material behind (vibrancy, acrylic), the sidebar's ground over it as a tint. */
   background: var(--cl-material-fill);
 }
 
@@ -89,12 +89,20 @@
   padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
+  /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
+     layer (`.cl-title-tone`, which takes the last of it away) is not drawn in this window. */
   --cl-solid: var(--moss-color-surface);
   --cl-tint: var(--moss-plugin-moss-bar-tint);
-  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-softness: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-colour: 1;
   background: var(--cl-material-fill);
   backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
+}
+
+/* Windows and Linux put the window's own buttons at this end: whatever is the last row up there leaves them their room. */
+.cl-window:not([data-panel]) .cl-window__bar {
+  padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
 }
 
 .cl-window__bar button {
@@ -165,6 +173,11 @@ button.cl-window__title:hover {
   flex: 0 1 auto;
 }
 
+/* Saying nothing it takes no gap either: the line's last button stands where a session's last button does. */
+.cl-window__page-bar + .cl-window__note:empty {
+  margin-left: calc(-1 * var(--moss-space-s));
+}
+
 .cl-window__toggles {
   display: flex;
   flex: none;
@@ -223,7 +236,8 @@ button.cl-window__title:hover {
    for hover and selected. Between two pills, a separator (the line: `line.width` of `color.hairline`), hidden beside a selected or
    hovered pill as a browser's tabs do. */
 .cl-tab {
-  --moss-shard-ring: var(--moss-color-surface);
+  /* The bar and a pill are seen through: a mark's gap is cut from the shard, never painted. */
+  --moss-shard-ring: transparent;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -255,14 +269,12 @@ button.cl-window__title:hover {
 }
 
 .cl-tab:hover {
-  --moss-shard-ring: var(--moss-state-hover-background);
   background: var(--moss-state-hover-background);
   color: var(--moss-state-hover-text);
 }
 
 .cl-tab[data-selected],
 .cl-tab[data-active] {
-  --moss-shard-ring: var(--moss-state-selected-background);
   background: var(--moss-state-selected-background);
   color: var(--moss-state-selected-text);
 }
@@ -408,7 +420,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   max-width: 9ch;
   min-width: 0;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-tab__shard {
@@ -521,21 +533,22 @@ button.cl-tab--start[data-selected] {
   padding-top: var(--moss-plugin-moss-bar-height);
 }
 
-/* The session column scrolls under the bar too: its cards start 12 px below it. */
+/* The session column scrolls under the bar too: it starts 4 px below it. */
 .cl-window__side {
   box-sizing: border-box;
   flex: none;
-  width: 293px;
+  width: 320px;
   min-height: 0;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-m)) var(--moss-space-s) var(--moss-space-m);
+  padding: calc(var(--moss-plugin-moss-bar-height) + 4px) 14px var(--moss-space-m) 9px;
+  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow-y: auto;
 }
 
 /* With the session column showing, the bot tab's reading column and composer move right, toward the main
    column's middle (where they sit without it), but only as far as keeps the 768 px composer 24 px clear
-   of the column: the shift is the room left over, 0 to the column's 293 px (100cqi is the main column). */
+   of the column: the shift is the room left over, 0 to the column's 320 px (100cqi is the main column). */
 .cl-window[data-side="open"] .cl-window__content {
-  --cl-axis-shift: clamp(0px, 100cqi - 293px - 768px - 2 * var(--moss-space-xl), 293px);
+  --cl-axis-shift: clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px);
 }
 
 /* A narrow window keeps the conversation readable: the session column gives way first, and the shift
@@ -905,6 +918,58 @@ button.cl-tab--start[data-selected] {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+}
+
+/* The background tasks' tab: its list, or one task's transcript under a line with the way back. */
+.cl-tasks-list:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cl-tasks-one {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-tasks-one__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-tasks-one__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cl-tasks-one__back:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-tasks-one__title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
 }
 
 /* The tab's top corner (the `session.corner` spot): small controls plugins add, under the bar at the right. */
@@ -1847,18 +1912,9 @@ button.cl-tab--start[data-selected] {
   position: relative;
   z-index: 1;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
-  --cl-title-tone-display: block;
-  --cl-title-height: var(--moss-plugin-moss-bar-height);
-  --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
-}
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
-  background: var(--cl-title-fill);
-}
 .cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
   will-change: backdrop-filter;
   transition: none;
-  box-shadow: var(--cl-material-shadow);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }

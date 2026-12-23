@@ -19,6 +19,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { REPLY_FILE_SEND_MAX, REPLY_FILES_MAX, REPLY_PREVIEWS_MAX, REPLY_PREVIEW_MAX_BYTES, type ReplyFile } from "@waifucave/moss-protocol";
+import { shrinkPicture } from "./picture-shrink";
 
 /** How long a reply with pictures is held while its files are checked; an entry not finished by then is `unchecked`. */
 export const REPLY_FILES_CHECK_MS = 2_000;
@@ -237,7 +238,7 @@ function execFileAsync(file: string, args: string[]): Promise<boolean> {
 /**
  * A small JPEG preview of a local picture file: longest side 640, at most `REPLY_PREVIEW_MAX_BYTES` bytes, base64.
  * A JPEG already within both caps rides as it is (on every platform). Anything else is shrunk through macOS's own
- * `sips` when it is there (the runtime's image-prep does the same); with no `sips`, no preview. The file is only
+ * `sips` on a Mac and the runtime's own decoder elsewhere (`picture-shrink.ts`). The file is only
  * read (by `sips` or here), never written; the shrink's output is a fresh temp file, removed after. `undefined`
  * when no preview could be made within the caps (the entry then draws as a card). Never throws. `limits`: a smaller
  * picture than a reply's (`picture-previews.ts`).
@@ -266,7 +267,10 @@ export async function makePreview(realPath: string, limits: { side: number; maxB
       const bytes = await readFile(realPath);
       return bytes.length <= limits.maxBytes ? bytes.toString("base64") : undefined;
     }
-    if (process.platform !== "darwin") return undefined;
+    if (process.platform !== "darwin") {
+      const bytes = await shrinkPicture(realPath, { ...limits, maxPixels: PREVIEW_MAX_PIXELS });
+      return bytes === undefined ? undefined : Buffer.from(bytes).toString("base64");
+    }
     const dir = await mkdtemp(join(tmpdir(), "moss-reply-preview-"));
     try {
       for (const quality of [70, 45, 25]) {
