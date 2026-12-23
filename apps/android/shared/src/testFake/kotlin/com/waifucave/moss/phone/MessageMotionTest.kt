@@ -237,7 +237,9 @@ class MessageMotionFilm(private val dark: Boolean) {
         compose.onNodeWithText(said[2]).assertIsDisplayed()
     }
 
-    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. */
+    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. A long
+     *  film: taken at the screen's plain size, and only its lower half is kept. */
+    @Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi")
     @Test fun filmOfAStepThatStands() = played("step") { c, s, now ->
         play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
         play(1_300) { c.startTurn(s) }
@@ -262,7 +264,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         repeat(ms / 33) {
             compose.mainClock.advanceTimeBy(33)
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
-            frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            frames.add(if (whole.width == 2 * WIDE) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
             // A full-size picture for each frame would fill the machine before it is collected.
             whole.recycle()
         }
@@ -289,9 +291,10 @@ class MessageMotionFilm(private val dark: Boolean) {
         // A long film goes over several sheets.
         val parts = frames.chunked(SHEET)
         parts.forEachIndexed { n, part ->
-            val sheet = Bitmap.createBitmap(ROW * WIDE, (part.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
+            val wide = part.first().width
+            val sheet = Bitmap.createBitmap(ROW * wide, (part.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(sheet)
-            part.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * WIDE).toFloat(), (i / ROW * HIGH).toFloat(), null); f.recycle() }
+            part.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * wide).toFloat(), (i / ROW * HIGH).toFloat(), null); f.recycle() }
             val name = "moss-$name-film-${if (dark) "dark" else "light"}${if (parts.size > 1) "-${n + 1}" else ""}.png"
             File(out, name).outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
             sheet.recycle()
