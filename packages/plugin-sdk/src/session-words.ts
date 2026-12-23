@@ -71,3 +71,8 @@ export function endOfSession(s: Pick<SessionView, "status" | "failure">): AgentE
     default: return undefined;
   }
 }
+
+/** The day a model's provider ends it (`models.list`'s `endsOn`), as its row in a picker says it: "ends Feb 18". */
+export function modelEnds(day: string): string {
+  return `ends ${new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+}

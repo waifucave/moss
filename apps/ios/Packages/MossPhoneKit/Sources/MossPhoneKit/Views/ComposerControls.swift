@@ -312,8 +312,8 @@ struct ModelEffortSheet: View {
             Button {
                 if g.id != group?.id { Task { await model.setModel(g.base) } }
             } label: {
-                if g.id == group?.id { Label(g.title, moss: .check) }
-                else { Text(g.title) }
+                if g.id == group?.id { Label(g.row, moss: .check) }
+                else { Text(g.row) }
             }
         }
     }
