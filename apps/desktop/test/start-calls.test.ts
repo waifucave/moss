@@ -66,6 +66,19 @@ describe("folders of an environment", () => {
   });
 });
 
+test("a folder comes back, usable again, when its environment doesn't answer; one that is gone doesn't", async () => {
+  let answer: Answer = no("environment", "Laptop can't be reached now.", "computer_offline");
+  const p = page({ "agent.folders": (x) => answer(x) });
+  const at = () => p.tokens.issue(PART, "home/Laptop/code/app", "agent.start");
+  const off = await p.call("agent.folders", { computer: "Laptop", at: at() });
+  expect(off).toEqual({ refused: { about: "environment", why: "Laptop can't be reached now.", folder: { token: expect.any(String), name: "app" } } });
+  const gone = no("folder", "That folder isn't there any more.", "not_found");
+  answer = folders;
+  expect((await p.call("agent.folders", { computer: "Laptop", at: off.refused.folder.token })).folder.name).toBe("app");
+  answer = gone;
+  expect(await p.call("agent.folders", { computer: "Laptop", at: at() })).toEqual({ refused: { about: "folder", why: "That folder isn't there any more." } });
+});
+
 describe("a repository", () => {
   test("the list, the ones cloned already with their folder; a clone by name or address, its progress, its folder", async () => {
     const states = [{ state: "running", step: "downloading", percent: 40 }, { state: "done", existed: false, folder: { root: "home/Laptop/MOSS/app", name: "app", repository: true, branch: "main" } }];
@@ -116,6 +129,7 @@ describe("a start", () => {
     ];
     for (const [answer, refused] of cases) expect(await start(page({ "agent.start": answer }))).toEqual({ refused });
     const p = page({ "agent.start": () => ({ session: "agent_1" }) });
+    expect(await start(p, { images: [{ mediaType: "image/png", data: new Uint8Array(6_200_000) }] })).toEqual({ refused: { about: "message", why: "A picture can be at most 5.8 MB." } });
     expect((await start(p, { files: Array(9).fill({ name: "a", data: new Uint8Array([1]) }) })).refused.about).toBe("message");
     expect(p.of("agent.start")).toEqual([]);
   });

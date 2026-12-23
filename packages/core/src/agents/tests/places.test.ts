@@ -11,6 +11,8 @@ import type { GhRunner } from "../../sessions/work/github";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { AnyPlace, cloneRefusal, cloneStep, StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
+import { sessionsMethods } from "../../bots/rpc";
+import { repoOf } from "../../sessions/work/repo";
 import { SentFiles } from "../sent-files";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World } from "./world";
@@ -164,6 +166,15 @@ describe("a worktree of its own", () => {
     expect(existsSync(join(home, ...inside.root.split("/").slice(2), "..", "b.txt"))).toBe(false);
   });
 
+  test("a session's row says it works in one: the worktree and a folder in it, never the repository's own folder", async () => {
+    const home = temp();
+    const dir = repository(join(home, "app"));
+    const w = await places(home).makeWorktree("home/Studio/app");
+    const at = join(home, ...w.root.split("/").slice(2));
+    const said = await Promise.all([at, join(at, "src"), dir, join(dir, "src")].map(async (d) => (await repoOf(d))?.worktree));
+    expect(said).toEqual([true, true, undefined, undefined]);
+  });
+
   test("a folder with no repository, one with no commits and a branch that isn't there are refused, and nothing is made", async () => {
     const home = temp();
     mkdirSync(join(home, "plain"));
@@ -254,6 +265,22 @@ describe("on another environment", () => {
     const prompt = await waitFor(() => p.b.report("prompt")[0], "the prompt there");
     expect(JSON.stringify(prompt)).toContain(`[File #1: ${real}]`);
     await expect(studio.call("session.putFile", { id: session, name: "x.sh", dataBase64: Buffer.from("\x7fELF0000").toString("base64"), last: true })).rejects.toMatchObject({ detail: { about: "message" } });
+  });
+
+  test("the person's message with a picture and a file, sent as the app sends it, reaches the agent, here and there", async () => {
+    const { p, studio } = two();
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const bots = { awaitConversation: async () => {}, botsRunHere: () => [], mainSession: () => undefined };
+    const sessions = sessionsMethods({ home: p.a.mossHome, computer: "Studio", bots: bots as never, host: p.a.host as never, clock: p.a.clock as never, localDevice: STUDIO });
+    const send = (m: string, params: unknown) => sessions[m]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
+    for (const [where, w] of [["Studio", p.a], ["Laptop", p.b]] as const) {
+      const { session } = await studio.call("agent.start", start({ computer: where, root: `home/${where}/project1` }));
+      const image = await send("session.stageImage", { id: session, mediaType: "image/png", dataBase64: png });
+      const file = await studio.call("session.putFile", { id: session, name: "log.txt", dataBase64: Buffer.from("one").toString("base64"), last: true });
+      await send("session.send", { id: session, message: { text: "See [Image #1] [File #1]", clientMessageId: `m-${where}`, images: [{ n: 1, path: image.path }], files: [{ n: 1, path: file.path }] } });
+      const said = JSON.stringify(await waitFor(() => w.report("prompt")[0], `the prompt on ${where}`));
+      expect([where, said.includes(`[File #1: ${join(w.userHome, ...file.path.split("/").slice(2))}]`), said.includes(png)]).toEqual([where, true, true]);
+    }
   });
 
   test("off, older or read only, it says so, and nothing is made there", async () => {

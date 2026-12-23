@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
-import { PUT_FILE_CHUNK_BYTES, PUT_FILE_MAX_BYTES, PUT_FILES_MAX, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
+import { PUT_FILE_CHUNK_BYTES, PUT_FILE_MAX_BYTES, PUT_FILES_MAX, STAGE_IMAGE_MAX_BYTES, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
 import { RpcCallError } from "../protocol/client";
 import { sendImages } from "./brokers";
 import { engineSentence } from "./engine-send";
@@ -94,7 +94,11 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
           folders: foldersOf(got.folders), more: got.more === true,
           ...(got.git === undefined ? {} : { git: { repository: git.repository, ...(git.branch === undefined ? {} : { branch: git.branch }), branches: git.branches } }),
         };
-      } catch (err) { return refusedOf(err, "folder", `${computer} didn't answer.`); }
+      } catch (err) {
+        // The page renews its folder through this call: one the environment only didn't answer about comes back, usable again.
+        const no = refusedOf(err, err instanceof RpcCallError ? "folder" : "environment", `${computer} didn't answer.`);
+        return at === undefined || no.refused.about === "folder" ? no : { refused: { ...no.refused, folder: folderOf(at) } };
+      }
     }
     case "agent.repositories":
       keys("refresh");
@@ -137,6 +141,8 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     if ((images as { error?: string }).error !== undefined) return { refused: { about: "message", why: `Attach ${(images as { error: string }).error}.` } };
     if ("error" in files) return { refused: { about: "message", why: files.error } };
     const pictures = images as { mediaType: string; data: string }[];
+    // One request carries a picture to the engine: a larger one is said before anything starts.
+    if (pictures.some((p) => Buffer.byteLength(p.data, "base64") > STAGE_IMAGE_MAX_BYTES)) return { refused: { about: "message", why: `A picture can be at most ${Math.floor(STAGE_IMAGE_MAX_BYTES / 104_857.6) / 10} MB.` } };
     if ((pictures.length > 0 || files.length > 0) && !has(USER_SEND)) throw r.refuse("a first message takes the user.send capability as well as sessions.start");
     let checked: Record<string, unknown>;
     try { checked = await startParams(r, c, raw, computer); } catch (err) {

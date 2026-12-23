@@ -308,6 +308,10 @@ const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
 const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put"]);
 
+/** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
+ *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
+const WORKTREE_WAIT_MS = 4 * 60_000;
+
 export interface AnyPlaceOptions {
   here: StartPlaces;
   self(): string;
@@ -344,7 +348,7 @@ export class AnyPlace {
     if (link === undefined || device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`, { about: "environment" });
     try {
       const peer = await link.transport.connect(device);
-      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: 60_000 });
+      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : 60_000 });
       return r?.result as T;
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw refuse("environment", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`);
