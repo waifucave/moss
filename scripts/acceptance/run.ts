@@ -767,6 +767,13 @@ async function endChild(proc: ChildProcess, graceMs = 10_000): Promise<boolean> 
   const t = setTimeout(() => { alone = false; try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }, graceMs);
   await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs + 2_000))]);
   clearTimeout(t);
+  // A crash while it was leaving is said with its own words: the rows go on, and nobody would see it.
+  const c = children.find((x) => x.proc === proc);
+  if (c !== undefined && proc.signalCode !== null && proc.signalCode !== "SIGTERM" && proc.signalCode !== "SIGKILL") {
+    const said = readLog(join(logs, `${c.name}.log`)).trim().split("\n");
+    const fatal = said.filter((l) => /FATAL|Check failed/.test(l));
+    say(`${c.name} crashed while it was leaving (${proc.signalCode}): ${(fatal.length > 0 ? fatal : said).slice(-5).join(" | ").slice(0, 1_500)}`);
+  }
   // Anything the child left in its group.
   try { process.kill(-proc.pid, "SIGKILL"); } catch { /* none */ }
   return alone;

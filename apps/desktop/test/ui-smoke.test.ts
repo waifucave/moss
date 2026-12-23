@@ -529,6 +529,40 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expectQuiet(r);
   }, 120_000);
 
+  // Linux's session tells every process of an app to end at a logout or a shutdown, the app's helpers with it, and the app still tells its engine.
+  test.if(process.platform === "linux")("a logout, which tells every process of the app to end together: the app leaves in order, with no crash", async () => {
+    const h = home();
+    const netlog = join(h, "net.json");
+    const began = Date.now();
+    // Its own process group, so the signal reaches the app and its helpers and nothing else.
+    const app: ChildProcess = spawn(electron(), [root, "--moss-headless", `--log-net-log=${netlog}`], { env: env(h, "default", { MOSS_FAKE_QUIT_MS: "3000" }), stdio: ["ignore", "pipe", "pipe"], detached: true });
+    let output = "";
+    app.stdout?.on("data", (d) => (output += d));
+    app.stderr?.on("data", (d) => (output += d));
+    const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => app.on("exit", (status, signal) => resolve({ status, signal })));
+    const events = () => readCalls(h).map((c) => (c.event === "request" ? `request ${String(c.method)}` : c.event));
+    const until = async (check: () => boolean, ms: number, what: string) => {
+      const end = Date.now() + ms;
+      while (!check()) {
+        if (Date.now() > end) throw new Error(`timed out: ${what}\n${output.slice(-4000)}`);
+        await new Promise((r) => setTimeout(r, 200));
+      }
+    };
+    try {
+      await until(() => events().includes("request plugin.ui"), 40_000, "the app connected to the daemon it started");
+      await new Promise((r) => setTimeout(r, 2_000));
+      process.kill(-app.pid!, "SIGTERM");
+      const end = await Promise.race([exited, new Promise<undefined>((r) => setTimeout(() => r(undefined), 20_000))]);
+      expect(end, `still running 20 s after the signal\n${output.slice(-4000)}`).toBeDefined();
+      expect(end!.signal, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toBeNull();
+      expect(end!.status, output.slice(-4000)).toBe(0);
+      await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");
+    } finally {
+      try { process.kill(-app.pid!, "SIGKILL"); } catch { /* already gone */ }
+      try { process.kill(Number(readFileSync(join(h, "fake", "daemon.pid"), "utf8")), "SIGKILL"); } catch { /* already gone */ }
+    }
+  }, 90_000);
+
   test("the pair: a crashed daemon is started again, and the launcher's Quit stops both", async () => {
     const h = home();
     const e = env(h, "default");

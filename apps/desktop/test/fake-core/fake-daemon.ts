@@ -271,10 +271,13 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
         return reply({ ...DEFAULT_STATUS, ...opts.status });
       case "pair.exiting":
         return reply({ ok: true });
-      case "pair.quit":
-        reply({ ok: true });
-        resolveQuit({ handOver: params.handOver === true });
+      case "pair.quit": {
+        const quit = (): void => { reply({ ok: true }); resolveQuit({ handOver: params.handOver === true }); };
+        // An engine that takes a while to stop, as the real one does with work under way.
+        const ms = Number(process.env.MOSS_FAKE_QUIT_MS ?? "0");
+        if (ms > 0) setTimeout(quit, ms); else quit();
         return;
+      }
       // The app's laptop suspends: the lease goes without leaving (§6.4), and nobody takes the bots from this fake.
       case "main.handOver":
         return reply({ to: null });
