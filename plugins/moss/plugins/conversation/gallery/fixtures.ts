@@ -245,6 +245,40 @@ export const APP_ACCESS_KINDS: ConversationItem[] = [
   approval(at(0, 16, 4), { cardId: TERMINAL_CARD, cardKind: "tool", access: "app", computer: "Studio", options: APP_OPTIONS }),
   approval(at(0, 16, 5), { cardId: MOUSE_CARD, cardKind: "tool", access: "foreground", computer: "Studio", options: APP_OPTIONS }),
 ];
+/** The person's own browser as an app: the one card for it, and the cards when it can't be used, each with MOSS's browser on it
+ *  (`packages/core/src/approvals/browser-choice.ts` has the words). */
+export const CHROME_CARD = "card-chrome";
+export const CHROME_REFUSED_CARD = "card-chrome-refused";
+export const CHROME_PERMISSIONS_CARD = "card-chrome-permissions";
+const BROWSER_APPROVE = (id: string) => ({ id, kind: "approve" as const });
+export const BROWSER_CARDS: Record<string, readonly { id: string; kind: "approve" | "deny"; more?: true }[]> = {
+  [CHROME_CARD]: APP_OPTIONS,
+  [CHROME_REFUSED_CARD]: [BROWSER_APPROVE("builtin"), { id: "no", kind: "deny" }],
+  [CHROME_PERMISSIONS_CARD]: [BROWSER_APPROVE("setup"), BROWSER_APPROVE("builtin"), { id: "no", kind: "deny", more: true }],
+};
+const looked = (minute: number, title: string, extra: Partial<ToolCall> = {}) =>
+  tool(at(0, 16, minute), { name: "mcp__opensky__js", detail: title, computer: "Studio", ...extra });
+export const CHROME_ASKS: ConversationItem[] = [
+  user(at(0, 16, 1), "Use my Chrome and see which orders in the shop's admin are still unpaid."),
+  bot(at(0, 16, 1), "I'll look in your Chrome."),
+  looked(2, "open Chrome", { status: "running" }),
+  approval(at(0, 16, 2), { cardId: CHROME_CARD, cardKind: "tool", access: "app", computer: "Studio", options: APP_OPTIONS }),
+];
+const cant = (cardId: string): ConversationItem[] => [
+  user(at(0, 16, 1), "Use my Chrome and see which orders in the shop's admin are still unpaid."),
+  looked(2, "open Chrome"),
+  bot(at(0, 16, 2), "I can't use your Chrome right now. I'll go on as soon as you've chosen."),
+  approval(at(0, 16, 2), { cardId, cardKind: "tool", access: "app", computer: "Studio", options: [...BROWSER_CARDS[cardId]!] }),
+];
+export const CHROME_REFUSED: ConversationItem[] = cant(CHROME_REFUSED_CARD);
+export const CHROME_PERMISSIONS: ConversationItem[] = cant(CHROME_PERMISSIONS_CARD);
+export const CHROME_IN_USE: ConversationItem[] = [
+  user(at(0, 16, 1), "Use my Chrome and see which orders in the shop's admin are still unpaid."),
+  bot(at(0, 16, 1), "I'll look in your Chrome."),
+  looked(2, "open Chrome"),
+  looked(2, "open the orders in a tab of my own"),
+  bot(at(0, 16, 3), "You're using Chrome right now, so I'll go on when you stop."),
+];
 /** A made-up app's icon (a page with lines), 64 px. */
 export const APP_ICON = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg==";
 
@@ -292,6 +326,7 @@ export const APPROVAL_STATES: ConversationItem[] = [
 /** What the stand-in runtime knows of the cards that ask about an app: the kind and the icon the system gave. */
 export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: string }> = {
   [APP_CARD]: { kind: "app", icon: APP_ICON }, [TERMINAL_CARD]: { kind: "app" }, [MOUSE_CARD]: { kind: "foreground" },
+  [CHROME_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_REFUSED_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_PERMISSIONS_CARD]: { kind: "app", icon: APP_ICON },
 };
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
@@ -346,6 +381,9 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   [APP_CARD]: { title: "Allow Alpha to use Notebook?", summary: "Allow Alpha to use Notebook?" },
   [TERMINAL_CARD]: { title: "Allow Alpha to use Shell?", summary: "Allow Alpha to use Shell?", reason: "This app can run commands." },
   [MOUSE_CARD]: { title: "Allow Alpha to use your mouse and keyboard?", summary: "Allow Alpha to use your mouse and keyboard?" },
+  [CHROME_CARD]: { title: "Allow MOSS Code to use Google Chrome?", summary: "Allow MOSS Code to use Google Chrome?" },
+  [CHROME_REFUSED_CARD]: { title: "Use MOSS's browser instead?", summary: "Use MOSS's browser instead?", reason: "You don't let bots and agents use Google Chrome. You can change that in Settings." },
+  [CHROME_PERMISSIONS_CARD]: { title: "Allow MOSS to use Google Chrome?", summary: "Allow MOSS to use Google Chrome?", reason: "macOS asks you for two permissions first." },
   [CONFIRM_CARD]: {
     title: "A plugin asks",
     source: "Tarot panel · tarot-panel · from the plugin index",

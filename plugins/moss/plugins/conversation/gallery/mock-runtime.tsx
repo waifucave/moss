@@ -22,6 +22,9 @@ const LABELS: Record<string, string> = {
   session: "Allow until MOSS restarts",
   once: "Allow once",
   refuse: "Refuse",
+  builtin: "Use MOSS's browser",
+  setup: "Set up access",
+  no: "Not now",
 };
 
 /** An option's kind, by its id (the mock core's options). */
@@ -52,7 +55,7 @@ export function mockRuntime(options: MockRuntimeOptions = {}, extra: Partial<Tes
     sealedIcon: (cardId) => options.access?.[cardId]?.icon,
     sealedText: (cardId, element) => {
       const [kind, name] = element.split(":") as ["field" | "button" | "say", string];
-      if (kind === "say") return options.access?.[cardId] === undefined ? undefined : "Always allow counts for all bots and agents.";
+      if (kind === "say") return options.access?.[cardId] === undefined || cards[cardId]?.title?.startsWith("Allow ") !== true || cards[cardId]?.title?.startsWith("Allow MOSS to ") === true ? undefined : "Always allow counts for all bots and agents.";
       return kind === "field" ? cards[cardId]?.[name as SealedField] : LABELS[name] ?? name;
     },
     ...extra,
