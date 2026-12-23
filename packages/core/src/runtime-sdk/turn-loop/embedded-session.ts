@@ -60,6 +60,16 @@ export function processHolderFor(deps: Pick<EmbeddedSessionDeps, "processHolder"
 /** The environment variables a session's runtime inherits from the daemon; nothing else does. */
 export const EMBEDDED_ENV_ALLOW = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
+/** The runtime's own second pair for messaging (`mcp__moss__send_message`, `mcp__moss__list_agents`) is not offered: a session has MOSS's `SendMessage` and
+ *  `ListAgents`, held to MOSS's rule about who may be written to. The runtime takes each pair for one tool under two names, and a denial of one hides both
+ *  (agent SDK `toolsearch/aliases.ts`), so the plain names are first said to be tools of their own. */
+function messagingToolsOnce(brand: { mcpServerName: string }): Pick<Options, "toolAliases" | "disallowedTools"> {
+  return {
+    toolAliases: { SendMessage: "SendMessage", ListAgents: "ListAgents" },
+    disallowedTools: ["send_message", "list_agents"].map((name) => `mcp__${brand.mcpServerName}__${name}`),
+  };
+}
+
 /** The options every in-process session starts from: brand, model, folder, environment and spawn hook. The caller
  *  adds its prompt, tools, servers, permissions and transcript (`resume` or `sessionId`). */
 export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | "profile" | "spawn" | "env" | "processHolder" | "readRules">, s: { model: string; effort?: string; cwd: string }): Options {
@@ -83,8 +93,10 @@ export function embeddedSessionOptions(deps: Pick<EmbeddedSessionDeps, "home" | 
   const testProvider = testProviderNameFor(s.model);
   if (testProvider !== undefined) env.WINTER_TEST_PROVIDER = testProvider;
   const managed = deps.readRules?.()?.managedSettings;
+  const brand = buildCoreBrand(undefined, deps.home);
   return {
-    brand: buildCoreBrand(undefined, deps.home),
+    brand,
+    ...messagingToolsOnce(brand),
     model: s.model,
     ...(s.effort === undefined ? {} : { effort: s.effort as Options["effort"] }),
     cwd: s.cwd,
