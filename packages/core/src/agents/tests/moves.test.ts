@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentPlaceCall, MoveState } from "@waifucave/moss-protocol";
+import { STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
 import { DurableSessionHost } from "../../sessions/durable-host";
@@ -17,7 +17,7 @@ import { AnyPlace, OlderPlace, StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
 import { HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
-import { SentFiles } from "../sent-files";
+import { putThere, SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { botQuestions } from "../../bots/questions";
@@ -52,7 +52,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
   const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[] } = { log: [] };
-  const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
+  const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-moves-")));
@@ -73,12 +73,12 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       return doors.get(c)!(id, device, message);
     };
     const peerDoor = peerSessionMethods({ home: w.mossHome, bots: { has: () => false } as never, host, clock: w.clock })["peer.session.send"]!;
-    doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
+    doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }), ...(message.files === undefined ? {} : { files: message.files }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
-      actThere: actThere((c, act) => place.ask(c, "session.act", act)), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
+      actThere: actThere((c, act) => place.ask(c, "session.act", act)), fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
     });
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
@@ -416,6 +416,24 @@ describe("a session on another environment", () => {
     await idle(w, id, 3, w.there.host);
     await same(w, id);
     expect(talk(w.host, id)).toEqual(["user", "end_turn", "user", "end_turn", "user", "end_turn"]);
+  });
+
+  test("a file from the phone on Studio, in the running conversation: Laptop's agent opens it there", async () => {
+    const w = world({ b: [[{ say: "Begun." }], [{ say: "Read." }]] });
+    const { session: id } = await w.call("agent.start", { ...LAPTOPS, prompt: "Begin" });
+    await idle(w, id, 1, w.there.host);
+    const bytes = Buffer.alloc(4 * 1024 * 1024, "plan ");
+    let r: any;
+    for (let at = 0; at < bytes.length; at += STAGE_FILE_CHUNK_BYTES) {
+      const dataBase64 = bytes.subarray(at, at + STAGE_FILE_CHUNK_BYTES).toString("base64");
+      r = await w.press("session.stageFile", at === 0 ? { id, name: "plan.txt", size: bytes.length, dataBase64 } : { id, upload: r.upload, offset: at, dataBase64 }, "phone");
+    }
+    expect(r.path).toMatch(new RegExp(`^home/Laptop/\\.moss-received/${id}/sent-[0-9a-f]{24}/plan\\.txt$`));
+    expect(await w.press("session.send", { id, message: { text: "Read [File #1]", clientMessageId: "m1", files: [{ n: 1, path: r.path }] } }, "phone")).toEqual({ seq: expect.any(Number) });
+    await idle(w, id, 2, w.there.host);
+    const at = /\[File #1: ([^\]]+)\]/.exec(String(w.p.b.report("prompt").at(-1)!["text"]))?.[1] ?? "";
+    expect(readFileSync(at).equals(bytes)).toBe(true);
+    expect(everything(join(`${w.p.a.mossHome}-received`, id))).toEqual([]);
   });
 
   test("the answer to a start is lost: asked again, it is one session, in its worktree", async () => {
