@@ -322,7 +322,7 @@ enum Records {
         }
     }
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
-    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual) }
+    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual, endsOn: m.endsOn) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
         MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
@@ -534,7 +534,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped {
             let o = try await c.startOptions(backend: backend, computer: computer)
             return MossPhoneKit.BackendOptions(backend: o.backend, known: o.known,
-                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort, variantOf: Records.variant($0.variantOf)) },
+                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort, variantOf: Records.variant($0.variantOf), endsOn: $0.endsOn) },
                                                defaultModel: o.defaultModel, defaultEffort: o.defaultEffort)
         }
     }
@@ -558,7 +558,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func models(session: String?) async throws -> NewBotOptions {
         try await mapped {
             let l = try await c.models(session: session)
-            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: Records.variant($0.variantOf)) }, defaultModel: l.defaultModel)
+            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: Records.variant($0.variantOf), endsOn: $0.endsOn) }, defaultModel: l.defaultModel)
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }
