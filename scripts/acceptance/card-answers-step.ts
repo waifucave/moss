@@ -1,5 +1,5 @@
 // The answers of a coding session's permission card, in a real window: a note written in the card and the key that allows it, and the menu's row that
-// allows the step and raises the session's level. The key goes through the window's own input (main's `sendInputEvent`), the row is a trusted click in the
+// allows the step and raises the session's level. The key goes through the window's own input (main's `sendInputEvent`) and the focused page, the row is a trusted click in the
 // app's own sealed frame.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
@@ -72,7 +72,14 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     await sleep(1_500);
     await cdp.evaluate(doc.doc, `(() => { window.__heard = []; window.addEventListener("keydown", (e) => window.__heard.push([e.key, e.ctrlKey, e.metaKey, e.defaultPrevented].join(" ")), true); })()`);
     heard = () => cdp.evaluate(doc.doc, `JSON.stringify({ heard: window.__heard, at: document.activeElement?.className ?? "", keyed: document.querySelectorAll("[data-card-key]").length, note: document.querySelector(".cl-conv-approval__note")?.value })`).then(String);
-    ctx.pressKey!("Return", [process.platform === "darwin" ? "meta" : "control"]);
+// One press of a person's reaches the app's own input and the page that has the focus. The harness's (`sendInputEvent`) stops at the window's outer
+    // page, so its other half, the key in the focused note, is dispatched there once the app has seen the first.
+    const mac = process.platform === "darwin";
+    const seen = () => ctx.appLog().split(`keys: pressed ${mac ? "meta" : "control"}+Return in the window`).length;
+    const before = seen();
+    ctx.pressKey!("Return", [mac ? "meta" : "control"]);
+    for (let i = 0; seen() === before; i++) { if (i > 100) fail(`the app didn't see the press: ${lines()}`); await sleep(100); }
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: mac ? 4 : 2 }, doc.doc);
     await answered(first, "first.txt");
     await until("the note as the person's message", 20_000, async () => (await ctx.history(session!) as Said[]).some((e) => e.type === "user_message" && e.text === "Name the next one after it") ? true : undefined, async () => lines());
     done.push("a note written in the card and one press of the key ran the step, and the agent has the note as the person's message");

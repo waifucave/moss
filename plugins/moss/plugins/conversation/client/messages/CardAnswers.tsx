@@ -135,7 +135,7 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
             <span ref={split} className="cl-conv-approval__split" data-open={open !== undefined || undefined}>
               <span className="cl-conv-approval__button" data-kind="approve"><CardApprove key={keyed ? "key" : "split"} option={once.id} look={keyed ? "key" : "split"} /></span>
               <button type="button" className="cl-conv-approval__arrow" aria-expanded={open !== undefined} aria-controls={open !== undefined ? menuId : undefined} aria-label={S.approvalOtherWays} title={S.approvalOtherWays} onClick={toggle}>
-                <MossIcon name="chevron-down" size={14} />
+                <MossIcon name="chevron-down" size={16} />
               </button>
             </span>
           )}
