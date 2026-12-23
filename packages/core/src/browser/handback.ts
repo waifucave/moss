@@ -46,6 +46,13 @@ export function tabGivenBackText(tab: { title: string; url: string }): string {
   return `The person gave the tab back; it is now at ${urlOf(tab.url)} (${titleOf(tab.title)}). Read the page again before acting.`;
 }
 
+/** What a session's agent reads when the person opened a page in its browser themselves: in a tab it has, or a new one. */
+export function pageOpenedText(page: { url: string; was?: string }): string {
+  return page.was !== undefined
+    ? `The person opened ${urlOf(page.url)} in your browser tab that was at ${urlOf(page.was)}. Read the page again before acting.`
+    : `The person opened a new tab in your browser, at ${urlOf(page.url)}.`;
+}
+
 /** What the bot reads when the tab it was told to wait for closed while the person held it. */
 export function tabClosedWhileHeldText(tab: { title: string; url: string }): string {
   return `The person closed the browser tab ${titleOf(tab.title)} (${urlOf(tab.url)}) they had taken over; it is gone. Open a new tab if you still need one.`;
@@ -89,6 +96,8 @@ export function ownerTold(o: {
 export interface Handback {
   /** One browser event (`BrowserService.onEvent`'s). Never throws. */
   tabEvent(event: BrowserEvent): void;
+  /** The person opened a page in the tab of a session or a bot (`BrowserService.onPersonOpened`): told as a take is, without starting a turn. */
+  opened(tab: { owner: TabOwner }, page: { url: string; was?: string }): void;
   /** Stops telling anyone (the daemon is stopping). */
   stop(): void;
   /** Resolves when the notices handed over so far have been delivered or refused; for tests. */
@@ -144,6 +153,9 @@ export function tabHandback(o: HandbackOptions): Handback {
       } catch (err) {
         log(`browser: a tab event wasn't handled: ${err instanceof Error ? err.message : String(err)}`);
       }
+    },
+    opened(tab, page) {
+      if (!stopped && (tab.owner.kind === "bot" || tab.owner.kind === "session")) tell(tab.owner, { from: "note", label: HANDBACK_LABEL, text: pageOpenedText(page), by: { kind: "core" } });
     },
     stop() {
       stopped = true;

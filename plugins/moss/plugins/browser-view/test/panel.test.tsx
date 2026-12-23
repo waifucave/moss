@@ -2,7 +2,9 @@ import { bridgeCalls, fakeCore, runtimeWith, TestLayer, type TestRuntime } from 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { BrowserPanel } from "../client/BrowserPanel";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AWAY, BrowserPanel } from "../client/BrowserPanel";
 import type { BrowserSpotProps } from "../client/types";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
@@ -746,7 +748,7 @@ describe("a session's empty page and a page's menu", () => {
     expect(screen.getByText("Browse with your agent")).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
     await flush();
-    expect([...document.querySelectorAll(".cl-browser__server")].map((e) => [e.tagName, e.textContent])).toEqual([["BUTTON", "localhost:5173bun run dev"], ["DIV", "localhost:3000Runs on Notebook, so it can't be opened here yet"]]);
+    expect([...document.querySelectorAll(".cl-browser__server")].map((e) => [e.tagName, e.textContent])).toEqual([["BUTTON", "localhost:5173bun run dev"], ["BUTTON", "localhost:3000vite, runs on Notebook"]]);
     await act(async () => { fireEvent.click(document.querySelector("button.cl-browser__server")!); });
     await flush();
     expect((await api.tabs()).map((t) => t.url)).toEqual(["http://localhost:5173/"]);
@@ -758,6 +760,39 @@ describe("a session's empty page and a page's menu", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
     await flush();
     expect(screen.getByText("The page wasn't opened in your browser. Choose it in the menu again.")).toBeDefined();
+  });
+
+  test("a server on another environment opens there: the panel says where the page runs, and what needs its own browser here is off", async () => {
+    const api = fakeBrowser([]);
+    const pages: string[] = [];
+    const open = api.open.bind(api);
+    api.open = async (o) => { const t = await open(o); const away = { ...t, id: `${AWAY}1`, computer: o.computer!, owner: o.owner }; api.emit(away); return away; };
+    const servers = { servers: [{ url: "http://localhost:3000/", computer: "Notebook", title: "vite" }] };
+    const at = (page: string | undefined) => <TestLayer runtime={rt}><BrowserPanel props={{ app: "browser", session: "s_1", pages: { tab: "t1", page, taken: [], onPage: (_t: string, p: string) => { pages.push(p); }, onList: () => {}, onInfo: () => {}, control: { current: null } } } as never} /></TestLayer>;
+    const rt = layer(api, { servers });
+    const view = render(at(undefined));
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
+    await flush();
+    await act(async () => { fireEvent.click(document.querySelector("button.cl-browser__server")!); });
+    await flush();
+    expect(api.of("open")[0]![0]).toMatchObject({ owner: { kind: "session", session: "s_1" }, url: "http://localhost:3000/", computer: "Notebook" });
+    expect([...new Set(pages)]).toEqual([`${AWAY}1`]);
+    view.rerender(at(`${AWAY}1`));
+    await flush();
+    expect(screen.getByText("This page runs on Notebook. Press in it to take over.")).toBeDefined();
+    expect(["Back", "Forward", "Device"].map((name) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled)).toEqual([true, true, true]);
+    expect(api.of("cdp")).toEqual([]);
+    await act(async () => { api.emit({ ...api.all.find((t) => t.id === `${AWAY}1`)!, heldByUser: true }); });
+    expect(screen.getByText("This page runs on Notebook. You have it now; your agent waits until you give it back.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Give back" })).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reload" })); });
+    await flush();
+    expect(api.of("navigate")).toEqual([[`${AWAY}1`, "http://localhost:3000/"]]);
+  });
+
+  test("the id of such a tab begins as the protocol says", () => {
+    expect(readFileSync(join(import.meta.dir, "../../../../../packages/protocol/src/browser.ts"), "utf8")).toContain(`export const AWAY_TAB_PREFIX = "${AWAY}";`);
   });
 
   test("the page's menu reloads it without the cache", async () => {

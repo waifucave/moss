@@ -9,7 +9,7 @@
 // * Nothing of a plugin reaches it: the viewport is the app's own view (its own partition, no network, its page only),
 //   its input comes in on its own contents only, and `browser.view.input` leaves from the main process's own connection.
 // * `RemoteViews` is the logic, over `RemoteViewDeps`; `electronRemoteViewport` makes the drawn view (Electron).
-import type { TabInputEvent, TabView } from "@waifucave/moss-protocol";
+import { AWAY_TAB_PREFIX, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf } from "./remote-input";
 import type { ViewportInput } from "./viewport";
 
@@ -18,8 +18,8 @@ export interface RemoteTarget { windowId: number; bounds: { x: number; y: number
 /** The drawn view of one panel: Electron's in the app, a fake in the tests. */
 export interface RemoteViewport {
   place(target: RemoteTarget): void;
-  /** One picture (a jpeg, png or webp, base64). */
-  draw(frame: { format: string; width: number; height: number; data: string }): void;
+  /** One picture (a jpeg, png or webp, base64). `whole`: of a page `width` by `height` that keeps its own size, so all of it is fitted into the view. */
+  draw(frame: { format: string; width: number; height: number; data: string; whole?: boolean }): void;
   /** A quiet bar at the top of the page area while the tab is loading, over whatever picture there is. */
   setLoading?(on: boolean): void;
   /** The page's input, with whether it has the keyboard focus. */
@@ -35,6 +35,8 @@ export interface RemoteViewport {
 export interface RemoteViewDeps {
   request(method: string, params: unknown): Promise<unknown>;
   makeViewport(): RemoteViewport;
+  /** The text on the person's clipboard, read when they paste into a page of another environment. */
+  clipboardText?(): Promise<string>;
   /** How long a view waits for a tab's place to settle (default 150 ms; 0 in the unit tests). */
   settleMs?: number;
   log?(line: string): void;
@@ -44,6 +46,10 @@ interface Picture { stream?: unknown; format?: unknown; width?: unknown; height?
 interface Open { view: string; tab: string; stream?: string; vp: RemoteViewport; opening: boolean; closed: boolean; pictured?: boolean }
 
 const SHOWN_HERE = (t: TabView) => t.place === "shown";
+/** A tab that runs in another environment's browser: shown here as its live picture whoever runs this computer's own pages. */
+const isAway = (id: string) => id.startsWith(AWAY_TAB_PREFIX);
+/** How much pasted text goes in one input event (a line on the link is at most 4 KiB), and at most. */
+const PASTE_PIECE = 600, PASTE_MAX = 100_000;
 
 export class RemoteViews {
   readonly #tabs = new Map<string, TabView>();
@@ -95,7 +101,7 @@ export class RemoteViews {
     }
     if (o.closed) return;
     if (o.pictured !== true) { o.pictured = true; this.deps.log?.(`browser: view ${o.view} has its first picture`); }
-    o.vp.draw({ format: p.format, width: Number(p.width) || 0, height: Number(p.height) || 0, data: p.data });
+    o.vp.draw({ format: p.format, width: Number(p.width) || 0, height: Number(p.height) || 0, data: p.data, ...(isAway(o.tab) ? { whole: true } : {}) });
   }
 
   /** The test seam's click, in every view showing a tab (a test-marked build only; see `RemoteViewport.press`). */
@@ -131,7 +137,7 @@ export class RemoteViews {
 
   #syncNow(view: string): void {
     const target = this.#targets.get(view);
-    const tab = this.#on && target !== undefined ? [...this.#tabs.values()].find((t) => t.view === view && SHOWN_HERE(t)) : undefined;
+    const tab = target !== undefined ? [...this.#tabs.values()].find((t) => t.view === view && SHOWN_HERE(t) && (this.#on || isAway(t.id))) : undefined;
     const open = this.#open.get(view);
     if (open !== undefined && (tab === undefined || open.tab !== tab.id)) this.#close(view);
     if (tab === undefined || target === undefined) return;
@@ -175,11 +181,29 @@ export class RemoteViews {
 
   #input(o: Open, ev: ViewportInput, focused: boolean): void {
     if (o.closed || o.stream === undefined) return;
+    if ("kind" in ev && ev.kind === "paste" && isAway(o.tab)) { this.#paste(o, focused); return; }
     const t = tabInputOf(ev);
     if (t === undefined) return;
     // The person's own press in the panel's own frame, or nothing (remote-input.ts).
     if (!o.vp.real.takes(t, focused)) { this.deps.log?.(`browser: input to the host's tab ${o.tab} refused (${t.kind}: no real press in the panel)`); return; }
     const events: TabInputEvent[] = [t];
     void this.deps.request("browser.view.input", { stream: o.stream, events }).catch(() => undefined);
+  }
+
+  /** The person's paste into a page of another environment, whose own clipboard isn't theirs: the text of theirs, as if typed. */
+  #paste(o: Open, focused: boolean): void {
+    if (!focused || !o.vp.real.pasted()) { this.deps.log?.(`browser: a paste into the tab ${o.tab} refused (no real key in the panel)`); return; }
+    void this.deps.clipboardText?.().then(async (text) => {
+      const all = text.slice(0, PASTE_MAX);
+      const events: TabInputEvent[] = [];
+      for (let at = 0; at < all.length;) {
+        // Never between the two halves of one character.
+        let end = Math.min(all.length, at + PASTE_PIECE);
+        if (end < all.length && /[\uD800-\uDBFF]/.test(all[end - 1]!)) end--;
+        events.push({ kind: "ime", text: all.slice(at, end) });
+        at = end;
+      }
+      if (events.length > 0 && !o.closed && o.stream !== undefined) await this.deps.request("browser.view.input", { stream: o.stream, events });
+    }).catch(() => undefined);
   }
 }

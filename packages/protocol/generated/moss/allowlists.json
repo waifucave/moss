@@ -211,6 +211,7 @@
       "session.moveStatus",
       "session.moveStop",
       "session.nextMessages",
+      "session.openPage",
       "session.organize",
       "session.outputOpen",
       "session.outputs",
