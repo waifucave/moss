@@ -10,7 +10,7 @@ afterEach(cleanup);
 /** Stands in for the conversation part: shows the props its spot got. */
 const Transcript: UiComponent<EntryProps> = ({ props }) => <p data-testid="transcript">{JSON.stringify(props)}</p>;
 
-async function mount(params: { session?: string } = {}) {
+async function mount(params: { session?: string; title?: string } = {}) {
   const core = fakeCore({
     "archive.list": ({ query, cursor }) => {
       const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
@@ -58,6 +58,12 @@ describe("the archive", () => {
     expect(screen.queryByRole("list", { name: "Old sessions" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Back to the archive" }));
     expect(titles()).toHaveLength(3);
+  });
+
+  test("one the search found that is older than the first page reads too, under the name it came with", async () => {
+    await mount({ session: "w-4", title: "Profile the daemon's idle wakeups" });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Profile the daemon's idle wakeups");
+    expect(JSON.parse(screen.getByTestId("transcript").textContent!).session).toBe("w-4");
   });
 
   test("opens on the session its route names", async () => {

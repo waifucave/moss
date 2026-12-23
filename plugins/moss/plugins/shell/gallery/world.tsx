@@ -27,7 +27,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -312,6 +312,8 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** What the core answers in this world alone, by method. */
+  answers?: Handlers;
   /** The files of the changes panel, instead of the usual ones. */
   changes?: typeof FILES;
   /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
@@ -463,7 +465,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
-        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+        : options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
@@ -600,7 +602,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD } }).sealedText!;
+  const said = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! } }).sealedText!;
+  const sealedText = (id: string, element: string) => (id === REMOVAL_CARD_ID && element === "button:approve" ? "Remove" : id === REMOVAL_CARD_ID && element === "button:deny" ? "Keep it" : said(id, element));
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -622,6 +625,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    titledCards: [REMOVAL_CARD_ID],
     ...(options.sendRefusedBecause !== undefined
       ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
       : {}),
@@ -631,11 +635,14 @@ export function world(options: WorldOptions = {}): UiRuntime {
   return runtime;
 }
 
+/** The push's card once more, under the search window: every world on the page shares its cards by id, and the conversation's gallery holds that one with no session. */
+export const SEARCH_CARD = "card-push-search";
+
 /** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */
 const REMOVAL_CARD_ID = "card-device-away";
 const REMOVAL_CARD = {
   [REMOVAL_CARD_ID]: {
-    title: "Revoke this device?",
+    title: "Remove this device?",
     what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
     detail: "The device: Laptop\nWhat it is: desktop",
   },

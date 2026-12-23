@@ -161,7 +161,7 @@ struct FakeHostSettings {
             devices[i].name = name
             return .json(done)
         case "main.set": return .card(["title": .text("Make this environment the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
-        case "device.revoke": return .card(["title": .text("Revoke this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
+        case "device.revoke": return .card(["title": .text("Remove this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
         default: throw Refused(words: "no such method \(method)")
         }
     }

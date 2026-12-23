@@ -1,11 +1,10 @@
 /* The settings window and the language chooser. Every colour, face and size is a theme token from lane
-   B's catalog (`--moss-*`, listed in tokens.ts). Both are dialogs the shell's dialog layer centres over
+   B's catalog (`--moss-*`, listed in tokens.ts). The language chooser's frame is the shared window's (the SDK's window-over.css). Both are dialogs the shell's dialog layer centres over
    the window, which never shows one while a card waits. Sizes follow the reference app's
    (as measured for lane G's base theme): at most 1024 by 800, a 44 px header, a 212 px section list with
    32 px items, rows 69 px apart, 28 px controls and 36 by 20 switches. */
 
-.cl-settings,
-.cl-languages {
+.cl-settings {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -27,13 +26,8 @@
   height: min(100%, 800px);
 }
 
-.cl-languages {
-  width: min(100%, 720px);
-  height: min(100%, 500px);
-}
-
 /* Controls take the page's face; `:where` keeps this at no weight, so a control's own class sets its size. */
-:where(.cl-settings, .cl-languages) :where(button, input, select, textarea) {
+:where(.cl-settings) :where(button, input, select, textarea) {
   font: inherit;
 }
 
@@ -523,25 +517,25 @@
 
 /* The language chooser: a search box, then three columns of languages, each named in itself and in the
    app's language. */
-.cl-languages__body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: var(--moss-space-m);
-  min-height: 0;
-  padding: var(--moss-space-l);
+.cl-languages .cl-over__body {
+  gap: 14px;
+  padding-bottom: 0;
+  overflow: hidden;
 }
 
 .cl-languages__search {
-  background: var(--moss-color-control);
+  height: 30px;
+  /* A step lighter than the window in the dark, darker in the light. */
+  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
 }
 
 .cl-languages__grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-content: start;
-  gap: 9px var(--moss-space-l);
+  gap: 8px 16px;
   min-height: 0;
+  padding-bottom: 20px;
   overflow-y: auto;
 }
 
@@ -549,9 +543,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--moss-space-s);
-  min-height: 52px;
-  padding: 6px var(--moss-space-m);
+  min-height: 53px;
+  padding: 6px 8px 6px var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -564,26 +557,31 @@
   background: var(--moss-color-hover);
 }
 
+/* The one in use, in the person's own colour. */
 .cl-languages__option[aria-checked="true"] {
-  background: var(--moss-color-accent-soft);
+  background: color-mix(in srgb, var(--cl-person-line, var(--moss-color-accent-fill)) 16%, transparent);
 }
 
-.cl-languages__native {
+.cl-languages__native,
+.cl-languages__name {
   grid-column: 1;
-  font-size: var(--moss-font-size-control);
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-languages__name {
-  grid-column: 1;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-languages__check {
+  margin-left: 4px;
   display: inline-flex;
   grid-column: 2;
   grid-row: 1 / span 2;
-  color: var(--moss-color-accent-text);
+  color: var(--cl-person-line, var(--moss-color-accent-text));
 }
 
 .cl-settings-icon {
@@ -800,6 +798,7 @@
 
 .cl-settings__keys-add > .cl-settings__search {
   max-width: 20rem;
+  margin-bottom: var(--moss-space-s);
 }
 
 /* A choice of long labels, one a line (each computer's level): it never wraps mid-choice at any width. */
@@ -828,7 +827,8 @@
 /* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
 .cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
-.cl-settings__card-buttons { display: flex; flex-wrap: wrap; gap: var(--moss-space-s); justify-content: flex-end }
+.cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
+.cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
 
 .cl-settings.cl-settings__join {
   width: min(100%, 480px);
@@ -1013,4 +1013,231 @@ li:first-child > .cl-settings__group {
 
 .cl-settings__folded {
   padding-inline-start: var(--moss-space-l);
+}
+
+/* MOSS Code's Settings (`data-code-settings`), measured from the owner's reference of 2026-12-22 (picture 114): a window over the darkened
+   app, its list with a thin line between the groups, one-line rows of 53, headings in semibold, small labels as filled chips, every choice in
+   one filled track. MOSS has its own page and keeps the look above. */
+[data-code-settings] {
+  position: relative;
+}
+
+[data-code-settings] .cl-settings__nav {
+  width: 219px;
+  overflow: visible;
+}
+
+[data-code-settings] .cl-settings__sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+[data-code-settings] .cl-settings__sections > li[data-group-end] {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+[data-code-settings] .cl-settings__sections > li[data-group-end]::after {
+  content: "";
+  display: block;
+  height: var(--moss-line-width);
+  margin: var(--moss-space-m) 11px;
+  background: var(--moss-color-hairline);
+}
+
+[data-code-settings] .cl-settings__section > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+[data-code-settings] .cl-settings__page {
+  position: relative;
+}
+
+[data-code-settings] .cl-settings__subhead {
+  margin: 36px 0 var(--moss-space-s);
+  font-weight: var(--moss-font-weight-semibold);
+  line-height: var(--moss-font-line-body);
+}
+
+[data-code-settings] .cl-settings__page > :first-child,
+[data-code-settings] .cl-settings__page > :first-child > .cl-settings__subhead:first-child {
+  margin-top: 0;
+}
+
+[data-code-settings] .cl-settings__logs-head {
+  margin-bottom: var(--moss-space-m);
+}
+
+[data-code-settings] .cl-settings__logs-head .cl-settings__subhead {
+  margin: 0;
+}
+
+[data-code-settings] .cl-settings__row {
+  min-height: 53px;
+}
+
+/* A longer choice stands beside its label where it fits, and under it where it doesn't; its track ends with its last part. */
+[data-code-settings] .cl-settings__row--stacked:has(.cl-settings__segmented) {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+[data-code-settings] .cl-settings__row--stacked:has(.cl-settings__segmented) .cl-settings__control,
+[data-code-settings] .cl-settings__row--stacked .cl-settings__segmented {
+  flex: 0 1 auto;
+}
+
+/* The same in a narrow window: one line where it fits. */
+@media (max-width: 900px) {
+  [data-code-settings] .cl-settings__row--wraps {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  [data-code-settings] .cl-settings__row--wraps :is(.cl-settings__control, .cl-settings__segmented) {
+    flex: 0 1 auto;
+    flex-direction: row;
+  }
+}
+
+[data-code-settings] .cl-settings__app {
+  width: 28px;
+  height: 28px;
+}
+
+/* A group's last row has no line under it: the room before the next heading parts them. */
+[data-code-settings] .cl-settings__page > .cl-settings__row:last-child,
+[data-code-settings] .cl-settings__row:has(+ .cl-settings__subhead),
+[data-code-settings] .cl-settings__row:has(+ section > .cl-settings__subhead:first-child) {
+  border-bottom-color: transparent;
+}
+
+[data-code-settings] .cl-settings__state {
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: var(--moss-color-control);
+}
+
+/* One kind of choice: the filled track, its chosen part one step lighter. */
+[data-code-settings] .cl-settings__three {
+  gap: 2px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+[data-code-settings] .cl-settings__three-option {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 var(--moss-space-m);
+  border-radius: var(--cl-button-radius, 6px);
+  font-size: var(--moss-font-size-control);
+}
+
+[data-code-settings] .cl-settings__three-option + .cl-settings__three-option {
+  border-inline-start: none;
+}
+
+[data-code-settings] .cl-settings__three-option[aria-checked="true"],
+[data-code-settings] .cl-settings__three-option[data-value="deny"][aria-checked="true"] {
+  color: var(--moss-color-text);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+[data-code-settings] .cl-settings__three-option[data-default] {
+  text-decoration: none;
+}
+
+[data-code-settings] .cl-settings__button--menu {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  padding-right: var(--moss-space-s);
+}
+
+/* A list to pick from hangs from its row's end, over the rows under it, and pushes nothing down. */
+[data-code-settings] .cl-settings__pick {
+  position: absolute;
+  right: var(--moss-space-l);
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 300px;
+  max-width: min(440px, calc(100% - 2 * var(--moss-space-l)));
+  max-height: 420px;
+  margin-top: calc(-1 * var(--moss-space-s));
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-composer-background);
+  box-shadow: var(--moss-shadow-float);
+}
+
+[data-code-settings] .cl-settings__pick > .cl-settings__search {
+  max-width: none;
+  background: transparent;
+}
+
+[data-code-settings] .cl-settings__pick > .cl-settings__search:focus-within {
+  box-shadow: none;
+}
+
+[data-code-settings] .cl-settings__pick > .cl-settings__note {
+  margin: 0;
+  padding: var(--moss-space-xs) 10px;
+}
+
+[data-code-settings] .cl-settings__pick-option {
+  min-height: 28px;
+}
+
+/* What a change of the person's own asks: over the whole window in its middle, as any window over the app, the page dark behind it. */
+[data-code-settings] > .cl-settings__cards {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  align-items: center;
+  justify-content: safe center;
+  max-height: none;
+  padding: var(--moss-space-xl);
+  border: none;
+  background: var(--moss-plugin-moss-scrim);
+}
+
+/* The permission card's shape and measures (the conversation's code-look.css): a quiet frame, a strip 48 high for the question. */
+[data-code-settings] > .cl-settings__cards .cl-settings__card {
+  flex: none;
+  gap: 0;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: 100%;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-color-surface);
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-head {
+  padding: 14px 16px;
+  border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
+  background: var(--moss-color-raised);
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-body {
+  padding: 14px 16px 4px;
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-buttons {
+  padding: 12px 16px 14px;
 }

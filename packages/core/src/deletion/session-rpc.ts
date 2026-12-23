@@ -100,6 +100,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main ? "Delete this conversation?" : "Delete this session?",
+          yes: "Delete",
           what: "This deletes it from this environment for good. It can't be undone.",
           rows: [
             { label: main ? "The conversation" : "The session", value: name },

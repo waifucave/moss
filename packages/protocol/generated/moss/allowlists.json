@@ -221,6 +221,7 @@
       "session.read",
       "session.replyFileOpen",
       "session.resend",
+      "session.search",
       "session.send",
       "session.servers",
       "session.setConfig",
