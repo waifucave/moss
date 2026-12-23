@@ -99,6 +99,8 @@ export interface ShellProps {
   /** The sessions in windows of their own now (one place at a time): the main window has no tab for them, and going to one brings
    *  its window forward. */
   elsewhere?: readonly string[];
+  /** The engine has notices for the person, as the app last said. */
+  notices?: boolean;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -430,9 +432,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
-        ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
+      // The environment it acts on is named only when it is another one than this computer.
+      const actsOn = x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
+        ? x.attachedComputer === undefined ? environments.find((c) => c.name === x.computer) ?? { name: x.computer, link: undefined } : environments.find((c) => c.device === x.attachedComputer)
         : undefined;
+      const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = x?.title?.trim() ? x.title : S.untitled;
       const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
       return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
@@ -926,6 +930,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}
+      notices={props.notices}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}

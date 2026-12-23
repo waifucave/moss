@@ -606,7 +606,14 @@ button.cl-tab--start[data-selected] {
   --moss-control-tab-radius: var(--moss-radius-medium);
   /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
   --cl-over-radius: calc(var(--moss-radius-large) + 4px);
-  --cl-button-radius: var(--moss-radius-medium);
+  --cl-button-radius: calc(var(--moss-radius-medium) - 1px);
+  /* Read again from his pictures of 2026-12-23, by drawing corners at their scale over his: the box 16, a menu and a card 14, the row marked in
+     a question 11, a button 7; a bubble, a code block and a task stay 12, a row and a tab 8. */
+  --moss-composer-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-menu-radius: calc(var(--moss-radius-large) + 2px);
+  --cl-option-radius: calc(var(--moss-radius-large) - 1px);
+  /* Under the box in light: soft all round, strongest below. In dark there is none. */
+  --cl-soft-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), transparent);
 }
 
 .cl-window .cl-tab {
@@ -1720,6 +1727,12 @@ button.cl-tab--start[data-selected] {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
 }
 
+/* The engine's notices have their bell in the window's first row, after the sidebar's button (the app's own frame draws it: apps/desktop/src/core).
+   With the sidebar hidden the tabs begin after it. */
+.cl-window[data-sidebar="hidden"][data-notices] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
+}
+
 .cl-window__reveal {
   position: absolute;
   top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
@@ -2006,15 +2019,26 @@ button.cl-tab--start[data-selected] {
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(var(--cl-input-softness));
-  --cl-control-layer: backdrop-filter;
-  --cl-control-cover: var(--cl-control-weight);
-  /* Back the one-pixel rim with the plane. The input paint stops at its
-     inner edge, so a transparent border would expose an untinted line. */
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-surface));
-  /* At 60% over the page this rests on the box's own grey (#303030 in dark, white in light), as measured in the reference. */
-  --cl-control-rest: var(--moss-composer-background);
-  --cl-control-lift: light-dark(var(--moss-composer-background), color-mix(in srgb, var(--moss-composer-background) 92%, var(--moss-color-text)));
+  --cl-box-shadow: var(--cl-soft-shadow);
+}
+
+/* At the box the text runs sharp and the box's own edge cuts it (his picture of 2026-12-23): no blur and no fade there. The page's ground
+   starts behind the box's middle, so no line shows beside its lower corners or under it. */
+.cl-window .cl-conversation-edge::before {
+  display: none;
+}
+
+.cl-window .cl-conversation-edge::after {
+  top: calc(var(--cl-scroll-fade) + 20px);
+  background: var(--moss-color-surface);
+  backdrop-filter: none;
+  mask-image: none;
+}
+
+/* The box is opaque, at rest and over the text. */
+.cl-window .cl-composer__box[data-moss-material="composer"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--moss-composer-background);
 }
 .cl-bot-tab__composer {
   position: relative;
@@ -2029,10 +2053,6 @@ button.cl-tab--start[data-selected] {
   .cl-window__content .cl-bot-tab {
     --cl-underlap: 0px !important;
     --cl-edge-display: none !important;
-    --cl-control-blur: none !important;
-    --cl-control-layer: auto !important;
-    --cl-control-cover: 100% !important;
-    --cl-control-rim: initial !important;
     --cl-jump-height: auto !important;
   }
   .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {

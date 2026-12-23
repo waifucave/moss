@@ -15,7 +15,7 @@ afterEach(cleanup);
 afterEach(() => sessionStorage.clear());
 
 const s = (id: string, extra: Partial<SessionView>): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
-const SESSIONS = [
+const OWN = [
   s("code-1", { root: "home/Studio/projects/moss", title: "The panels", startedAt: 5 }),
   s("code-0", { root: "home/Studio/projects/old", title: "Older", startedAt: 1 }),
 ];
@@ -43,9 +43,9 @@ const ENTRIES: UiEntry[] = [
   entry("moss/settings", "main", "Settings", { key: "settings" }),
 ];
 
-async function mount(props: Record<string, unknown>) {
+async function mount(props: Record<string, unknown>, SESSIONS: SessionView[] = OWN, computers: unknown[] = []) {
   const asks: SessionWindowAsk[] = [];
-  const api = fakeApi({ sessions: { list: async () => SESSIONS, get: async (id: string) => SESSIONS.find((x) => x.id === id)!, watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined } as never });
+  const api = fakeApi({ sessions: { list: async () => SESSIONS, get: async (id: string) => SESSIONS.find((x) => x.id === id)!, watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined } as never, ...(computers.length > 0 ? { computers: { list: async () => computers, watch: () => () => undefined } as never } : {}) });
   const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p, name) => COMPONENTS[name], api: () => api, core: () => fakeCore({}), approvals: fakeApprovals(), sessionKind: (id) => SESSIONS.find((x) => x.id === id)?.kind });
   const tree = (p: Record<string, unknown>) => (
     <TestLayer runtime={runtime}>
@@ -103,6 +103,28 @@ describe("a session window (app.root's `session`)", () => {
     expect(JSON.stringify(menus[menus.length - 1])).toContain("Move back to the main window");
     // The test layer's menu picks nothing: nothing is asked.
     expect(asks.some((a) => a.op === "back")).toBe(false);
+  });
+});
+
+describe("the window's first row", () => {
+  const computer = (name: string, link: string) => ({ name, device: `d-${name}`, link, state: "online", os: "macos", hasDisplay: true, agents: [], aliases: [], level: "ask", isMain: link === "self" });
+  const names = () => [...document.querySelectorAll(".cl-tab__environment")].map((e) => e.textContent);
+  const start = { start: { route: { route: "agent", params: { session: "a" } }, tabs: ["a", "b", "c"] } };
+
+  test("a tab names the session's environment only when it is another one than this computer", async () => {
+    await mount(start, [
+      s("a", { title: "Here", shellMode: "attached" }),
+      s("b", { title: "Here too", shellMode: "attached", attachedComputer: "d-Studio" }),
+      s("c", { title: "There", shellMode: "attached", attachedComputer: "d-Laptop" }),
+    ], [computer("Studio", "self"), computer("Laptop", "lan")]);
+    expect(names()).toEqual(["Laptop"]);
+  });
+
+  test("the bar leaves the notices' bell its room while there are notices", async () => {
+    const { rerender } = await mount({ notices: true });
+    expect(document.querySelector(".cl-window")!.hasAttribute("data-notices")).toBe(true);
+    await rerender({ notices: false });
+    expect(document.querySelector(".cl-window")!.hasAttribute("data-notices")).toBe(false);
   });
 });
 

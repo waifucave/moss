@@ -52,6 +52,7 @@
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
   background: var(--moss-composer-background);
+  box-shadow: var(--cl-soft-shadow, none);
 }
 
 .cv-start__box:focus-within {
@@ -252,7 +253,7 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   background: var(--cl-person, var(--moss-color-accent-fill));
   color: var(--cl-person-mark, var(--moss-color-accent-contrast));
   cursor: pointer;
