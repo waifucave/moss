@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
-import { pictureOffset } from "../src/main/browser/picture-offset";
+import { pictureFit, pictureOffset } from "../src/main/browser/picture-offset";
 import { RemoteViews, type RemoteViewport } from "../src/main/browser/remote-view";
 import type { ViewportInput } from "../src/main/browser/viewport";
 
@@ -11,12 +11,13 @@ function tab(id: string, owner: TabView["owner"], view?: string): TabView {
   return { id, computer: "c", owner, partition: "p", url: "https://example.test/", title: "", place: view !== undefined ? "shown" : "headless", viewport: { width: 800, height: 600 }, loading: false, heldByUser: false, ...(view !== undefined ? { view } : {}) };
 }
 
-function harness() {
+function harness(clipboard = "") {
   let now = 1_000;
   const calls: { method: string; params: unknown }[] = [];
   const vps: (RemoteViewport & { drawn: number; destroyed: boolean; loading: boolean[]; send(ev: ViewportInput, focused?: boolean): void })[] = [];
   const views = new RemoteViews({
     settleMs: 0,
+    clipboardText: async () => clipboard,
     request: async (method, params) => { calls.push({ method, params }); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
     makeViewport: () => {
       let fn: ((ev: ViewportInput, focused: boolean) => void) | undefined;
@@ -157,4 +158,45 @@ test("a panel press lands on the centred picture, including after a resize", () 
   expect(pictureOffset(820, 600)).toBe(110);
   expect(pictureOffset(802, 800)).toBe(0);
   expect(pictureOffset(600, 800)).toBe(0);
+});
+
+test("a page of another environment is shown whoever runs this computer's pages, whole in the panel", async () => {
+  const h = harness();
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  expect(h.calls).toEqual([]);
+  h.views.tabChanged({ ...tab("away_1", { kind: "session", session: "s_1" } as TabView["owner"], "browser") });
+  h.views.tabClosed("t1");
+  await settle();
+  expect(h.calls[0]).toEqual({ method: "browser.view.open", params: { tab: "away_1", viewport: { width: 640, height: 480 } } });
+});
+
+test("such a page fits into the panel whole, centred, and never grows past its own size", () => {
+  expect(pictureFit({ w: 460, h: 700 }, { w: 1280, h: 800 })).toEqual({ w: 460, h: 288, left: 0, top: 206 });
+  expect(pictureFit({ w: 1600, h: 900 }, { w: 1280, h: 800 })).toEqual({ w: 1280, h: 800, left: 160, top: 50 });
+  expect(pictureFit({ w: 0, h: 0 }, { w: 1280, h: 800 })).toEqual({ w: 1, h: 1, left: 0, top: 0 });
+});
+
+test("the person's paste into such a page goes there as their own text, in pieces that never cut a character; without a real key, or into this computer's own pages, nothing goes", async () => {
+  const h = harness("a".repeat(599) + "\u{1F600}b");
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("away_1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  const texts = () => h.calls.filter((c) => c.method === "browser.view.input").flatMap((c) => (c.params as { events: { kind: string; text: string }[] }).events.map((e) => [e.kind, e.text]));
+  h.vps[0]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toEqual([]);
+  h.vps[0]!.real.saw("key");
+  h.vps[0]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toEqual([["ime", "a".repeat(599)], ["ime", "\u{1F600}b"]]);
+  h.views.tabClosed("away_1");
+  h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  h.vps[1]!.real.saw("key");
+  h.vps[1]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toHaveLength(2);
 });

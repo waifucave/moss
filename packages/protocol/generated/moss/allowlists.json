@@ -216,6 +216,7 @@
       "session.moveStop",
       "session.nextMessages",
       "session.offers",
+      "session.openPage",
       "session.organize",
       "session.outputOpen",
       "session.outputs",

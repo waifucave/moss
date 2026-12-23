@@ -2458,6 +2458,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
 let remoteViewsNow: RemoteViews | undefined;
 function remoteViews(): RemoteViews {
   remoteViewsNow ??= new RemoteViews({
+    clipboardText: async () => clipboard.readText(),
     request: (method, params) => (pair?.client === undefined ? Promise.reject(new Error("no daemon")) : pair.client.request(method, params, 10_000)),
     makeViewport: () => {
       return electronRemoteViewport({ preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) }, { log, testPress: viewportPressSeam });

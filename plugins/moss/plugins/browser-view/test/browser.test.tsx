@@ -94,7 +94,7 @@ describe("the chrome", () => {
       { url: "http://localhost:5173/", title: "bun run dev" }, { url: "http://localhost:3000/", title: "vite", elsewhere: "Notebook" }, { url: "http://localhost:80/", title: "serve", inside: true }] }));
     const rows = [...document.querySelectorAll(".cl-browser__server")];
     expect(rows.map((r) => [r.tagName, r.textContent])).toEqual([
-      ["BUTTON", "localhost:5173bun run dev"], ["DIV", "localhost:3000Runs on Notebook, so it can't be opened here yet"], ["DIV", "localhost:80Only this session's own commands can reach it"]]);
+      ["BUTTON", "localhost:5173bun run dev"], ["BUTTON", "localhost:3000vite, runs on Notebook"], ["DIV", "localhost:80Only this session's own commands can reach it"]]);
     await act(async () => { fireEvent.click(rows[0]!); });
     expect(opened).toEqual(["http://localhost:5173/"]);
   });
