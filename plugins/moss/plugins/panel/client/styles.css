@@ -139,6 +139,16 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-attention-text);
 }
 
+/* A connector that waits for a sign-in: its row, and the button that starts it. */
+.cl-session__connector {
+  display: flex;
+  align-items: center;
+}
+
+.cl-session__connector > .cl-session__link {
+  padding: 6px 8px;
+}
+
 .cl-session__link {
   flex: none;
   padding: 0;

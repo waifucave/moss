@@ -36,6 +36,21 @@ export function Add(props: AddProps) {
         </p>
       )}
 
+      {props.signIns !== undefined && props.signIns.length > 0 && (
+        <ul className="cl-plugin-index__indexes" aria-label={S.signIns}>
+          {props.signIns.map((s) => (
+            <li key={`${s.id}#${s.index}`} className="cl-plugin-index__index" data-added-sign-in={s.state}>
+              <span className="cl-plugin-index__name">{s.state === "signed-in" ? S.signInReady(s.name) : s.state === "refreshing" ? S.signInRuns : S.signInNeeded(s.name)}</span>
+              {s.state !== "signed-in" && (
+                <button type="button" className={s.state === "refreshing" ? "cl-plugin-index__button" : "cl-plugin-index__install"} aria-label={S.signInName(s.name)} onClick={() => props.onSignIn?.(s)}>
+                  {S.signIn}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
       <section className="cl-plugin-index__section" aria-label={S.addFolder}>
         <h2 className="cl-plugin-index__subhead">{S.addFolder}</h2>
         <p className="cl-plugin-index__note">{S.addFolderDetail}</p>

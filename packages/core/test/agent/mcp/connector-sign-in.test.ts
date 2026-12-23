@@ -248,7 +248,7 @@ describe("the session's card", () => {
     expect(w.broker.cards()).toHaveLength(1);
     const card = w.card()!;
     expect(card).toMatchObject({ kind: "change", change: "connector-sign-in", session: "b_alpha", bot: "alpha" });
-    expect(card.fields.reason).toEqual({ type: "rows", rows: [{ label: "Connector", value: "Notes", name: true }, { label: "Address", value: "notes.example" }] });
+    expect(card.fields.source).toEqual({ type: "rows", rows: [{ label: "Connector", value: "Notes", name: true }, { label: "Address", value: "notes.example" }] });
     expect(card.options.map((x) => x.label)).toEqual(["Not now", "Sign in"]);
     await press(w, "sign-in");
     await w.browser(await until("the page opened", () => w.opened[0]));

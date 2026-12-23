@@ -3,7 +3,7 @@
 // (`plugin.install`, user-only: the `moss` layer's call is the user's, §5.5). An install starts with the plugin's
 // OK, a sealed card the core raises; the page says the plugin waits on it. Opened from a placeholder, `params.spot`
 // and `params.key` say what the user is looking for, and the first search is for the key.
-import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { useCore, useKept, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
@@ -14,7 +14,7 @@ import { Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
 import { S } from "./strings";
-import type { AddSource, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
+import type { AddedSignIn, AddSource, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
 
 export interface PluginIndexEntryProps {
   route?: string;
@@ -239,7 +239,7 @@ export function toDetail(
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
       method: a.method as "api-key" | "oauth-pkce" | "custom",
-      signedIn: a.state === "signed-in" || a.state === "refreshing",
+      signedIn: a.state === "signed-in",
       state: a.state,
       ...(a.account ? { account: a.account } : {}),
     })),
@@ -369,6 +369,22 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       live = false;
     };
   }, [core, open, revision]);
+
+  // A browser sign-in: its page opens in the person's own browser, and the engine finishes it there.
+  const openLink = useOpenLink();
+  const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index }).then((r) => { if (r.authorizeUrl !== undefined) void openLink(r.authorizeUrl); return r; });
+  // What was added here and asks for a sign-in once its card had the yes: offered on this tab at once.
+  const [added, setAdded] = useState<string[]>([]);
+  const [addedSignIns, setAddedSignIns] = useState<AddedSignIn[]>([]);
+  useEffect(() => {
+    if (!core || tab !== "add" || added.length === 0) return;
+    let live = true;
+    void Promise.all(added.map((of) => core.call("plugin.auth.list", { id: of }).then(
+      (r) => r.auth.filter((a) => a.method === "oauth-pkce").map((a): AddedSignIn => ({ id: of, index: a.index, name: of, state: a.state })),
+      () => [] as AddedSignIn[],
+    ))).then((all) => { if (live) setAddedSignIns(all.flat()); });
+    return () => { live = false; };
+  }, [core, tab, added, revision]);
 
   // The development folders, read when the Add tab shows and again after each change.
   useEffect(() => {
@@ -550,6 +566,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         setPicked(undefined);
         const waiting = [r, ...(r.more ?? [])].filter((x) => x.state === "found").length;
         setAddStatus({ tone: "info", text: waiting > 0 ? S.addAsked(waiting) : S.addInstalled });
+        setAdded([r, ...(r.more ?? [])].map((x) => x.id));
         setRevision((n) => n + 1);
       },
       (err: unknown) => {
@@ -649,7 +666,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
               return r;
             }, S.removeAsked)}
             onKey={(target) => act(() => core.call("ui.secret", { id, ...target } as never))}
-            onSignIn={(index) => act(() => core.call("plugin.auth.signIn", { id, index }))}
+            onSignIn={(index) => act(() => signIn(id, index))}
             onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}
             onPin={(pinned) => act(() => core.call("plugin.pin", { id, pinned }))}
             onMute={(muted) => act(() => core.call("notify.setMuted", { pluginId: id, muted }))}
@@ -683,7 +700,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
             ) : tab === "indexes" ? (
               <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
             ) : tab === "add" ? (
-              <Add {...(picked ? { picked } : {})} onPick={pick} onInstall={add} onFind={() => setTab("find")} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
+              <Add signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} onFind={() => setTab("find")} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
             ) : (
               find
             )}

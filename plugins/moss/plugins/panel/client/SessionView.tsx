@@ -222,14 +222,18 @@ export function SessionView(props: SessionViewProps) {
       {connectors && connectors.total > 0 && (connectors.items && connectors.items.length > 0 ? (
         <Section title={S.connectors}>
           <Some items={connectors.items} few={FEW} row={(c) => (
-            <li key={c.plugin}>
+            <li key={c.plugin} className="cl-session__connector">
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
                 <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
                 <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+                {c.needSignIn && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
+              {c.canSignIn && connectors.onSignIn && (
+                <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
+              )}
             </li>
           )} />
+          {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
         </Section>
       ) : (
         <Section title={S.connectors} summary={

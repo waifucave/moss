@@ -106,7 +106,7 @@ export interface SessionViewProps {
   /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
   context?: { used: number; detail?: string } | { notReported: true };
   /** Their plugins by name where the engine gives them; else the counts alone. */
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[]; onOpen?: (plugin?: string) => void };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true }[]; onOpen?: (plugin?: string) => void; onSignIn?: (plugin: string) => void; note?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];

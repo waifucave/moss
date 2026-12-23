@@ -435,14 +435,14 @@ export function Detail(props: DetailProps) {
           <ul className="cl-plugin-index__indexes">
             {p.signIns.map((a) => (
               <li key={a.index} className="cl-plugin-index__index" data-sign-in={a.index}>
-                <span className="cl-plugin-index__name">{a.signedIn ? S.signedIn(a.account) : S.signedOut}</span>
+                <span className="cl-plugin-index__name">{a.signedIn ? S.signedIn(a.account) : a.state === "refreshing" ? S.signInRuns : a.state === "expired" ? S.signInEnded : S.signedOut}</span>
                 {a.signedIn ? (
                   <button type="button" className="cl-plugin-index__button" onClick={() => props.onSignOut(a.index)}>
                     {S.signOut}
                   </button>
                 ) : (
                   <button type="button" className="cl-plugin-index__button" onClick={() => (a.method === "api-key" ? props.onKey({ index: a.index }) : props.onSignIn(a.index))}>
-                    {a.method === "api-key" ? S.keyEnter : S.signIn}
+                    {a.method === "api-key" ? S.keyEnter : a.state === "expired" ? S.signInAgain : S.signIn}
                   </button>
                 )}
               </li>

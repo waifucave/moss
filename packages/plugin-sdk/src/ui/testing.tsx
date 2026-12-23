@@ -405,7 +405,7 @@ export interface TestLayerLog {
 let current: { emit(m: LayerMessage): void; pluginIds(): readonly string[]; log: TestLayerLog } | undefined;
 
 /** What reached the current test layer's bridge, in order (of one `kind` when given: `viewFrame`, `open`, `menu`,
- *  `windowDrag`, `userSend`, `api`…), each with the part's mount and plugin and the call's arguments. */
+ *  `windowDrag`, `userSend`, `openLink`, `api`…), each with the part's mount and plugin and the call's arguments. */
 export function bridgeCalls(kind?: string): TestLayerLog["calls"] {
   const all = current?.log.calls ?? [];
   return kind === undefined ? all : all.filter((c) => c.kind === kind);
@@ -475,7 +475,7 @@ const router: LayerBridge = new Proxy({} as LayerBridge, {
 });
 
 /** The bridge's calls that answer (a promise). */
-const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "appView"]);
+const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "openLink", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "appView"]);
 
 function attach(layer: Layer): void {
   if (layers.length === 0) {
@@ -583,6 +583,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     surface: (request) => note("surface", rootMount, [request]),
     surfaceEnvironment: async () => undefined,
     open: async (mount, target) => void note("open", mount, [target]),
+    async openLink(mount, url) {
+      note("openLink", mount, [url]);
+      return true;
+    },
     viewFrame: (mount, name, rect, used) => note("viewFrame", mount, [name, rect, used]),
     webFrame: (mount, rect) => note("webFrame", mount, [rect]),
     activeSession: (mount, session) => note("activeSession", mount, [session]),

@@ -27,6 +27,12 @@ moss plugin wrap skill-folder ./my-skill
 
 The kinds `agent-file` and `claude-plugin` work the same way, with the file or the folder. Each waits for your OK on its card in the app.
 
+## Signing in to a server
+
+Some servers ask you to sign in. MOSS finds out when it first reaches the server, after your OK, and shows **Sign in** right there; you also find it in Settings, under your keys and sign-ins, and in a session's connectors. The server's own page opens in your browser, and its tools are there once you're done. The sign-in is kept in your system's secret store and renewed for you. When it ends for good, MOSS asks you to sign in again.
+
+A server that gives out a key instead works as before: paste its configuration with the key in its header.
+
 ## Keys stay out of the folder
 
 When MOSS wraps an MCP configuration, it moves every value under `env` and `headers` into your system's secret store and leaves a reference to it in the plugin instead, so the plugin's folder can be shared without its keys.

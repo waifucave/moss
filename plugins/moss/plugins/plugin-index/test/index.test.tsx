@@ -1,4 +1,4 @@
-import { fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { plain } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -540,6 +540,29 @@ describe("the Plugins page: adding one", () => {
     fireEvent.click(within(screen.getByRole("region", { name: "From npm" })).getByRole("button", { name: "Install" }));
     await act(() => settle());
     expect(screen.getByRole("status").textContent).toBe("That didn't work: no such package");
+  });
+
+  test("a connector that asks for a sign-in after the yes shows Sign in right there; the press opens its page, and once done it says so", async () => {
+    let state: "none" | "signed-out" | "refreshing" | "signed-in" = "none";
+    const { core } = await mount({ tab: "add" }, "found", {
+      "plugin.auth.list": () => ({ auth: state === "none" ? [] : [{ index: 0, method: "oauth-pkce", state }] }) as never,
+      "plugin.auth.signIn": () => { state = "refreshing"; return { state: "refreshing", authorizeUrl: "https://notes.example/authorize" } as never; },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "MCP server address" }), { target: { value: "https://notes.example/mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add the server" }));
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: /^Sign in to/ })).toBeNull();
+    // The person said yes on the card, and the server asked for a sign-in.
+    const heard = async (now: typeof state) => { state = now; await act(async () => { core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); }); };
+    await heard("signed-out");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to local" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.auth.signIn").map((c) => c.params)).toEqual([{ id: "local", index: 0 }]);
+    expect(bridgeCalls("openLink").map((c) => c.args)).toEqual([["https://notes.example/authorize"]]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    await heard("signed-in");
+    expect(screen.getByText("Signed in to local.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Sign in to/ })).toBeNull();
   });
 });
 

@@ -338,7 +338,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       setAttachRev((n) => n + 1);
       // The rest (the theme, the plugins, the notifier's switches, the tools) once a burst has settled.
       clearTimeout(timer);
-      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); }, 300);
+      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); setKeysRev((n) => n + 1); }, 300);
     });
     return () => { clearTimeout(timer); off?.(); };
   }, [core]);

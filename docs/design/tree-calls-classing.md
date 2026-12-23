@@ -43,7 +43,7 @@ SendGate), and keeps that rule for every holder.
 | `session.sideChat`, `session.branch` | MOSS's own parts (moss/shell) | `sessions.work` (existing) | yes → yes | A side chat beside a session, which only reads; a new session with the conversation up to an answer, in the same folder or a worktree. |
 | `session.moveStatus` | MOSS's own parts | `sessions.read` (existing) | no → no | Names, sizes and ids of the door's, never a path. |
 | `session.markSeen` | moss/panel-diff | `sessions.read` (existing) | yes → yes | A note of the person's own; nothing of the session's changes. |
-| `session.switchBranch`, `session.createPr`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
+| `session.switchBranch`, `session.createPr`, `session.connectorSignIn`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
 | `account.status` | any tree part (shell, sidebar, settings) | NEW `account.read` | no → no | Returns signed in or not, provider, the user's id, email and name. `shell.account` is different: it is what the shell reports, a name and a detail. |
 | `archive.list`, `archive.history` | any tree part (archive, conversation) | `conversation.read` (existing) | no → no | Archived conversations. |
 | `plugin.list`, `plugin.get`, `plugin.ui` | any tree part (bot-editor, character, plugin-index, settings) | NEW `plugins.read` | no → no | Every plugin's record and manifest. `plugins.watch` stays events-only ("it can call nothing"). |

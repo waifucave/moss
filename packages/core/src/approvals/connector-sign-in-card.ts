@@ -24,7 +24,7 @@ export function connectorSignInCard(a: ConnectorAsk): ApprovalRequest {
     fields: {
       title: { type: "text", text: "Sign in to this connector?" },
       what: { type: "text", text: `${a.why === undefined ? "" : `${a.why} `}Its page opens in your browser.` },
-      reason: { type: "rows", rows: [{ label: "Connector", value: a.name, name: true }, { label: "Address", value: a.site }] },
+      source: { type: "rows", rows: [{ label: "Connector", value: a.name, name: true }, { label: "Address", value: a.site }] },
     },
     options: [{ id: "later", kind: "deny", label: "Not now" }, { id: "sign-in", kind: "approve", label: "Sign in" }],
   };

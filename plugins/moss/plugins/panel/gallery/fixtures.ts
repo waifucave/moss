@@ -24,7 +24,7 @@ export const SESSION: SessionViewProps = {
     branch: "lane/f-m1",
   },
   context: { used: 0.14, detail: "28,000 of 200,000 tokens. Older turns are summarized near the limit." },
-  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues" })) },
+  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Issues" ? { canSignIn: true as const } : {}) })), onSignIn: noop },
   outputs: {
     items: [
       { id: "o1", name: "Panel layout review", kind: "page" },

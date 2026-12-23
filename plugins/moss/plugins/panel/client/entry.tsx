@@ -11,6 +11,7 @@ import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
+import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
 import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
@@ -32,7 +33,7 @@ interface Loaded {
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
   context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true }[] };
 }
 
 /** What of the session's row tells that its changes moved. */
@@ -76,7 +77,9 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
       if (was !== workKey(v)) wait ??= setTimeout(() => { wait = undefined; void changes(); }, GATHER.ms);
       was = workKey(v);
     });
-    return () => { live = false; clearTimeout(wait); stop?.(); };
+    // A connector's sign-in was made or ended.
+    const off = core?.on("moss.settings.invalidate", () => void quiet(core.call("session.connectors", { id })).then((c) => { if (c) put({ connectors: c }); }));
+    return () => { live = false; clearTimeout(wait); stop?.(); off?.(); };
   }, [api, core, id, withChanges]);
   const again = useCallback(() => reader.current(), []);
   const more = useCallback((limit: number) => outputs.current(limit), []);
@@ -115,6 +118,9 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
   const [unopened, setUnopened] = useState<string | undefined>(undefined);
+  const [signingIn, setSigningIn] = useState<string | undefined>(undefined);
+  const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
+  useEffect(() => setSigningIn(undefined), [props.session, waiting]);
   useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
   const s = data.session;
   if (!s) return null;
@@ -159,7 +165,9 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(data.context ? { context: contextOf(data.context)! } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+        ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
+        ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {
           items: data.outputs.items,

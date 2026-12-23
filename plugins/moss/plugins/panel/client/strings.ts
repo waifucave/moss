@@ -38,6 +38,8 @@ export const S = {
   connectorsState: (total: number, needSignIn: number) =>
     needSignIn > 0 ? n(needSignIn, "1 to sign in again", "# to sign in again") : n(total, "1 connected", "# connected"),
   signIn: "Sign in",
+  signInTo: (name: string) => `Sign in to ${name}`,
+  signInRuns: "Finish signing in in your browser.",
   outputs: "Outputs",
   outputKind: { page: "Page", file: "File", image: "Image" } as const,
   showMore: (count: number) => n(count, "Show 1 more", "Show # more"),

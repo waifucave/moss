@@ -164,6 +164,24 @@ describe("the session column", () => {
     } finally { SERVER_WAIT.everyMs = wait; }
   });
 
+  test("a connector that waits for a sign-in has its own Sign in; the press asks the engine and says where to go on, and it goes once signed in", async () => {
+    let waits = true;
+    const items = () => [{ plugin: "acme/i", name: "Issues", needSignIn: waits, ...(waits ? { canSignIn: true } : {}) }, { plugin: "acme/w", name: "Weather", needSignIn: false }];
+    const { core, of, routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: waits ? 1 : 0, items: items() }), "session.connectorSignIn": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Issues" }));
+    await act(() => settle());
+    expect(of("session.connectorSignIn")).toEqual([{ id: "code-1", plugin: "acme/i" }]);
+    expect(routes).toEqual([]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    waits = false;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.queryByRole("button", { name: "Sign in to Issues" })).toBeNull();
+    expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
+  });
+
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
     const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
     await act(() => settle());
