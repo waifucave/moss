@@ -704,29 +704,38 @@ struct QuestionComposerView: View {
 struct FieldHint: View {
     let text: String
     @Environment(\.dynamicTypeSize) private var size
-    @State private var room: CGFloat = 0
 
     var body: some View {
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
         let width = (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
-        let wraps = size.isAccessibilitySize && room > 0 && width > room
-        Canvas { context, bounds in
-            let words = context.resolve(Text(text).font(.body).foregroundStyle(Theme.subtle))
-            if wraps {
-                context.draw(words, in: CGRect(origin: .zero, size: bounds))
-            } else {
-                context.draw(words, at: CGPoint(x: 0, y: bounds.height / 2), anchor: .leading)
-                guard width > bounds.width + 0.5 else { return }
-                let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: 0, width: FadingName.fadeWidth, height: bounds.height)
-                context.blendMode = .destinationOut
-                context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
-                                                               startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
+        Room(width: width, line: font.lineHeight, wraps: size.isAccessibilitySize) {
+            Canvas { context, bounds in
+                let words = context.resolve(Text(text).font(.body).foregroundStyle(Theme.subtle))
+                if bounds.height > font.lineHeight * 1.5 {
+                    context.draw(words, in: CGRect(origin: .zero, size: bounds))
+                } else {
+                    context.draw(words, at: CGPoint(x: 0, y: bounds.height / 2), anchor: .leading)
+                    guard width > bounds.width + 0.5 else { return }
+                    let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: 0, width: FadingName.fadeWidth, height: bounds.height)
+                    context.blendMode = .destinationOut
+                    context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
+                                                                   startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
+                }
             }
         }
-        .frame(maxWidth: width)
-        .frame(height: (font.lineHeight * (wraps ? 2 : 1)).rounded(.up))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// As wide as the words where there is room, and a second line high where there isn't and one may be taken.
+    private struct Room: Layout {
+        let width: CGFloat, line: CGFloat, wraps: Bool
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let given = min(width, max(0, proposal.width ?? width))
+            return CGSize(width: given, height: (line * (wraps && given < width - 0.5 ? 2 : 1)).rounded(.up))
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+        }
     }
 }
 
