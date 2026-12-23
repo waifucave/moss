@@ -1479,10 +1479,14 @@ async function glassRow(s: UnitState): Promise<string> {
   const scrollUnderGlass = async () => {
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
+    // The one that is looked at under the bar is the row's own: one line of the person's in the middle of them, so neither the length of what was said nor how much of it
+    // there is decides whether it fits under the bar, or whether enough stands below it to scroll it there.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
       const rows = [...m.querySelectorAll('.bubble-row')];
-      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
+      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); if (i === 19) {
+        const own = m.querySelector('.bubble-row--user').cloneNode(true); const b = own.querySelector('.bubble'); b.textContent = 'one line of mine'; b.style.minHeight = '56px'; own.replaceChildren(b);
+        own.setAttribute('data-glass-filler', ''); own.setAttribute('data-glass-under', ''); m.insertBefore(own, end); } }
       return true; })()`);
     // Put actual messages under both glass surfaces. At the end of the
     // transcript the composer has only blank padding behind it.
@@ -1554,8 +1558,7 @@ async function glassRow(s: UnitState): Promise<string> {
     // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
-    // The shortest of the person's: half of one taller than two bars can't be under the bar.
-    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const fillers = [...m.querySelectorAll('.bubble-row--user')].filter((e) => e.hasAttribute('data-glass-filler')); const b = fillers.reduce((a, e) => (e.getBoundingClientRect().height < a.getBoundingClientRect().height ? e : a)); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
+    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = document.querySelector('[data-glass-under]').getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; return true; })()`);
     await sleep(400);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
