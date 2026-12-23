@@ -630,7 +630,7 @@ test("pinned projects stand first under Pinned with their own marks, one kept el
     s("shop", { kind: "coding", title: "Shop", project: of("shop", "Shop") }), s("store", { kind: "coding", title: "Store", project: of("store", "Store"), pinned: true }), s("ui", { kind: "coding", title: "Design", project: of("store", "Store") }), s("notes", { kind: "coding", title: "Notes", pinned: true }),
   ], calls: { "projects.list": () => ({ projects: [
     { id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio", here: true }, { id: "garden", name: "Garden", pinned: true, computer: "Laptop", here: false }, { id: "shop", name: "Shop", computer: "Studio", here: true },
-  ] }), "projects.openSession": (p: never) => { asked.push(p); return { ok: true }; } } });
+  ] }), "projects.openSession": (p: { id: string }) => { asked.push(p); return { ok: true }; } } });
   await act(() => settle());
   const rows = (name: string) => [...new Set([...screen.getByText(name).closest(".cl-sidebar__project")!.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))];
   expect(rows("Storefront")).toEqual(["garden", "store", "notes"]);
