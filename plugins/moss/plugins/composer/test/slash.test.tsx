@@ -356,6 +356,10 @@ describe("the menu over the box", () => {
       // A long one covers the box and ends 7 before the window does.
       height = 390;
       expect(foot()).toBe(693);
+      type("");
+      // Scrolled out of the window's sight, the window's end says nothing.
+      Object.defineProperty(document.documentElement, "clientHeight", { configurable: true, value: 200 });
+      expect(foot()).toBe(393 + 390);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = was;
       delete (document.documentElement as { clientHeight?: number }).clientHeight;

@@ -186,7 +186,9 @@ function standBeside(box: HTMLElement): void {
   const s = second.getBoundingClientRect();
   // How far its first row stands under its top, wherever its list is scrolled to.
   const inset = row.top - s.top + (second.querySelector(".cl-slash__list")?.scrollTop ?? 0);
-  let end = document.documentElement.clientHeight || Infinity;
+  // Out of the window's sight (scrolled away) the window clips nothing.
+  const seen = document.documentElement.clientHeight;
+  let end = from.bottom <= seen ? seen : Infinity;
   for (let p = box.parentElement; p !== null; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) { end = Math.min(end, p.getBoundingClientRect().bottom); break; }
   const foot = Math.min(from.top - inset + s.height, end - EDGE);
   second.style.bottom = `${box.getBoundingClientRect().bottom - foot}px`;

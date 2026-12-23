@@ -59,12 +59,15 @@ export async function readStill(page, id) {
       probe.style.cssText = "position:absolute;visibility:hidden;width:var(--moss-line-width);background:var(--moss-color-hairline)";
       win.appendChild(probe);
       const want = { width: getComputedStyle(probe).width, color: getComputedStyle(probe).backgroundColor };
+      // A menu stands on raised ground: its lines are its outline's colour.
+      probe.style.background = "var(--moss-color-hairline-raised)";
+      const raised = getComputedStyle(probe).backgroundColor;
       probe.remove();
       if (first && (first.width !== want.width || first.color !== want.color || want.width === "0px" || want.width === "auto")) out.problems.push(`the separators are ${first.color} ${first.width}, not the theme's line (${want.color} ${want.width})`);
       for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
       // 3b. Every other dividing line in the window, panels' own included: an element that draws a 1 px border on some of its sides but not all
-      // four (all four is a control's or a card's outline) draws it in the line's colour. A border in the colour of the ground behind it is a gap,
+      // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the raised one). A border in the colour of the ground behind it is a gap,
       // not a line.
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
       const off = new Map();
@@ -75,7 +78,7 @@ export async function readStill(page, id) {
         for (const k of sides) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
-          if (color !== want.color) {
+          if (color !== (el.closest(".cl-menu") ? raised : want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }
