@@ -167,7 +167,7 @@ describe("attachments", () => {
     expect(screen.queryByText("Drop files to attach them")).toBeNull();
   });
 
-  test("the microphone stands in Send's place while there is nothing to send; Send returns with a picture or a word", () => {
+  test("the microphone stands beside Send, and alone while there is nothing to send", () => {
     const mic = <button type="button">Mic</button>;
     const empty = setup({ mic });
     expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
@@ -175,13 +175,13 @@ describe("attachments", () => {
     empty.unmount();
     setup({ mic, attachments: ATTACHMENTS });
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mic" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
   });
 
-  test("a running turn with nothing typed shows Stop, not the microphone", () => {
+  test("a running turn with nothing typed shows the microphone and Stop", () => {
     setup({ mic: <button type="button">Mic</button>, running: true, onStop: () => undefined });
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mic" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 });

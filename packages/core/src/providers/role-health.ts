@@ -179,6 +179,8 @@ export function classifyDispatchAgentError(code: string | undefined, message = "
     case "model_not_found":
     case "billing":
       return classifyProviderFailure({ code, message: "" });
+    case "data_retention":
+      return classifyProviderFailure({ code: "bad_request", message });
     case "bad_request":
       // A refused request lands in `classifyProviderFailure`'s `"other"` bucket, whose note is the
       // detail itself — and since agent SDK 0.0.49 that detail is the vendor's own reason (a mid-stream

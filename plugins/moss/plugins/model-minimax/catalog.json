@@ -155,7 +155,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -278,7 +278,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.1",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -401,7 +401,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.1-highspeed",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -524,7 +524,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.5",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -647,7 +647,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.5-highspeed",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -770,7 +770,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -893,7 +893,7 @@
       "unsupportedParameters": [
         "function_call"
       ],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7-highspeed",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -1160,6 +1160,268 @@
       "canonicalModelId": "minimax-m3.1-flash",
       "modelFamily": "minimax",
       "strength": "weak"
+    },
+    {
+      "key": "minimax/MiniMax-M4",
+      "providerId": "minimax",
+      "upstreamId": "MiniMax-M4",
+      "displayName": "MiniMax-M4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — Core Capabilities: `MiniMax-M4` context 1M.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4` output \"Default 128K / Max 256K\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4` input \"Text, Image, Video\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23): MiniMax-M4 is a text-output model with text, image and video input.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23) — tools and tool results documented with `MiniMax-M4`; https://platform.minimax.io/docs/guides/text-generation#tool-calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23) — function/tool calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/pricing/overview (read 2026-12-23) — `MiniMax-M4` has a prompt-caching read price.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4`: thinking \"`adaptive` only, Default on\"; effort \"`low` / `medium` / `high` / `xhigh` / `max`, Default `max`\"; https://platform.minimax.io/docs/api-reference/text-openai-api: a disabled-thinking request (or effort none) is refused: \"model \\\"MiniMax-M4\\\" requires adaptive thinking\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-tool-loop",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "minimax/MiniMax-M4"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\" Why the domain is NARROW: the state is valid only for the model that produced it on this route.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.8,
+          "outputPerMTokUsd": 3.1,
+          "cacheReadPerMTokUsd": 0.05
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/pricing/overview (read 2026-12-23) — LLM table: \"MiniMax-M4\": input 0.8, output 3.1, prompt caching read 0.05 $ per M tokens; one flat rate, no cache-write price listed.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "function_call"
+      ],
+      "status": "candidate",
+      "canonicalModelId": "minimax-m4",
+      "modelFamily": "minimax",
+      "strength": "strong"
+    },
+    {
+      "key": "minimax/MiniMax-M4-Highspeed",
+      "providerId": "minimax",
+      "upstreamId": "MiniMax-M4-Highspeed",
+      "displayName": "MiniMax-M4-Highspeed",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — Core Capabilities: `MiniMax-M4-Highspeed` context 1M.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4-Highspeed` output \"Default 128K / Max 256K\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4-Highspeed` input \"Text, Image, Video\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23): MiniMax-M4 is a text-output model with text, image and video input.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23) — tools and tool results documented with `MiniMax-M4-Highspeed`; https://platform.minimax.io/docs/guides/text-generation#tool-calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23) — function/tool calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/pricing/overview (read 2026-12-23) — `MiniMax-M4-Highspeed` has a prompt-caching read price.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4-Highspeed`: thinking \"`adaptive` only, Default on\"; effort \"`low` / `medium` / `high` / `xhigh` / `max`, Default `max`\"; https://platform.minimax.io/docs/api-reference/text-openai-api: a disabled-thinking request (or effort none) is refused: \"model \\\"MiniMax-M4\\\" requires adaptive thinking\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-tool-loop",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "minimax/MiniMax-M4-Highspeed"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://platform.minimax.io/docs/api-reference/text-openai-api (read 2026-12-23): \"In multi-turn function call conversations, append the complete model response (the `response_message` object) to the conversation history, including the `tool_calls` field and the thinking content that `MiniMax-M4`, `MiniMax-M4-Highspeed`, `MiniMax-M3.1-Flash`, and `DeepSeek-Flash` return separately in the `reasoning_content` field, to keep the reasoning chain continuous.\" Why the domain is NARROW: the state is valid only for the model that produced it on this route.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.6,
+          "outputPerMTokUsd": 6.2,
+          "cacheReadPerMTokUsd": 0.1
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/pricing/overview (read 2026-12-23) — LLM table: \"MiniMax-M4-Highspeed\": input 1.6, output 6.2, prompt caching read 0.1 $ per M tokens; one flat rate, no cache-write price listed.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "function_call"
+      ],
+      "status": "candidate",
+      "canonicalModelId": "minimax-m4-highspeed",
+      "modelFamily": "minimax",
+      "strength": "strong"
     }
   ]
 }

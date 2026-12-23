@@ -155,7 +155,10 @@ describe("every control in Settings, against MOSS's own tools", () => {
       return readdirSync(join(folder, name, "client")).filter((f) => /^(settings|section)\.tsx$/.test(f)).flatMap((f) =>
         [...readFileSync(join(folder, name, "client", f), "utf8").matchAll(/host\.call<.*?>\("(\w+)"/g)].map((m) => `${name}: ${m[1]}`));
     });
-    expect(calls.sort()).toEqual(["character: importModel", "character: removeModel"]);
+    // The voice page asks who can listen and speak now; what the person picks there are its fields `listener`, `language` and `speaker`.
+    const asks = ["voice: listeners", "voice: speakers"];
+    expect(calls.filter((c) => asks.includes(c)).sort()).toEqual(asks);
+    expect(calls.filter((c) => !asks.includes(c)).sort()).toEqual(["character: importModel", "character: removeModel"]);
     expect(BY_HAND.avatarModel.where).toContain("Avatar");
   });
 

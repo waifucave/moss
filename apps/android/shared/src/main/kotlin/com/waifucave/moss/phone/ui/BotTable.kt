@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -66,7 +65,7 @@ internal fun tableWords(table: MdBlock.Table) = TableWords(table.head.map { mark
 internal fun TableBubble(table: MdBlock.Table, /** The ground, and the table on it, while the thinking bubble becomes them. */ ground: Modifier? = null, comes: Modifier = Modifier) {
     val c = MossTheme.colors
     val kept = remember { KeptHeads() }
-    Box(Modifier.testTag("table").keepsHeads(kept).then(ground ?: Modifier.background(c.botBubble, RoundedCornerShape(20.dp)))) { Box(comes) { BotTable(tableWords(table), BubbleSize.horizontal, kept) } }
+    Box(Modifier.testTag("table").keepsHeads(kept, grows = ground != null).then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE))) { Box(comes) { BotTable(tableWords(table), BubbleSize.horizontal, kept) } }
 }
 
 /** A long table that is scrolled past keeps its heads under the bot's name, and its ground's top edge with them. */
@@ -80,12 +79,16 @@ internal class KeptHeads {
 }
 
 @Composable
-private fun Modifier.keepsHeads(kept: KeptHeads): Modifier {
+private fun Modifier.keepsHeads(kept: KeptHeads, grows: Boolean): Modifier {
+    val rim = rimColour()
     val limit = WindowInsets.systemBars.getTop(LocalDensity.current) + with(LocalDensity.current) { BOT_TOP_HEIGHT.toPx() }
     SideEffect { kept.limit = limit }
     return onGloballyPositioned { kept.top = it.positionInRoot().y }.drawWithContent {
         val down = kept.down
-        clipPath(Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(20.dp.toPx()))) }) { this@drawWithContent.drawContent() }
+        val stands = Path().apply { addRoundRect(RoundRect(0f, down, size.width, size.height, CornerRadius(20.dp.toPx()))) }
+        clipPath(stands) { this@drawWithContent.drawContent() }
+        // The rim goes round the ground as it stands now; one that is still growing wears its own (`becomes`).
+        if (!grows || down > 0f) drawRim(stands, rim)
     }
 }
 

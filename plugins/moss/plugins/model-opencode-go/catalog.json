@@ -34,6 +34,91 @@
   },
   "rows": [
     {
+      "key": "opencode-go/beam-contributor",
+      "providerId": "opencode-go",
+      "upstreamId": "beam-contributor",
+      "displayName": "Beam Contributor (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `beam-contributor` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "beam-contributor",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "opencode-go/beam-free",
       "providerId": "opencode-go",
       "upstreamId": "beam-free",
@@ -106,7 +191,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -285,6 +370,90 @@
       "strength": "medium"
     },
     {
+      "key": "opencode-go/deepseek-v4.1-flash-fast",
+      "providerId": "opencode-go",
+      "upstreamId": "deepseek-v4.1-flash-fast",
+      "displayName": "DeepSeek V4.1 Flash Fast (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 384000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `deepseek-v4.1-flash-fast` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-fast",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "opencode-go/gemini-4-argon",
       "providerId": "opencode-go",
       "upstreamId": "gemini-4-argon",
@@ -441,7 +610,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -537,6 +706,89 @@
       "strength": "strong"
     },
     {
+      "key": "opencode-go/glm-5.3-fast",
+      "providerId": "opencode-go",
+      "upstreamId": "glm-5.3-fast",
+      "displayName": "GLM-5.3 Fast (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.3-fast` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3-fast",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
       "key": "opencode-go/glm-5.3-flash",
       "providerId": "opencode-go",
       "upstreamId": "glm-5.3-flash",
@@ -620,6 +872,91 @@
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
       "strength": "medium"
+    },
+    {
+      "key": "opencode-go/glm-5.4",
+      "providerId": "opencode-go",
+      "upstreamId": "glm-5.4",
+      "displayName": "GLM-5.4 (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `glm-5.4` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
     },
     {
       "key": "opencode-go/gpt-5.6-luna",
@@ -951,7 +1288,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "hy3",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -1032,6 +1369,95 @@
       "strength": "medium"
     },
     {
+      "key": "opencode-go/hy4-flash",
+      "providerId": "opencode-go",
+      "upstreamId": "hy4-flash",
+      "displayName": "Hy4 Flash (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "high"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 983040,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `hy4-flash` limit.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4-flash",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
       "key": "opencode-go/hy4-flash-free",
       "providerId": "opencode-go",
       "upstreamId": "hy4-flash-free",
@@ -1101,7 +1527,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "hy4-flash-free",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -1175,7 +1601,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "hy4-preview",
       "modelFamily": "hunyuan",
       "strength": "medium"
@@ -1190,18 +1616,18 @@
         "chat"
       ],
       "contextWindow": {
-        "value": 262144,
+        "value": 1048576,
         "source": "official-doc",
-        "sourceRef": "https://opencode.ai/inference/go/v1/models — `iceman-contributor-free` limit.context",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `iceman-contributor-free` limit.context",
         "confidence": "declared",
-        "observedAt": "2026-11-18T12:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "maxOutputTokens": {
         "value": 131072,
         "source": "official-doc",
-        "sourceRef": "https://opencode.ai/inference/go/v1/models — `iceman-contributor-free` limit.output",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `iceman-contributor-free` limit.output",
         "confidence": "declared",
-        "observedAt": "2026-11-18T12:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "inputModalities": {
         "value": [
@@ -1321,7 +1747,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -1503,6 +1929,178 @@
       "strength": "strong"
     },
     {
+      "key": "opencode-go/kimi-k3.1-pro-fast",
+      "providerId": "opencode-go",
+      "upstreamId": "kimi-k3.1-pro-fast",
+      "displayName": "Kimi K3.1 Pro Fast (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models — `kimi-k3.1-pro` modalities.output",
+        "confidence": "declared",
+        "observedAt": "2026-11-18T12:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.1-pro-fast` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro-fast",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "opencode-go/kimi-k3.2-flash",
+      "providerId": "opencode-go",
+      "upstreamId": "kimi-k3.2-flash",
+      "displayName": "Kimi K3.2 Flash (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `kimi-k3.2-flash` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.2-flash",
+      "modelFamily": "kimi",
+      "strength": "medium"
+    },
+    {
       "key": "opencode-go/longcat-2.0",
       "providerId": "opencode-go",
       "upstreamId": "longcat-2.0",
@@ -1569,8 +2167,81 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "longcat-2.0",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "opencode-go/longcat-2.5",
+      "providerId": "opencode-go",
+      "upstreamId": "longcat-2.5",
+      "displayName": "LongCat 2.5 (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `longcat-2.5` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "longcat-2.5",
       "modelFamily": "other",
       "strength": "medium"
     },
@@ -1642,7 +2313,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "longcat-2.5-free",
       "modelFamily": "other",
       "strength": "medium"
@@ -1878,6 +2549,176 @@
       "strength": "weak"
     },
     {
+      "key": "opencode-go/minimax-m4",
+      "providerId": "opencode-go",
+      "upstreamId": "minimax-m4",
+      "displayName": "MiniMax M4 (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `minimax-m4` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "minimax-m4",
+      "modelFamily": "minimax",
+      "strength": "strong"
+    },
+    {
+      "key": "opencode-go/muse-ember-1.1",
+      "providerId": "opencode-go",
+      "upstreamId": "muse-ember-1.1",
+      "displayName": "Muse Ember 1.1 (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 270000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `muse-ember-1.1` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "muse-ember-1.1",
+      "modelFamily": "muse",
+      "strength": "weak"
+    },
+    {
       "key": "opencode-go/muse-spark-1.2-contributor",
       "providerId": "opencode-go",
       "upstreamId": "muse-spark-1.2-contributor",
@@ -1954,7 +2795,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -2043,7 +2884,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -2053,6 +2894,93 @@
       },
       "canonicalModelId": "muse-spark-1.3-contributor",
       "modelFamily": "muse",
+      "strength": "medium"
+    },
+    {
+      "key": "opencode-go/step-5",
+      "providerId": "opencode-go",
+      "upstreamId": "step-5",
+      "displayName": "Step 5 (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `step-5` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "step-5",
+      "modelFamily": "other",
       "strength": "medium"
     },
     {
@@ -2128,7 +3056,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "structuredOutput": {
         "value": true,
         "source": "official-doc",
@@ -2137,6 +3065,92 @@
         "observedAt": "2026-11-18T12:00:00Z"
       },
       "canonicalModelId": "step-5-preview",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "opencode-go/subq-savant-1.4-free",
+      "providerId": "opencode-go",
+      "upstreamId": "subq-savant-1.4-free",
+      "displayName": "SubQ Savant 1.4 Free (OpenCode Go)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 4194304,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` limit.context",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 4194304,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` limit.output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` modalities.input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` capabilities.tools.supported: true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` capabilities.reasoning.supported",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://opencode.ai/inference/go/v1/models (read 2026-12-23) — `subq-savant-1.4-free` capabilities.structured_output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "subq-savant-1.4-free",
       "modelFamily": "other",
       "strength": "medium"
     }

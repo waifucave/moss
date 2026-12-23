@@ -20,11 +20,11 @@ describe("a bot's answer in its bubbles", () => {
   for (const c of cases) {
     test(c.name, () => {
       const text = c.parts.join("\n\n");
-      const component = c.parts.at(-1)!.startsWith("```moss-bot");
+      const alone = c.parts.at(-1)!.startsWith("```");
       for (const size of [1, 2, 3, 5]) {
-        const { out, shown, logged } = come(`${text}${component ? "\n" : ""}`, size);
-        // Every bubble before the last is let go on its own; the last one is whole when the answer is (a component by itself).
-        expect(out.map((p) => p.trim())).toEqual(component ? c.parts : [...c.parts.slice(0, -1), ...(c.first ?? [])]);
+        const { out, shown, logged } = come(`${text}${alone ? "\n" : ""}`, size);
+        // Every bubble before the last is let go on its own; the last one is whole when the answer is (a component and code at their own end).
+        expect(out.map((p) => p.trim())).toEqual(alone ? c.parts : [...c.parts.slice(0, -1), ...(c.first ?? [])]);
         expect(logged.startsWith(shown)).toBe(true);
         expect(logged.trim()).toBe(text);
       }
@@ -69,6 +69,10 @@ describe("a bot's answer in its bubbles", () => {
     expect(come(`Here they are:\n\n${table}`, 5).out).toEqual(["Here they are:\n\n"]);
     expect(come(`Here they are:\n${table}`, 5).out).toEqual(["Here they are:\n"]);
     expect(come(`${table}\nThat's all.`, 5).out.map((p) => p.trim())).toEqual([table.trim()]);
+  });
+  test("long code comes whole and at once: nothing of it before its end, and the words after it don't hold it", () => {
+    const code = `\`\`\`ts\n${"const answer = 42; // and more\n\n".repeat(200)}\`\`\``;
+    expect(come(`Put this in:\n\n${code}\n\nThen look.`, 7, 40).out.map((p) => p.trim())).toEqual(["Put this in:", code]);
   });
   test("an ordinary paragraph, a long list and long code stay whole", () => {
     expect(come(sentence.repeat(6), 3).out).toEqual([]);
