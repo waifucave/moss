@@ -38,11 +38,11 @@
 
 .cl-menu {
   /* A row under the pointer, one step from the menu's own ground in either scheme. */
-  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 11.5%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 280px;
+  width: var(--cl-menu-width, 280px);
   max-width: 100%;
   /* The catalog is more than a thousand models: the list scrolls inside the menu instead of growing the window. */
   max-height: min(60vh, 420px, var(--cl-menu-room, 420px));
@@ -82,7 +82,7 @@
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
   text-align: left;
   cursor: pointer;
 }
@@ -190,6 +190,63 @@
 
 .cl-menu__find::placeholder {
   color: var(--moss-composer-placeholder);
+}
+
+/* A list over rows that stay: it goes soft at its lower end while it has more. */
+.cl-menu[data-foot] {
+  overflow: hidden;
+}
+
+.cl-menu__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
+  flex: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .cl-menu__scroll {
+    animation: cl-menu-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+@keyframes cl-menu-more {
+  from,
+  95% {
+    -webkit-mask-image: linear-gradient(to top, transparent, var(--moss-color-text) 24px);
+    mask-image: linear-gradient(to top, transparent, var(--moss-color-text) 24px);
+  }
+}
+
+.cl-menu__switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+}
+
+.cl-menu__switch[data-on] {
+  justify-content: flex-end;
+  background: var(--cl-person-line, var(--moss-color-accent-fill));
+}
+
+.cl-menu__switch > span {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-accent-contrast);
+}
+
+.cl-menu__switch[data-on] > span {
+  background: var(--cl-person-line-mark, var(--moss-color-accent-contrast));
 }
 
 .cl-menu__note {

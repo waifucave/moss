@@ -212,8 +212,10 @@ export interface ComposerProps {
   contextLater?: boolean;
   /** What the branch's name can do; none: the name alone. */
   branches?: ComposerBranches;
-  /** The plugins this session has, in the + menu; a press opens one's page, or all of them. */
-  plugins?: { list: { id: string; name: string; needSignIn: boolean }[]; onOpen: (id?: string) => void };
+  /** The plugins this session has, in the + menu, each with a switch for this session; the way to their page. */
+  plugins?: { list: { id: string; name: string; needSignIn: boolean; off?: boolean }[]; onOpen: (id?: string) => void; onSwitch?: (id: string, on: boolean) => void };
+  /** Another folder for the session, in the + menu. */
+  onAddFolder?: () => void;
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };

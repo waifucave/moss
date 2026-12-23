@@ -1,8 +1,9 @@
-import { iconComponent, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconPlus = iconComponent("plus", 18, "cl-composer-icon");
 export const IconArrowUp = iconComponent("arrow-up", 16, "cl-composer-icon");
-export const IconStop = () => <MossIcon name="stop" className="cl-composer-icon" size={19} selected />;
+/** The square of the look reference: 12 wide, its corners 3. */
+export const IconStop = () => <span className="cl-composer__square" aria-hidden="true" />;
 export const IconMic = iconComponent("microphone", 18, "cl-composer-icon");
 export const IconCross = iconComponent("close", 12, "cl-composer-icon");
 /** Takes a session's own level back: the cross in its box. */

@@ -38,7 +38,8 @@ import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
 import { useSlashMenu } from "./SlashMenu";
 import { Waiting } from "./Waiting";
-import { hintOf } from "./hints";
+import { hintOf, writtenMod } from "./hints";
+import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerProps } from "./types";
 
@@ -127,6 +128,7 @@ export function Composer(props: ComposerProps) {
     branches,
     folder,
     plugins,
+    onAddFolder,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
   const field = fieldRef ?? ownField;
@@ -431,10 +433,10 @@ export function Composer(props: ComposerProps) {
     </>
   );
 
-  // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send (which interrupts) sits
-  // beside Stop. Stop is a square on the control colour, Send an arrow on the accent: never alike.
+  // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
+  // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
   const stopButton =
-    running && onStop
+    running && onStop && (empty || whileRunning === "interrupts")
       ? action(
           "stop",
           <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
@@ -502,14 +504,18 @@ export function Composer(props: ComposerProps) {
         onClose={closeMenu}
         sections={[{
           items: [
-            { id: "pictures", label: takesFiles ? S.addFiles : S.addPictures, icon: takesFiles ? <IconAttach /> : <IconImage />, action: true, onPick: onAttach },
+            { id: "pictures", label: takesFiles ? S.addFiles : S.addPictures, icon: takesFiles ? <IconAttach /> : <IconImage />, shortcut: writtenMod("U", mac), action: true, onPick: onAttach },
+            ...(onAddFolder ? [{ id: "folder", label: S.addFolderRow, icon: <IconFolder />, action: true, onPick: onAddFolder }] : []),
             { id: "commands", label: S.slashMenu, icon: <IconSlash />, action: true, onPick: () => { onChange(value.trim() === "" ? "/" : value.startsWith("/") ? value : `/${value}`); requestAnimationFrame(() => field.current?.focus()); } },
             ...(plugins ? [{ id: "plugins", label: S.plugins, icon: <IconPlugins />, submenu: {
               label: S.plugins,
-              sections: [
-                ...(plugins.list.length > 0 ? [{ items: plugins.list.map((p) => ({ id: `p:${p.id}`, label: p.name, action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) })) }] : []),
-                { items: [{ id: "manage", label: S.managePlugins, action: true, onPick: () => plugins.onOpen() }] },
-              ],
+              ...(plugins.list.length > 0 ? { find: { label: S.findPlugins, value: find, onChange: setFind } } : {}),
+              sections: [{ items: ((shown) => (shown.length > 0 ? shown : [{ id: "none", label: plugins.list.length === 0 ? S.noPlugins : S.nothingFound, action: true, off: true, stays: true }]))(plugins.list.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())).map((p): MenuItem => ({
+                id: `p:${p.id}`, label: p.name, icon: <PluginMark id={p.id} name={p.name} />,
+                // One that waits for its sign-in does nothing yet: a press goes to its page.
+                ...(p.needSignIn || plugins.onSwitch === undefined ? { action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) } : { on: !p.off, onPick: () => plugins.onSwitch!(p.id, p.off === true) }),
+              }))) }],
+              foot: [{ id: "manage", label: S.managePlugins, icon: <IconPlugins />, action: true, leads: true, onPick: () => plugins.onOpen() }],
             } }] : []),
             ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
           ],

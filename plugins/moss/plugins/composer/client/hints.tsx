@@ -9,6 +9,9 @@ const onMac = (): boolean => typeof navigator !== "undefined" && /mac/i.test(nav
 const Key = ({ children }: { children: ReactNode }) => <kbd className="cl-composer__key">{children}</kbd>;
 const RETURN = <Key><IconReturn /></Key>;
 
+/** `⌘U`, or `Ctrl+U`. */
+export const writtenMod = (key: string, mac = onMac()): string => `${mac ? "\u2318" : "Ctrl+"}${key}`;
+
 /** What the box shows, its keys drawn as signs, and the whole sentence a screen reader says instead. */
 const hints = (mac: boolean): Readonly<Record<HintId, { shows: ReactNode; says: string }>> => ({
   commands: { shows: <>Type / for commands</>, says: "Type a slash for commands." },

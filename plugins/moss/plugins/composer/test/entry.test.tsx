@@ -452,20 +452,34 @@ describe("the composer entry", () => {
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
   });
 
-  test("the + menu lists the session's plugins and opens one's page, or all of them; the permissions are there too", async () => {
+  test("the + menu's plugins: a search, a switch each for this session, one that waits for its sign-in goes to its page, and the way to all of them", async () => {
     const opened: (string | undefined)[] = [];
-    await mount(CODING, { onOpenPlugins: (id) => opened.push(id), calls: { "session.context": () => null, "session.connectors": () => ({ total: 2, needSignIn: 1, items: [{ plugin: "calendar", name: "Calendar", needSignIn: false }, { plugin: "issues", name: "Issues", needSignIn: true }] }) } as never });
+    const set: unknown[] = [];
+    let off = false;
+    await mount(CODING, { onOpenPlugins: (id) => opened.push(id), calls: {
+      "session.context": () => null, "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], folders: [] }),
+      "session.connectors": () => ({ total: 2, needSignIn: 1, items: [{ plugin: "calendar", name: "Calendar", needSignIn: false, ...(off ? { off } : {}) }, { plugin: "issues", name: "Issues", needSignIn: true }] }),
+      "session.setPlugin": (p: unknown) => { set.push(p); off = !(p as { on: boolean }).on; return { ok: true }; },
+    } as never });
     const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
     add();
     const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
-    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Commands", "Plugins"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
+    expect(top.slice(0, 4)).toEqual(["Add files or pictures", "Add folder", "Commands", "Plugins"]);
+    const open = () => fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
+    open();
+    const calendar = () => screen.getByRole("menuitemcheckbox", { name: "Calendar" });
+    expect(calendar().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(calendar());
+    expect(calendar().getAttribute("aria-checked")).toBe("false");
+    await act(() => settle());
+    expect([set, calendar().getAttribute("aria-checked")]).toEqual([[{ id: "code-1", plugin: "calendar", on: false }], "false"]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search plugins" }), { target: { value: "iss" } });
+    expect([...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Issues", "Manage plugins"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Issues/ }));
     add();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "All plugins" }));
-    expect(opened).toEqual(["calendar", undefined]);
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
+    expect(opened).toEqual(["issues", undefined]);
   });
 
   test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {

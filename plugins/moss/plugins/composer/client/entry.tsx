@@ -624,8 +624,21 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
   } : undefined;
 
-  const connectors = useLoad(() => (kind === "coding" && props.onOpenPlugins !== undefined ? core?.call("session.connectors", { id: props.session }) : undefined), [core, props.session, kind]);
-  const plugins: ComposerProps["plugins"] = kind === "coding" && props.onOpenPlugins !== undefined ? { list: (connectors?.items ?? []).map((c: { plugin: string; name: string; needSignIn: boolean }) => ({ id: c.plugin, name: c.name, needSignIn: c.needSignIn })), onOpen: props.onOpenPlugins } : undefined;
+  // Read again as its menu opens: a plugin may have come, gone or been turned off elsewhere.
+  const [switched, setSwitched] = useState(0);
+  const connectors = useLoad(() => (kind === "coding" && props.onOpenPlugins !== undefined ? core?.call("session.connectors", { id: props.session }) : undefined), [core, props.session, kind, switched, asked]);
+  // A press shows at once; what the engine says after it holds.
+  const [turned, setTurned] = useState<Readonly<Record<string, boolean>>>({});
+  useEffect(() => { setTurned({}); }, [connectors]);
+  const plugins: ComposerProps["plugins"] = kind === "coding" && props.onOpenPlugins !== undefined ? {
+    list: (connectors?.items ?? []).map((c: { plugin: string; name: string; needSignIn: boolean; off?: boolean }) => ({ id: c.plugin, name: c.name, needSignIn: c.needSignIn, off: turned[c.plugin] === undefined ? c.off === true : !turned[c.plugin] })),
+    onOpen: props.onOpenPlugins,
+    onSwitch: (id, on) => {
+      setNotice(undefined);
+      setTurned((t) => ({ ...t, [id]: on }));
+      core?.call("session.setPlugin", { id: props.session, plugin: id, on }).catch((err: unknown) => setNotice(refusalText(err))).finally(() => setSwitched((n) => n + 1));
+    },
+  } : undefined;
 
   // The folder's menu: on this computer it opens in the file manager; its repository is what the session's changes name.
   const openLink = useOpenLink();
@@ -661,7 +674,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
   const cramped = full !== undefined && full !== null && "used" in full && percent(full.used) >= FULL && has("compact");
-  const can: HintId[] = kind !== "coding" || host === undefined ? [] : [
+  // While a card waits nothing of what the agent does just now holds for long: the way to the commands alone.
+  const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? (slash ? ["commands"] : []) : [
     ...(cramped ? ["compact" as const] : []),
     ...(!running ? [
       ...(slash ? ["commands" as const] : []), ...(takesFiles ? ["attach" as const] : []), ...(has("rewind") ? ["rewind" as const] : []),
@@ -746,6 +760,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(branches && !beside ? { branches } : {})}
       {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
+      {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && hint !== undefined ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
