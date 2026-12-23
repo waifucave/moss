@@ -16,6 +16,7 @@
     "./code-colours": "./src/ui/code-colours.tsx",
     "./choice-menu": "./src/ui/choice-menu/index.ts",
     "./page": "./src/ui/page/index.ts",
+    "./window-over": "./src/ui/window-over/index.ts",
     "./daybreak": "./src/ui/daybreak/index.ts",
     "./start": "./src/ui/start/index.ts",
     "./start/mark": "./src/ui/start/mark.ts",
