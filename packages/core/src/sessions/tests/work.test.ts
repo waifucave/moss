@@ -2,6 +2,7 @@
 // losing anything, its pull requests from recorded answers of GitHub, how often GitHub is asked, its tasks and their steps,
 // and the same calls from the person's other computer. Temporary repositories and a bare one in GitHub's place; the GitHub
 // CLI is a stand-in that gives recorded answers, never the real one.
+import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -440,6 +441,14 @@ describe("the calls", () => {
     expect(await service({ dir: temp("none") }).call("session.branches")).toEqual({ branches: [] });
   });
 
+  test("what the named calls of a turn changed, from what is kept beside the session; a plugin needs the files capability", async () => {
+    const home = temp("home");
+    keepEditLines(home, "s_code", "c1", 0, { path: "a.txt", patch: stretch("one\n", "ONE\n", { old: 1, new: 1 }) }, 1);
+    const s = service({ more: { home, grantsOf: () => ["conversation.read"] } });
+    expect(await s.call("session.turnChanges", { calls: ["c1", "c2"] })).toEqual({ edits: [{ call: "c1", path: "a.txt", hunks: [{ header: "@@ -1,1 +1,1 @@", lines: [{ kind: "del", old: 1, text: "one" }, { kind: "add", new: 1, text: "ONE" }] }] }], dropped: false });
+    await expect(s.call("session.turnChanges", { calls: ["c1"] }, { caller: { kind: "plugin", pluginId: "acme.x" } } as never)).rejects.toThrow("needs the capability files");
+  });
+
   test("a file marked as seen stays so until it changes, after a restart too; it can be taken back", async () => {
     const { dir } = clone();
     const home = temp("home");
@@ -621,6 +630,7 @@ describe("a copy of a session another computer keeps and runs", () => {
     const offline = sessionWork({ view: p.laptop.host.get, localFolder: () => ({ reason: "" }), self: () => "Laptop" });
     const call = (m: SessionWorkCall, x: object = {}) => offline.handlers[m]!({ id: "s_code", ...x }, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
     expect((await call("session.diff")).notice).toBe("Studio can't be reached now, so its changes can't be shown.");
+    expect(await call("session.turnChanges", { calls: ["c1"] })).toEqual({ edits: [], dropped: false, notice: "Studio can't be reached now, so its changes can't be shown." });
     expect([await call("session.changes"), await call("session.branches"), await call("session.tasks")]).toEqual([null, { branches: [] }, { tasks: [], running: 0, finished: 0 }]);
     await expect(call("session.switchBranch", { branch: "main" })).rejects.toThrow("Studio can't be reached now. Nothing changed.");
   });

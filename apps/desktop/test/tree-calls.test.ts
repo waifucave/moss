@@ -478,7 +478,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "device.relay.set": { needs: ["devices.relay"], gesture: true },
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
-  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
+  ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
   ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
@@ -573,6 +573,7 @@ const WORST: Record<string, Worst> = {
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
   "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
+  "session.turnChanges": "read", // the lines the session's own edits changed, never of a file its read rules keep closed
   "session.branches": "read", // the branch names of a session's repository
   "session.tasks": "read", // what runs beside a session: names, times and states
   "session.taskSteps": "read", // the titles of one task's tool calls and how each ended
@@ -741,6 +742,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.connectors":
     case "session.changes":
     case "session.diffLines":
+    case "session.turnChanges":
     case "session.branches":
     case "session.tasks":
     case "session.taskSteps":
@@ -913,7 +915,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
-      "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
+      "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);

@@ -2146,6 +2146,136 @@
         "additionalProperties": false
       }
     },
+    "session.turnChanges": {
+      "doc": "The lines the named calls of a coding session or an agent changed, with three unchanged ones around them, as each edit was made: what one turn did, whatever the files are now. Kept with the session (at most 64 KB an edit and 20 MB a session, the oldest dropped first), never for a file its read rules keep closed. Same access as `session.diff`, a layer's `files` capability included.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "calls": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "required": [
+          "id",
+          "calls"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "call": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "hunks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "lines": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "context",
+                                "add",
+                                "del"
+                              ]
+                            },
+                            "old": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "new": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "text": {
+                              "type": "string",
+                              "maxLength": 100000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "header",
+                      "lines"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "call",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "dropped": {
+            "type": "boolean"
+          },
+          "notice": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "edits",
+          "dropped"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.markSeen": {
       "doc": "The person has seen one file's changes (or takes that back): `mark` is the one `session.diff` gave it. It reads as seen until the file changes again, on every device.",
       "owner": "D",

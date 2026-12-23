@@ -69,7 +69,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
-  PICTURE_PREVIEW_B64_MAX_LENGTH,
+  FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
@@ -89,6 +89,7 @@ import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } f
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -2628,6 +2629,7 @@ export class DurableSessionHost implements SessionHost {
     file.load();
     const from = this.#logOf(s);
     for (let n = 0; n < from.length; n += RESTATE_PAGE) for (const r of from.read(n, n + RESTATE_PAGE)) file.append(renamed(copied(r, false, this.#computer), id, as), { durable: false });
+    try { copyEditLines(this.#home, id, as); } catch { /* the copy's record still says which files changed */ }
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, as), meta);
     const made = this.#hosted(meta, file);
     made.view = viewOfMeta(meta, "stopped", at);
@@ -3697,6 +3699,7 @@ export class DurableSessionHost implements SessionHost {
     // A turn the host has already ended (a release records its end before the driver's interrupt) says nothing
     // more: a late call or delta after its end would read as a turn still running.
     if (s.running !== running) return;
+    if (event.type === EDIT_LINES_EVENT) return this.#keepLines(s, event);
     // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
     // call it was cut off in) stays closed: what the driver says of it later is dropped.
     const callId = callIdOf(event);
@@ -3728,6 +3731,18 @@ export class DurableSessionHost implements SessionHost {
       this.#previewRead(s, running, event);
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
+    }
+  }
+
+  /** The lines one edit changed, beside the log (`diffs/edit-lines.ts`): what can't be kept is only not shown. */
+  #keepLines(s: Hosted, event: { type: string; [key: string]: unknown }): void {
+    const { call, n, path, patch } = event;
+    if (typeof call !== "string" || typeof n !== "number" || !Number.isInteger(n) || n < 0 || n >= FILE_EDITS_MAX || typeof path !== "string" || path.length > FILE_EDIT_PATH_MAX) return;
+    if (s.closedCalls.has(call)) return;
+    try {
+      keepEditLines(this.#home, s.meta.id, call, n, { path, ...(typeof patch === "string" ? { patch } : {}) }, this.#clock.now());
+    } catch (err) {
+      this.#warn(`session ${s.meta.id}: the lines an edit changed weren't kept: ${errorText(err)}`);
     }
   }
 

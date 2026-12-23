@@ -152,6 +152,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,
   "session.diffLines": SESSION_READ,
+  "session.turnChanges": SESSION_READ,
   "session.branches": SESSION_READ,
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,

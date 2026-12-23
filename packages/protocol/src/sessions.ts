@@ -417,6 +417,20 @@ export const SessionDiff = z.object({
 });
 export type SessionDiff = z.infer<typeof SessionDiff>;
 
+/** The most calls one `session.turnChanges` names. */
+export const TURN_CALLS_MAX = 500;
+/** What single edits of a session changed, as each was made (`session.turnChanges`). */
+export const SessionTurnChanges = z.object({
+  /** One entry a file of a call, in the order they were made. No `hunks`: too large to keep. A call that changed files (`tool_result.edits`)
+   *  and has no entry here has none kept. */
+  edits: z.array(z.object({ call: utf16(256, 1), path: utf16(4_096, 1), hunks: z.array(SessionDiffHunk).optional() })),
+  /** The session's oldest edits were dropped for room. */
+  dropped: z.boolean(),
+  /** Why there are none to show (the environment that keeps the session can't be reached). */
+  notice: utf16(1_000).optional(),
+});
+export type SessionTurnChanges = z.infer<typeof SessionTurnChanges>;
+
 /** What a coding session changed, for its overview (`session.changes`): the same comparison its changes panel opens with. */
 export const SessionChanges = z.object({
   /** The branch the changes are on, against `base`. */
@@ -474,7 +488,7 @@ export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
 export const SESSION_TASKS_MAX = 200;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
-  "session.diff", "session.diffLines", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
+  "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
@@ -673,6 +687,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, path: utf16(4_096, 1), base: utf16(256, 1).optional(), target: utf16(256, 1).optional(), from: z.number().int().positive(), to: z.number().int().positive() }),
     result: z.object({ lines: z.array(utf16(100_000)).max(DIFF_LINES_MAX), total: z.number().int().nonnegative() }),
     doc: "Unchanged lines of one file `session.diff` listed, by their numbers on the new side (`from` to `to`, at most 1000 a call), with how many lines the file has: what unfolds between a diff's hunks. Same access as `session.diff`, a layer's `files` capability included.",
+  }),
+  sessionTurnChanges: defineMethod({
+    name: "session.turnChanges", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    params: z.object({ id: SessionId, calls: z.array(utf16(256, 1)).min(1).max(TURN_CALLS_MAX) }),
+    result: SessionTurnChanges,
+    doc: "The lines the named calls of a coding session or an agent changed, with three unchanged ones around them, as each edit was made: what one turn did, whatever the files are now. Kept with the session (at most 64 KB an edit and 20 MB a session, the oldest dropped first), never for a file its read rules keep closed. Same access as `session.diff`, a layer's `files` capability included.",
   }),
   sessionMarkSeen: defineMethod({
     name: "session.markSeen", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

@@ -310,6 +310,8 @@ export interface WorldOptions {
   browserTabs?: Parameters<typeof tabView>[1][];
   /** The files of the changes panel, instead of the usual ones. */
   changes?: typeof FILES;
+  /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
+  keepsTurns?: boolean;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -411,6 +413,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
   const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
+  /** The lines of the calls' edits, as this world's changes have them. */
+  const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
+    .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
   const core: CoreClient = {
     call(method, params) {
       if (method === "session.organize") {
@@ -425,6 +430,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
         : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {

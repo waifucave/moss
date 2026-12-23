@@ -34,7 +34,7 @@ import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openu
 import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
-import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
+import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
   waitingStatus?: boolean;
@@ -46,7 +46,7 @@ export interface ConversationEntryProps {
   onOpenTasks?: () => void;
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
-  onOpenChanges?: (files: readonly string[], file?: string) => void;
+  onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;

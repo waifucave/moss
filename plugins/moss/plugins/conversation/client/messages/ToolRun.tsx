@@ -9,7 +9,7 @@ import { Elapsed, RunningDots } from "../Running";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
-import { countsOf, editedFiles } from "../edits";
+import { countsOf, madeBy, editedFiles } from "../edits";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
@@ -120,7 +120,7 @@ function DiffChip({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
     const open = ctx.actions.onOpenChanges;
     if (added === 0 && removed === 0) return null;
     return open
-      ? <button type="button" className="cl-conv-diff" title={S.editView} aria-label={`${S.editView}, ${S.editLines(added, removed)}`} onClick={() => open(paths, paths[0])}><Counts added={added} removed={removed} /></button>
+      ? <button type="button" className="cl-conv-diff" title={S.editView} aria-label={`${S.editView}, ${S.editLines(added, removed)}`} onClick={() => open(paths, paths[0], madeBy([call]))}><Counts added={added} removed={removed} /></button>
       : <span className="cl-conv-diff"><Counts added={added} removed={removed} /></span>;
   }
   const diff = call.diff;

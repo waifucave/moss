@@ -81,7 +81,8 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { agentPolicyOf, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
+import { fileToolRefusal } from "./file-tool-fence";
+import { agentPolicyOf, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
@@ -617,6 +618,22 @@ export class AgentManager {
   #fenceOf(e: { bot?: string; rootPath: string }): SandboxPolicy {
     const base = agentPolicyOf(this.#o.fence.policy());
     return withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+  }
+
+  /** Whether nothing keeps a file closed to this session, as written and as it really is: the person's read rules, their secret places and
+   *  what its fence denies. Rules that can't be read keep every file closed. */
+  #mayRead(e: { bot?: string; rootPath: string }, file: string): boolean {
+    try {
+      const rules = this.#o.readRules?.();
+      if (rules?.unreadable !== undefined) return false;
+      const userHome = this.#o.userHome ?? homedir();
+      const fence = this.#fenceOf(e);
+      return [...new Set([file, realPathOf(file, e.rootPath)])].every((p) =>
+        personReadDenied(p, rules, { userHome }) === undefined && secretPlaceOf(p, { userHome, os: hostOsOf(), cwd: e.rootPath }) === undefined
+        && fileToolRefusal({ tool_name: "Read", tool_input: { file_path: p } }, fence, e.rootPath) === undefined);
+    } catch {
+      return false;
+    }
   }
 
   /** Everything this environment knows of a bot's start before it is asked for (`start-check.ts`): the agent is here and
@@ -1549,6 +1566,7 @@ export class AgentManager {
       },
       toolShows: entry.shows,
       ownCallNote: (call) => this.#ownCallNote(entry, call),
+      keepsLines: (file) => this.#mayRead(entry, file),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),

@@ -12,6 +12,8 @@ import { readAgentRecord } from "../records";
 import { stageSessionImage } from "../../agent/stage-image";
 import { receivedRootOf } from "../../bots/staged-files";
 import type { DurableSessionHost } from "../../sessions/durable-host";
+import { EDIT_LINES_EVENT, readEditLines } from "../../diffs/edit-lines";
+import { personReadRules } from "../../fence/person-reads";
 import { AgentPeers, bootFiles, MAX_BOOT_COUNTER, MAX_STREAM_LINE, nextBootBase, peerLevel, STATE_TIMEOUT_MS } from "../remote";
 import { FakeClock } from "../../contracts/fakes/clock";
 import type { LinkTransport } from "../../contracts/link-transport";
@@ -70,6 +72,23 @@ describe("an agent on another environment", () => {
     await waitFor(() => notification(p.a), "the task notification");
     const results = projectRecords(p.a.host.history(r.sessionId), { kind: "agent" }).filter((e) => e.type === "tool_result");
     expect(results.map((e) => e["edits"])).toEqual([[{ path: "src/cart.ts", added: 2, removed: 1 }, { path: "src/old.ts", added: 0, removed: 1, change: "deleted" }]]);
+  });
+
+  test("the lines it changed lie beside the session here, not in its record, and none of a file the read rules there keep closed", async () => {
+    const rules = personReadRules({ user: ["Read(**/closed.ts)"], userHome: "/nowhere", sdkHome: "/nowhere/.moss/sdk" });
+    const p = make({ a: { durableHost: true }, b: { readRules: () => rules, script: [[{ raw: [
+      { sessionUpdate: "tool_call", toolCallId: "e1", title: "Editing files", kind: "edit", status: "in_progress", content: [
+        { type: "diff", path: "src/cart.ts", oldText: "a\nb\n", newText: "a\nc\n" }, { type: "diff", path: "src/closed.ts", oldText: "was\n", newText: "is\n" },
+      ] },
+      { sessionUpdate: "tool_call_update", toolCallId: "e1", status: "completed" },
+    ] }, { say: "Done." }]] } });
+    const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
+    await waitFor(() => p.a.host.history(sessionId).some((r) => r.type === "turn_ended"), "the turn");
+    const log = p.a.host.history(sessionId).flatMap((r) => (r.type === "driver" ? [r.event] : []));
+    expect(log.flatMap((e) => (e["edits"] === undefined ? [] : [(e["edits"] as { path: string }[]).map((x) => x.path)]))).toEqual([["src/cart.ts", "src/closed.ts"]]);
+    expect(log.some((e) => e.type === EDIT_LINES_EVENT)).toBe(false);
+    expect(readEditLines(p.a.mossHome, sessionId, ["e1"]).edits.map((e) => [e.path, e.hunks!.flatMap((h) => h.lines.map((l) => l.text))])).toEqual([["src/cart.ts", ["a", "b", "c"]]]);
+    expect(readEditLines(p.b.mossHome, sessionId, ["e1"]).edits).toEqual([]);
   });
 
   test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {

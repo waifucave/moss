@@ -189,7 +189,7 @@ function MessageUnit({
       />
     );
   }
-  if (unit.type === "edits") return <EditsBox files={unit.files} ctx={ctx} />;
+  if (unit.type === "edits") return <EditsBox files={unit.files} made={unit.made} ctx={ctx} />;
   if (unit.type === "thinking") return <ThinkingRow item={unit.item} ctx={ctx} />;
   const item = unit.item;
   switch (item.kind) {

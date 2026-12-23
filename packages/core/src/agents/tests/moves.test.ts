@@ -2,6 +2,7 @@
 // manager, a real session host and a home of its own, over an in-memory link: what arrives, what the agent is told, that a
 // failure at any step leaves the session working where it was, and that nothing of it is left on the other side.
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -182,6 +183,7 @@ describe("a session moved", () => {
     w.host.organize(id, { title: "The chair" });
     w.host.organize(id, { pinned: true });
     w.host.organize(id, { transcript: "short" });
+    keepEditLines(w.p.a.mossHome, id, "c1", 0, { path: "a.txt", patch: stretch("one\n", "two\n", undefined) }, 1);
     put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
     put(join(w.p.a.mossHome, "outputs", id), { "report.txt": "report" });
     w.moves.start(id, "Laptop", true);
@@ -212,6 +214,7 @@ describe("a session moved", () => {
     oneKeeper(w, id, "Laptop");
     expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, transcript: "short" });
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
+    expect(readEditLines(w.p.b.mossHome, id, ["c1"]).edits.map((e) => [e.path, e.hunks!.length])).toEqual([["a.txt", 1]]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
   });
 

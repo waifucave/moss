@@ -79,6 +79,10 @@ Each session shows as much of the agent's work as you like. Choose **Transcript*
 
 The session keeps your choice.
 
+## What changed
+
+Under the steps that changed files stands a box with those files. **View changes** opens the changes panel at what these steps changed, as each edit was made. Switch it to **Session** for everything the session has changed so far. MOSS keeps the lines of an edit with the session, up to 64 KB an edit and 20 MB a session; past that the oldest go first, and the panel says so. Lines of a file that your read rules keep closed are not kept.
+
 ## The canvas
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.

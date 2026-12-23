@@ -1,8 +1,8 @@
 // Items become display units: consecutive tool calls fold into one run, a day divider opens each new
 // day, and the bot's last word in a stretch is marked so it alone carries the copy button. Pure.
 import { dayKey, dayLabel } from "./format";
-import { editedFiles } from "./edits";
-import type { BotItem, ConversationFormat, ConversationItem, FileEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
+import { editedFiles, madeBy } from "./edits";
+import type { BotItem, ConversationFormat, ConversationItem, FileEdit, MadeEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
 
 export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "thinking" }>;
 
@@ -12,7 +12,7 @@ export type Unit =
   | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
   /** The files the steps over it changed (a coding session's). */
-  | { type: "edits"; key: string; files: FileEdit[] }
+  | { type: "edits"; key: string; files: FileEdit[]; made: MadeEdit[] }
   /** Short view: all the work of a turn on one line, and what that line stands for. */
   | { type: "work"; key: string; at: SharedTime; calls: ToolCall[]; units: Exclude<Unit, { type: "day" | "work" }>[] }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
@@ -74,7 +74,7 @@ export function withEdits(units: readonly Unit[], running: boolean): Unit[] {
   let at = 0;
   const close = () => {
     const files = first === undefined ? [] : editedFiles(calls);
-    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files });
+    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files, made: madeBy(calls) });
     calls = [];
     first = undefined;
   };

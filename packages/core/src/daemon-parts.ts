@@ -1029,6 +1029,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           host: s.host, self: () => runner.self, localFolder, seen: new SeenChanges(input.mossHome), log: (line) => log(`[sessions] ${line}`),
           ...(input.github === undefined ? {} : { github: input.github }),
           more: {
+            home: input.mossHome,
             awaiting: (id) => s.bots.awaitingConversation(id),
             ...(treeOf && replyWiring ? { access: {
               tree: treeOf, self: runner.self,
