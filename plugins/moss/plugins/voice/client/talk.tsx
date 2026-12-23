@@ -284,6 +284,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     setNote(undefined);
     setMode("talk");
     setPhase("listening");
+    mark({ voiceTalkBytes: 0 });
     try {
       // One recording at a time on this device.
       rec.turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" });
@@ -342,9 +343,11 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (current.current !== undefined || dictation.current !== undefined) return;
     setNote(undefined);
     setMode("dictate");
-    mark({ voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic" });
+    mark({ voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic", voiceTalkBytes: 0 });
+    const source = made ?? defaultSource();
+    let bytes = 0;
     const d: Dictation = new Dictation({
-      source: made ?? defaultSource(),
+      source: (sink) => source({ chunk: (pcm) => { mark({ voiceTalkBytes: (bytes += pcm.length) }); sink.chunk(pcm); }, end: () => sink.end() }),
       take: async () => {
         const turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 600_000, note: "dictation" });
         // No voice speaks into the microphone: an open stream says so to the host half, and ends by itself should this window go.

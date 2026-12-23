@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { wholeClip } from "./listen-step";
 
 export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken";
 
@@ -79,7 +80,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     const doc = await type(BOX, "Before after", 5);
     await click();
     await phase(doc, "the dictation listening", "listening dictate");
-    await sleep(1_000);
+    await wholeClip(cdp, doc);
     await click();
     const wanted = `Before ${HEARD} after`;
     await until("the words where the cursor was", 30_000, async () => ((await field(doc, BOX)) === wanted ? true : undefined), async () => `the box holds ${JSON.stringify(await field(doc, BOX))}; the button says "${await says(doc)}"`);
@@ -87,7 +88,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     // Again, right after those words, ended by Escape.
     await click();
     await phase(doc, "the second dictation listening", "listening dictate");
-    await sleep(1_000);
+    await wholeClip(cdp, doc);
     for (const t of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type: t, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, doc);
     await until("the second words after the first", 30_000, async () => ((await field(doc, BOX)) === `Before ${HEARD} ${HEARD} after` ? true : undefined), async () => `the box holds ${JSON.stringify(await field(doc, BOX))}; the button says "${await says(doc)}"`);
     if ((await sent(session)) !== 0) fail("a dictation was sent");
@@ -101,7 +102,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await mouse(at, "mousePressed");
     try {
       await phase(at.doc, "the button listening while it is held", "listening talk");
-      await sleep(1_500);
+      await wholeClip(cdp, at.doc);
     } finally {
       await mouse(at, "mouseReleased");
     }

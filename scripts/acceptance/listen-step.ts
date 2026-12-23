@@ -24,6 +24,13 @@ const BOX = ".cl-composer textarea";
 /** What the fixture's `listen` answers for the clip: 1.2 s of 16 kHz 16-bit PCM. */
 const HEARD = "heard 38400 bytes of pcm16-16k";
 
+/** Waits until the generated clip (1.2 s of 16 kHz 16-bit PCM) was recorded whole in the document `doc`: a button let go before that hears less, however long
+ *  a slow machine took to open the recording. */
+export async function wholeClip(cdp: Pick<ExampleCtx["cdp"], "evaluate">, doc: string): Promise<void> {
+  const bytes = async () => Number(await cdp.evaluate(doc, "document.documentElement.dataset.voiceTalkBytes ?? 0").catch(() => 0));
+  await until("the whole clip recorded", 30_000, async () => ((await bytes()) >= 38_400 ? true : undefined), async () => `${await bytes()} of 38400 bytes`);
+}
+
 export async function listenStep(ctx: ExampleCtx, session: string): Promise<string> {
   await toAlphasTab(ctx);
   const { cdp, rpc } = ctx;
@@ -61,7 +68,7 @@ export async function listenStep(ctx: ExampleCtx, session: string): Promise<stri
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.c.x, y: at.c.y, button: "left", clickCount: 1, buttons: 1 }, at.session);
     try {
       await until("the talk button listening while it is held", 10_000, async () => ((await cdp.evaluate(at.session, "!!document.querySelector('.cl-voice-talk[data-voice-talk=listening]')")) === true ? true : undefined));
-      await sleep(1_500);
+      await wholeClip(cdp, at.session);
     } finally {
       await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.c.x, y: at.c.y, button: "left", clickCount: 1, buttons: 0 }, at.session);
     }
@@ -177,7 +184,7 @@ async function keyHoldClause(ctx: ExampleCtx, sentWith: (words: string) => Promi
     async () => `the app's log: ${ctx.appLog().split("\n").filter((l) => l.includes("keys:")).slice(-5).join(" | ")}`);
   await send("Space", ["control", "shift"], "repeat");
   await send("Space", ["control", "shift"], "repeat");
-  await sleep(500);
+  await wholeClip(cdp, doc);
   // The shift let go first ends the hold: the words go on that release alone (main's held-binding allowance; the space, still
   // down, gives no release of its own yet), and the space let go after the send gives no second one.
   await send("Shift", ["control"], "up");
