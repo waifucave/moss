@@ -46,6 +46,8 @@ public actor FakeEngineClient: EngineClient {
         case appAccessAll
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
+        /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
+        case wantedBy
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
         case manyPaths
         /// Paired; a card with 38 paths (one cut list) at the foot of Alpha's conversation.
@@ -322,6 +324,9 @@ public actor FakeEngineClient: EngineClient {
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
+        case .wantedBy:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = SampleData.wantedCards
         case .manyPaths:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.manyPathsCard]

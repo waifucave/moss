@@ -4,28 +4,28 @@
   "fetch": {
     "linux-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
-        "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
+        "url": "https://github.com/waifucave/opensky/archive/6034c7685d928a3ff2f393da0e8ed21080d71f86.tar.gz",
+        "sha256": "364853eedb6ba00d5b0e8b4895943d280c9b10e5c09ebc464917cebb31cd48e8",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ],
     "linux-arm64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
-        "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
+        "url": "https://github.com/waifucave/opensky/archive/6034c7685d928a3ff2f393da0e8ed21080d71f86.tar.gz",
+        "sha256": "364853eedb6ba00d5b0e8b4895943d280c9b10e5c09ebc464917cebb31cd48e8",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ],
     "windows-x64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/e1cc5c4ec58d3e4be513a82a1aee8bcec61694db.tar.gz",
-        "sha256": "9693ef9e104ba1a2118ec757f2db5c3e68aa240a9b1fa900f69d8a439c0b424b",
+        "url": "https://github.com/waifucave/opensky/archive/6034c7685d928a3ff2f393da0e8ed21080d71f86.tar.gz",
+        "sha256": "364853eedb6ba00d5b0e8b4895943d280c9b10e5c09ebc464917cebb31cd48e8",
         "into": "runtime",
-        "include": ["src", "package.json", "LICENSE", "NOTICE"],
+        "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ]
