@@ -738,6 +738,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       ...(has("window:panel-diff") && !beside ? ["diff" as const] : []), ...(has("add-dir") ? ["add-dir" as const] : []),
     ] : offers === undefined ? [] : [offers.joins ? "queue" as const : "queue-only" as const, ...(has("btw") ? ["btw" as const] : []), "stop" as const]),
   ];
+  // (A chat's box just says Reply, but for a context that is nearly full.)
   const hint = useHint(props.session, `${running ? "works" : "rests"} ${joining.current}`, can);
   // What the person might write next, once the agent has answered (`session.nextMessages`): asked for the conversation on screen alone,
   // with an empty box, never in a side chat, and never while the switch in Settings is off. A press puts one into the box; it sends nothing.
@@ -855,7 +856,6 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
       {...(session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {/* A chat's box just says Reply, but for a context that is nearly full. */}
       {...(kind === "coding" && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
