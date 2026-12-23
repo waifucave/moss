@@ -122,6 +122,42 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
+# How long a frame takes when a message comes into a conversation of so many, and what the time went into: the app counts its own frames
+# (`-frameTimes`) with nothing attached to it, while its main thread is sampled. Only when PICTURES_ONLY names it ("moss-message-frames").
+message_frames() { # messages
+  local out="$DD/frames-$1.txt" stacks="$DD/stacks-$1.txt" app pid
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  xcrun simctl launch --console "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes > "$out" 2>&1 &
+  app=$!
+  sleep 14
+  pid="$(sed -nE "s/^$MOSS: ([0-9]+)$/\\1/p" "$out" | head -1)"
+  [ -n "$pid" ] && sample "$pid" 12 1 -mayDie -file "$stacks" >/dev/null 2>&1
+  sleep 14
+  echo "IW FRAMES $1 messages: $(sed -nE 's/.*longest frame of arrival [0-9]+: ([0-9]+) ms.*/\1/p' "$out" | tr '\n' ' ')"
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  kill "$app" 2>/dev/null; wait "$app" 2>/dev/null
+  [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; head -5 "$out"; return; }
+  python3 -I - "$stacks" "$1" <<'PY'
+import re, sys
+# The main thread's calls that took the most samples, each with how deep it stands, and the busiest leaves.
+text = open(sys.argv[1], errors="replace").read()
+graph = text.split("Call graph:")[1].split("Total number in stack")[0]
+main = re.split(r"\n    \d+ Thread_", graph)[1]
+rows = []
+for line in main.splitlines():
+    m = re.match(r"^([\s+!:|]*)(\d+) (.*?)  \(in ([^)]*)\)", line)
+    if m: rows.append((len(m[1]) // 2, int(m[2]), m[3], m[4]))
+floor = max(20, rows[0][1] // 100) if rows else 0
+for depth, n, name, lib in [r for r in rows if r[1] >= floor][:260]:
+    print(f"IW STACK {sys.argv[2]} {depth:3} {n:6} {name[:150]} [{lib}]")
+top = text.split("Sort by top of stack")[1].splitlines()[1:30]
+for line in top: print(f"IW LEAF {sys.argv[2]} {line.strip()[:170]}")
+PY
+}
+if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-frames | grep -Eq "$PICTURES_ONLY"; then
+  for N in 20 240 1000; do message_frames "$N"; done
+fi
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
