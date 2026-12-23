@@ -238,12 +238,15 @@ function firstWithRows(frames: readonly NativeImage[], last: NativeImage, rows: 
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (of((y * width + x) * 4)) n++;
     return n / (b.w * b.h);
   };
+  const ground = (b: Box): number => ((b.y + Math.floor(b.h / 2)) * width + b.x - 2) * 4;
+  // A picture taken before the list was painted has no names in their places: nothing to hold a frame to yet.
+  if (!rows.every((r) => share(r.name, (i) => far(end, i, end, ground(r.name))) > 0.02)) return { at: -1, rows: 0, faces: 0 };
   for (const [at, frame] of frames.entries()) {
     if (frame.getSize().width !== width) continue;
     const now = frame.toBitmap();
     if (!rows.every((r) => share(r.name, (i) => far(now, i, end, i)) < 0.02)) continue;
     // A face is a body that stands off the row's own ground, just left of it.
-    const faces = rows.filter((r) => { const ground = ((r.face.y + Math.floor(r.face.h / 2)) * width + r.face.x - 2) * 4; return share(r.face, (i) => far(now, i, now, ground)) > 0.15; });
+    const faces = rows.filter((r) => share(r.face, (i) => far(now, i, now, ground(r.face))) > 0.15);
     return { at, rows: rows.length, faces: faces.length };
   }
   return { at: -1, rows: 0, faces: 0 };
