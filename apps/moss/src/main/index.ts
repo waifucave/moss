@@ -36,7 +36,7 @@ import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from 
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
-import { RemoteScreens } from "./remote-screen";
+import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";

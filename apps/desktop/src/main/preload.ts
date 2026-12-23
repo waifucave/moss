@@ -50,6 +50,18 @@ if (isRoot && location.pathname === "/menu.html") {
     open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
   };
   contextBridge.exposeInMainWorld("codeMenu", menu);
+} else if (isRoot && location.pathname === "/float.html") {
+  // The floating picture's page (float/): its picture and its few signs, and nothing else of the app.
+  const paused = (on: unknown): void => { document.documentElement?.toggleAttribute("data-moss-paused", on === true); document.dispatchEvent(new Event("moss:visibilitychange")); };
+  ipcRenderer.on("moss:window-paused", (_event, on: unknown) => paused(on));
+  const bridge: import("../float").FloatBridge = {
+    say: (m) => ipcRenderer.send("moss:float", m),
+    onMessage: (fn) => { ipcRenderer.on("moss:float", (_event, m) => fn(m)); },
+    watch: () => ipcRenderer.invoke("moss:float-watch"),
+    write: (session, bytes) => ipcRenderer.invoke("moss:float-write", session, bytes),
+    consumed: (session, bytes) => ipcRenderer.send("moss:float-consumed", session, bytes),
+  };
+  contextBridge.exposeInMainWorld("mossFloat", bridge);
 } else if (isRoot || isLayer) {
   const markPaused = (paused: unknown): void => {
     const on = paused === true;

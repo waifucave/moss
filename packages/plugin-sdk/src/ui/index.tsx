@@ -1704,19 +1704,25 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
 
+/** What floats of the side panel, as the app last said (`floating`). */
+export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "type">;
+
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
+  const [floating, setFloating] = useState<FloatingNow>({});
   useLayerMessage((m) => {
+    if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "notices") setNotices(m.any);
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices };
+  return { ask, elsewhere, notices, floating };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
