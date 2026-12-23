@@ -623,6 +623,8 @@ export const SCENES: readonly Scene[] = [
   { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
   // A change another bot wanted, on MOSS's own card and on the engine's for a plugin: who wanted it is seen with nothing opened.
   { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },
+  // Another bot's instructions and look changed in one call: all of it on the one card.
+  { name: "approval-edit-bot", cards: "edit-bot", go: { bot: "juniper", panel: false, strip: false } },
   { name: "approval-wanted-plugin", cards: "wanted-plugin", go: { bot: "juniper", panel: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
