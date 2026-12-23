@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { KeychainSecretStore } from "../../src/auth/secret-store";
@@ -69,12 +69,46 @@ describe("a write is on the disk before it counts as saved", () => {
     await valuesOn(h, keys, (n) => steps.push(n)).set("a", "2");
     // Two files this time (the second copy, then the file); the note already exists. Both are the new file.
     const one = ["created", "locked", "written", "file-flushed", "renamed", "rename-flushed"];
-    expect(steps).toEqual([...one, ...one]);
+    // Linux: the file itself is written into, so that a sandbox's cover stays on it; its copy is replaced as everywhere.
+    expect(steps).toEqual([...one, ...(process.platform === "linux" ? ["written", "shortened", "file-flushed"] : one)]);
     expect(readFileSync(bakOf(h)).equals(readFileSync(fileOf(h)))).toBe(true);
     expect(existsSync(madeOf(h))).toBe(true);
     expect(readdirSync(join(h, "run")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
     expect(readdirSync(h).filter((f) => f.includes(".tmp"))).toEqual([]);
   });
+
+  test("Linux, `keepsFile`: a file that is there keeps being the same file, whatever the new length; one that isn't, or is a link, is made as ever", async () => {
+    const h = home(), target = join(h, "x.bin");
+    const write = (data: string, steps: string[] = []) => writePrivateFile(target, data, { tmpDir: join(h, "run"), platform: "linux", keepsFile: true, step: (n) => { steps.push(n); } }).then(() => steps);
+    expect(await write("first")).toContain("renamed");
+    const first = statSync(target).ino;
+    for (const data of ["a longer one than the first", "short", ""]) {
+      expect(await write(data)).toEqual(["written", "shortened", "file-flushed"]);
+      expect([readFileSync(target, "utf8"), statSync(target).ino]).toEqual([data, first]);
+    }
+    if (process.platform !== "win32") {
+      expect(statSync(target).mode & 0o777).toBe(0o600);
+      const elsewhere = join(h, "elsewhere");
+      writeFileSync(elsewhere, "not this one");
+      rmSync(target);
+      symlinkSync(elsewhere, target);
+      expect(await write("made")).toContain("renamed");
+      expect([readFileSync(target, "utf8"), readFileSync(elsewhere, "utf8"), lstatSync(target).isSymbolicLink()]).toEqual(["made", "not this one", false]);
+    }
+  });
+
+  test("a read while the file is being written over and over gives a whole value each time, and never says it was damaged", async () => {
+    const h = home(), keys = memoryVault(), said: string[] = [];
+    const writer = valuesOn(h, keys), reader = valuesOn(h, keys, undefined, (l) => { said.push(l); });
+    await writer.set("a", "v-0");
+    let done = false;
+    const writes = (async () => { for (let i = 1; i <= 60; i++) await writer.set("a", `v-${i}-${"x".repeat((i % 7) * 900)}`); done = true; })();
+    let reads = 0;
+    while (!done) { expect(await reader.get("a")).toStartWith("v-"); reads++; await new Promise((r) => setImmediate(r)); }
+    await writes;
+    expect(reads).toBeGreaterThan(0);
+    expect(said).toEqual([]);
+  }, 60_000);
 
   test("a crash between any two steps of a write leaves the old whole file or the new whole file, and every secret readable", async () => {
     // Count the steps of one write over an existing file.

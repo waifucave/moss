@@ -125,7 +125,8 @@ export function recordedKeySource(path: string): SecretKeySource | null | "unrea
 /** Windows and Linux: every value in one AES-256-GCM file, its 32-byte key from `key()`. The header is the format
  *  (2), the key's source, then the nonce and the tag; the key's source is authenticated with the body. A write reads the
  *  file whole, changes it and writes it whole, under the lock (`withSecretsLock`: one writer at a time across this
- *  user's processes), so no write loses another's; a read needs no lock, the file being replaced atomically. */
+ *  user's processes), so no write loses another's; a read needs no lock: the file is replaced atomically or, on Linux, written into (`#write`),
+ *  where a read that meets a write half done looks again (`#whole`). */
 export class EncryptedFileValues implements BatchValues {
   readonly #lockPath: string;
   readonly #disk: PrivateFileDeps;
@@ -159,6 +160,17 @@ export class EncryptedFileValues implements BatchValues {
     catch { throw new ContractError("invalid", "the secrets file can't be opened with this key"); }
   }
 
+  /** The file read and opened. Linux: read again, twice, a moment later, when it isn't whole: another write may be half done (`#write`), which
+   *  takes far less; what is damaged stays damaged. */
+  async #whole(): Promise<{ all: Record<string, string>; blob: Buffer }> {
+    for (let left = process.platform === "linux" ? 2 : 0; ; left--) {
+      const blob = await readFileRetrying(this.path);
+      try { return { all: await this.#decrypt(blob), blob }; }
+      catch (e) { if (left <= 0 || !(e instanceof ContractError) || e.code !== "invalid") throw e; }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
   /** The values, and the bytes they came from. A file that is damaged (short, empty, a changed byte) or gone is not the end
    *  of the road while the previous whole file is there (`credentials/secrets.enc.bak`, kept until each write is
    *  durable): it is read from that, and said so. A file gone with no previous one, though a file was made here before,
@@ -168,8 +180,7 @@ export class EncryptedFileValues implements BatchValues {
     const bak = backupPath(this.path);
     let damage: unknown;
     if (present(this.path)) {
-      const blob = await readFileRetrying(this.path);
-      try { return { all: await this.#decrypt(blob), blob, recovered: false }; }
+      try { return { ...await this.#whole(), recovered: false }; }
       catch (e) { if (!(e instanceof ContractError) || e.code !== "invalid") throw e; damage = e; }
     } else if (!present(bak)) {
       if (present(madePath(this.path))) {
@@ -197,7 +208,10 @@ export class EncryptedFileValues implements BatchValues {
    *  not only removals and rotations: an addition kept out of the copy is exactly the device key lost.
    *  A crash between the two leaves the OLD file (the write never returned, so it never happened) beside a copy that is
    *  already the new one; damage of the file then reads that copy, a value its writer was told failed, never an older
-   *  one. A crash before the copy's rename leaves both as they were. */
+   *  one. A crash before the copy's rename leaves both as they were.
+   *
+   *  Linux: the file itself is written into, not replaced (`keepsFile`), so that the cover a command's sandbox puts over it stays on it. A
+   *  write cut short there leaves a damaged file beside the copy that is already the new one: the case above, read the same way. */
   async #write(all: Record<string, string>, _from: { all: Record<string, string>; blob: Buffer | null; recovered: boolean }): Promise<void> {
     const iv = randomBytes(12);
     const head = Buffer.from([2, this.#code]);
@@ -206,7 +220,7 @@ export class EncryptedFileValues implements BatchValues {
     const body = Buffer.concat([c.update(JSON.stringify(all), "utf8"), c.final()]);
     const next = Buffer.concat([head, iv, c.getAuthTag(), body]);
     await writePrivateFile(backupPath(this.path), next, this.#disk);
-    await writePrivateFile(this.path, next, this.#disk);
+    await writePrivateFile(this.path, next, { ...this.#disk, keepsFile: true });
     if (!present(madePath(this.path))) await writePrivateFile(madePath(this.path), "a secrets file was made here\n", this.#disk);
   }
 
