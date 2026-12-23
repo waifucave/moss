@@ -1264,6 +1264,11 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
  *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
  *  client that hears none (an older engine) shows its own words. */
 export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
+/** The next whole bubbles of the answer a bot is writing: it comes like messages from a person, each when it is whole. `text` is
+ *  the answer's own Markdown and follows what came before it; with `first` it begins the answer (again, with all there is, to a
+ *  client that starts to follow in the middle). Live only, sent as `turn_step` is; the answer itself (`assistant_message`)
+ *  begins with the same words and takes its place. A client that hears none shows the answer when it is complete. */
+export const ReplyBubbleEvent = sessionEvent("reply_bubble", { text: utf16(1_000_000, 1), first: z.boolean() });
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
 export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
@@ -1272,7 +1277,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1393,5 +1398,10 @@ export const SESSIONS_EVENTS = {
     type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
     fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
     doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
+  }),
+  replyBubble: defineEvent({
+    type: "reply_bubble", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
+    fixture: { type: "reply_bubble", seq: 23, sessionId: "s_alpha", ts: 1781270011000, first: true, text: "Egg fried rice. It takes ten minutes and one pan.\n\n" },
+    doc: "The next whole bubbles of the answer a bot is writing.",
   }),
 } as const;

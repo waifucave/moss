@@ -10,7 +10,7 @@ type Dispatch = Pick<SettingsTools, "dispatch">;
 type Asks = "reads" | "engine" | string | ((p: Params) => string);
 
 export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
-  "bot.records": "reads", "routine.list": "reads", "routine.get": "reads", "plugin.list": "reads", "plugin.index.search": "reads", "plugin.index.list": "reads", "plugin.grant.list": "reads",
+  "bot.records": "reads", "bot.order": "reads", "routine.list": "reads", "routine.get": "reads", "plugin.list": "reads", "plugin.index.search": "reads", "plugin.index.list": "reads", "plugin.grant.list": "reads",
   "plugin.dev.list": "reads", "point.active.list": "reads", "plugin.auth.list": "reads", "device.list": "reads", "device.relay.get": "reads", "tool.permissions": "reads", "notify.mutes": "reads",
   "reads.list": "reads", "cli.path.get": "reads",
   "bot.delete": "engine", "session.delete": "engine", "home.erase": "engine", "account.delete": "engine", "device.revoke": "engine", "plugin.install": "engine", "plugin.remove": "engine",
@@ -19,6 +19,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "bot.edit": "Change this bot?",
   "bot.remove": "Archive this bot?",
   "bot.restore": "Bring this bot back?",
+  "bot.setOrder": (p) => (p.order === undefined && p.at === undefined && p.before === undefined && p.after === undefined ? (p.pinned === true ? "Pin this bot?" : "Unpin this bot?") : "Change the order of your bots?"),
   "account.signOut": "Sign out of your account here?",
   "routine.edit": "Change this routine?",
   "routine.runNow": "Run this routine now?",

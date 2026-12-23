@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { sessionTmpDirPath } from "../../agent/session-tmp";
 import { stageSessionImage } from "../../agent/stage-image";
 import { join } from "node:path";
-import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, ReplyBubbleEvent, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import type { Unsubscribe } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -300,6 +300,64 @@ describe("the sessions area's methods", () => {
     expect(streams.get("app")!.slice(-2).map((e) => e.type)).toEqual(["assistant_message", "turn_step"]);
     expect(TurnStepEvent.safeParse(streams.get("app")!.at(-1)).success).toBe(true);
     expect((await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events.some((e) => e.type === "turn_step")).toBe(false);
+    await b.shutdown();
+  });
+
+  test("an answer is told bubble by bubble to the person's app and phone, to one that starts in the middle too, and the log has the whole", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    const streams = new Map<string, WireEvent[]>();
+    const attach = async (name: string, caller: typeof theUser) => {
+      const got: WireEvent[] = [];
+      streams.set(name, got);
+      await call(M.sessionAttach, { id: "b_alpha" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
+    };
+    for (const [name, caller] of [["app", theUser], ["phone", thePhone], ["cli", theCli], ["plugin", aPlugin]] as const) await attach(name, caller as typeof theUser);
+    const say = (delta: string, threadId = "main") => d.emit({ type: "assistant_delta", threadId, delta });
+    say("Egg fried rice.\n\nBeat");
+    say("A helper's own words.\n\nMore", "call_1");
+    say(" two eggs.\n\nWant");
+    await flush();
+    await attach("late", theUser);
+    d.emit({ type: "assistant_message", threadId: "main", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?" });
+    await flush();
+    const bubbles = (name: string) => streams.get(name)!.filter((e) => e.type === "reply_bubble").map((e) => [e.first, e.text]);
+    for (const name of ["app", "phone"]) expect(bubbles(name)).toEqual([[true, "Egg fried rice.\n\n"], [false, "Beat two eggs.\n\n"]]);
+    expect(bubbles("late")).toEqual([[true, "Egg fried rice.\n\nBeat two eggs.\n\n"]]);
+    for (const name of ["cli", "plugin"]) expect(bubbles(name)).toEqual([]);
+    expect(streams.get("app")!.filter((e) => e.type === "turn_step").map((e) => e.text)).toEqual(["Thinking", "Writing", null]);
+    expect(ReplyBubbleEvent.safeParse(streams.get("app")!.find((e) => e.type === "reply_bubble")).success).toBe(true);
+    const log = await call(M.sessionHistory, { id: "b_alpha", limit: 500 });
+    expect(log.events.some((e) => e.type === "reply_bubble")).toBe(false);
+    expect(log.events.at(-1)).toMatchObject({ type: "assistant_message", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?" });
+    await b.shutdown();
+  });
+
+  test("the bubbles of an answer the person stopped stay in the conversation", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "assistant_delta", threadId: "main", delta: "Egg fried rice.\n\nBeat two" });
+    await call(M.sessionInterrupt, { id: "b_alpha" });
+    await flush();
+    const events = (await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events;
+    expect(events.slice(-2)).toMatchObject([{ type: "assistant_message", text: "Egg fried rice." }, { type: "turn_completed" }]);
+    await b.shutdown();
+  });
+
+  test("an answer cut off by the person's next message keeps its bubbles, before that message's own answer", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "assistant_delta", threadId: "main", delta: "Egg fried rice.\n\nBeat two" });
+    d.end({ reason: "interrupted", text: "" });
+    await flush();
+    const events = (await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events;
+    expect(events.slice(-2)).toMatchObject([{ type: "assistant_message", text: "Egg fried rice." }, { type: "turn_completed" }]);
     await b.shutdown();
   });
 

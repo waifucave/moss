@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { TalkButton } from "../client";
-import { TALK_TEXT_MAX, setTalkLimit, setTalkSource, spokenText } from "../client/talk";
+import { HOLD_MS, TALK_TEXT_MAX, setTalkLimit, setTalkSource, spokenText } from "../client/talk";
 import type { EntryProps, PluginApi } from "@waifucave/moss-plugin-sdk";
 import type { BotRef } from "../client/local";
 
@@ -18,7 +18,7 @@ afterEach(() => {
 
 const alpha = { props: { bot: { id: "alpha", name: "Alpha" }, session: "b_alpha" } } as unknown as EntryProps<{ bot: BotRef; session: string }>;
 
-function world(o: { listens?: boolean; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number } = {}) {
+function world(o: { listens?: boolean; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
   const calls: { name: string; args: unknown }[] = [];
   const turns: string[] = [];
   const done: string[] = [];
@@ -43,6 +43,7 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
       call: async (name: string, args: unknown) => {
         calls.push({ name, args });
         if (name === "listens") return o.listens ?? true;
+        if (name === "heard" && (o.first?.length ?? 0) > 0) return o.first!.shift();
         if (name === "heard") return o.heard ?? { text: "hello from the clip" };
         return { ok: true };
       },
@@ -53,20 +54,25 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
       },
     },
   }) as unknown as PluginApi;
+  const box: string[] = [];
+  const insert = (words: string) => { box.push(words); };
+  const props = o.code === undefined ? alpha : ({ props: o.code === "session" ? { bot: { id: "claude", name: "Claude Code" }, session: "s_1", insert } : { insert } } as never);
   // Several composers each with its own button and text box (the key binding picks the one nearest the focus).
   render(
-    <TestLayer runtime={runtimeWith({ api: () => api, userSend: () => async (to, message) => { sent.push({ to, message }); } })}>
+    <TestLayer runtime={runtimeWith({ api: () => api, userSend: () => async (to, message) => { if (o.sendRefused === true) throw new Error("no press in time"); sent.push({ to, message }); } })}>
       {Array.from({ length: o.buttons ?? 1 }, (_, i) => (
         <div key={i} data-composer={i}>
           <textarea aria-label={`box ${i}`} />
-          <TalkButton {...alpha} />
+          <TalkButton {...props} />
         </div>
       ))}
     </TestLayer>,
   );
   /** Its host half passing on the held key binding's down or up. */
   const key = (phase: "down" | "up" | "cancel") => { for (const fn of heard.get(`talk-${phase}`) ?? []) fn({}); };
-  return { calls, turns, done, written, streams, sent, key };
+  /** Its host half saying whose voice sounds. */
+  const sounds = (...who: string[]) => { for (const fn of heard.get("sounding") ?? []) fn({ who }); };
+  return { calls, turns, done, written, streams, sent, key, box, sounds };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -351,5 +357,117 @@ describe("the microphone never outlives the recording", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 650)); await settle(4); });
     expect(w.sent).toHaveLength(1);
     expect(screen.queryByRole("note")).toBeNull();
+  });
+});
+
+describe("in a coding session the same button dictates on a click and talks while held", () => {
+  /** A source that says one second loud when told to, until stopped. */
+  function speaker() {
+    let say: ((pcm: Uint8Array) => void) | undefined, stops = 0;
+    setTalkSource(async (sink) => { say = (pcm) => sink.chunk(pcm); return { stop: () => { stops++; } }; });
+    const loud = new Int16Array(16_000).map((_, i) => Math.round(Math.sin(i / 5) * 8_000)), quiet = new Int16Array(16_000);
+    return { word: () => { say!(new Uint8Array(loud.buffer)); say!(new Uint8Array(quiet.buffer)); }, half: () => say!(new Uint8Array(loud.buffer)), stops: () => stops };
+  }
+  const button = () => document.querySelector<HTMLButtonElement>(".cl-voice-talk__button")!;
+  const state = () => { const el = document.querySelector<HTMLElement>(".cl-voice-talk")!; return [el.dataset.voiceTalk, el.dataset.voiceMode]; };
+  const click = () => act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(6); });
+
+  test("a click: the words of each phrase go into the box as he speaks; a second click stops it; nothing is sent", async () => {
+    const mic = speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    expect(w.calls.find((c) => c.name === "listens")?.args).toEqual({ bot: "claude", session: "s_1" });
+    expect(button().title).toBe("Click to dictate, hold to talk");
+    await click();
+    expect(state()).toEqual(["listening", "dictate"]);
+    expect(button().title).toBe("Stop dictating");
+    await act(async () => { mic.word(); await settle(10); });
+    expect(w.box).toEqual(["", "hello from the clip"]);
+    // The first is open as long as he dictates (no voice speaks meanwhile), the second was the phrase.
+    expect(w.streams.map((s) => [s.meta.dictating, s.meta.session, s.closed])).toEqual([[true, undefined, false], [undefined, "s_1", true]]);
+    expect(state()[0]).toBe("listening");
+    await act(async () => { mic.half(); await settle(4); });
+    await click();
+    await act(() => settle(10));
+    expect(w.box).toEqual(["", "hello from the clip", "hello from the clip"]);
+    expect(state()).toEqual(["idle", undefined]);
+    expect(mic.stops()).toBe(1);
+    expect(w.streams[0]!.closed).toBe(true);
+    expect(w.sent).toEqual([]);
+  });
+
+  test("Escape stops it, and reaches nothing else: the session's own work goes on", async () => {
+    speaker();
+    world({ code: "session" });
+    await act(() => settle(6));
+    let reached = 0;
+    const seen = (e: KeyboardEvent) => { if (e.key === "Escape") reached++; };
+    document.addEventListener("keydown", seen);
+    await click();
+    await act(async () => { fireEvent.keyDown(screen.getByLabelText("box 0"), { key: "Escape" }); await settle(6); });
+    expect(state()).toEqual(["idle", undefined]);
+    expect(reached).toBe(0);
+    fireEvent.keyDown(screen.getByLabelText("box 0"), { key: "Escape" });
+    expect(reached).toBe(1);
+    document.removeEventListener("keydown", seen);
+  });
+
+  test("held: it talks to the session; letting go sends the words once, told as spoken, and nothing goes into the box", async () => {
+    const mic = speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    expect(state()).toEqual(["listening", "talk"]);
+    await act(async () => { mic.half(); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(12); });
+    expect(w.sent).toEqual([{ to: { session: "s_1" }, message: { text: "hello from the clip" } }]);
+    expect(w.calls.find((c) => c.name === "talked")?.args).toEqual({ session: "s_1" });
+    expect(w.box).toEqual([]);
+  });
+
+  test("what takes long to write down is waited for; come too late to be sent by itself, the words stand in the box", async () => {
+    const mic = speaker();
+    const w = world({ code: "session", first: [{ waiting: true }, { waiting: true }], sendRefused: true });
+    await act(() => settle(6));
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    await act(async () => { mic.half(); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(16); });
+    expect(w.calls.filter((c) => c.name === "heard")).toHaveLength(3);
+    expect(w.sent).toEqual([]);
+    expect(w.box).toEqual(["hello from the clip"]);
+    expect(screen.getByRole("note").textContent).toBe("That took too long to send by itself. Your words are in the box.");
+  });
+
+  test("while the session's answer is said aloud a click stops the voice, and holding it talks over it", async () => {
+    speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    const microphone = button().innerHTML;
+    await act(async () => { w.sounds("alpha", "s_1"); await settle(2); });
+    expect(button().innerHTML).not.toBe(microphone);
+    expect([state(), button().title]).toEqual([["speaking", undefined], "Stop speaking"]);
+    await click();
+    expect(w.calls.at(-1)).toEqual({ name: "stop", args: { bot: "s_1" } });
+    expect(w.turns).toEqual([]);
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    expect(state()).toEqual(["listening", "talk"]);
+    await act(async () => { fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); w.sounds("alpha"); await settle(12); });
+    expect([state(), button().title]).toEqual([["idle", undefined], "Click to dictate, hold to talk"]);
+    expect(button().innerHTML).toBe(microphone);
+  });
+
+  test("in the new session page there is nobody to talk to yet: a click dictates, a hold dictates while it lasts", async () => {
+    const mic = speaker();
+    const w = world({ code: "page" });
+    await act(() => settle(6));
+    expect(w.calls[0]).toEqual({ name: "listens", args: {} });
+    expect(button().title).toBe("Dictate");
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    expect(state()).toEqual(["listening", "dictate"]);
+    await act(async () => { mic.half(); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(12); });
+    expect(w.box).toEqual(["", "hello from the clip"]);
+    expect(state()).toEqual(["idle", undefined]);
+    // The talk key has nobody to talk to there either.
+    await act(async () => { w.key("down"); await settle(6); });
+    expect(state()).toEqual(["idle", undefined]);
+    expect(w.sent).toEqual([]);
   });
 });

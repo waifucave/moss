@@ -12,7 +12,9 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,13 +163,19 @@ class ChatInteractionTest {
         val page = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().size.width
         for (step in listOf("Listing OpenCode's models", "Comparing every train and every flight between two towns", "Thinking")) {
             compose.runOnIdle { c.step("s_alpha", step) }
-            compose.waitForIdle()
+            later(ThinkingLine.READS + 4_000)
             assertEquals(step, start.height, size().height)
             assertTrue(step, size().width <= page * .75f)
         }
     }
 
-    /** The answer, and a card, stand instead of the line at once; work after the answer has its line again. */
+    /** The clock what comes is timed by goes with the test's own. */
+    private fun later(ms: Long) { compose.mainClock.advanceTimeBy(ms + 100); compose.waitForIdle() }
+    private val clock = Uptime.now
+    @Before fun ownClock() { Uptime.now = { compose.mainClock.currentTime } }
+    @After fun clockBack() { Uptime.now = clock }
+
+    /** The answer, and a card, stand instead of the thinking bubble at once; work after the answer has its bubble again, a moment later. */
     @Test fun theAnswerTakesTheLinesPlaceAtOnce() {
         val c = chat(top = false)
         compose.runOnIdle { c.startTurn("s_alpha"); c.step("s_alpha", "Starting OpenCode") }
@@ -178,6 +186,7 @@ class ChatInteractionTest {
         compose.runOnIdle { c.step("s_alpha", null) }
         compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
         compose.runOnIdle { c.step("s_alpha", "Checking the environments") }
+        later(ThinkingLine.SOON)
         compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
     }
 

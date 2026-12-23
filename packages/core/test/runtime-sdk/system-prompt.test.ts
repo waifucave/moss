@@ -17,7 +17,9 @@ import { sessionTmpDir } from "../../src/agent/session-tmp";
 import { SkillStore } from "../../src/agent/skills";
 import { TrustStore } from "../../src/agent/trust";
 import { clientEffortEligible, isClientEffort } from "../../src/settings";
-import { buildMossOptions } from "../../src/runtime-sdk/mode-options";
+import { buildMossOptions, toolsFor } from "../../src/runtime-sdk/mode-options";
+import { CAPABILITY_PLAIN_NAMES } from "../../src/runtime-sdk/mode-options";
+import { toolsNamedIn } from "../helpers/named-tools";
 import { mossSystemPromptFor } from "../../src/runtime-sdk/system-prompt";
 import { SessionHub } from "../../src/sessions/hub";
 import { SessionStore } from "../../src/sessions/store";
@@ -361,7 +363,7 @@ describe("dispatch's base prompt follows which environment tool was built", () =
       expect(text).not.toContain("select:Computer");
       expect(text).not.toContain("Environment < ");
       expect(text).not.toContain("ComputerV2");
-      expect(text).toContain("`select:Browser` loads Browser by name");
+      expect(text).toContain("`select:CronList` loads CronList by name");
       expect(text).toContain("Computer use is turned off");
       expect(text).toContain("Settings → Computer Use");
       // The Exa rule is independent of this one.
@@ -475,4 +477,15 @@ describe("dispatch's base prompt — a session the user stopped stays stopped (t
     expect(text).toContain("\"Stopped by the user.\"");
     expect(text).toContain("\"Stopped by you (TaskStop).\"");
   });
+});
+
+test("chat's and dispatch's prompts name no tool their sessions don't have", () => {
+  for (const exaKeyPresent of [true, false]) {
+    const chat = new Set(toolsFor("chat", { exaKeyPresent }));
+    expect(toolsNamedIn(chatSystemPrompt({ exaKeyPresent })).filter((n) => !chat.has(n))).toEqual([]);
+    const dispatch = new Set([...toolsFor("dispatch", { exaKeyPresent })!, ...CAPABILITY_PLAIN_NAMES]);
+    for (const computerOffered of ["ComputerV2", "Computer", false] as const) {
+      expect(toolsNamedIn(dispatchSystemPrompt({ exaKeyPresent, computerOffered })).filter((n) => !dispatch.has(n))).toEqual([]);
+    }
+  }
 });
