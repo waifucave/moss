@@ -10,7 +10,8 @@ const ROOT = join(import.meta.dir, "../../..");
 function sources(): string[] {
   const found = ["apps/*/src", "packages/plugin-sdk/src", "plugins/*/client", "plugins/*/src", "plugins/*/plugins/*/client", "plugins/*/plugins/*/src"]
     .flatMap((dir) => [...new Bun.Glob(`${dir}/**/*.{ts,tsx,js,mjs,html}`).scanSync({ cwd: ROOT, onlyFiles: true })]);
-  return [...new Set(found)].filter((f) => !/node_modules|\/dist\/|\/tests?\/|\/gallery\/|\.min\./.test(f)).sort();
+  // Windows names them with backslashes.
+  return [...new Set(found.map((f) => f.replaceAll("\\", "/")))].filter((f) => !/node_modules|\/dist\/|\/tests?\/|\/gallery\/|\.min\./.test(f)).sort();
 }
 
 /** The `<iframe …>` tags of a text, each to its own end (a `>` inside braces or quotes is not one). */

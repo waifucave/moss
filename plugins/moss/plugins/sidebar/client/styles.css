@@ -667,11 +667,6 @@
   color: var(--moss-color-text);
 }
 
-/* Three dots of 2.7, as large as the words' own strength asks. */
-.cl-sidebar__close[data-session-menu] path {
-  stroke-width: 2.55;
-}
-
 .cl-sidebar__project-head > .cl-sidebar__icon-button:hover,
 .cl-sidebar__agent > .cl-sidebar__close.cl-sidebar__close:hover {
   color: var(--moss-color-text);
