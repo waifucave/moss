@@ -57,6 +57,20 @@ describe("the talk command", () => {
     expect([sent, t.holding]).toEqual([[], false]);
   });
 
+  test("while what was said is being written down no other hold begins", async () => {
+    const sent: string[] = [];
+    let written!: () => void;
+    const t = new Talk((h, bot) => { sent.push(`${h} ${bot}`); return h === "up" ? new Promise((r) => { written = () => r(true); }) : Promise.resolve(true); });
+    t.down("button", "luna");
+    t.up();
+    t.down("button", "ada");
+    expect(sent).toEqual(["down luna", "up luna"]);
+    written();
+    await new Promise((r) => setTimeout(r, 0));
+    t.down("button", "ada");
+    expect(sent).toEqual(["down luna", "up luna", "down ada"]);
+  });
+
   test("the window losing the focus mid-hold cancels it", async () => {
     const sent: string[] = [];
     const t = new Talk(async (h, bot) => { sent.push(`${h} ${bot}`); return true; });

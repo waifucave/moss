@@ -861,6 +861,8 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
   return pressOf(w, what).ok;
 }
 
+/** The longest a hold's words are waited for: a language's first time may fetch its model. */
+const TALK_WRITTEN_MS = 200_000;
 const talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
@@ -869,15 +871,29 @@ const talk = new Talk(async (held, bot) => {
   engine.setSpeaking(held === "down");
   try {
     // The hold names its bot: the plugin's handler gives what is said to nobody else.
-    const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown } | null }>("command.run", { name: command.command, held, bot }, 10_000);
-    if (result?.ok === false) {
-      engine.setSpeaking(false);
-      if (held !== "cancel") engine.talkSaid({ bot, why: typeof result.why === "string" ? result.why.slice(0, 300) : "That didn't work. Type your message." });
-      return false;
+    // On the release it answers the words, for MOSS to send as his message (`waiting`: still written down, asked again), or why there are none.
+    const until = Date.now() + TALK_WRITTEN_MS;
+    if (held === "up") engine.talkSaid({ bot, why: "Writing it down…" });
+    for (;;) {
+      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
+      if (result?.ok === false) {
+        engine.setSpeaking(false);
+        if (held !== "cancel" && typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        else if (held === "up") engine.talkSaid(undefined);
+        return false;
+      }
+      if (held !== "up") return true;
+      if (result?.waiting === true && Date.now() < until) continue;
+      const words = typeof result?.text === "string" ? result.text.slice(0, 2_000).trim() : "";
+      if (words === "") { engine.talkSaid(undefined); return true; }
+      const sent = await engine.send(bot, words, randomUUID());
+      // What he said is never lost: it stands in that bot's message box, for him to send.
+      engine.talkSaid(sent.ok ? undefined : { bot, why: `${sent.why} Your words are in the box.`, words });
+      return sent.ok;
     }
-    return true;
   } catch {
     engine.setSpeaking(false);
+    if (held !== "cancel") engine.talkSaid({ bot, why: "That didn't work. Hold to talk again." });
     return false;
   }
 }, log);
