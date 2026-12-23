@@ -111,7 +111,9 @@ export class SessionRecordSync {
   readonly #pushing = new Map<string, Set<Promise<void>>>();
   /** One catch-up per peer at a time; a call while one runs is one more run after it, however many calls came. */
   readonly #catching = new Map<string, { run: Promise<number>; again?: Promise<number> }>();
-  /** The computers asked again since their link came up (`#askBack`). */
+  /** The computers whose last answer had no session at all, or that couldn't answer: their sessions may not have been up yet. */
+  readonly #noneYet = new Set<string>();
+  /** The computers asked again since their link came up (`#askBack`): two with no sessions never ask each other in turns. */
   readonly #askedBack = new Set<string>();
   /** The computers whose first catch-up this engine start has logged (`first sync with … done`). */
   readonly #firstSynced = new Set<string>();
@@ -218,12 +220,18 @@ export class SessionRecordSync {
     if (offWatch) this.#offs.push(offWatch);
   }
 
-  /** A computer that asks for every session's head has its sessions up now. It may not have had when this one asked (both
-   *  starting), and answered with none: asked once more, once per link. */
+  /** A computer that asks for every session's head has its sessions up now. Where it had none when this one asked (it was
+   *  still starting), it is asked again; one that answered with its sessions isn't. */
   #askBack(peer: string): void {
-    if (this.#askedBack.has(peer)) return;
-    this.#askedBack.add(peer);
-    void this.catchUpFrom(peer).catch((e: unknown) => this.#log(`catching up from ${peer}: ${errText(e)}`));
+    const ask = () => {
+      if (this.#closed || !this.#noneYet.has(peer) || this.#askedBack.has(peer)) return;
+      this.#askedBack.add(peer);
+      void this.catchUpFrom(peer).catch((e: unknown) => this.#log(`catching up from ${peer}: ${errText(e)}`));
+    };
+    // An answer still on its way is read first.
+    const going = this.#catching.get(peer)?.run;
+    if (going === undefined) ask();
+    else void going.then(ask, ask);
   }
 
   /** Every session's set-aside records the writer doesn't have yet (at start, and when a link comes up). */
@@ -265,7 +273,10 @@ export class SessionRecordSync {
   async #catchUpOnce(peer: string): Promise<number> {
     this.#mustBeComputer(peer);
     const link = await this.#o.transport.connect(peer);
-    const { heads } = await link.request<{ heads: Record<string, { seq: number; epoch: number }> }>("sync.heads", { prefixes: [PREFIX] });
+    const { heads } = await link.request<{ heads: Record<string, { seq: number; epoch: number }> }>("sync.heads", { prefixes: [PREFIX] })
+      .catch((e: unknown) => { this.#noneYet.add(peer); throw e; });
+    if (Object.keys(heads).length === 0) this.#noneYet.add(peer);
+    else this.#noneYet.delete(peer);
     this.#mustBeComputer(peer);
     let skipped = 0;
     let taken = 0;
