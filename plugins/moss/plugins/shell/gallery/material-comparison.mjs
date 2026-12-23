@@ -40,7 +40,7 @@ function placeSamples() {
   if (!side?.closest("[data-translucent]")) throw new Error("Missing window material");
   const log = document.querySelector(".messages, .cl-conv__viewport");
   log.scrollTop = 850;
-  const rows = [...log.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit")];
+  const rows = [...log.querySelectorAll(".messages .bubble-row, .cl-conv__column > .cl-conv__unit")];
   const sample = before => {
     const el = document.createElement("div");
     el.className = "garden-palette";
@@ -509,7 +509,7 @@ export async function checkRest(page, name) {
     const bar = document.querySelector('[data-moss-material="bar"]');
     const sidebar = document.querySelector('[data-moss-material="sidebar"]');
     if ([field, bar, sidebar].some(el => !el)) throw new Error("Missing material surface");
-    const rows = document.querySelectorAll(".messages > .bubble-row, .cl-conv__column > .cl-conv__unit");
+    const rows = document.querySelectorAll(".messages .bubble-row, .cl-conv__column > .cl-conv__unit");
     const gap = field.getBoundingClientRect().top - rows[rows.length - 1].getBoundingClientRect().bottom;
     if (gap < 45) throw new Error("The last message rests inside the fade: " + gap);
     if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
