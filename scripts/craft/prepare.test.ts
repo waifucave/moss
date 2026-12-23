@@ -1,5 +1,6 @@
 // The Craft build's inputs (vendor/craft): every patch matches its pinned SHA-256, nothing unpinned is applied, and the
 // Cargo lever names each craft-libs crate once. Nothing here fetches or builds.
+import { quietEditors } from "./quiet";
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -49,12 +50,14 @@ describe("the pins", () => {
     for (const [id, [tag, libsRev, names]] of Object.entries(want)) {
       const e = pins.editors[id]!;
       expect([e.tag, e.libsRev, e.libsLocked], id).toEqual([tag, libsRev, true]);
-      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch"] : [])]);
-      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch"]);
+      expect(libsPatchesFor(pins, id), id).toEqual(["0002-theme-name.patch", names, "0006-moss-disclosures.patch", ...(id === "wordcraft" ? ["0007-latex-source-link.patch", "0008-comment-card.patch"] : [])]);
+      expect(orderedPatches(e), id).toEqual(["0001-names-out.patch", "0002-moss-icons.patch", "0003-moss-symbols.patch", ...(quietEditors.includes(id) ? ["0004-quiet.patch"] : [])]);
     }
     // Their releases read an older craft-fonts than the shared pin; Slides and Effects read none.
     for (const id of ["wordcraft", "filmcraft"]) expect(craftFontsFor(pins, id)?.commit).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
-    for (const id of ["deckcraft", "effectcraft"]) expect(craftFontsFor(pins, id)).toBeUndefined();
+    // Slides is MOSS's own choice: the shared commit, with the manifest its native check asks for too.
+    expect(craftFontsFor(pins, "deckcraft")).toEqual({ ...pins.craftFonts!, manifests: { ...pins.craftFonts!.manifests, "fonts/simplified-chinese-manifest.txt": "5e42723fe7148934bff0ddf28191e59cc41b021cf82c21803a5477031a24b7c1" } });
+    expect(craftFontsFor(pins, "effectcraft")).toBeUndefined();
     expect(craftFontsFor(pins, "figcraft")).toBe(pins.craftFonts!);
     expect(pins.editors.wordcraft?.i18n).toEqual({ repo: "storytold/craft-i18n", commit: "02f5956811881daad9ea25c87501671b1e140a97" });
     expect(pinProblems({ ...pins, editors: { ...pins.editors, wordcraft: { ...pins.editors.wordcraft!, i18n: { repo: "x", commit: "y" } } } })).toContain("editors.wordcraft.i18n is not a repository at a full commit sha");
@@ -69,8 +72,8 @@ describe("the pins", () => {
   test("batch 2's editors are pinned at their tags and revs, each with craft-fonts, and opt in to the shared patches it uses", () => {
     const pins = readPins();
     const want: Record<string, [string, string, string, string[] | undefined]> = {
-      vectorcraft: ["v0.25.3", "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d", "22334cf00f062aa4a34d8a4a26257e4397f46cb7", ["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch"]],
-      pdfcraft: ["v0.23.2", "1955e5635f37405e001a086eb00f06762d3296a7", "9888a585552d872ec94734daf064f96a0a25c41e", undefined],
+      vectorcraft: ["v0.25.3", "c390b247d77ec5ee50ac5e2bde6acb41c7fa8b9d", "22334cf00f062aa4a34d8a4a26257e4397f46cb7", ["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch", "0009-toast-room.patch"]],
+      pdfcraft: ["v0.23.2", "1955e5635f37405e001a086eb00f06762d3296a7", "9888a585552d872ec94734daf064f96a0a25c41e", [...pins.libs.apply!, "0009-toast-room.patch", "0010-page-grid.patch"]],
       lightcraft: ["v0.22.0", "84fad67b66816941bd8b35adf86f60ec5155413c", "b2d2a1e948c43d95aa769d4f0a06fe6b869edc39", ["0004-lightcraft-names.patch"]],
     };
     for (const [id, [tag, commit, libsRev, libsPatches]] of Object.entries(want)) {
@@ -81,12 +84,12 @@ describe("the pins", () => {
     }
     // Vector has a distinct registry entry point and uses its own page API.
     // Photo library draws its own enum, so only its names patch belongs in craft-libs.
-    expect(libsPatchesFor(pins, "vectorcraft")).toEqual(["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch"]);
+    expect(libsPatchesFor(pins, "vectorcraft")).toEqual(["0002-theme-name.patch", "0005-vector-control-names.patch", "0006-moss-disclosures.patch", "0009-toast-room.patch"]);
     expect(libsPatchesFor(pins, "lightcraft")).toEqual(["0004-lightcraft-names.patch"]);
     expect(orderedPatches(pins.editors.lightcraft!)).toContain("0014-moss-icons.patch");
     for (const id of ["figcraft", "gridcraft", "vectorcraft", "pdfcraft"]) expect(libsPatchesFor(pins, id)).toContain("0006-moss-disclosures.patch");
     for (const id of ["figcraft", "gridcraft"]) expect(libsPatchesFor(pins, id)).toContain("0004-moss-control-names.patch");
-    expect(libsPatchesFor(pins, "pdfcraft")).toEqual(["0001-web-host-theme-message.patch", "0002-theme-name.patch", "0003-embedded-chrome.patch", "0004-moss-control-names.patch", "0006-moss-disclosures.patch"]);
+    expect(libsPatchesFor(pins, "pdfcraft")).toEqual(["0001-web-host-theme-message.patch", "0002-theme-name.patch", "0003-embedded-chrome.patch", "0004-moss-control-names.patch", "0006-moss-disclosures.patch", "0009-toast-room.patch", "0010-page-grid.patch"]);
     expect(libsPatchesFor(pins)).toEqual(["0001-web-host-theme-message.patch", "0002-theme-name.patch", "0003-embedded-chrome.patch", "0004-moss-control-names.patch", "0006-moss-disclosures.patch"]);
   });
 
@@ -128,12 +131,14 @@ describe("the pins", () => {
 });
 
 describe("an editor's assets (files a patch needs from another repository)", () => {
-  test("Sheets' web cell faces are pinned: four Carlito faces and their licence, from one commit of google/fonts, by git blob hash", () => {
+  test("Sheets' web faces are pinned by git blob hash: four Carlito faces for its cells from google/fonts, and Inter for its interface from craft-fonts, each with its licence", () => {
     const a = readPins().editors.gridcraft?.assets;
     expect(a?.repo).toBe("google/fonts");
-    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "OFL.txt"]);
+    expect(Object.keys(a?.files ?? {}).map((f) => f.slice(f.lastIndexOf("/") + 1)).sort()).toEqual(["Carlito-Bold.ttf", "Carlito-BoldItalic.ttf", "Carlito-Italic.ttf", "Carlito-Regular.ttf", "Inter-Regular.ttf", "Inter-SemiBold.ttf", "OFL-Inter.txt", "OFL.txt"]);
+    expect(a?.files["crates/ui-egui/moss-fonts/Inter-Regular.ttf"]?.repo).toBe("storytold/craft-fonts");
     expect(assetProblems("gridcraft", a!)).toEqual([]);
-    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt)");
+    expect(assetNotice(a)).toContain("Inter-Regular.ttf, Inter-SemiBold.ttf from github.com/storytold/craft-fonts (");
+    expect(assetNotice(a)).toContain("SIL Open Font License 1.1 (OFL-Carlito.txt, OFL-inter.txt)");
   });
 
   test("a file is checked by its git blob hash, as git names it", () => {
@@ -141,10 +146,11 @@ describe("an editor's assets (files a patch needs from another repository)", () 
   });
 
   test("a path out of the checkout, a short hash and a notice that isn't an asset are each named", () => {
-    const problems = assetProblems("x", { repo: "a/b", commit: "99c71a0", files: { "../up.ttf": { from: "f.ttf", blob: "427b959" } }, notices: { "L.txt": "missing.txt" } });
+    const problems = assetProblems("x", { repo: "a/b", commit: "99c71a0", files: { "../up.ttf": { from: "f.ttf", blob: "427b959", repo: "c/d" } }, notices: { "L.txt": "missing.txt" } });
     expect(problems).toContain("editors.x.assets.commit is not a full commit sha");
     expect(problems).toContain("editors.x.assets: ../up.ttf is not a plain path inside the checkout");
     expect(problems).toContain("editors.x.assets: ../up.ttf's blob is not a git blob hash");
+    expect(problems).toContain("editors.x.assets: ../up.ttf names a repository or a commit without the other");
     expect(problems).toContain("editors.x.assets.notices: L.txt is not one of the asset files");
   });
 });

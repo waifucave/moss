@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.vm
 
 import android.content.Context
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -272,8 +273,16 @@ val SessionRow.badge: SessionBadge
 
 /** The sessions list, grouped as the desktop's sidebar groups it: by project folder, a session's own title and mark on each row. */
 class SessionsListModel(private val client: EngineClient) {
-    var sessions by mutableStateOf<List<SessionRow>>(emptyList())
-        private set
+    /** Every row as the environment lists it. */
+    private var listed by mutableStateOf<List<SessionRow>>(emptyList())
+    val beside: SideChats by derivedStateOf { SideChats(listed) }
+    /** The sessions, with no side chat among them: one is its session's ([beside]). A session whose side chat needs the person says so. */
+    val sessions: List<SessionRow> by derivedStateOf { beside.speakFor(listed) }
+    /** The side chat to show once its session is on the screen: a notification or a card led to it. */
+    var openingSideChat by mutableStateOf<String?>(null)
+    /** A side chat's conversation, read and answered as any session's. */
+    fun conversation(chat: SessionRow) = ConversationModel(ConversationModel.Source.OfSession(chat), client)
+
     var loaded by mutableStateOf(false)
         private set
     var errorText by mutableStateOf<String?>(null)
@@ -293,7 +302,7 @@ class SessionsListModel(private val client: EngineClient) {
         }
     suspend fun organize(id: String, edit: SessionEdit) {
         client.organizeSession(id, edit)
-        sessions = sessions.map { if (it.id == id) it.edited(edit) else it }
+        listed = listed.map { if (it.id == id) it.edited(edit) else it }
     }
 
     suspend fun memberActivity(id: String): String? = try { client.memberActivity(id) }
@@ -302,7 +311,7 @@ class SessionsListModel(private val client: EngineClient) {
     suspend fun finishProject(id: String) {
         client.finishProject(id)
         // The confirmation is authoritative even when the next list refresh is delayed.
-        sessions = sessions.map { row ->
+        listed = listed.map { row ->
             if (row.codingProject?.id != id) row else row.copy(codingProject = null,
                 status = if (row.isProjectLead) SessionStatus.stopped else row.status)
         }
@@ -319,7 +328,7 @@ class SessionsListModel(private val client: EngineClient) {
 
     suspend fun load() {
         connection = client.connectionState()
-        try { sessions = client.sessions(); errorText = null }
+        try { listed = client.sessions(); errorText = null }
         catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
         loaded = true
     }
@@ -327,9 +336,9 @@ class SessionsListModel(private val client: EngineClient) {
 
     fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.SessionChanged -> sessions =
-                if (sessions.any { it.id == event.session.id }) sessions.map { if (it.id == event.session.id) event.session else it } else sessions + event.session
-            is EngineEvent.SessionRemoved -> sessions = sessions.filter { it.id != event.id }
+            is EngineEvent.SessionChanged -> listed =
+                if (listed.any { it.id == event.session.id }) listed.map { if (it.id == event.session.id) event.session else it } else listed + event.session
+            is EngineEvent.SessionRemoved -> listed = listed.filter { it.id != event.id }
             is EngineEvent.Connection -> connection = event.state
             else -> {}
         }
