@@ -964,6 +964,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           },
         });
         const panelDeps: SessionPanelDeps & SessionWorkDeps = {
+          localDevice: links?.key.id ?? "local",
           feed, host: s.host, self: () => runner.self, seen: new SeenChanges(input.mossHome), ...(pulls === undefined ? {} : { pulls, gh: input.github! }),
           ...(links ? { elsewhere: askComputer({ transport: links.transport, registry: links.registry, self: () => runner.self }) } : {}),
           home: input.mossHome,

@@ -193,6 +193,7 @@
       "session.list",
       "session.markSeen",
       "session.organize",
+      "session.outputOpen",
       "session.outputs",
       "session.replyFileOpen",
       "session.resend",
