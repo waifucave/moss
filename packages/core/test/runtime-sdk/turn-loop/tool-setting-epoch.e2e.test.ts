@@ -81,6 +81,8 @@ describeWithEmbeddedRuntime("the user's tool setting through a bot's runtime", (
         expect(asked()[backFrom]!.tools.some((t) => t.endsWith("__Echo"))).toBe(false);
         await driver.turn(msg(`ACCEPTANCE-FORCE-LOADED mcp__acceptance-echo-echo__Echo mcp__acceptance-echo-echo__Echo ${JSON.stringify({ text: "again" })}`), ctl());
         expect(asked().at(-1)!.toolResult?.text).toContain("acceptance-echo-pong");
+        // The load offers it again: a tool taken back in a conversation comes back by a tool addition, not by the load's reference alone.
+        expect(asked().at(-1)!.tools.some((t) => t.endsWith("__Echo"))).toBe(true);
         // The person's "always": once the conversation starts over it is loaded from the first request, with no Glossary.
         for (let i = 0; i < 6; i++) await driver.turn(msg(`ACCEPTANCE-REPLY: more ${i}`), ctl());
         set("always");
