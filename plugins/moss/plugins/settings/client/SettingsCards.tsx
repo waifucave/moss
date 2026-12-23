@@ -25,7 +25,8 @@ export function SettingsCards() {
         <Card key={c.id} id={c.id}>
           {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
           <div className="cl-settings__card" data-subject={c.subject}>
-            <div className="cl-settings__card-head"><Card.Field name="title" lines={2} /></div>
+            {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+            <div className="cl-settings__card-head"><Card.Field name="title" /></div>
             <div className="cl-settings__card-body">
               {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
                   carries a name): a plugin's stand first in `source`, a device's in `detail`. */}

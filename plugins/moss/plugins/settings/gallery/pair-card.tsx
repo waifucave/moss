@@ -19,8 +19,10 @@ function OwnCard({ said }: { said: Said }) {
 
 /** The cards of the pictures, in the engine's words (core's devices/rpc.ts and plugin-host/registry-methods.ts). */
 const CARDS = {
-  main: { subject: "main-computer", title: "Make this environment the main environment?", detail: "This environment: Studio", yes: "Make main", no: "Cancel" },
+  main: { subject: "main-computer", title: "Make this the main environment?", detail: "This environment: Studio", yes: "Make main", no: "Cancel" },
   plugin: { subject: "plugin-remove", title: "Remove this plugin?", source: "Plugin: Tarot panel\nId: tarot-panel", detail: "Its saved keys and settings on this environment are deleted. Its data is set aside.", yes: "Remove", no: "Keep it" },
+  /** The longest question of these cards, about a folder with a long name. */
+  long: { subject: "dev-folder", title: "Keep loading a plugin you're developing for another 24 hours?", source: "Its folder: /Users/me/Projects/the plugin with a long name that says what every part of it is for/tarot-panel", detail: "Its code runs on this environment as it is, reloading when it changes.", yes: "Keep loading", no: "Let it end" },
 } as const satisfies Record<string, Said>;
 
 export function OwnCardPicture({ of }: { of: keyof typeof CARDS }) {
