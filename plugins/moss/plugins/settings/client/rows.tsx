@@ -92,7 +92,7 @@ export function Choice<T extends string>({ label, value, options, labels, onChan
   );
 }
 
-/** A longer text: Save shows while there is something to keep. */
+/** A longer text: Save and Cancel show while there is something to keep; Escape leaves it as it stands. */
 export function TextBox({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (text: string) => Promise<unknown> }) {
   const [draft, setDraft] = useState(value);
   const [state, setState] = useState<"busy" | "failed" | undefined>(undefined);
@@ -102,7 +102,7 @@ export function TextBox({ label, value, placeholder, onSave }: { label: string; 
     <div className="cl-settings__text-box">
       <textarea
         className="cl-settings__area" {...unsaved(changed)} aria-label={label} value={draft} spellCheck={false} rows={6} {...(placeholder === undefined ? {} : { placeholder })}
-        onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && changed) { e.stopPropagation(); setDraft(value); } }}
+        onChange={(e) => setDraft(e.target.value)}
       />
       {changed || state === "failed" ? (
         <span className="cl-settings__control">
