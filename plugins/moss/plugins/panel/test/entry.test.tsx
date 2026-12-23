@@ -129,13 +129,15 @@ describe("the session column", () => {
     const row = (id: string, more: object) => ({ id, kind: "command", title: id, state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...more });
     const opened: string[] = [];
     mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAddress: (url) => opened.push(url) }} />, SESSIONS, {
-      "session.tasks": () => ({ tasks: [row("Web", { server: { url: "http://localhost:5173/", computer: "Studio" } }), row("Docs", { server: { url: "http://localhost:4000/", computer: "Laptop" } })], running: 2, finished: 0 }),
+      "session.tasks": () => ({ tasks: [row("Web", { server: { url: "http://localhost:5173/", computer: "Studio" } }), row("Docs", { server: { url: "http://localhost:4000/", computer: "Laptop" } }), row("Boxed", { server: { url: "http://localhost:3000/", computer: "Studio", inside: true } })], running: 3, finished: 0 }),
     });
     await act(() => settle());
     fireEvent.click(screen.getByRole("button", { name: "localhost:5173" }));
     expect(opened).toEqual(["http://localhost:5173/"]);
     expect(screen.queryByRole("button", { name: "localhost:4000" })).toBeNull();
     expect(screen.getByText("localhost:4000 on Laptop")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "localhost:3000" })).toBeNull();
+    expect(screen.getByText("localhost:3000, only inside this session")).toBeTruthy();
   });
 
   test("a command that has said no address yet is asked again, until it says one", async () => {

@@ -15,7 +15,7 @@ import type { SessionAgentStatus, SessionKind, SessionTaskRow, SessionViewProps 
 
 /** `session.changes` and `session.tasks`, as the core answers them. */
 interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[] }
-interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string; server?: { url: string; computer: string } }[]; running: number; finished: number }
+interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string; server?: { url: string; computer: string; inside?: boolean } }[]; running: number; finished: number }
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
@@ -146,7 +146,7 @@ function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | 
   const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t): SessionTaskRow => ({
     id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
     startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
-    ...(t.server ? { server: { url: t.server.url, ...(t.server.computer === here ? {} : { elsewhere: t.server.computer }) } } : {}),
+    ...(t.server ? { server: { url: t.server.url, ...(t.server.computer === here ? {} : { elsewhere: t.server.computer }), ...(t.server.inside ? { inside: true } : {}) } } : {}),
   }));
   return [...agents, ...others].sort((a, b) => Number(b.endedAt === undefined) - Number(a.endedAt === undefined));
 }

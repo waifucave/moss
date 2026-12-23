@@ -21,8 +21,8 @@ export interface SessionTaskRow {
   canStop?: boolean;
   /** It has a transcript of its own to open. */
   opens?: boolean;
-  /** The page it serves: its address as shown, and the environment it is on when that isn't this one (it opens only there). */
-  server?: { url: string; elsewhere?: string };
+  /** The page it serves: its address as shown, and where it is when that isn't this one's: another environment, or inside the session alone (it opens only there). */
+  server?: { url: string; elsewhere?: string; inside?: boolean };
 }
 
 export interface SessionPr {

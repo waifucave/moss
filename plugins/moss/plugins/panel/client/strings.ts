@@ -59,6 +59,7 @@ export const S = {
   // Tasks.
   stopTask: (title: string) => `Stop ${title}`,
   openServer: (address: string) => `Open ${address}`,
+  serverInside: (address: string) => `${address}, only inside this session`,
   serverElsewhere: (address: string, environment: string) => `${address} on ${environment}`,
   stopTasks: "Stop all",
   clearTasks: "Clear finished",

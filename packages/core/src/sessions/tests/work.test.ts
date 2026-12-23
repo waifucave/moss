@@ -633,6 +633,17 @@ describe("a copy of a session another computer keeps and runs", () => {
 });
 
 describe("what a runtime tells of its background tasks", () => {
+  test("where a sandboxed command's localhost is its session's own, what it serves is marked so; a command allowed outside isn't", async () => {
+    const use = (id: string, input: object) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input }] } });
+    const begun = (n: number) => ({ type: "system", subtype: "task_started", task_id: `t-${n}`, tool_use_id: `u${n}`, description: `Server ${n}`, task_type: "local_bash", is_backgrounded: true });
+    for (const [own, want] of [[true, [true, undefined]], [false, [undefined, undefined]]] as const) {
+      const heard: unknown[] = [];
+      const q = { async *[Symbol.asyncIterator]() { yield use("u1", { command: "serve" }); yield begun(1); yield use("u2", { command: "serve", dangerouslyDisableSandbox: true }); yield begun(2); } };
+      for await (const _ of reportingTasks(q as never, { started: (_id: string, info: any) => heard.push(info.inside), ended: () => {}, gone: () => {} } as never, undefined, own)) { /* read on */ }
+      expect(heard).toEqual([...want]);
+    }
+  });
+
   test("a command's name, its end, how to stop it and the file it prints to; a foreground one isn't listed", async () => {
     const told: unknown[] = [];
     const stopped: string[] = [];

@@ -411,7 +411,7 @@ export const SessionTask = z.object({
   output: z.boolean().optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
-  server: z.object({ url: utf16(500, 1), computer: ComputerName }).optional(),
+  server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
 });
 export type SessionTask = z.infer<typeof SessionTask>;
 /** One step of a task: a tool call its agent made. */

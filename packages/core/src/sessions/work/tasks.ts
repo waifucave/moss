@@ -17,6 +17,9 @@ export interface TaskInfo {
   kind: "command" | "agent";
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
+  /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's
+   *  commands alone, never from the person's browser. */
+  inside?: boolean;
   /** What it printed so far; absent, a file (`output`) or nothing. */
   read?: () => string | undefined;
 }
