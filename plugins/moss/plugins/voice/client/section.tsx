@@ -5,20 +5,11 @@
 // which language, and the voice they answer in. A choice shows only where there is one.
 import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import type { ListedChoice } from "../../settings/client/door";
+import { PickList } from "../../settings/client/pick";
 import { S } from "./strings";
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 300);
-
-/** The languages offered, by their own names; any other is a word away in the plugin's `language` setting. */
-const LANGUAGES = ["ar", "de", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ru", "sv", "tr", "uk", "zh"];
-function nameOf(language: string): string {
-  try {
-    const name = new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
-    return name.charAt(0).toLocaleUpperCase(language) + name.slice(1);
-  } catch {
-    return language;
-  }
-}
 
 export interface Listener { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; unsaid?: true; languages?: string[]; about?: string; price?: string; used?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
@@ -105,22 +96,17 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
   );
 }
 
-/** How often the page asks whether the key is there while it is being given in the app's own dialog, and for how long. */
-const KEY_ASK_MS = 1_500;
-const KEY_WAIT_MS = 10 * 60_000;
-
 function CodingRows() {
   const api = usePluginApi();
-  const id = useId();
   const open = useOpen();
-  /** Counts the presses on one that waits for his key: the page looks whether it is there while he gives it. */
-  const [giving, setGiving] = useState(0);
   const [listeners, setListeners] = useState<Listener[] | undefined>(undefined);
   const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
   const [language, setLanguage] = useState("");
+  const [languages, setLanguages] = useState<ListedChoice[] | undefined>(undefined);
   const load = useCallback(() => {
     void Promise.resolve(api.host.call<Listener[]>("listeners")).then((l) => { if (Array.isArray(l)) setListeners(l); }, () => undefined);
     void Promise.resolve(api.host.call<Speakers>("speakers")).then((s) => { if (Array.isArray(s?.choices)) setSpeakers(s); }, () => undefined);
+    void Promise.resolve(api.host.call<ListedChoice[]>("languageChoices")).then((l) => { if (Array.isArray(l)) setLanguages(l); }, () => undefined);
     void api.settings.get<string>("language").then((l) => setLanguage(typeof l === "string" ? l : ""), () => undefined);
   }, [api]);
   useEffect(() => {
@@ -128,44 +114,25 @@ function CodingRows() {
     load();
     return () => { for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
   }, [api, load]);
-  useEffect(() => {
-    if (giving === 0) return;
-    const began = Date.now();
-    let asking = false;
-    const look = setInterval(() => {
-      if (asking) return;
-      asking = true;
-      void Promise.resolve(api.host.call<boolean>("waitsForKey")).catch(() => false).then((waits) => {
-        asking = false;
-        if (waits === true && Date.now() - began < KEY_WAIT_MS) return;
-        clearInterval(look);
-        load();
-      });
-    }, KEY_ASK_MS);
-    return () => clearInterval(look);
-  }, [api, giving, load]);
   if (listeners === undefined) return null;
-  // The app's own key dialog opens over this page, for that provider's key.
+  // Where that provider's key is entered; it is his pick once it is there.
   const giveKey = (l: Listener) => {
-    void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` })).then(() => setGiving((n) => n + 1), () => undefined);
+    void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` })).catch(() => undefined);
   };
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const used = listeners.find((l) => l.used === true);
-  // The languages it says it writes down, else the usual ones.
-  const languages = used?.languages ?? LANGUAGES;
   return (
     <>
       <WhoListens listeners={listeners} onPick={(v) => set("listener", v)} onKey={giveKey} />
       {(used !== undefined || language !== "") && (
-        <div className="cl-settings__row">
-          <label className="cl-settings__text" htmlFor={`${id}-language`}><span className="cl-settings__label">{S.language}<HelpMark text={S.languageDetail} /></span></label>
-          <div className="cl-settings__control">
-            <select id={`${id}-language`} className="cl-voice-language" value={language} onChange={(e) => { setLanguage(e.target.value); set("language", e.target.value); }}>
-              <option value="">{S.languageOwn}</option>
-              {[...new Set([...languages, ...(language !== "" ? [language] : [])])].map((l) => <option key={l} value={l}>{nameOf(l)}</option>)}
-            </select>
-          </div>
-        </div>
+        <PickList id="plugin:moss/voice.language" title={S.language} all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }}>
+          {(now, change) => (
+            <div className="cl-settings__row">
+              <div className="cl-settings__text"><span className="cl-settings__label">{S.language}<HelpMark text={S.languageDetail} /></span></div>
+              <div className="cl-settings__control"><span className="cl-settings__value">{now}</span>{change}</div>
+            </div>
+          )}
+        </PickList>
       )}
       {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
     </>

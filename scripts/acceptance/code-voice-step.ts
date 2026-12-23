@@ -184,7 +184,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await picture(ctx, "listeners");
     if (!list.choices.some(([name, on, off, , more]) => name === "Acceptance live voice" && on === "true" && !off && more === "More about Acceptance live voice")) fail(`the picked one isn't marked, with its sentence behind a question mark: ${JSON.stringify(list.choices)}`);
     if (!waiting.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider that can't yet isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
-    // A press on one at an address of his own says why; on one without a key, the app's own key dialog opens for it, over this page.
+    // A press on one at an address of his own says why; on one without a key goes to where it is entered.
     const pressed = async (name: string) => {
       for (const d of await treeDocs(cdp)) {
         const at = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll('.cl-voice-choice__pick')].find((x) => x.firstChild?.textContent === ${JSON.stringify(name)}); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`).catch(() => null) as { x: number; y: number } | null;
@@ -196,13 +196,20 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     const why = "OpenAI is set to an address of your own, which MOSS doesn't use for speech.";
     await until("why OpenAI can't be picked", 10_000, async () => ((await page())?.row.includes(why) === true ? true : undefined), async () => JSON.stringify(await page()));
     await pressed("xAI");
-    const root = await until("the app's key dialog", 20_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-moss-key-field]')").catch(() => false)) === true) return d.session; return undefined; });
+    // Its row on the keys' page, marked; there a press of its own opens the app's key dialog.
+    const KEY = '[data-item="moss/model-xai#0"][data-marked] [data-key-edit]';
+    const key = await until("xAI's row on the keys' page", 20_000, () => find(KEY));
+    await sleep(500);
     await picture(ctx, "listeners-key");
+    const add = (await find(KEY)) ?? key;
+    await cdp.click(add.doc, add.x, add.y);
+    const root = await until("the app's key dialog", 20_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-moss-key-field]')").catch(() => false)) === true) return d.session; return undefined; });
     const close = await until("the key dialog's way out", 10_000, () => cdp.centerOf(root, ".moss-page__close"));
     await cdp.click(root, close.x, close.y);
+    await openSettingsSection(ctx, "Voice");
     await until("Settings, Voice again, nothing picked anew", 10_000, async () => ((await page())?.choices.some(([name, on]) => name === "Acceptance live voice" && on === "true") === true ? true : undefined), async () => JSON.stringify(await page()));
     await escape(cdp);
-    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked; a press on one at an address of his own says why, and on one without a key opens the app's key dialog over the page`);
+    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked; a press on one at an address of his own says why, and on one without a key goes to its row on the keys' page, where a press opens the app's key dialog`);
 
     return done.join("; ");
   } catch (err) {

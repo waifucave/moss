@@ -58,6 +58,7 @@ export class FakeSettings {
       toggle("push.session.s_1", "notifications", "Phone alerts for Changelog", true, { apps: CODE }),
       toggle("plugin:moss/voice.speakReplies", "plugin:moss/voice", "Speak replies", true, { apps: CODE, belongs: "person", help: "Your bots say their replies aloud with their voices." }),
       { id: "plugin:moss/voice.listener", section: "plugin:moss/voice", title: "Writes down what you say", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.listener", value: "moss/fish-audio#fish-audio", belongs: "person", change: "yes" },
+      { id: "plugin:moss/voice.language", section: "plugin:moss/voice", title: "The language you speak", help: "What is written down when you dictate or talk.", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.language", value: "", belongs: "person", change: "yes" },
       { id: "plugin:moss/web.blockedDomains", section: "plugin:moss/web", title: "Blocked domains", help: "Sites your bots never open, with commas between them.", apps: CODE, kind: "text", value: "example.test", belongs: "person", change: "yes" },
       { id: "plugin:moss/web.maxVideoMB", section: "plugin:moss/web", title: "Largest video (MB)", help: "0 for no limit.", apps: CODE, kind: "number", min: 0, max: 100_000, value: 0, belongs: "person", change: "yes" },
     ];

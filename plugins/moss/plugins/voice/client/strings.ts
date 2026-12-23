@@ -37,7 +37,6 @@ export const S = {
   answersDetail: "When you talk to a coding session, its answer to that is said aloud, without its code and tables.",
   language: "The language you speak",
   languageDetail: "What is written down when you dictate or talk.",
-  languageOwn: "This environment's",
   dictateNot: "Dictate (off)",
   openVoice: "Open Settings",
   dictate: "Dictate",

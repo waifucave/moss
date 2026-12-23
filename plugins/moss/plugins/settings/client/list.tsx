@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
-import { IconCheck, IconSearch } from "./icons";
+import { PickList } from "./pick";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
 import { S } from "./strings";
@@ -38,55 +38,21 @@ export function Sure({ label, name, onYes }: { label: string; name: string; onYe
   );
 }
 
-/** How many of a long list's choices show before a search narrows them. */
-export const PICK_SHOWN = 12;
-
-/** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
+/** A long list of choices the settings list names: the one in force, and "Change" (pick.tsx). */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string) => void; children: (now: string, change: ReactNode) => ReactNode }) {
   const [all, setAll] = useState<ListedChoice[] | undefined>(undefined);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
   // Read again with the list: a provider added a moment ago brings its models.
   useEffect(() => {
     let live = true;
     void door.choices(computer, entry.choicesFrom!).then((c) => { if (live) setAll(c); }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
-  const value = typeof entry.value === "string" ? entry.value : "";
-  const now = value === "" ? all?.find((c) => c.now === true)?.title ?? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
-  // Two models may share a name (a dated one and its newest): then each says its id too.
-  const titles = new Map<string, number>();
-  for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
-  const words = query.trim().toLowerCase().split(/\s+/);
-  const found = (all ?? []).filter((c) => words.every((w) => c.title.toLowerCase().includes(w)));
-  const shown = [...found.filter((c) => c.value === value), ...found.filter((c) => c.value !== value)].slice(0, PICK_SHOWN);
+  const models = entry.choicesFrom === "models";
   return (
-    <>
-      {children(now, (
-        <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
-      ))}
-      {open ? (
-        <div className="cl-settings__pick" data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
-          {(all ?? []).length === 0 ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
-            <>
-              <label className="cl-settings__search">
-                <IconSearch />
-                <input className="cl-settings__search-input" type="search" autoFocus placeholder={entry.choicesFrom === "models" ? S.modelsFind : undefined} aria-label={S.pickFind(entry.title)} value={query} onChange={(e) => setQuery(e.target.value)} />
-              </label>
-              <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
-                {shown.map((c) => (
-                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
-                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-id">{c.off ?? c.detail}</span> : null}</span>
-                    {c.value === value ? <IconCheck /> : null}
-                  </button>
-                ))}
-              </div>
-              {found.length === 0 ? <p className="cl-settings__note">{S.pickNone}</p> : found.length > shown.length ? <p className="cl-settings__note">{S.pickMore(found.length - shown.length)}</p> : null}
-            </>
-          )}
-        </div>
-      ) : null}
-    </>
+    <PickList
+      id={entry.id} title={entry.title} all={all} value={typeof entry.value === "string" ? entry.value : ""} none={models ? S.modelsNone : S.pickNone} {...(models ? { find: S.modelsFind } : {})}
+      busy={busy} onPick={onPick}
+    >{children}</PickList>
   );
 }
 

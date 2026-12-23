@@ -381,6 +381,7 @@ function Voice({ listed, signIns, onSigned, onSwitch }: { listed: Listed; signIn
       <Row label="Voice" help="Each bot's own voice is in its settings."><Toggle label="Voice" on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
       <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
       <Heard door={listed.door} signIns={signIns} onSigned={onSigned} />
+      <OwnRow door={listed.door} id={`plugin:${VOICE}.language`} />
     </>
   );
 }

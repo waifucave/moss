@@ -19,10 +19,12 @@ interface State { ready?: true; used?: true; why?: string; needs?: "key" }
 const entries = [mac, fish, google, openai, openrouter, xai].map((m) => m.contributes["moss.voice.providers"][0]!);
 const noKey = (id: string): State => ({ needs: "key", why: `add your ${entries.find((e) => e.id === id)!.name} key in Settings first` });
 
+const LANGUAGES = [{ value: "", title: "This environment's", now: true }, ...Object.entries({ de: "Deutsch", en: "English", es: "Español", fr: "Français", it: "Italiano", ja: "日本語" }).map(([value, title]) => ({ value, title }))];
+
 function Voice({ states, about, press }: { states: Record<string, State>; about?: string; press?: string }) {
   const [runtime] = useState(() => {
     const listeners = entries.map((e) => ({ id: e.id, name: e.name, price: e.price, about: e.about, ready: false, ...states[e.id] }));
-    const api = fakeApi({ pluginId: "moss/voice", host: { call: (async (name: string) => (name === "listeners" ? listeners : { choices: [] })) as never, on: () => () => undefined } });
+    const api = fakeApi({ pluginId: "moss/voice", host: { call: (async (name: string) => (name === "listeners" ? listeners : name === "languageChoices" ? LANGUAGES : { choices: [] })) as never, on: () => () => undefined } });
     return runtimeWith({ api: () => api });
   });
   const at = useRef<HTMLDivElement>(null);
@@ -30,7 +32,7 @@ function Voice({ states, about, press }: { states: Record<string, State>; about?
   useEffect(() => {
     if (about === undefined && press === undefined) return;
     const open = () => {
-      const mark = about !== undefined ? at.current?.querySelector<HTMLButtonElement>(`[aria-label="More about ${about}"]`) : [...(at.current?.querySelectorAll<HTMLButtonElement>(".cl-voice-choice__pick") ?? [])].find((b) => b.textContent === press);
+      const mark = about !== undefined ? at.current?.querySelector<HTMLButtonElement>(`[aria-label="More about ${about}"]`) : [...(at.current?.querySelectorAll<HTMLButtonElement>(".cl-voice-choice__pick, [data-pick-open]") ?? [])].find((b) => b.textContent === press);
       mark?.click();
       return mark != null;
     };
@@ -59,8 +61,9 @@ const SOME: Record<string, State> = {
 const NONE: Record<string, State> = { system: { ready: true, used: true }, ...Object.fromEntries(["fish-audio", "google", "openai", "openrouter", "xai"].map((id) => [id, noKey(id)])) };
 
 export const voiceStories: Story[] = [
-  { id: "settings/voice", title: "Settings: Voice, who writes down what you say", notes: "One provider a line with its price; Fish Audio picked. xAI waits for a key: a press takes it. OpenAI stands at an address of its own: a press says so.", width: 1060, height: 820, render: () => <Page states={SOME} /> },
+  { id: "settings/voice", title: "Settings: Voice, who writes down what you say", notes: "One provider a line with its price; Fish Audio picked. xAI waits for a key: a press goes to where it is entered. OpenAI stands at an address of its own: a press says so.", width: 1060, height: 820, render: () => <Page states={SOME} /> },
   { id: "settings/voice-about", title: "Settings: Voice, one provider's question mark open", notes: "What it costs on whose account and where the words go, in one sentence.", width: 1060, height: 820, render: () => <Page states={SOME} about="OpenRouter" /> },
   { id: "settings/voice-why", title: "Settings: Voice, one that can't be picked, pressed", notes: "The reason stands under it until the next press.", width: 1060, height: 820, render: () => <Page states={SOME} press="OpenAI" /> },
-  { id: "settings/voice-no-keys", title: "Settings: Voice before any key", notes: "This Mac writes it down; a press on any other takes its key.", width: 1060, height: 820, render: () => <Page states={NONE} /> },
+  { id: "settings/voice-language", title: "Settings: Voice, the language being chosen", notes: "In the page, with a search, as Settings' other long lists.", width: 1060, height: 820, render: () => <Page states={SOME} press="Change" /> },
+  { id: "settings/voice-no-keys", title: "Settings: Voice before any key", notes: "This Mac writes it down; a press on any other goes to where its key is entered.", width: 1060, height: 820, render: () => <Page states={NONE} /> },
 ];

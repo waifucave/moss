@@ -577,12 +577,12 @@ describe("what is said to a coding session", () => {
     const others: Record<string, { ready: boolean; needs?: "key" | "new-key"; why?: string }> = { keyed: { ready: false, needs: "key", why: "add your key" } };
     let f = fake({ providers: [mac, listener("keyed")], others });
     expect(await host.ui.pickWithKey({ id: "nobody#nobody" })).toEqual({ ok: false });
-    expect(await host.ui.waitsForKey()).toBe(false);
     expect(await host.ui.pickWithKey({ id: "keyed#keyed" })).toEqual({ ok: true });
-    expect(await host.ui.waitsForKey()).toBe(true);
+    await host.ui.listeners();
     expect(f.settings.get("listener")).toBeUndefined();
     others.keyed = { ready: true };
-    expect(await host.ui.waitsForKey()).toBe(false);
+    // He needn't go back to the page: the next hold finds it.
+    expect((await host.listenerNow())?.name).toBe("keyed");
     expect(f.settings.get("listener")).toBe("keyed#keyed");
     expect((await host.ui.listeners()).find((l) => l.used)).toMatchObject({ name: "keyed", chosen: true });
 
@@ -590,7 +590,7 @@ describe("what is said to a coding session", () => {
     f = fake({ providers: [mac, listener("keyed")], others });
     await host.ui.pickWithKey({ id: "keyed#keyed" });
     others.keyed = { ready: false, needs: "new-key", why: "keyed didn't take your key" };
-    expect(await host.ui.waitsForKey()).toBe(false);
+    await host.ui.listeners();
     others.keyed = { ready: true };
     await host.ui.listeners();
     expect(f.settings.get("listener")).toBeUndefined();
@@ -600,8 +600,16 @@ describe("what is said to a coding session", () => {
     await host.ui.pickWithKey({ id: "keyed#keyed" });
     f.settings.set("listener", "mac#mac");
     others.keyed = { ready: true };
-    expect(await host.ui.waitsForKey()).toBe(false);
+    await host.ui.listeners();
     expect(f.settings.get("listener")).toBe("mac#mac");
+  });
+
+  test("the languages to choose from: this environment's own first, then the ones who writes it down can, and the one he has", async () => {
+    const titles = async () => (await host.ui.languageChoices()).map((c) => [c.value, c.title, c.now === true]);
+    const f = fake({ providers: [mac, listener("few")], settings: { listener: "few#few" }, others: { few: { ready: true, languages: ["de", "en"] } } });
+    expect(await titles()).toEqual([["", "This environment's", true], ["de", "Deutsch", false], ["en", "English", false]]);
+    f.settings.set("language", "gsw");
+    expect(await titles()).toEqual([["", "This environment's", false], ["de", "Deutsch", false], ["en", "English", false], ["gsw", "Schwiizertüütsch", false]]);
   });
 
   test("where nobody can listen the button and Settings are told why, in one sentence", async () => {

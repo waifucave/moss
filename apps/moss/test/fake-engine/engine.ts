@@ -741,6 +741,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
         if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
+        if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
         if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {

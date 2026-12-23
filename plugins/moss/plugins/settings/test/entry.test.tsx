@@ -855,15 +855,16 @@ describe("Keys and sign-ins on the runtime", () => {
     await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
   });
-  test("a place that asks for one plugin's key opens MOSS's own key dialog for it over the page that is open; a place kept from an earlier press opens none", async () => {
-    const open = (at: number) => mount({ section: "key", item: `moss ${at}` }, { keys: true });
-    const old = await open(Date.now() - 60_000);
-    expect(old.core.calls.filter((c) => c.method === "ui.secret")).toEqual([]);
-    cleanup();
-    const now = await open(Date.now());
+  test("a place that asks for one plugin's key is its row on the keys' page: nothing opens by itself, and a press there opens MOSS's own key dialog", async () => {
+    const at = await mount({ section: "key", item: `moss ${Date.now()}` }, { keys: true });
     await act(() => settle());
-    expect(now.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params)).toEqual([{ id: "moss", index: 0 }]);
-    expect(document.querySelector("[data-key-field]")).toBeNull();
+    const dialogs = () => at.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+    const row = document.querySelector('[data-marked]')!;
+    expect(row.getAttribute("data-item")).toBe("moss#0");
+    expect(dialogs()).toEqual([]);
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(dialogs()).toEqual([{ id: "moss", index: 0 }]);
   });
   test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
     let answer!: () => void;

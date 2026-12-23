@@ -431,6 +431,13 @@ describe("Settings", () => {
     expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "moss/model-xai", index: 0, key: "dummy-key-123" }]);
     expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-xai#xai" }]);
     expect(r.container.innerHTML).not.toContain("dummy-key-123");
+    // The language he speaks, on the same page.
+    const language = () => r.container.querySelector("[data-item='plugin:moss/voice.language']");
+    await until(() => language()?.textContent?.includes("This environment's") === true);
+    await click(language()!.querySelector("[data-pick-open]")!);
+    await click(r.container.querySelector("[data-pick='plugin:moss/voice.language'] [data-value=de]")!);
+    await until(() => callsOf(e, "settings.set").length === 2);
+    expect(callsOf(e, "settings.set")[1]).toEqual({ computer: "Studio", id: "plugin:moss/voice.language", value: "de" });
     r.unmount();
   });
 

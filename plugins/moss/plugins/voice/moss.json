@@ -211,7 +211,8 @@
     "language": {
       "type": "string",
       "title": "The language you speak",
-      "description": "The language you dictate in, such as en or de. Empty: your environment's own.",
+      "description": "What is written down when you dictate or talk.",
+      "choices": "languageChoices",
       "default": "",
       "scope": "account"
     },

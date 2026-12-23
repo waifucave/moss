@@ -62,10 +62,11 @@ describe("Settings › Voice", () => {
   });
 
   /** What the host half says of coding sessions. */
+  const LANGUAGES = [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "gsw", title: "Schwiizertüütsch" }];
   function coding(o: { listeners: unknown[]; speakers?: unknown; settings?: Record<string, unknown> }) {
     const a = api({ ...(o.settings !== undefined ? { settings: o.settings } : {}) });
     const call = a.host.call.bind(a.host);
-    a.host.call = (async (name: string, args: unknown) => (name === "listeners" ? o.listeners : name === "speakers" ? (o.speakers ?? { choices: [] }) : call(name, args ?? {}))) as never;
+    a.host.call = (async (name: string, args: unknown) => (name === "listeners" ? o.listeners : name === "languageChoices" ? LANGUAGES : name === "speakers" ? (o.speakers ?? { choices: [] }) : call(name, args ?? {}))) as never;
     return a;
   }
 
@@ -81,10 +82,15 @@ describe("Settings › Voice", () => {
     fireEvent.click(listens.getByRole("button", { name: "More about Fish Audio" }));
     expect(screen.getByRole("tooltip").textContent).toBe("It costs money.");
     expect(a.stored.get("listener")).toBeUndefined();
-    expect([...screen.getByRole("combobox").querySelectorAll("option")].map((x) => x.value)).toEqual(["", "de", "gsw"]);
     await act(async () => { fireEvent.click(listens.getByRole("radio", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("listener")).toBe("m#s");
-    await act(async () => { fireEvent.change(screen.getByRole("combobox"), { target: { value: "de" } }); await settle(4); });
+    // The language, in the page as Settings' other long lists are: the one in force, and Change.
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("This environment's")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const languages = within(screen.getByRole("radiogroup", { name: "The language you speak" }));
+    expect(languages.getAllByRole("radio").map((x) => x.getAttribute("data-value"))).toEqual(["", "de", "gsw"]);
+    await act(async () => { fireEvent.click(languages.getByRole("radio", { name: "Deutsch" })); await settle(4); });
     expect(a.stored.get("language")).toBe("de");
     await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Coding sessions answer in" })).getByRole("radio", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("speaker")).toBe("m#s");
@@ -109,7 +115,7 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("listener")).toBeUndefined();
     expect(screen.getByText("Pick who writes it down. Until then there is no microphone.")).toBeTruthy();
     expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
-    expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("gsw");
+    expect(screen.getByText("Schwiizertüütsch")).toBeTruthy();
   });
 
   /** The places the page asked the app to open. */
@@ -121,30 +127,21 @@ describe("Settings › Voice", () => {
     { id: "moss/o#o", name: "OpenAI", ready: false, why: "set to an address of your own, which MOSS doesn't use for speech", price: "$0.27 an hour" },
   ];
 
-  test("a press on one that waits for the person's key opens the app's key dialog for it, and once the key is there the page shows it picked", async () => {
+  test("a press on one that waits for the person's key goes to where it is entered, and tells the host half which one he wants", async () => {
     const a = coding({ listeners: offered });
-    const asked: [string, unknown][] = [];
+    const asked: unknown[] = [];
     const call = a.host.call.bind(a.host);
-    let waits = true;
     a.host.call = (async (name: string, args: unknown) => {
-      if (name === "pickWithKey" || name === "waitsForKey") { asked.push([name, args]); return name === "waitsForKey" ? waits : { ok: true }; }
-      if (name === "listeners" && !waits) return offered.map((l) => (l.name === "xAI" ? { id: l.id, name: l.name, ready: true, used: true, chosen: true } : l.name === "This Mac" ? { ...l, used: undefined } : l));
+      if (name === "pickWithKey") { asked.push(args); return { ok: true }; }
       return call(name, (args ?? {}) as never);
     }) as never;
     mount(a, <VoiceSection />);
     await act(() => settle(8));
     expect(screen.queryByText(/add your xAI key/)).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^xAI/ })); await settle(8); });
-    expect(asked).toEqual([["pickWithKey", { id: "moss/x#x" }]]);
+    expect(asked).toEqual([{ id: "moss/x#x" }]);
     expect(opened()).toEqual([{ kind: "settings", section: "key", item: expect.stringMatching(/^moss\/x \d+$/) }]);
     expect(a.stored.get("listener")).toBeUndefined();
-    waits = false;
-    await act(async () => { await new Promise((r) => setTimeout(r, 1_700)); await settle(8); });
-    expect(screen.getByRole("radio", { name: "xAI" }).getAttribute("aria-checked")).toBe("true");
-    // It isn't asked any more.
-    const before = asked.length;
-    await act(async () => { await new Promise((r) => setTimeout(r, 1_700)); });
-    expect(asked.length).toBe(before);
   });
 
   test("a press on one that can't for another reason says why, under it, and the next press puts that away", async () => {
@@ -171,6 +168,6 @@ describe("Settings › Voice", () => {
     mount(coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: false, why: "add your Fish Audio API key in the Fish Audio plugin's settings" }] }), <VoiceSection />);
     await act(() => settle(8));
     expect(screen.getByText("Fish Audio: add your Fish Audio API key in the Fish Audio plugin's settings.")).toBeTruthy();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByText("The language you speak")).toBeNull();
   });
 });
