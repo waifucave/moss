@@ -4,6 +4,7 @@
 import { useId, useState } from "react";
 import type { MessageContext } from "../context";
 import { minutesUntil } from "../format";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { IconQuestion } from "../icons";
 import { S } from "../strings";
 import type { Question, QuestionItem } from "../types";
@@ -81,6 +82,7 @@ function QuestionFields({
   onDraft,
   disabled,
   showHeader,
+  otherWords,
   onEnter,
 }: {
   question: Question;
@@ -88,6 +90,8 @@ function QuestionFields({
   onDraft: (draft: QuestionDraft) => void;
   disabled: boolean;
   showHeader: boolean;
+  /** What the free box says while it is empty, where its label isn't drawn. */
+  otherWords?: string;
   onEnter: () => void;
 }) {
   const name = useId();
@@ -131,7 +135,7 @@ function QuestionFields({
               type="text"
               className="cl-conv-question__input"
               value={draft.other}
-              placeholder={question.placeholder ?? ""}
+              placeholder={question.placeholder ?? otherWords ?? ""}
               onChange={(e) => onDraft({ selected: question.multiSelect ? draft.selected : [], other: e.target.value })}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.nativeEvent.isComposing) {
@@ -157,15 +161,19 @@ export function QuestionMessage({
   item,
   ctx,
   initialDraft,
+  paged = false,
 }: {
   item: QuestionItem;
   ctx: MessageContext;
   /** A draft to start from, for a card remounted with the user's half-made answer. */
   initialDraft?: QuestionDraft[];
+  /** One question at a time, with arrows over it to the others, and no line of who asks (MOSS, where the card stands among the bot's own words). */
+  paged?: boolean;
 }) {
   const [drafts, setDrafts] = useState<QuestionDraft[]>(() => item.questions.map((_, i) => initialDraft?.[i] ?? emptyDraft()));
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [at, setAt] = useState(0);
   if (item.state === "answered") return <Answered item={item} />;
   if (item.state === "skipped") return <Skipped item={item} />;
   if (item.state !== "pending") return <Closed item={item} ctx={ctx} />;
@@ -205,24 +213,44 @@ export function QuestionMessage({
       });
     }
   };
+  const last = item.questions.length - 1;
+  const turn = (to: number) => setAt(Math.max(0, Math.min(last, to)));
+  // The next question without an answer after the one that shows, round to the first; none when only this one is left.
+  const open = answers.map((a, i) => (a.length === 0 ? i : -1)).filter((i) => i >= 0 && i !== at);
+  const next = paged && !ready ? (open.find((i) => i > at) ?? open[0]) : undefined;
   const minutes = item.expiresAt === undefined ? undefined : minutesUntil(item.expiresAt, ctx.now);
+  const fields = (question: Question, i: number) => (
+    <QuestionFields
+      key={i}
+      question={question}
+      draft={drafts[i] ?? emptyDraft()}
+      onDraft={(draft) => setDrafts((all) => all.map((d, j) => (j === i ? draft : d)))}
+      disabled={sent}
+      showHeader
+      {...(paged ? { otherWords: question.options.length > 0 ? S.questionOther : S.questionTypeAnswer } : {})}
+      onEnter={() => (next !== undefined && answers[at] !== "" ? turn(next) : send())}
+    />
+  );
   return (
-    <section className="cl-conv-question" data-kind="question" data-state="pending" aria-label={S.questionAsks(ctx.botName)}>
-      <div className="cl-conv-question__head">
-        <IconQuestion />
-        <span>{S.questionAsks(ctx.botName)}</span>
-      </div>
-      {item.questions.map((question, i) => (
-        <QuestionFields
-          key={i}
-          question={question}
-          draft={drafts[i] ?? emptyDraft()}
-          onDraft={(draft) => setDrafts((all) => all.map((d, j) => (j === i ? draft : d)))}
-          disabled={sent}
-          showHeader
-          onEnter={send}
-        />
-      ))}
+    <section className="cl-conv-question" data-kind="question" data-state="pending" data-paged={paged || undefined} aria-label={S.questionAsks(ctx.botName)}>
+      {!paged ? (
+        <div className="cl-conv-question__head">
+          <IconQuestion />
+          <span>{S.questionAsks(ctx.botName)}</span>
+        </div>
+      ) : last > 0 ? (
+        <div className="cl-conv-question__turn" role="group" aria-label={S.questionAt(at + 1, last + 1)}>
+          <button type="button" aria-label={S.questionBefore} title={S.questionBefore} disabled={at === 0} onClick={() => turn(at - 1)}><MossIcon name="chevron-left" size={18} /></button>
+          <span aria-hidden="true">{`${at + 1}/${last + 1}`}</span>
+          <button type="button" aria-label={S.questionAfter} title={S.questionAfter} disabled={at === last} onClick={() => turn(at + 1)}><MossIcon name="chevron-right" size={18} /></button>
+        </div>
+      ) : null}
+      {!paged ? item.questions.map((question, i) => fields(question, i)) : (
+        // All lie on one another, so the card is as tall as its tallest question and the arrows stay under the pointer.
+        <div className="cl-conv-question__pages">
+          {item.questions.map((question, i) => <div key={i} data-shown={i === at || undefined} inert={i !== at}>{fields(question, i)}</div>)}
+        </div>
+      )}
       <div className="cl-conv-question__footer">
         {minutes !== undefined && <span className="cl-conv-question__deadline">{S.questionGoesOnIn(ctx.botName, minutes)}</span>}
         {ctx.actions.onSkipQuestion !== undefined && (
@@ -230,9 +258,11 @@ export function QuestionMessage({
             {S.questionSkip}
           </button>
         )}
-        <button type="button" className="cl-conv-question__send" disabled={!canSend} onClick={send}>
-          {S.questionSubmit}
-        </button>
+        {next !== undefined ? (
+          <button type="button" className="cl-conv-question__send" disabled={sent || answers[at] === ""} onClick={() => turn(next)}>{S.questionNext}</button>
+        ) : (
+          <button type="button" className="cl-conv-question__send" disabled={!canSend} onClick={send}>{paged ? S.questionDone : S.questionSubmit}</button>
+        )}
       </div>
       {failed && (
         <div className="cl-conv-question__failed" role="alert">

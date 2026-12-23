@@ -36,6 +36,8 @@ public struct QuestionDraft: Equatable, Sendable {
         return parts.joined(separator: ", ")
     }
 
+    public func isAnswered(_ part: Int) -> Bool { !answer(for: part).isEmpty }
+
     /// How many of the call's questions still have no answer.
     public var unanswered: Int { question.questions.indices.filter { answer(for: $0).isEmpty }.count }
 

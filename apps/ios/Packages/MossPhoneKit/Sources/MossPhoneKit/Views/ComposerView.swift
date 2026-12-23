@@ -718,6 +718,8 @@ struct QuestionComposerView: View {
     @State private var draft: QuestionDraft
     @State private var questionHeight: CGFloat?
     @State private var submitting = false
+    /// The question that shows, in the conversation.
+    @State private var at = 0
 
     init(question: AskQuestion, asker: String? = nil, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
         self.question = question; self.asker = asker; self.onSubmit = onSubmit; self.onSkip = onSkip
@@ -726,17 +728,20 @@ struct QuestionComposerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let asker {
-                HStack(spacing: 6) { MossGlyph(.question, size: 17); Text("\(asker) asks").font(.footnote.weight(.semibold)) }
-                    .foregroundStyle(Theme.subtle).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                // In the conversation it stands whole.
-                parts
+            if asker != nil {
+                // In the conversation one question shows at a time. The others only keep their room, so the card is as tall as its tallest
+                // question and the arrows stay under the finger.
+                ZStack(alignment: .topLeading) {
+                    ForEach(question.questions.indices.filter { $0 != at }, id: \.self) { p in part(p).hidden() }
+                    part(at).id(at).transition(.opacity)
+                }
+                .overlay(alignment: .topTrailing) { if question.questions.count > 1 { turns.offset(x: 8, y: -10) } }
             } else {
                 // Every question of the call, one after another; a call of several scrolls in its box, so Submit stays on screen.
                 ScrollView { parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 } }
                     .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
             }
-            if question.questions.count > 1, draft.unanswered > 0 {
+            if asker == nil, question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
             }
@@ -751,6 +756,11 @@ struct QuestionComposerView: View {
                     .accessibilityHint("Tells the bot you skipped it, then lets you write a message")
                 }
                 Spacer()
+                if let next {
+                    let ready = draft.isAnswered(at)
+                    Button { turn(to: next) } label: { black("Next", ready: ready) }
+                        .buttonStyle(UndimmedButtonStyle()).disabled(!ready || submitting)
+                } else {
                 Button {
                     // The engine keys each answer by its question's own text (never its header); all go together.
                     guard let answers = draft.answers else { return }
@@ -759,26 +769,54 @@ struct QuestionComposerView: View {
                     Task { _ = await onSubmit(drawn, answers); submitting = false }
                 } label: {
                     // Not faded when it waits (a faded label fails the contrast audit): a quiet fill and the readable grey.
-                    let ready = draft.answers != nil
-                    Text("Submit").font(.body.weight(.semibold))
-                        .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
-                        .padding(.horizontal, 20).frame(height: 44)
-                        .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+                    black("Submit", ready: draft.answers != nil)
                 }
                 // Still disabled (VoiceOver says dimmed), but drawn in its own colours: the plain style would fade the
                 // waiting label to a grey the contrast audit fails.
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
+                }
             }
         }
         .padding(16)
         .modifier(Ground(inChat: asker != nil))
+        .accessibilityElement(children: .contain).accessibilityLabel(asker.map { "\($0) asks" } ?? "Question")
+    }
+
+    private func black(_ words: String, ready: Bool) -> some View {
+        Text(words).font(.body.weight(.semibold))
+            .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
+            .padding(.horizontal, 20).frame(height: 44)
+            .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+    }
+
+    /// The next question without an answer after the one that shows, round to the first; none once only this one is left.
+    private var next: Int? {
+        guard asker != nil, draft.unanswered > 0 else { return nil }
+        let open = question.questions.indices.filter { $0 != at && !draft.isAnswered($0) }
+        return open.first { $0 > at } ?? open.first
+    }
+    private func turn(to p: Int) { withAnimation(.easeOut(duration: 0.16)) { at = p } }
+
+    /// Which question shows, between the arrows to the one before and after it.
+    private var turns: some View {
+        let last = question.questions.count - 1
+        return HStack(spacing: 0) {
+            arrow(.chevronLeft, "Previous question", on: at > 0) { turn(to: at - 1) }
+            Text("\(at + 1)/\(last + 1)").font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(Theme.subtle)
+                .accessibilityLabel("Question \(at + 1) of \(last + 1)")
+            arrow(.chevronRight, "Next question", on: at < last) { turn(to: at + 1) }
+        }
+    }
+    private func arrow(_ icon: MossIcon, _ name: String, on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button(action: act) { MossGlyph(icon, size: 18).foregroundStyle(on ? Color.primary : Theme.subtle.opacity(0.5)).frame(width: 40, height: 40).contentShape(.circle) }
+            .buttonStyle(.plain).contentShape(.hoverEffect, .circle).hoverEffect(.highlight).disabled(!on).accessibilityLabel(name)
     }
 
     private struct Ground: ViewModifier {
         let inChat: Bool
         func body(content: Content) -> some View {
             if inChat {
-                content.background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).frame(maxWidth: 560, alignment: .leading)
+                content.background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).cardRim(22).frame(maxWidth: 560, alignment: .leading)
             } else {
                 // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
                 content.background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))

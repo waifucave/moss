@@ -912,7 +912,7 @@ struct ReplyFilesRow: View {
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
+                        .cardRim(12)
                     }
                     .disabled(f.state == "too_large")
                     .accessibilityLabel("File: \(detail(f))")

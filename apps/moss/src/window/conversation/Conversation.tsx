@@ -569,7 +569,7 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   };
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <QuestionMessage item={item} ctx={ctx} />
+      <QuestionMessage item={item} ctx={ctx} paged />
       {why !== undefined ? <p className="composer__why" role="status" data-question-said>{why}</p> : null}
     </div>
   );

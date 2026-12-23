@@ -142,8 +142,39 @@
 }
 @keyframes moss-table-heads { from { transform: translateY(0); } to { transform: translateY(calc(var(--table, 0px) - var(--heads, 0px))); } }
 
+:root { --card-rim: color-mix(in srgb, var(--bot-text) 16%, var(--bot-bg)); }
 /* A question: as wide as a card, in the conversation where it was asked. */
 .question { align-self: stretch; max-width: 560px; margin: 10px 0; font-size: 14px; }
+/* The cards wear a coding session's rim: a step from the bubble's grey, darker on light and lighter on dark. */
+.question .cl-conv-question, .conversation .attachment { border-color: var(--card-rim); }
+.question .cl-conv-question[data-paged] { position: relative; gap: 12px; padding: 16px 18px; border-radius: 22px; background: var(--bot-bg); color: var(--bot-text); font-size: 15px; }
+/* As on the iPad: the question's name small over it, its options plain rows with a line between them, the chosen one with a check. */
+.question [data-paged] .cl-conv-question__legend { display: grid; gap: 8px; margin: 0 0 4px; color: inherit; font-size: 15px; }
+.question [data-paged] .cl-conv-question__chip { padding: 0; background: none; color: var(--muted); font-size: 13px; }
+.question [data-paged] .cl-conv-question__choices { gap: 0; }
+.question [data-paged] .cl-conv-question__option { position: relative; align-items: center; min-height: 44px; box-sizing: border-box; padding: 8px 32px 8px 0; border: 0; border-bottom: 1px solid var(--card-rim); border-radius: 0; background: none; }
+.question [data-paged] .cl-conv-question__option:hover { background: var(--hover); box-shadow: -10px 0 var(--hover), 10px 0 var(--hover); }
+.question [data-paged] .cl-conv-question__option input { position: absolute; opacity: 0; }
+.question [data-paged] .cl-conv-question__option:has(input:focus-visible) { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 8px; }
+.question [data-paged] .cl-conv-question__option-label { font-weight: 400; }
+.question [data-paged] .cl-conv-question__option[data-selected]::after { content: ""; position: absolute; right: 8px; top: 50%; width: 5px; height: 11px; border: solid currentColor; border-width: 0 2px 2px 0; translate: 0 -60%; rotate: 42deg; }
+.question [data-paged] .cl-conv-question__other-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.question [data-paged] .cl-conv-question__input { height: 44px; padding: 0; border: 0; border-radius: 0; outline: none; background: none; color: inherit; font: inherit; }
+.question [data-paged] .cl-conv-question__input::placeholder { color: var(--muted); }
+.question [data-paged] .cl-conv-question__footer { justify-content: space-between; }
+.question [data-paged] .cl-conv-question__skip { margin-left: -12px; color: inherit; font-size: 15px; }
+.question [data-paged] .cl-conv-question__send { height: 40px; padding: 0 20px; border-radius: 20px; background: var(--text); color: var(--bg); font: inherit; font-weight: 600; }
+.question [data-paged] .cl-conv-question__send:disabled { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--muted); opacity: 1; }
+/* The arrows stand on the first line, at its end; the question's name keeps clear of them. */
+.question .cl-conv-question__turn { position: absolute; top: 10px; right: 10px; z-index: 1; display: flex; align-items: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.question .cl-conv-question__turn button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text); }
+.question .cl-conv-question__turn button:enabled:hover { background: var(--hover); }
+.question .cl-conv-question__turn button:disabled { color: var(--muted); opacity: 0.45; }
+.question .cl-conv-question__turn ~ .cl-conv-question__pages .cl-conv-question__legend { padding-right: 96px; }
+.question .cl-conv-question__pages { display: grid; }
+.question .cl-conv-question__pages > div { grid-area: 1 / 1; min-width: 0; opacity: 0; visibility: hidden; }
+.question .cl-conv-question__pages > [data-shown] { opacity: 1; visibility: visible; }
+@media (prefers-reduced-motion: no-preference) { .question .cl-conv-question__pages > [data-shown] { transition: opacity 0.16s; } }
 .question .cl-conv-question__send { cursor: pointer; }
 .question .cl-conv-question__send:disabled { cursor: default; opacity: 0.4; }
 
@@ -224,7 +255,7 @@
 .basic-reply[data-part="session"] { display: grid; gap: 4px; width: 340px; }
 .basic-session {
   display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px var(--bubble-x);
-  border: 1px solid color-mix(in srgb, var(--bot-text) 16%, var(--bot-bg)); border-radius: 18px; border-bottom-left-radius: 6px;
+  border: 1px solid var(--card-rim); border-radius: 18px; border-bottom-left-radius: 6px;
   background: var(--bot-bg); color: var(--bot-text); box-shadow: var(--shadow); font: inherit; text-align: start; cursor: pointer;
 }
 .basic-session:enabled:hover { background: color-mix(in srgb, var(--bot-text) 5%, var(--bot-bg)); }

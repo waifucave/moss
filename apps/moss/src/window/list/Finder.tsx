@@ -1,6 +1,6 @@
-// The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside the check, the field
+// The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside Done, the field
 // under them. Its top stays where it is; it grows downwards with what is found, up to a limit, and then scrolls. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
-// narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as the check does, which then wears its sign.
+// narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as Done does, which then wears its sign.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { Face } from "../faces/Face";
@@ -131,7 +131,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
             {/* The field keeps the keyboard. */}
             {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
           </div>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}><MossIcon name="check" size={20} />{on === undefined ? <ReturnSign size={18} /> : null}</button>
+          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <ReturnSign size={18} /> : null}</button>
         </div>
         <label className="search">
           <MossIcon name="search" size={18} />

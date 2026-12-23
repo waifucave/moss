@@ -68,7 +68,7 @@ public struct CardView: View {
         }
         .padding(14)
         .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
+        .cardRim(18)
         // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).
         .accessibilityElement(children: .contain)
     }
