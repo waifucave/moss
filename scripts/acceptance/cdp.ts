@@ -76,14 +76,13 @@ export class Cdp {
   /** How long a command waits for its answer. */
   answerMs = scaled(20_000);
 
-  /** Windows and Linux. The acceptance run's MOSS Code window is never shown (a headless run shows none), and on a runner (no graphics
+  /** Windows only. The acceptance run's MOSS Code window is never shown (a headless run shows none), and on a Windows runner (no graphics
    *  card) such a window makes a compositor frame for a capture only every other time: a `Page.captureScreenshot` sent after an idle moment
    *  waits, and is answered when the next request arrives or the page does something (run 49794636797: 8 of 8 stalls; the same window
-   *  shown at opacity 0 answered 12 of 12 captures in under 100 ms, run 49799022557, so a person's shown window does not stall). A Linux
-   *  runner did the same once (run 51336172127: four rows' pictures, none, one, none, one). While a
+   *  shown at opacity 0 answered 12 of 12 captures in under 100 ms, run 49799022557, so a person's shown window does not stall). While a
    *  capture is pending a small capture is sent every `nudgeEveryMs` to ask the window for a frame; the real capture keeps its own
    *  `answerMs`, so a window that never makes a frame still fails the row. */
-  nudgeCaptures = process.platform !== "darwin";
+  nudgeCaptures = process.platform === "win32";
   nudgeEveryMs = 1_500;
   /** Captures made through `send`, and how many of them needed at least one nudge. */
   captures = 0;
