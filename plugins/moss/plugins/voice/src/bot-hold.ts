@@ -3,15 +3,17 @@
 import type { PcmHandle, PcmSource } from "./recorder";
 
 /** The hold's own words, when it came to nothing. */
-export interface BotHoldWords { refused: string; denied: string; cut: string; tooLong: string }
+export interface BotHoldWords { refused: string; denied: string; cut: string; tooLong: string; stopped: string }
 export interface BotHoldDeps {
   source: PcmSource;
   /** The device's microphone turn; `done` lets it go. */
   take(bot: string): Promise<{ done(): unknown }>;
   /** The recording's stream to the host half, under the hold's id. */
   open(id: string, bot: string): Promise<{ write(piece: Uint8Array): Promise<void>; close(): Promise<void>; abort(why?: unknown): Promise<void> }>;
-  /** Why the hold recorded nothing, for the host half to answer with. */
-  failed(id: string, why: string): void;
+  /** The microphone is open: also when that comes after the hold's end (the system asked him about it meanwhile), and it is closed again at once. */
+  opened(id: string): void;
+  /** Why the hold recorded nothing, for the host half to answer with; `denied`: the system lets MOSS have no microphone. */
+  failed(id: string, why: string, denied: boolean): void;
   words: BotHoldWords;
   /** The longest a hold may last: the host half cuts it at a minute, and the microphone closes with it. */
   limitMs: number;
@@ -60,13 +62,16 @@ export class BotHold {
     let out: Awaited<ReturnType<BotHoldDeps["open"]>> | undefined;
     let mic: PcmHandle | undefined;
     let limit: ReturnType<typeof setTimeout> | undefined;
-    const fail = (why: string): void => { this.d.failed(hold.id, why); this.#end(hold, false); };
+    let asked = false;
+    const fail = (why: string, denied = false): void => { this.d.failed(hold.id, why, denied); this.#end(hold, false); };
+    const unopened = (err: unknown): void => ((err as { name?: unknown } | null)?.name === "NotAllowedError" ? fail(this.d.words.denied, true) : fail(this.d.words.refused));
     try {
       turn = await this.d.take(bot);
       if (!hold.over) out = await this.d.open(hold.id, bot);
       if (!hold.over && out !== undefined) {
         const to = out;
         limit = setTimeout(() => fail(this.d.words.tooLong), this.d.limitMs);
+        asked = true;
         const opened = this.d.source({
           chunk: (pcm) => void to.write(pcm).catch(() => { if (!hold.over) fail(this.d.words.cut); }),
           // The device went away: what was said until then counts, as when he lets go.
@@ -74,12 +79,14 @@ export class BotHold {
         });
         // Let go while the system still asks for the microphone: it is closed as soon as it opens.
         const first = await Promise.race([opened, over]);
-        if (first === undefined) void opened.then((m) => m.stop(), () => undefined);
-        else mic = first;
+        if (first === undefined) void opened.then((m) => { m.stop(); this.d.opened(hold.id); }, unopened);
+        else { mic = first; this.d.opened(hold.id); }
       }
+      // Over before the microphone was even asked for.
+      if (!asked) this.d.failed(hold.id, this.d.words.stopped, false);
       await over;
     } catch (err) {
-      fail((err as { name?: unknown } | null)?.name === "NotAllowedError" ? this.d.words.denied : this.d.words.refused);
+      unopened(err);
     } finally {
       clearTimeout(limit);
       mic?.stop();

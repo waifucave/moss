@@ -39,7 +39,7 @@ export const S = {
   dictationStop: "Stop dictating",
   dictationListening: "Listening…",
   dictationRefused: "The microphone didn't open.",
-  holdDenied: "MOSS may not use the microphone. Allow it in the system's settings, under Privacy.",
+  holdDenied: "MOSS may not use the microphone. Turn it on in the system's settings.",
   dictationQuiet: "Stopped: nothing was said for a minute.",
   dictationLong: "Stopped after ten minutes. Click to go on.",
   mute: "Mute spoken replies",
