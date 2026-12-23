@@ -782,10 +782,6 @@
   overflow-y: auto;
 }
 
-.cl-slash .cl-menu__section + .cl-menu__section {
-  border-color: light-dark(var(--moss-color-hairline), var(--cl-menu-row));
-}
-
 /* Its name, what is set and its sign stand on one middle line. */
 .cl-menu__item.cl-slash__row {
   box-sizing: border-box;

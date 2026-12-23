@@ -40,6 +40,8 @@
 .cl-menu {
   /* A row under the pointer, one step from the menu's own ground in either scheme. */
   --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 11.5%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  /* A line inside a menu, one colour in every menu. */
+  --cl-menu-line: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 11%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -61,7 +63,7 @@
 .cl-menu__section + .cl-menu__section {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--cl-menu-line);
 }
 
 .cl-menu__title,
@@ -189,7 +191,7 @@
 .cl-menu__find[data-first] {
   margin: -6px -6px 5px;
   padding: 9px 16px;
-  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-bottom: var(--moss-line-width) solid var(--cl-menu-line);
 }
 
 .cl-menu__find:focus-visible {
@@ -216,7 +218,7 @@
   flex: none;
   margin-top: 5px;
   padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--cl-menu-line);
 }
 
 @supports (animation-timeline: scroll()) {
@@ -263,7 +265,7 @@
 .cl-menu__note {
   margin: 5px 0 0;
   padding: var(--moss-space-xs) 10px 2px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-top: var(--moss-line-width) solid var(--cl-menu-line);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
