@@ -83,6 +83,15 @@ export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Plac
   "tool.permissions": both("tools"), "tool.setPermission": both("tools"), "tool.setAvailability": both("tools"), "tool.takeBackRule": both("tools"),
   "notify.mutes": both("plugins"), "notify.setMuted": both("plugins"),
   "reads.list": both("privacy"), "reads.deny": both("privacy"), "reads.remove": both("privacy"),
+  "account.delete": both("account"), "cli.path.get": both("account"), "cli.path.set": both("account"),
+  "routine.runNow": moss("app"),
+  "plugin.confirmAdult": both("app"), "plugin.update": both("app"), "plugin.pin": both("app"), "plugin.restart": both("app"),
+  "plugin.index.list": both("app"), "plugin.index.add": both("app"), "plugin.index.remove": both("app"),
+  "plugin.grant.list": both("app"), "plugin.grant.remove": both("app"),
+  "plugin.dev.list": both("app"), "plugin.dev.renew": both("app"), "plugin.dev.remove": both("app"),
+  "point.active.list": both("plugins"), "point.active.set": both("plugins"),
+  "signins.renewHere": both("keys"),
+  "device.relay.get": both("devices"), "device.relay.set": both("devices"),
   "secret.list": moss("keys"), "secret.request": moss("keys"), "secret.remove": moss("keys"),
 };
 

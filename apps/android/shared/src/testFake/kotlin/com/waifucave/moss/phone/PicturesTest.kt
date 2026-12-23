@@ -201,6 +201,7 @@ val PICTURES = listOf(
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
     moss("60-card-invented", FakeLaunch.of(Screen.conversation, scenario = Scenario.inventedCard)),
     moss("60-card-invented-list", FakeLaunch.of(Screen.cards, scenario = Scenario.inventedCard)),
+    moss("60-card-wanted", FakeLaunch.of(Screen.conversation, scenario = Scenario.wantedBy)),
     moss("29-card-scroll", FakeLaunch.of(Screen.cards, scenario = Scenario.tallCard)),
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
@@ -280,6 +281,7 @@ val PICTURES = listOf(
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
     code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
+    code("60-card-wanted", FakeLaunch.of(Screen.cards, scenario = Scenario.wantedBy)),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
     // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
     // the icon picker; Edit bar with a search; and the session list with the bar under it.

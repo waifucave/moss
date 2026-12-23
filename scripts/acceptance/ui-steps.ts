@@ -5,6 +5,7 @@
 // The inputs are trusted input events (`Input.dispatchKeyEvent`/`dispatchMouseEvent`), which the main process sees
 // as the person's key presses and clicks: if one doesn't register with the send gate, it is this driver that is wrong,
 // never the gate.
+import { reopening } from "./reopening";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2949,8 +2950,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await sleep(2_500);
       const during = await waitPart(BACKGROUND_IDS.sound, "still there with the main window closed");
       if (n(during, "ticks") - n(before, "ticks") < 15) fail(`with the main window closed the part counted ${n(during, "ticks") - n(before, "ticks")} ticks in 2.5 s`);
+      let drawing: string | undefined, bent = false;
+      const reopened = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
+        // The window's own page: the island and the render windows are the same document with no start page.
+        const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+        if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
+        if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;
+        return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null && document.querySelector("iframe") !== null`).catch(() => false)) === true;
+      } });
       ctx.mainWindow!("open");
       await until("the shell drawn again", 60_000, () => composerDoc(cdp), () => dumpFrames(cdp));
+      reopened.shell();
+      await until("the start page gone", 60_000, () => reopened.gone(), () => dumpFrames(cdp));
       const after = await waitPart(BACKGROUND_IDS.sound, "after the window opened again", (a) => n(a, "ticks") > n(during, "ticks"));
       if (after["data-started"] !== before["data-started"]) fail(`the part started again when the main window opened (${before["data-started"]} then ${after["data-started"]}): it should have outlived it`);
       said.push("the main window was closed and opened again: the same part (one start time) kept counting through it");
@@ -2959,6 +2970,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("its background part gone", 30_000, async () => ((await part(BACKGROUND_IDS.sound)) === undefined && ctx.appLog().includes(`background: ${BACKGROUND_IDS.sound}#ticker stopped`) ? true : undefined), () => dumpFrames(cdp));
       if ((await part(BACKGROUND_IDS.quiet)) === undefined) fail("turning one plugin off took the other plugin's background part with it");
       said.push("turned off, its background part was gone and the other plugin's stayed");
+      const back = `${reopened.end()}; ${drawing}, the window ${bent ? "bent" : "never bent"} by the start page`;
+      console.error(`acceptance: ${back}`);
+      said.push(back);
       if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
       return said.join("; ");
     } finally {
@@ -3130,13 +3144,15 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       })()`), async () => {
         // Which part isn't there: the rows as they stand, whether the script's own row is open, and where they are in the window.
         const drawn = await inTree<string>(cdp, `(() => {
-          const own = document.querySelector('${row}'), rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+          const own = document.querySelector('${row}');
+          if (own === null) return null;
+          const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
           const at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + ".." + Math.round(r.bottom); };
-          return JSON.stringify({ window: innerHeight, script: own && at(own), scripts: document.querySelectorAll('${row}').length,
-            open: own?.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
+          return JSON.stringify({ window: innerHeight, script: at(own), scripts: document.querySelectorAll('${row}').length,
+            open: own.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
             rows: rows.map((r) => ({ tool: r.dataset.tool, status: r.dataset.status, drawn: r.innerText.slice(0, 60), held: r.textContent.slice(0, 60), at: at(r) })) });
-        })()`).catch((e: unknown) => String(e));
-        return `the script's rows: ${drawn}; ${await dumpFrames(cdp)}`;
+        })()`);
+        return `the script's rows: ${drawn?.value ?? "no script row in any document"}; ${await dumpFrames(cdp)}`;
       });
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }
