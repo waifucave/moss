@@ -1,7 +1,7 @@
 // The column beside the conversation, on the runtime: a coding session's (`panel` keyed `session`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
@@ -145,6 +145,9 @@ describe("the session column", () => {
   });
 
   const now = Date.now();
+  // The clock stands still, so "1m 15s" is that on a slow machine too.
+  beforeEach(() => { setSystemTime(now); });
+  afterEach(() => { setSystemTime(); });
   const LIST = () => [
     { id: "t-lint", kind: "session", session: "sub-1", title: "Lint", state: "running", startedAt: now - 69_000, failed: 2, canStop: true, steps: true },
     { id: "cmd", kind: "command", title: "Dev server", state: "running", startedAt: now - 9_000, failed: 0, canStop: true, output: true },
