@@ -12,8 +12,12 @@
 //
 // One folder is carved out (the owner's ask of 2026-12-22): an agent whose root is its bot's own work folder (`work-folder.ts`)
 // reads and writes in that root (`ownScratch` of its policy), and nowhere else in the home.
+//
+// And one more for MOSS's coding agent in a session the person opened: its project's memory folder (`<store>/projects/<key>/memory`,
+// `AcpStartSpec.memory`), which the runtime tells it to keep notes in and which held none while the whole home was denied.
 import { readdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Os } from "@waifucave/moss-protocol";
 import { isInsideFolded, secretReadPlaces, type SandboxPolicy } from "../contracts/fence";
 import { canonicalPath } from "../fence/canonical";
@@ -60,6 +64,27 @@ export function deniesAround(denies: readonly string[], own: string | undefined)
 /** Whether a path really is in `own`: its real path, so a link there that leads out isn't. */
 export function reallyInside(path: string, own: string | undefined, cwd: string): boolean {
   return own !== undefined && reachesInside(realPathOf(path, cwd), realPathOf(own, cwd));
+}
+
+/** Whether every path is in an agent's own memory folder (`AcpStartSpec.memory`): the caller hands each as written and as it really is. */
+export function allInMemory(paths: readonly string[], memory: string | undefined): boolean {
+  return memory !== undefined && paths.length > 0 && paths.every((p) => reachesInside(p, memory));
+}
+
+/** Whether a denied folder holds the memory folder (`memory` is its real path; the denial may name the home through a link). */
+export function holdsMemory(denied: string, memory: string): boolean {
+  return !denied.includes("*") && (reachesInside(memory, denied) || reachesInside(memory, realPathOf(denied, denied)));
+}
+
+/** The sandbox of a session with a memory folder in the MOSS home: that folder is open inside the home's denial, for its commands and its
+ *  file tools, and nothing else there is. */
+export function withMemoryOpen(sandbox: SandboxSettingsConfig, memory: string): SandboxSettingsConfig {
+  const fs = sandbox.filesystem ?? {};
+  const over = (fs.denyWrite ?? []).filter((d) => holdsMemory(d, memory));
+  return { ...sandbox, filesystem: {
+    ...fs, allowWrite: [...(fs.allowWrite ?? []), memory], allowRead: [...(fs.allowRead ?? []), memory],
+    ...(over.length === 0 ? {} : { allowWriteWithin: [...(fs.allowWriteWithin ?? []), ...over] }),
+  } };
 }
 
 /** The policy with the user's secret places (`SECRET_READ_PLACES`) denied to an agent, for reads and writes: its
