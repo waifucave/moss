@@ -921,6 +921,41 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(tabRow().length).toBe(1);
   });
 
+  test("the sign that floats what a tab shows: dim with nothing live in the tab, a press asks the app for the page, pressed again it ends", async () => {
+    const asks: unknown[] = [];
+    const host = entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const opened = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [host], undefined, undefined, { floating: {}, onWindow: (a: unknown) => asks.push(a) });
+    const sign = () => document.querySelector("[data-panel-float]") as HTMLButtonElement;
+    await openOption("browser");
+    expect([sign().disabled, sign().title]).toEqual([true, "Nothing here to show in a small window"]);
+    // The first of the signs at the row's end, before the one that fills the area.
+    expect(sign().nextElementSibling?.hasAttribute("data-panel-expand")).toBe(true);
+    await act(async () => { browserHost!.onPage(browserHost!.tab!, "p9"); browserHost!.onInfo({ p9: { title: "App", url: "http://localhost:5173/", loading: false, held: false } }); });
+    await act(() => settle(20));
+    expect(sign().disabled).toBe(false);
+    asks.length = 0;
+    fireEvent.click(sign());
+    const of = { kind: "page", tab: "p9" };
+    expect(asks).toEqual([{ op: "float", session: "code-1", of }]);
+    await opened.send({ floating: { now: { session: "code-1", of } }, onWindow: (a: unknown) => asks.push(a) });
+    expect(sign().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(sign());
+    expect(asks.at(-1)).toEqual({ op: "unfloat" });
+    // What the last press came to is said, and where the system keeps no window above others the sign is dim and says that.
+    await opened.send({ floating: { problem: "The page gave no picture." }, onWindow: () => {} });
+    expect(document.querySelector(".cl-panel-tabs__problem")?.textContent).toBe("The page gave no picture.");
+    await opened.send({ floating: { cannot: "Not on this system." }, onWindow: () => {} });
+    expect([sign().disabled, sign().title]).toEqual([true, "Not on this system."]);
+  });
+
+  test("the small window's press leads back to its session with that page's tab in front", async () => {
+    const host = entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const opened = await mount({ route: { route: "start", params: {} } }, [host]);
+    await opened.send({ asked: { n: 1, route: { route: "agent", params: { session: "code-1" } }, panel: { view: "browser", page: "p9" } } });
+    expect([frontView(), browserHost!.page]).toEqual(["browser", "p9"]);
+    expect(tabRow().length).toBe(1);
+  });
+
   test("a panel whose part draws nothing shows the host's placeholder", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] }, [added("sheets", "sheets", "Sheets", { component: "Missing" })]);
     await openOption("sheets#sheets");

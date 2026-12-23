@@ -120,6 +120,27 @@
   display: none;
 }
 
+/* The sign beside it that floats what the panel shows: it stays at the row's end with it, and as it is while the small window is there. */
+.cl-panel-tabs__float:disabled svg {
+  opacity: 0.6;
+}
+
+.cl-panel-tabs__float[aria-pressed="true"] {
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__float + .cl-panel-tabs__expand {
+  margin-left: 0;
+}
+
+.cl-panel-tabs__problem {
+  flex: none;
+  align-self: center;
+  margin: 0 var(--moss-space-s);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+}
+
 /* The options page: every panel the session can open, one press each, in the middle of the panel: rows of 32 in a column of 256, 8 apart,
    what is in one now after its name and its keys at the row's end. */
 .cl-panel-options {
