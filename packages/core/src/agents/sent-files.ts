@@ -9,6 +9,24 @@ import { PUT_FILE_CHUNK_BYTES, PUT_FILE_MAX_BYTES } from "@waifucave/moss-protoc
 import { cleanFileName, receivedRootOf, refusedKind } from "../bots/staged-files";
 import { ContractError } from "../contracts/common";
 
+/** A file that lies here, sent to a session on another computer (`file.put`), a piece at a time; answers its place there. */
+export async function putThere(ask: (p: PutFile) => Promise<{ upload: string; path?: string }>, session: string, file: { path: string; name: string }): Promise<string> {
+  const h = await open(file.path, "r");
+  try {
+    const { size } = await h.stat();
+    let upload: string | undefined;
+    for (let at = 0; ; ) {
+      const buf = Buffer.alloc(Math.min(PUT_FILE_CHUNK_BYTES, size - at));
+      if ((await h.read(buf, 0, buf.length, at)).bytesRead !== buf.length) throw refuse("The file changed while it was sent.");
+      at += buf.length;
+      const got = await ask({ id: session, ...(upload === undefined ? { name: file.name } : { upload }), dataBase64: buf.toString("base64"), last: at >= size } as PutFile);
+      if (got.path !== undefined) return got.path;
+      if (at >= size) throw refuse("The file didn't get there.");
+      upload = got.upload;
+    }
+  } finally { await h.close(); }
+}
+
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 const IDLE_MS = 10 * 60_000;
 const OPEN_MAX = 32;

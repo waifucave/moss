@@ -1,12 +1,14 @@
 // A session that comes to this computer to stay (agents/moves.ts, move-halves.ts): what of it arrives besides its files, and how
 // it becomes this computer's. The computer it leaves lets go of it first and waits for the answer, so `arrive` is the one moment
 // at which who keeps it changes; asked again later, `kept` says whether it did.
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { SessionView, utf16 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
 import type { AgentManager } from "./manager";
+import { OlderPlace } from "./places";
 import { HandedRecord } from "./records";
 
 const upTo = (max: number) => z.string().max(max).optional();
@@ -21,10 +23,24 @@ export const Handed = z.object({ from: z.string().min(1).max(200), view: Session
 export type Handed = z.infer<typeof Handed>;
 export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1) });
 
+/** What a start on another computer names (`AgentRequest`'s, for the person's own coding session). `start`: this start's own id; asked
+ *  again under it (the answer was lost), it is the same session. */
+export const Begin = z.object({
+  start: z.string().regex(/^[0-9a-f]{24}$/),
+  backend: z.string().min(1).max(128), root: z.string().min(1).max(4096), model: upTo(200), effort: upTo(32), title: upTo(120),
+  definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
+});
+const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
+/** Starts a session on another computer, which keeps it: its id. Undefined where that computer's MOSS is too old to. */
+export type StartThere = (computer: string, p: Omit<z.input<typeof Begin>, "start">) => Promise<string | undefined>;
+type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
+
 export interface HandOverOptions {
-  host: Pick<DurableSessionHost, "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
-  manager: Pick<AgentManager, "takeRecord" | "dropRecord">;
+  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
+  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start">;
   self(): string;
+  /** Whether a person starts sessions with this agent here. */
+  startable?(backend: string): boolean;
   /** The person deleted it here: it doesn't come back. */
   deleted?(id: string): boolean;
   log?(line: string): void;
@@ -33,7 +49,7 @@ export interface HandOverOptions {
 export class HandOver {
   constructor(private readonly o: HandOverOptions) {}
 
-  async arrive(h: Handed, records: SessionRecord[], to: { move: string; root: string; heard: z.infer<typeof Heard> }): Promise<void> {
+  async arrive(h: Handed, records: SessionRecord[], to: { move: string; root: string; heard?: z.infer<typeof Heard> }): Promise<void> {
     const { id } = h.view;
     if (this.o.deleted?.(id) === true) throw new ContractError("refused", `This session was deleted on ${this.o.self()}, so it can't go there.`);
     const had = this.o.host.keptHere(id);
@@ -41,12 +57,49 @@ export class HandOver {
     // Attached to this computer: that is its own now.
     const { attachedComputer, ...meta } = h.meta as HandedMeta;
     try {
-      await this.o.host.arrive(h.view, { ...meta, ...(attachedComputer === undefined || attachedComputer.toLowerCase() === this.o.self().toLowerCase() ? {} : { attachedComputer }) }, records, { from: h.from, ...to });
+      // (Its agent may have run here already, for the computer it comes from.)
+      await this.o.host.arrive({ ...h.view, computer: h.from }, { ...meta, ...(attachedComputer === undefined || attachedComputer.toLowerCase() === this.o.self().toLowerCase() ? {} : { attachedComputer }) }, records, { from: h.from, ...to });
     } catch (err) {
       if (!had) this.o.manager.dropRecord(id);
       throw err;
     }
     void this.tell(id);
+  }
+
+  /** One that rested when it was handed over rests here: opened once the other computer has its copy, which follows from then on. */
+  open(id: string, move: string): void { if (this.kept(id, move) !== undefined && this.o.host.get(id)?.status === "stopped") this.o.manager.reopen(id); }
+
+  /** The person starts a session here from another of their computers: this one starts and keeps it, and answers with what that one
+   *  needs for its copy. Their first message comes after, as any other does. */
+  async begin(raw: unknown): Promise<Begun> {
+    const { start, ...p } = Begin.parse(raw);
+    const { host } = this.o;
+    if (this.o.startable?.(p.backend) === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+    let going = this.#begun.get(start);
+    if (going === undefined) {
+      going = (async () => {
+        const had = host.list().find((v) => host.handed(v.id)?.move === start)?.id;
+        if (had !== undefined) return had;
+        const { sessionId } = await this.o.manager.start({ ...p, computer: this.o.self(), prompt: "", caller: { kind: "user", device: "", clientMessageId: "" } });
+        host.keepHere(sessionId, start);
+        return sessionId;
+      })().finally(() => this.#begun.delete(start));
+      this.#begun.set(start, going);
+    }
+    const id = await going;
+    return { view: host.get(id)!, meta: host.handedMeta(id), records: [...host.history(id, { limit: 1_000 })] };
+  }
+  readonly #begun = new Map<string, Promise<string>>();
+
+  /** The other side of that: the session started on `computer`, and its copy made here. */
+  startThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartThere {
+    return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
+  }
+  async #beginThere(computer: string, p: z.input<typeof Begin>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
+    // An answer that was lost is asked for once more: the session may have started.
+    const got = Began.parse(await ask(p).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") return ask(p); throw err; }));
+    this.o.host.follow(got.view, got.meta as HandedMeta, got.records as unknown as SessionRecord[], { from: computer, by: got.view.computer, start: p.start });
+    return got.view.id;
   }
 
   /** Where it lies, if that move brought it here to stay. */

@@ -318,7 +318,7 @@
 }
 
 /* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps, and no name is cut
-   in a word. Step by step (Composer.tsx, `data-drop`) the model and the level take their short names, the effort word goes, the folder, the
+   in a word. The model and the level go by their short names. Step by step (Composer.tsx, `data-drop`) the effort word goes, the folder, the
    environment and the branch are icons alone, then the level, then the model; every full name is in its tooltip. */
 /* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
    picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
@@ -331,18 +331,16 @@
   flex: none;
 }
 
-.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"],
-.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"],
-.cl-composer__under:not([data-drop="0"]) [data-long],
-.cl-composer__under:is([data-drop="0"], :not([data-drop])) [data-short],
-.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short],
-.cl-composer__under[data-drop="5"] :is([data-short], [data-model]),
+.cl-composer__under:not([data-drop="0"]) [data-drop-order="1"],
+.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) [data-drop-order="2"],
+.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] [data-short],
+.cl-composer__under[data-drop="4"] [data-model],
 .cl-composer__pill-icon {
   display: none;
 }
 
-.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] > .cl-composer__pill-icon,
-.cl-composer__under[data-drop="5"] .cl-composer__pill-icon {
+.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] > .cl-composer__pill-icon,
+.cl-composer__under[data-drop="4"] .cl-composer__pill-icon {
   display: inline-flex;
 }
 
@@ -361,11 +359,6 @@
 .cl-composer__pill-label[data-overflowing],
 .cl-composer__pill-detail[data-overflowing] {
   mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
-}
-
-.cl-composer__pill-request {
-  flex: none;
-  white-space: nowrap;
 }
 
 
@@ -397,9 +390,61 @@
   color: var(--moss-color-text-muted);
 }
 
-/* A level asked for, waiting for its card: beside the level that still stands. */
-.cl-composer__pill-request {
+/* The level, and where the session has one of its own that isn't its environment's: a box round the words in the warning colour and the cross that
+   takes the level back (his pictures 104, 151 and of 2026-12-23: 24 high, the model 13 away, the gauge 4). */
+.cl-composer__level {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.cl-composer__level[data-own] {
+  height: 24px;
+  margin-left: 5px;
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  background: color-mix(in srgb, var(--moss-composer-text) 6%, transparent);
+}
+
+.cl-composer__level[data-own] > .cl-composer__pill {
+  min-height: 24px;
+  padding-right: 7px;
+  border-radius: inherit;
+}
+
+.cl-composer__level[data-own] > .cl-composer__pill .cl-composer__pill-label,
+.cl-composer__level[data-own] > .cl-composer__pill .cl-composer__pill-icon {
   color: var(--moss-color-attention-text);
+}
+
+.cl-composer__follow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 24px;
+  margin-left: -7px;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--moss-composer-text);
+  cursor: pointer;
+}
+
+.cl-composer__follow:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-composer__follow:disabled {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+/* The cross goes before the word does. */
+.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) .cl-composer__follow {
+  display: none;
 }
 
 .cl-composer__pill[data-level="automatic"] .cl-composer__pill-label {

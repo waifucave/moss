@@ -20,7 +20,7 @@ import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runti
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
-import { routeComposer } from "./composer-calls";
+import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
 import { cleanTrail, trailLines, type TrailSeen } from "./shell-trail";
 import type { UiPlugin } from "./model";
@@ -516,12 +516,12 @@ export interface IpcHooks {
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part (`user.send`), after the gate. */
-  userSend(windowId: number, to: unknown, message: { text: string; images?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
+  userSend(windowId: number, to: unknown, message: { text: string; images?: unknown; files?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
   /** The shell's press on a drag region (`shell`: the main process's own record says this is the shell in `app.root`). */
   windowDrag(windowId: number, shell: boolean): void;
   /** The session a window shows now, as the `moss` layer's shell says (null: none). */
@@ -1011,6 +1011,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       takeGesture: press,
       asApp: hooks.treeRequest,
       asLayer: (id, method, params) => hooks.api(id || pluginId, method, params),
+      ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: FullyAutomaticQuestion) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       log,
       refuse: (why) => new LayerError(why),
     });
@@ -1023,9 +1024,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const { windowId, only } = runtime.userSender(s.frame, mount);
     // A composer's words go to its own session and nowhere else.
     if (only !== undefined && !(typeof a.to === "object" && a.to !== null && Object.keys(a.to).length === 1 && (a.to as { session?: unknown }).session === only.session)) throw new LayerError("a composer sends to its own session");
-    const m = (a.message ?? {}) as { text?: unknown; images?: unknown };
+    const m = (a.message ?? {}) as { text?: unknown; images?: unknown; files?: unknown };
     if (typeof m.text !== "string" || m.text.length > 1_000_000) throw new LayerError("the words are text");
-    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
+    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}), ...(m.files !== undefined ? { files: m.files } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
     } catch (err) {
       // Refused before the core's own checks (the part, the target, the words): the reason, never the words.
       if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came

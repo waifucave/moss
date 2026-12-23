@@ -29,7 +29,7 @@ import {
 } from "react";
 import { ChoiceMenu, type MenuItem, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -52,9 +52,9 @@ function safeAsset(url: string | undefined): string | undefined {
   return url && /^(blob:|data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]|moss-asset:)/i.test(url) ? url : undefined;
 }
 
-/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): the model's and the level's short names, no effort word,
- *  the folder, environment and branch as icons, then the level, then the model as one. No name is cut before the last step. */
-export const FOOTER_DROPS = 5;
+/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): no effort word, the folder, environment and
+ *  branch as icons, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
+export const FOOTER_DROPS = 4;
 
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
@@ -360,41 +360,32 @@ export function Composer(props: ComposerProps) {
 
   const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? id;
   const levelLabel = level ? levelName(level.level) : "";
-  const requestedLabel = level?.requested && level.requested !== level.level ? levelName(level.requested) : undefined;
-  const levelButton = level && level.onRequest === undefined
-    ? action(
+  const levelWords = level && (
+    <>
+      {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
+      {/* One or two words, as in the owner's reference; the whole name is in the tooltip, the menu and the button's own label. */}
+      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
+      {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
+    </>
+  );
+  // The session has a level of its own that isn't the one it would follow: the words stand in a box, and its cross takes the level back.
+  const ownLevel = level?.onRequest !== undefined && level.follows !== undefined && level.follows !== level.level;
+  const levelButton = level === undefined ? null : level.onRequest === undefined
+    ? action("level", <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel)}>{levelWords}</span>)
+    : action(
         "level",
-        <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
-          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
-          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
-          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
-          {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
+        <span key="level" className="cl-composer__level" data-own={ownLevel || undefined}>
+          <button ref={levelPill} type="button" className="cl-composer__pill" data-level={level.level} aria-haspopup="menu" aria-expanded={menu === "level"}
+            aria-label={S.sessionLevel(levelLabel)} disabled={cardPending} onClick={() => setMenu((m) => (m === "level" ? null : "level"))}>
+            {levelWords}
+          </button>
+          {ownLevel && (
+            <button type="button" className="cl-composer__follow" aria-label={S.levelFollow(level.computer)} title={`${S.levelFollow(level.computer)}: ${levelName(level.follows!)}`} disabled={cardPending} onClick={() => level.onRequest!(null)}>
+              <IconBack />
+            </button>
+          )}
         </span>,
-      )
-    : level
-    ? action(
-        "level",
-        <button
-          key="level"
-          ref={levelPill}
-          type="button"
-          className="cl-composer__pill"
-          data-level={level.level}
-          data-requested={requestedLabel ? level.requested : undefined}
-          aria-haspopup="menu"
-          aria-expanded={menu === "level"}
-          aria-label={S.level(level.computer, levelLabel, requestedLabel)}
-          disabled={cardPending}
-          onClick={() => setMenu((m) => (m === "level" ? null : "level"))}
-        >
-          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
-          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
-          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
-          {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
-          {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
-        </button>,
-      )
-    : null;
+      );
 
 
   // Where the session works: its folder and the environment it runs on. Words to read, not controls. The environment it is attached to
@@ -482,13 +473,13 @@ export function Composer(props: ComposerProps) {
     id: l.id,
     label: l.label,
     detail: l.detail,
-    ...(l.id === level.requested && l.id !== level.level ? { tag: S.levelAskedTag, tagWaits: true } : {}),
     checked: l.id === level.level,
-    // A pick only asks: the level stays until the card is answered.
     onPick: () => {
       if (l.id !== level.level) level.onRequest?.(l.id);
     },
   }));
+  // The way back in the menu too: the cross goes where there is no room for it.
+  const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const openMenu =
     cardPending ? null : menu === "add" && onAttach ? (
@@ -508,7 +499,7 @@ export function Composer(props: ComposerProps) {
                 { items: [{ id: "manage", label: S.managePlugins, action: true, onPick: () => plugins.onOpen() }] },
               ],
             } }] : []),
-            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu(level.computer), intro: S.levelNote, sections: [{ items: levelRows }] } }] : []),
+            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
           ],
         }]}
       />
@@ -577,17 +568,11 @@ export function Composer(props: ComposerProps) {
       <ContextCard context={context} opener={contextPill} onClose={closeMenu} />
     ) : menu === "level" && level ? (
       <ChoiceMenu
-        label={S.levelMenu(level.computer)}
+        label={S.levelMenu}
         side={controlsInside ? "start" : "end"}
         opener={levelPill}
         onClose={closeMenu}
-        note={S.levelNote}
-        sections={[
-          {
-            title: S.levelMenu(level.computer),
-            items: levelRows,
-          },
-        ]}
+        sections={levelSections}
       />
     ) : null;
 
