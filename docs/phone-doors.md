@@ -154,8 +154,8 @@ with no retry, and gives the app a fixed sentence when it fails.
 ## A bot's routines
 
 A paired phone reads, runs, pauses, resumes and edits a routine as the bot's own window does: `routine.get` (its words as its file has them now),
-`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused) and `routine.runNow`. From a phone with an answer key that
-isn't revoked only; never the command line, a plugin, a bot, the web or another environment. A webhook's key is never told to a phone.
+`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused) and `routine.runNow`. The phone has an answer key and
+isn't revoked. No plugin, bot, web page or other environment reads or edits one this way, and the terminal only runs one. A webhook's key is never told to a phone.
 
 ## What a phone still cannot do
 
