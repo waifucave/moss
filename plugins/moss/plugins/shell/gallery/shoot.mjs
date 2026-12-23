@@ -447,7 +447,7 @@ async function checkBarBacking(page, id, keep) {
   }
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
+  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -474,16 +474,20 @@ async function checkBarBacking(page, id, keep) {
         if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => off(i + (k - 12) * (way === "across" ? 4 : width * 4))).join(" ")}`; }
       }
     }
-    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return { worst: max, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
+    let most = "";
+    for (let i = 0; i < x.length; i += 4) {
+      const by = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      if (by > max) { max = by; most = `${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}`; }
+    }
+    return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  if (step <= BAR_STEP) return { has: true, worst, step, at, frost, ground };
+  if (step <= BAR_STEP) return { has: true, worst, most, step, at, frost, ground };
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
   const css = box.width / pxWide;
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
-  return { has: true, worst, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
+  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
@@ -1198,10 +1202,17 @@ if (bars.length > 0) {
       await real.evaluate((shown) => {
         document.body.dataset.oneWindow = "";
         for (const e of document.querySelectorAll("[data-story]")) e.toggleAttribute("data-shown", e.getAttribute("data-story") === shown);
+        // A window shown again starts its motion anew. It stands still at its first frame, as at the page's start, so the two photographs differ by
+        // the line alone.
+        for (const a of document.getAnimations()) {
+          if (a.timeline !== document.timeline) continue;
+          if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+          else a.finish();
+        }
       }, id);
       const backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
       if (!backing.has) continue;
-      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
+      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most})`);
       else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
       else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
       if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
