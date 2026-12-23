@@ -392,6 +392,9 @@ pub struct AskQuestion {
     /// The log record that asked it, and when.
     pub seq: u64,
     pub asked_at: i64,
+    /// The engine takes a skip of it (`session.openQuestions`' `canSkip`). An older engine says nothing: `false`.
+    #[uniffi(default = false)]
+    pub can_skip: bool,
 }
 
 /// How a background agent ended (`agent_finished`'s `stopReason`). A value this build doesn't know is `Other`: the app
@@ -781,7 +784,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
             })
         })
         .collect();
-    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at })
+    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at, can_skip: boolean(v, "canSkip").unwrap_or(false) })
 }
 
 /// What the person gave for one question of a call: the chosen words or their own, and their note beside them. `question` is
@@ -1561,8 +1564,8 @@ pub async fn card_outcome(c: &impl Caller, id: &str) -> Result<CardOutcome, Core
     Ok(CardOutcome { outcome: raw_str(&r, "outcome").map(other), option: raw_str(&r, "option").map(other) })
 }
 
-/// Skips a bot's open question (`session.answer` with `skipped`): no answers; the engine tells the bot it was skipped.
-/// Only the person may skip, and only a bot's open question (a blocking one is answered).
+/// Skips a question (`session.answer` with `skipped`): no answers; the engine tells the bot or the agent that asked, which goes on.
+/// Only the person may skip. An agent's is skipped only where `AskQuestion.can_skip` says so: an older engine would take it as an empty answer.
 pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Result<(), CoreError> {
     need_session(session)?;
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())

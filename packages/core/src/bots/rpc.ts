@@ -401,7 +401,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
-      return { open: openQuestionsOf(host.openQuestions(id)) };
+      return { open: openQuestionsOf(host.openQuestions(id), (callId) => deps.questions?.canSkip(id, callId) === true) };
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {

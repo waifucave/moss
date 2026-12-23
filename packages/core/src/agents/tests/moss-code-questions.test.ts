@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CanUseTool, Options } from "@waifucave/clover-agent-sdk";
+import { openQuestionsOf } from "../../bots/open-questions";
 import { botQuestions } from "../../bots/questions";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
@@ -93,10 +94,15 @@ describe("MOSS Code's coding agent asks the person", () => {
       const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
       const asking = canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q4" } as never);
       await waitFor(() => host.openQuestions("s_skip").find((q) => q.callId === "toolu_q4"), "the question's card");
+      // A phone is told that it can be skipped, and shows Skip only then.
+      const told = () => openQuestionsOf(host.openQuestions("s_skip"), (callId) => questions.canSkip("s_skip", callId)).map((q) => [q.callId, q.canSkip]);
+      expect(told()).toEqual([["toolu_q4", true]]);
       expect(questions.skip("s_skip", "toolu_q4")).toEqual({ ok: true });
+      expect(questions.canSkip("s_skip", "toolu_q4")).toBe(false);
       expect(await asking).toEqual({ behavior: "deny", message: "The person skipped your question. Carry on without an answer, and do not ask the same thing again." });
       expect(s.waitingOnUser()).toBe(false);
       expect(host.openQuestions("s_skip")).toEqual([]);
+      expect(told()).toEqual([]);
       const resolved = host.history("s_skip").flatMap((r) => (r.type === "driver" && r.event.type === "question_resolved" ? [r.event as unknown as { by: string; skipped?: boolean }] : []));
       expect(resolved).toMatchObject([{ by: "user", skipped: true }]);
       expect(questions.skip("s_skip", "toolu_q4")).toMatchObject({ ok: false, code: "not_found" });
