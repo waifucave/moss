@@ -57,20 +57,18 @@ export interface ComposerLevelOption {
   detail?: string;
 }
 
-/** The approval level of the computer the bot works on (spec §9.1: levels are per computer), and the
- *  others to pick from. A pick is only a request: changing a computer's level is a sealed card from every
- *  layer, `moss`'s included (§5.5), so the pill keeps the old level and shows the one asked for until
- *  that card is answered. */
+/** The approval level the session works under, and the others to pick from. A coding session has its own (it begins with its environment's);
+ *  a bot's conversation has its environment's, shown as plain words. */
 export interface ComposerLevel {
-  /** The computer the level belongs to. */
+  /** The environment the session runs on. */
   computer: string;
   level: string;
   levels: ComposerLevelOption[];
-  /** A change asked for, waiting for its card. */
-  requested?: string;
-  /** Ask for a change: the host raises the sealed card, and passes the pick back as `requested`. Without it the
-   *  host has no way to ask yet, and the level shows as a plain label: no menu, no chevron. */
-  onRequest?: (level: string) => void;
+  /** The environment's level now: what the session follows with none of its own. Where the two differ the words stand in a box with a cross. */
+  follows?: string;
+  /** The person's own pick (a level), or following the environment again (`null`): the host sets it, and MOSS asks before Fully automatic. Without
+   *  it the level is plain words. */
+  onRequest?: (level: string | null) => void;
 }
 
 /** One environment in the attached list: its name and kind, and whether the session acts there now or runs here. */

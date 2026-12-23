@@ -194,6 +194,12 @@ export function runStatus(calls: readonly ToolCall[]): ToolStatus {
   return "succeeded";
 }
 
+/** A run's steps: every call but the loads of the tools it then used. A run that only loaded has those. */
+export function runSteps(calls: readonly ToolCall[]): readonly ToolCall[] {
+  const steps = calls.filter((c) => c.loads !== true);
+  return steps.length === 0 || steps.length === calls.length ? calls : steps;
+}
+
 /** The computer every call ran on, when they share one. */
 export function sharedComputer(calls: readonly ToolCall[]): string | undefined {
   const first = calls[0]?.computer;

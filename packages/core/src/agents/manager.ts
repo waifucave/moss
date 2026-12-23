@@ -238,8 +238,10 @@ export interface AgentSessionHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
-  reattach(views: SessionView[]): void;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
+  reattach(views: SessionView[]): void | Promise<void>;
 }
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
@@ -294,6 +296,8 @@ interface Entry {
   backend: AgentBackend;
   /** The on-demand tools this session has loaded through the bridge's Glossary (their bridge names; `exposure: "list"`). */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`). */
+  told?: Set<string>;
   /** Its title (the bot's description, or its definition's name): how its cards name it. */
   title?: string;
   bot?: string;
@@ -391,6 +395,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How long sessions are given their agents again before the engine does something else. */
+const REATTACH_SLICE_MS = 40;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
 /** How long a send waits to learn whether an idle agent's program is installed. */
@@ -479,11 +485,16 @@ export class AgentManager {
     });
   }
 
+  /** A session's runtime compacted its conversation: a plugin's text comes again with the next use of its tools. */
+  compacted(id: string): void {
+    this.#entries.get(id)?.told?.clear();
+  }
+
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
     return {
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
     };
   }
 
@@ -1149,7 +1160,11 @@ export class AgentManager {
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
     const view = this.#o.host.get(id);
-    return view !== undefined && this.reattach(view, true);
+    if (view === undefined) return false;
+    if (view.computer === this.#o.computer) return this.reattach(view, true);
+    // One that another computer runs: away, it waits for a message, which opens it there.
+    void this.#resumeRemote(view).catch((err: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${view.computer}: ${err instanceof Error ? err.message : String(err)}`));
+    return true;
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
@@ -2356,12 +2371,22 @@ export class AgentManager {
   }
 
   /** Reattaches every agent and coding session a restart left dormant (lane D's `reattach` hook). */
-  reattachAll(views: readonly SessionView[]): void {
-    for (const v of views) {
+  async reattachAll(views: readonly SessionView[]): Promise<void> {
+    // Each takes some milliseconds: with many, the engine answers in between.
+    let until = performance.now() + REATTACH_SLICE_MS;
+    let later = false;
+    for (const was of views) {
+      if (performance.now() > until) {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        if (this.#closed) return;
+        until = performance.now() + REATTACH_SLICE_MS;
+        later = true;
+      }
       try {
-        this.reattach(v);
+        // (What was done with it in between holds.)
+        this.reattach(later ? this.#o.host.get(was.id) ?? was : was);
       } catch (err) {
-        this.#o.log?.(`agents: reattaching ${v.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.#o.log?.(`agents: reattaching ${was.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
@@ -2374,6 +2399,7 @@ export class AgentManager {
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       setAgentLevel: (id, level) => this.setLevel(id, level),
+      followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
     };
   }
@@ -2395,16 +2421,17 @@ export class AgentManager {
     await s.setOption(option, value);
   }
 
-  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once. Lowering is in force
+  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once; `null` takes its own level
+   *  away, and it follows its computer's from then on, whatever that becomes. Lowering is in force
    *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
    *  computer is told there, which judges its requests and says when it applies. */
-  async setLevel(sessionId: string, level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(sessionId: string, level: Level | null): Promise<"now" | "at-turn-end"> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      const driver = r.driver as { setLevel?(level: Level): Promise<"now" | "at-turn-end"> };
+      const driver = r.driver as { setLevel?(level: Level | null): Promise<"now" | "at-turn-end"> };
       if (driver.setLevel === undefined) throw new ContractError("refused", `the environment running ${sessionId} can't be told its level`);
       const applies = await driver.setLevel(level);
-      r.daemon.chosen = level;
+      r.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, r.daemon);
       this.#recordLevel(sessionId, level);
       return applies;
@@ -2420,12 +2447,12 @@ export class AgentManager {
     }
     if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
     const before = this.#levelOf(e);
-    const raises = levelAbove(peerLevel(e.level, level), before);
+    const raises = levelAbove(peerLevel(e.level, level ?? this.#o.levelOf?.(e.computer) ?? "read-only"), before);
     if (e.peer === undefined) {
       this.#recordLevel(sessionId, level);
     } else {
-      e.chosen = level;
-      e.daemon.chosen = level;
+      e.chosen = level ?? undefined;
+      e.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, e.daemon);
     }
     if (raises && e.driver.busy()) {
@@ -2437,8 +2464,8 @@ export class AgentManager {
     return "now";
   }
 
-  /** The session's own level in its record (the host's), which its view and the other computers' copies show. */
-  #recordLevel(sessionId: string, level: Level): void {
+  /** The session's own level in its record (the host's), which its view and the other computers' copies show; `null` takes it out. */
+  #recordLevel(sessionId: string, level: Level | null): void {
     if (this.#o.host.update === undefined) throw new ContractError("refused", "this environment can't record a session's level");
     this.#o.host.update(sessionId, { level });
   }
@@ -2462,9 +2489,12 @@ export class AgentManager {
     e.transcript.writeRecord(e.record);
   }
 
+  #closed = false;
+
   /** The daemon is closing: every agent's process ends and its token goes, and the daemon's records stay, so the
    *  next daemon reattaches the sessions the host restores. */
   async close(): Promise<void> {
+    this.#closed = true;
     this.#unpause?.();
     this.#unwatchLevels?.();
     this.#unwatchCards?.();

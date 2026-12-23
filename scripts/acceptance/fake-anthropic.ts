@@ -103,6 +103,15 @@ export interface FakeProvider {
 type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
 type Message = { role: string; content: string | Block[] };
 
+/** The id of a load the fake makes before a scripted call. */
+const LOAD_CALL = "toolu_acceptance_load_";
+/** Whether the conversation has the tool loaded: a `tool_addition` naming it, or a load's answer that refers to it. */
+function loadedBefore(messages: readonly Message[], name: string): boolean {
+  return messages.some((m) => Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown }; content?: unknown }[]).some((b) =>
+    (b.type === "tool_addition" && b.tool?.name === name)
+    || (b.type === "tool_result" && Array.isArray(b.content) && (b.content as { type?: string; tool_name?: unknown }[]).some((r) => r.type === "tool_reference" && r.tool_name === name))));
+}
+
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -332,12 +341,17 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       // own (a loaded tool's note, a reminder) and the turn stays a continuation, as every other row expects.
       const cutOff = lastBlocks.some((b) => b.type === "tool_result" && textOf(b.content).trim() === "[interrupted]");
       const carriesMessage = DIRECTIVE.test(withoutNotifications(lastSaid)) || (cutOff && textAfterResults !== "");
-      const result = carriesMessage ? undefined : lastBlocks.find((b) => b.type === "tool_result");
+      // The answer to a load made before a scripted call (below) is not what the row's call answered: the script goes on from its message.
+      const loadAnswered = lastBlocks.some((b) => b.type === "tool_result" && String((b as { tool_use_id?: unknown }).tool_use_id ?? "").startsWith(LOAD_CALL));
+      const result = carriesMessage || loadAnswered ? undefined : lastBlocks.find((b) => b.type === "tool_result");
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
         // Head and tail, never the head alone: a first OpenSky `js` answer puts its guide (thousands of
         // characters) before the call's own output, and a head-only cut would read as guide-only.
-        const allText = textOf(result.content);
+        // A load's result carries its references alone (the API takes nothing beside them): what Glossary said of it comes as text
+        // after the results, and is that call's answer.
+        const loads = Array.isArray(result.content) && (result.content as Block[]).some((b) => b.type === "tool_reference");
+        const allText = loads ? textAfterResults : textOf(result.content);
         record.toolResult = { text: allText.length > 2000 ? `${allText.slice(0, 1000)}\n…\n${allText.slice(-1000)}` : allText, isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
         // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
         // comes as a reminder or an attachment beside the results.
@@ -699,6 +713,13 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       } else {
         content = [{ type: "text", text: "ACCEPTANCE-REPLY-OK" }];
         stop = "end_turn";
+      }
+      // Any other scripted call of a tool that isn't loaded (most plugins' tools): loaded through Glossary first, as a model does; the call follows.
+      const call = content.length === 1 && content[0]!.type === "tool_use" ? String(content[0]!.name) : undefined;
+      if (call !== undefined && call !== glossary && glossary !== undefined && forceLine === null && forceLoadLine === null && !loadAnswered
+        && (body.tools ?? []).some((t) => t.name === call && (t as { defer_loading?: unknown }).defer_loading === true) && !loadedBefore(messages, call)) {
+        content = [{ type: "tool_use", id: `${LOAD_CALL}${n}`, name: glossary, input: { load: call } }];
+        record.toolUse = glossary;
       }
       record.answered = stop === "tool_use" ? "tool_use" : "text";
       const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };

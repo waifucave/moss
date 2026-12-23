@@ -768,6 +768,13 @@ async function endChild(proc: ChildProcess, graceMs = 10_000): Promise<boolean> 
   const t = setTimeout(() => { alone = false; try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }, graceMs);
   await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs + 2_000))]);
   clearTimeout(t);
+  // A crash while it was leaving is said with its own words: the rows go on, and nobody would see it.
+  const c = children.find((x) => x.proc === proc);
+  if (c !== undefined && proc.signalCode !== null && proc.signalCode !== "SIGTERM" && proc.signalCode !== "SIGKILL") {
+    const said = readLog(join(logs, `${c.name}.log`)).trim().split("\n");
+    const fatal = said.filter((l) => /FATAL|Check failed/.test(l));
+    say(`${c.name} crashed while it was leaving (${proc.signalCode}): ${(fatal.length > 0 ? fatal : said).slice(-5).join(" | ").slice(0, 1_500)}`);
+  }
   // Anything the child left in its group.
   try { process.kill(-proc.pid, "SIGKILL"); } catch { /* none */ }
   return alone;
@@ -8415,17 +8422,17 @@ function freePort(): number {
 /** An app as the owner starts it (headless here, with a DevTools port), the launcher stand-in its daemon binary. */
 function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number; screen?: string } {
   const port = freePort();
-  // Windows: the app's quit is a line in its screen seam's file (a signal ends a Windows process without letting it answer).
-  const screen = process.platform === "win32" ? join(root, `${label}.screen`) : undefined;
-  const env = { ...baseEnv(), ...(screen !== undefined ? { MOSS_TEST_SCREEN_FILE: screen } : {}), MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+  // The person's Quit is a line in its screen seam's file (a signal is the system ending the app: it tells the engine nothing, and Windows has none).
+  const screen = join(root, `${label}.screen`);
+  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
   const p = startChild(label, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
-  return { ...p, port, ...(screen !== undefined ? { screen } : {}) };
+  return { ...p, port, screen };
 }
 
-/** The owner's quit of an app: SIGTERM where an app answers it; on Windows the seam's "quit" line (the Quit menu's own path), given `graceMs`
+/** The owner's quit of an app: the seam's "quit" line (the Quit menu's own path), given `graceMs`
  *  to end. True when the app quit by itself, false when it had to be killed. */
 async function quitApp(app: { proc: ChildProcess; screen?: string }, graceMs: number): Promise<boolean> {
-  if (process.platform !== "win32" || app.screen === undefined) return endChild(app.proc, graceMs);
+  if (app.screen === undefined) return endChild(app.proc, graceMs);
   if (!alive(app.proc)) return true;
   const exited = new Promise<boolean>((r) => app.proc.once("exit", () => r(true)));
   writeFileSync(app.screen, "1 quit\n");
@@ -8861,7 +8868,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           c.close();
           const quitAt = Date.now();
           const oldLogAt = readLog(old.log).length;
-          // The owner's quit (the tray's Quit, which the app's SIGTERM handler runs): the app is given 20 s (a hot
+          // The owner's quit (the tray's Quit): the app is given 20 s (a hot
           // machine's Electron is slow to go), and the old daemon must take the quit (its pair stops) before the reopen.
           // An app that had to be killed never quit: the step didn't test what it names. An app that quit while its
           // daemon never took it is the bug the step exists for.

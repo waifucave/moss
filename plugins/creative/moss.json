@@ -67,7 +67,7 @@
       "creative": {
         "type": "host",
         "tools": {
-          "*": "preload"
+          "*": "on-demand"
         },
         "instructions": "host/instructions.md",
         "readOnly": [
