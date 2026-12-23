@@ -4,7 +4,7 @@
 // and tells the user when the one they picked stops. Then who writes down what the person says to his bots and coding sessions (or why nobody can), in
 // which language, and the voice they answer in. A choice shows only where there is one.
 import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { Fragment, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
 
@@ -102,11 +102,15 @@ function CodingRows() {
   const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
   const [language, setLanguage] = useState("");
   const [languages, setLanguages] = useState<Language[] | undefined>(undefined);
+  /** The newest read counts: each provider is asked, and a slow answer may come after a later one's. */
+  const turn = useRef(0);
   const load = useCallback(() => {
-    void Promise.resolve(api.host.call<Listener[]>("listeners")).then((l) => { if (Array.isArray(l)) setListeners(l); }, () => undefined);
-    void Promise.resolve(api.host.call<Speakers>("speakers")).then((s) => { if (Array.isArray(s?.choices)) setSpeakers(s); }, () => undefined);
-    void Promise.resolve(api.host.call<Language[]>("languageChoices")).then((l) => { if (Array.isArray(l)) setLanguages(l); }, () => undefined);
-    void api.settings.get<string>("language").then((l) => setLanguage(typeof l === "string" ? l : ""), () => undefined);
+    const mine = ++turn.current;
+    const now = (): boolean => mine === turn.current;
+    void Promise.resolve(api.host.call<Listener[]>("listeners")).then((l) => { if (now() && Array.isArray(l)) setListeners(l); }, () => undefined);
+    void Promise.resolve(api.host.call<Speakers>("speakers")).then((s) => { if (now() && Array.isArray(s?.choices)) setSpeakers(s); }, () => undefined);
+    void Promise.resolve(api.host.call<Language[]>("languageChoices")).then((l) => { if (now() && Array.isArray(l)) setLanguages(l); }, () => undefined);
+    void api.settings.get<string>("language").then((l) => { if (now()) setLanguage(typeof l === "string" ? l : ""); }, () => undefined);
   }, [api]);
   useEffect(() => {
     const off = [api.settings.watch(null, load), api.points.watch("moss.voice.providers", load)];

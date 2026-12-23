@@ -18,7 +18,7 @@ afterEach(() => {
 
 const alpha = { props: { bot: { id: "alpha", name: "Alpha" }, session: "b_alpha" } } as unknown as EntryProps<{ bot: BotRef; session: string }>;
 
-function world(o: { listens?: boolean | { why: string }; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
+function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown>); heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
   const calls: { name: string; args: unknown }[] = [];
   const turns: string[] = [];
   const done: string[] = [];
@@ -27,9 +27,11 @@ function world(o: { listens?: boolean | { why: string }; heard?: { text?: string
   const sent: { to: unknown; message: unknown }[] = [];
   /** What its host half sends its parts (`host.on`): every listener of each event. */
   const heard = new Map<string, Set<(data: unknown) => void>>();
+  /** Who watches this plugin's settings. */
+  const watchers = new Set<() => void>();
   const a = fakeApi({ pluginId: "moss/voice", settings: {} });
   const api = Object.assign(a, {
-    settings: { ...a.settings, watch: () => () => undefined },
+    settings: { ...a.settings, watch: (_k: string | null, fn: () => void) => { watchers.add(fn); return () => watchers.delete(fn); } },
     points: { ...a.points, onActive: () => () => undefined, watch: () => () => undefined },
     turns: { ...a.turns, take: async (name: string) => { turns.push(name); return { id: "t1", done: async () => { done.push(name); }, lost: new Promise(() => undefined) }; } },
     streams: {
@@ -42,7 +44,7 @@ function world(o: { listens?: boolean | { why: string }; heard?: { text?: string
     host: {
       call: async (name: string, args: unknown) => {
         calls.push({ name, args });
-        if (name === "listens") return o.listens ?? true;
+        if (name === "listens") return typeof o.listens === "function" ? o.listens() : o.listens ?? true;
         if (name === "heard" && (o.first?.length ?? 0) > 0) return o.first!.shift();
         if (name === "heard") return o.heard ?? { text: "hello from the clip" };
         return { ok: true };
@@ -74,7 +76,9 @@ function world(o: { listens?: boolean | { why: string }; heard?: { text?: string
   const sounds = (...who: string[]) => { for (const fn of heard.get("sounding") ?? []) fn({ who }); };
   /** Its host half passing on the words so far of a recording. */
   const words = (utterance: unknown, text: string) => { for (const fn of heard.get("words") ?? []) fn({ utterance, text }); };
-  return { calls, turns, done, written, streams, sent, key, box, sounds, words };
+  /** A setting of the plugin's changed. */
+  const settingsChanged = () => { for (const fn of watchers) fn(); };
+  return { calls, turns, done, written, streams, sent, key, box, sounds, words, settingsChanged };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -106,6 +110,20 @@ describe("MOSS Voice's hold-to-talk button", () => {
     expect([w.turns, w.streams]).toEqual([[], []]);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open Settings" })); await settle(4); });
     expect(bridgeCalls("open").map((c) => c.args[0])).toEqual([{ kind: "settings", section: "moss/voice#settings" }]);
+  });
+
+  test("a slow no that comes after the yes of a later question doesn't dim it again", async () => {
+    const answers: ((v: unknown) => void)[] = [];
+    const w = world({ code: "session", listens: () => new Promise((ok) => { answers.push(ok); }) });
+    await act(() => settle(4));
+    // He picks somebody while the first question is still being answered.
+    await act(async () => { w.settingsChanged(); await settle(4); });
+    expect(answers.length).toBe(2);
+    await act(async () => { answers[1]!(true); await settle(4); });
+    expect(screen.queryByRole("button", { name: "Dictate (off)" })).toBeNull();
+    await act(async () => { answers[0]!({ why: "Pick who writes down what you say." }); await settle(4); });
+    expect(screen.queryByRole("button", { name: "Dictate (off)" })).toBeNull();
+    expect(document.querySelector<HTMLElement>(".cl-voice-talk")!.dataset.voiceTalk).not.toBe("off");
   });
 
   test("held: the microphone's turn, the recording streamed to its host half; released: the words sent as the user's message, once", async () => {
