@@ -28,7 +28,7 @@ import { ContractError } from "../contracts/common";
 import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
-import { newestFirst } from "./model-order";
+import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
 import { installedModelPlugins } from "./model-plugins";
 import { effortVocabularyOf, imagesAcceptedBy, toolsRefusedFor } from "./provider-selection";
@@ -151,7 +151,7 @@ export function catalogModelListings(
     const usual = new Set(families.flatMap((f) => [
       ...[...choicesOf(FAMILY_DEFAULTS[f.id]), ...choicesOf(FAMILY_LIGHT_MODELS[f.id])].map((c) => c.model),
       ...f.slots.map((slot) => slot.canonicalModelId),
-      ...rows.filter((row) => row.modelFamily === f.id && row.status !== "deprecated").slice(0, 1).map((row) => row.canonicalModelId ?? ""),
+      newestOf(rows.filter((row) => row.modelFamily === f.id && row.status !== "deprecated"))?.canonicalModelId ?? "",
     ]));
     for (const row of [...rows.filter((r) => r.status !== "deprecated"), ...retired]) {
       if (toolsRefusedFor(row)) continue;

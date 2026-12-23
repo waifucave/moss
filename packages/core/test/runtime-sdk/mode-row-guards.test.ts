@@ -22,7 +22,9 @@ describe("a mode row listed before its base is never picked by canonical id", ()
   });
 
   test("the recommended default is the base row, on every provider and family", () => {
-    expect(recommended(modesFirst, "anthropic")?.model).toBe("anthropic/claude-opus-5-5");
+    expect(recommended(modesFirst, "anthropic")?.model).toBe("anthropic/claude-opus-5-6");
+    // Opus 5.6 has no faster mode; Opus 5.5, which stands in for it, has one.
+    expect(recommended({ ...modesFirst, models: modesFirst.models.filter((m) => m.canonicalModelId !== "claude-opus-5.6") }, "anthropic")?.model).toBe("anthropic/claude-opus-5-5");
     for (const p of PROVIDERS) {
       expect([p, isMode(recommended(modesFirst, p)?.model)]).toEqual([p, false]);
       for (const f of modesFirst.families) expect([p, f.id, isMode(recommendedFor(modesFirst, p, f.id)?.model)]).toEqual([p, f.id, false]);

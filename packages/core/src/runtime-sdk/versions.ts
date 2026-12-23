@@ -48,7 +48,7 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
 /** Bumped to 0.0.126 (2026-12-23): the models of the last weeks (Claude Opus and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, GLM-5.4, MiniMax M4 and others), 148 rows marked
- *  deprecated, 83 prices corrected; `opus`, `sonnet`, `astra` and GLM `strong` name the new models, Muse `contributor` is `ember`, MiniMax `m2.7` is `flash`. No new API.
+ *  deprecated; `opus`, `sonnet`, `astra` and GLM `strong` name the new models, Muse `contributor` is `ember`, MiniMax `m2.7` is `flash`. No new API.
  *  Before that, 0.0.125 (2026-12-22): a stop of the local engine that comes while another is under way is over when the engine has ended, as the first is.
  *  Before that, 0.0.124 (2026-12-22): the runtime runs a language model itself. The provider runtime carries a local engine (llama.cpp's server, pinned by address and
  *  SHA-256, for the model its host hands over: `createLocalEngine`, `openLocalEngineDoor`, `stageLocalEngine`, `localModelCatalog`; the runtime names no model of its
