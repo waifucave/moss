@@ -5,15 +5,20 @@ import XCTest
 /// The app counts its own frames (`-frameTimes`) and is not looked at while it does: reading the screen costs it frames.
 @MainActor
 final class LongConversationUITests: XCTestCase {
-    /// The longest frame after each thing that came, in one launch.
+    /// The longest frame after each thing that came, in one launch. The app writes them into a file: one that is behind with its
+    /// frames can't be asked for them.
     private func arrivals(_ messages: Int) -> [Int] {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("frames-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: file) }
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes"]
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes", "-frameTimesFile", file.path]
         app.launch()
-        Thread.sleep(forTimeInterval: messages > 500 ? 30 : 25)
-        let report = app.staticTexts["frame-times"]
-        XCTAssertTrue(report.waitForExistence(timeout: 60))
-        let times = report.label.split(separator: ":").last.map { $0.split(separator: " ").compactMap { Int($0) } } ?? []
+        var times: [Int] = []
+        let end = Date().addingTimeInterval(60)
+        while times.count < 12, Date() < end {
+            Thread.sleep(forTimeInterval: 0.5)
+            times = (try? String(contentsOf: file, encoding: .utf8))?.split(separator: " ").compactMap { Int($0) } ?? []
+        }
         app.terminate()
         XCTAssertGreaterThanOrEqual(times.count, 8, "\(messages): too few arrivals were watched")
         // The first two come while the conversation is still opening.
