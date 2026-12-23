@@ -74,6 +74,7 @@
 /* A heading doesn't shout in a bubble: the words' own size, bold, whatever its level. */
 .bubble--bot.cl-conv-md :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font: inherit; font-weight: 650; }
 .bubble--bot.cl-conv-md > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.bubble--bot.cl-conv-md > :is(ul, ol):last-child > li:last-child > p:last-child { margin-bottom: 0; }
 .bubble--bot.cl-conv-md a { cursor: pointer; }
 
 /* Visual replies share the message's inset. Figures read as short phrases
@@ -99,12 +100,12 @@
 .bubble--table, .bubble--code { position: relative; }
 
 /* Code in a bot's answer: a bubble of its own (CodeBlock.tsx). A long line runs on under the edge. */
-.bubble--bot.bubble--code { min-width: min(340px, 100%); max-width: 100%; box-sizing: border-box; padding: 0; overflow: clip; }
+.bubble--bot.bubble--code { min-width: 280px; max-width: 100%; box-sizing: border-box; padding: 0; overflow: clip; }
 .code-block__bar { display: flex; align-items: center; gap: 8px; padding: 5px 7px 0 var(--bubble-x); color: var(--muted); font-size: 12.5px; font-weight: 500; user-select: none; }
 .code-block__bar > bdi { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .code-block__bar .cl-conv-copy { min-width: 28px; height: 28px; justify-content: center; color: inherit; }
 .code-block__bar .cl-conv-copy__label { display: none; }
-.bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
+.bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
 .bubble--bot .code-block__lines code { padding: 0; background: none; font: inherit; white-space: inherit; }
 .bubble--code { --code-keyword: #7D3F98; --code-string: #2F6B3A; --code-number: #0B6B6B; --code-call: #6F5A00; --code-type: #8A5220; }
 @media (prefers-color-scheme: dark) { .bubble--code { --code-keyword: #B68ACD; --code-string: #9CC79B; --code-number: #84D0D0; --code-call: #D6C784; --code-type: #DBB28B; } }
@@ -244,7 +245,7 @@
 @media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
 /* A session is a block of its own, one under the other as bubbles are and all of one width and one
    height: the bubble's grey and corners, and the rim. */
-.basic-reply[data-part="session"] { display: grid; gap: 4px; width: 340px; }
+.basic-reply[data-part="session"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }
 .basic-session {
   display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px var(--bubble-x);
   border-radius: 18px; border-bottom-left-radius: 6px;
