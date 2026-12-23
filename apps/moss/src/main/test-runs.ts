@@ -3,7 +3,7 @@
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
-import { app, nativeTheme, type BrowserWindow, type NativeImage } from "electron";
+import { app, BrowserWindow, nativeTheme, session, type NativeImage } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
@@ -1551,6 +1551,29 @@ function diffCpu(a: CpuSnapshot, b: CpuSnapshot): { total: number; byType: Recor
   return { total: Math.round(total * 1000) / 1000, byType };
 }
 
+/** What one picture of a fixed drawing costs the graphics process on this computer, in ms: nothing of MOSS is in it, so it tells a slow
+ *  processor from an app that draws too much. Two small round shapes, 24 times a second, in a window as large as MOSS's and drawn the same way. */
+async function referencePicture(seconds: number): Promise<{ drawn: number; gpuSeconds: number }> {
+  const page = `<!doctype html><body style="margin:0;background:#fff"><canvas width="48" height="48" style="position:absolute;left:14px;top:60px"></canvas><canvas width="48" height="48" style="position:absolute;left:640px;top:20px"></canvas><script>
+    let n = 0; window.drawn = () => n;
+    setInterval(() => { n++; for (const c of document.querySelectorAll("canvas")) { const x = c.getContext("2d"), r = 18 + 4 * Math.sin(n / 6); x.clearRect(0, 0, 48, 48);
+      x.fillStyle = "#e86a4f"; x.beginPath(); x.ellipse(24, 24, r, r - 2, n / 20, 0, 7); x.fill(); x.fillStyle = "#111"; for (const d of [-6, 6]) { x.beginPath(); x.arc(24 + d, 22, 3, 0, 7); x.fill(); } } }, 1000 / 24);
+  </script></body>`;
+  const w = new BrowserWindow({ show: false, width: 1280, height: 820, webPreferences: { offscreen: true, backgroundThrottling: false, sandbox: true, session: session.fromPartition("moss-measure") } });
+  try {
+    await w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(page)}`);
+    w.webContents.setFrameRate(60);
+    await sleep(700);
+    const count = async (): Promise<number> => Number(await w.webContents.executeJavaScript("window.drawn()"));
+    const from = await count(), before = snapshotCpu();
+    await sleep(seconds * 1000);
+    const cpu = diffCpu(before, snapshotCpu());
+    return { drawn: await count() - from, gpuSeconds: cpu.byType.GPU ?? 0 };
+  } finally {
+    w.destroy();
+  }
+}
+
 /** Measure actual face paints and process CPU during idle, thinking, hidden and working phases. */
 export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine; file: string; log: (l: string) => void; logLines: string[] }): Promise<void> {
   const { win, engine } = o;
@@ -1604,6 +1627,13 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
+  // The fixed drawing before and after the thinking bot, MOSS's own window put away meanwhile.
+  win.emit("hide");
+  await sleep(400);
+  const referenceBefore = await referencePicture(5);
+  win.emit("show");
+  await sleep(1_000);
+
   // Count the list and header faces together, the step standing in the bubble.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
@@ -1622,6 +1652,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   await sleep(2_000);
   const hiddenMain = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
+  const referenceAfter = await referencePicture(5);
   win.emit("show");
 
   // Phase 2b: hidden via Page Visibility API (`document.visibilityState === "hidden"`), 2 s.
@@ -1661,6 +1692,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
+    reference: { drawn: referenceBefore.drawn + referenceAfter.drawn, gpuSeconds: Math.round((referenceBefore.gpuSeconds + referenceAfter.gpuSeconds) * 1000) / 1000, parts: [referenceBefore, referenceAfter] },
     working,
     log: o.logLines.slice(-80),
   };
