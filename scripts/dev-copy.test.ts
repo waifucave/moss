@@ -105,11 +105,11 @@ describe("what the dev copy leaves out", () => {
     const env = devCopyAppEnv(base, "/Users/u/.moss-dev", "lane/x · abc1234");
     for (const k of STRIPPED_ENV) expect(env[k]).toBeUndefined();
     expect(env).toMatchObject({ PATH: "/bin", MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "lane/x · abc1234" });
-    const engine = devCopyEngineEnv(base, "/Users/u/.moss-dev");
+    const engine = devCopyEngineEnv(base, "/Users/u/.moss-dev", "abc1234");
     expect(engine.MOSS_DAEMON_BIN).toBeUndefined();
     expect(engine.MOSS_HOST_COMMAND).toBeUndefined();
     expect(engine[DEV_COPY_GATE_ENV]).toBeUndefined();
-    expect(engine).toMatchObject({ MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1" });
+    expect(engine).toMatchObject({ MOSS_HOME: "/Users/u/.moss-dev", MOSS_PROFILE: "dev", MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "abc1234" });
     // Unpackaged with that environment, an app finds no engine to start, so it never registers a login item or starts one.
     expect(locateDaemonBinary({ env: env as NodeJS.ProcessEnv, packaged: false })).toBeUndefined();
     expect(locateDaemonBinary({ env: base as NodeJS.ProcessEnv, packaged: false })).toBe("/x/moss-core");

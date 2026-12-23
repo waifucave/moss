@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import shutil
 
+import stamp
+
 IOS = Path(__file__).resolve().parents[1]
 ASSETS = IOS / "Apps/MOSS/Assets.xcassets"
 PRIMARY = "MossRelease.appiconset"
@@ -12,9 +14,9 @@ PRIMARY = "MossRelease.appiconset"
 
 def build_number():
     config = (IOS / "MOSSBuild.xcconfig").read_text()
-    match = re.search(r"^CURRENT_PROJECT_VERSION\s*=\s*([1-9][0-9]*)\s*$", config, re.MULTILINE)
+    match = re.search(r"^MOSS_UPDATE\s*=\s*([1-9][0-9]*)\s*$", config, re.MULTILINE)
     if not match:
-        raise ValueError("MOSSBuild.xcconfig needs a positive integer build number")
+        raise ValueError("MOSSBuild.xcconfig needs a positive integer MOSS_UPDATE")
     return int(match[1])
 
 
@@ -43,4 +45,5 @@ def stage(build, destination):
 
 if __name__ == "__main__":
     number = build_number()
-    print(f"MOSS iPhone build {number}, primary face {stage(number, ASSETS / PRIMARY)}")
+    print(f"MOSS iPhone update {number}, primary face {stage(number, ASSETS / PRIMARY)}")
+    print("\n".join(stamp.write()))

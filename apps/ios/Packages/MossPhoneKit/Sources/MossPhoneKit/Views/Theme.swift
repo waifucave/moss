@@ -16,6 +16,20 @@ struct UndimmedButtonStyle: ButtonStyle {
     }
 }
 
+/// A sheet's button in its bar, on a ground of our own where the system's glass leaves its words too faint: quiet, or the
+/// ink of Send for the main one once it can be pressed.
+struct BarButtonStyle: ButtonStyle {
+    var main = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(main ? .semibold : .medium)).lineLimit(1).fixedSize()
+            .foregroundStyle(!enabled ? Theme.subtle : main ? Theme.userBubbleText : Color.primary)
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(main && enabled ? Theme.inverse : Theme.quietButtonFill, in: Capsule()).contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 public enum Theme {
     /// A quiet button's opaque fill (a bordered button's own fill is see-through, and over a bar's material the audit
     /// can't read the label's contrast against it).

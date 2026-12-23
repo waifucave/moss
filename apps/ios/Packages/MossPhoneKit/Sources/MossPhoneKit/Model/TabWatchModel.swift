@@ -10,8 +10,6 @@ public final class TabWatchModel {
     public enum State: Equatable, Sendable {
         case starting
         case live
-        /// The computer encoded the tab in a form an iPhone can't decode (VP8, when it has no hardware H.264 encoder).
-        case unsupported
         /// The watch ended: the words to show.
         case ended(String)
         /// It didn't start: the words to show.
@@ -106,7 +104,7 @@ public final class TabWatchModel {
     public func giveBack() async {
         guard let w = watch, held else { return }
         held = false
-        do { try await w.giveBack() } catch { controlNote = "Your computer didn't hear that the tab was given back." }
+        do { try await w.giveBack() } catch { controlNote = "Your environment didn't hear that the tab was given back." }
     }
 
     private func showInputNote(_ text: String) {
@@ -213,8 +211,8 @@ public final class TabWatchModel {
             case .config(let c, let width, let height, _):
                 codec = c
                 if c == .vp8 {
-                    // No decoder for it on an iPhone, and none is added: said plainly, and the stream is let go.
-                    state = .unsupported
+                    // No decoder for it on an iPhone, and none is added: only an older MOSS sends it.
+                    state = .failed("Update MOSS on \(tab.computer) to watch this here.")
                     w.stop(); finish()
                     return
                 }
@@ -279,9 +277,9 @@ public final class TabWatchModel {
         switch reason {
         case .stopped: return "The tab stopped being shared."
         case .closed: return "The tab was closed."
-        case .failed: return "Your computer couldn't keep showing this tab."
-        case .linkLost: return "The connection to your computer was lost."
-        case .broken: return "Your computer sent something this phone couldn't show."
+        case .failed: return "Your environment couldn't keep showing this tab."
+        case .linkLost: return "The connection to your environment was lost."
+        case .broken: return "Your environment sent something this phone couldn't show."
         }
     }
 }

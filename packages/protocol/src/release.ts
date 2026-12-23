@@ -122,7 +122,8 @@ export const RELEASE_METHODS = {
     name: "release.status", owner: "RL", roles: ["app", "cli"],
     params: z.object({}),
     result: z.object({
-      engine: z.object({ release: Release, build: utf16(64).optional(), path: utf16(4096) }),
+      /** `builtAt`: when it was built. `mark`: the commit a dev copy runs, with its branch ("lane/x · abc1234"). Settings shows both. */
+      engine: z.object({ release: Release, build: utf16(64).optional(), path: utf16(4096), builtAt: Timestamp.optional(), mark: utf16(120).optional() }),
       apps: z.array(AppInstallRecord).max(3),
       state: ReleaseState,
       incoming: Release.optional(),

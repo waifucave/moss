@@ -90,7 +90,7 @@ import { RemoteViews } from "./browser/remote-view";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-protocol";
+import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-protocol";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -674,9 +674,14 @@ async function ready(): Promise<void> {
     showsTab: (_windowId, mount, tab) => viewBindings.bound(mount) === tab,
     noteBrowserResult: (mount, method, params, result) => viewBindings.note(mount, method, params, result),
     treeRequest: async (method, params) => {
-      if (JSON.stringify(params ?? null).length > LAYER_CALL_MAX) throw new LayerError("the call is too large");
+      // A first message's pictures and files, a piece at a time: main's own calls (start-calls.ts), which no part can name.
+      const carries = method === "session.stageImage" || method === "session.putFile";
+      if (JSON.stringify(params ?? null).length > (carries ? NDJSON_MAX_LINE_BYTES - 65_536 : LAYER_CALL_MAX)) throw new LayerError(carries ? "a picture or file is too large" : "the call is too large");
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
+      // A large repository's worktree takes a while to write, and GitHub's list or another environment a moment.
+      if (method === "agent.start") return client.request(method, params ?? {}, 5 * 60_000);
+      if (method === "agent.repositories" || carries) return client.request(method, params ?? {}, 90_000);
       // Only our bundled Settings part can read settings.list. Include just the holder's
       // display information, keeping device IDs and the rest of the lease in main.
       if (method === "settings.list") {

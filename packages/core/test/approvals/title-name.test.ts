@@ -1,6 +1,6 @@
 // Which names may stand in a card's title: only the engine's constants and the bundled tree's plugins, by their install record.
 import { describe, expect, test } from "bun:test";
-import { titleWithName, trustedTitleName, TITLE_NAME_MAX, type TitleNameOwner } from "../../src/approvals/title-name";
+import { listedModelName, titleWithName, trustedTitleName, TITLE_NAME_MAX, type TitleNameOwner } from "../../src/approvals/title-name";
 
 /** Strings a hostile name would use: a quote and a level, an early end, direction marks, markup, a joiner between Latin letters, an overlong name, control and invisible characters. */
 export const HOSTILE_NAMES = [
@@ -49,4 +49,11 @@ describe("trustedTitleName", () => {
     for (const hostile of HOSTILE_NAMES) expect([hostile, titleWithName({ kind: "plugin", record: BUNDLED }, hostile, (n) => `Start ${n}?`, "Start an agent?")]).toEqual([hostile, "Start an agent?"]);
     for (const real of ["Codex", "Claude Code", "Luna AI", "MOSS Code", "OpenCode"]) expect(trustedTitleName({ kind: "plugin", record: BUNDLED }, real)).toBe(real);
   });
+});
+
+test("a model's name in the start card's sentence: the list's own, or read from its id; one that isn't a plain name, or that says what the sentence says, is not a word of it", () => {
+  expect(listedModelName("acme/nova-ember-2", "acme/nova-ember-2")).toBe("Nova Ember 2");
+  expect(listedModelName("relay/acme/gpt-nova-4.1", "relay/acme/gpt-nova-4.1")).toBe("GPT Nova 4.1");
+  expect(listedModelName("acme/n2", "Nova Ember 2")).toBe("Nova Ember 2");
+  for (const name of ["Nova on Laptop", "Nova with your Acme key", "Nova, and more", "x".repeat(41), "", ...HOSTILE_NAMES]) expect([name, listedModelName("acme/n2", name)]).toEqual([name, undefined]);
 });

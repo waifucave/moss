@@ -60,7 +60,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyNoIsland } from "./dev-copy";
+import { devCopyNoIsland, engineAbout } from "./dev-copy";
 import { randomBytes } from "node:crypto";
 import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -167,7 +167,7 @@ import type { FileDeviceRegistry } from "./devices/registry";
 import { PeerFilesKeeper } from "./bots/peer-files";
 import { agentDefinitionOf, GLOSSARY_TOOL_NAME } from "./runtime-sdk/turn-loop/glossary";
 import { partsServe } from "./runtime-sdk/turn-loop/only-backends";
-import { AgentStarts, agentStartPolicy } from "./agents/start-policy";
+import { AgentStarts, agentStartPolicy, type AgentStartPolicyOptions } from "./agents/start-policy";
 import { computerNameFor } from "./devices/registry";
 import { joinCloudComputerUntilPaired } from "./computers/cloud-join";
 import { askBeforeProviderGoes } from "./computers/cloud-point";
@@ -247,7 +247,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -373,7 +373,7 @@ import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-hos
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
-import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
+import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
@@ -420,7 +420,7 @@ export interface BrowserHostInjection {
 }
 import { makeDaemonRoutineRunner } from "./routines/runner";
 import { makeRoutineScheduler } from "./routines/scheduler";
-import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
+import type { AgentBackendOptions, AgentBackendView, Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
@@ -4174,6 +4174,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
+    agentsPerBot: () => agentsPerBotFrom(settings),
+    setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
     now: () => Date.now(),
@@ -4372,7 +4374,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let releaseRestartNow: () => void = () => {};
   const releaseRestart = new Promise<void>((resolve) => { releaseRestartNow = resolve; });
   const releaseService = new ReleaseService({
-    home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
+    home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath,
+      ...engineAbout({ ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), env: process.env, devCopy: devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD), binary: process.execPath }) }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
     // lane HS: the background host's supervisor: stopped for the swap, and started again after one that failed.
     host: { stop: (reason) => hostSupervision?.supervisor.stop(reason), boot: async () => hostSupervision?.boot() },
     emit: (event) => void mossServer?.coreEvent({ ...event }), restart: () => releaseRestartNow(), log: (line) => console.error(line),
@@ -4437,12 +4440,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     core: { [MOSS_CODE_ID]: { color: MOSS_CODE_COLOR, icon: MOSS_CODE_ICON, iconDark: MOSS_CODE_ICON_DARK } },
     log: (line) => console.error(`[agents] ${line}`),
   });
-  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
-  Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
-    log: (line) => console.error(`[approvals] ${line}`),
-    press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
-    acting: () => computerUse?.anyActing() ?? false,
-  }), laneMethodHandlers(lateAgentMethods(() => daemonParts?.agents, {
+  const agentCalls = lateAgentMethods(() => daemonParts?.agents, {
     // A user's call made on this computer (the app or the terminal here) is this computer's device.
     localDevice: () => liveDeviceId,
     // A paired phone starts a session here only while its record says it is a phone with an answer key (and not revoked).
@@ -4455,7 +4453,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const registry = partsRegistry?.registry;
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
-  })));
+    place: () => daemonParts?.place,
+    session: (id) => daemonParts?.bots?.host.get(id),
+  });
+  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
+  Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
+    log: (line) => console.error(`[approvals] ${line}`),
+    press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
+    acting: () => computerUse?.anyActing() ?? false,
+  }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers,
@@ -5637,6 +5643,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
       // records its own at its start.
       shellMode: () => computersModeFrom(settings),
+      // What an agent here offers to start with, for a bot of this environment and of another one that means this one.
+      // With the agent's own default model as its last new session came up on it; the start page's preselection stays as it was.
+      agentStartOptions: async (backend) => {
+        const offered = await startOptions.options(backend);
+        const own = offered.default === undefined ? daemonParts?.agents?.lists.ownModel(backend) : undefined;
+        return own === undefined ? offered : { ...offered, default: { model: own } };
+      },
       execTool: (bot) => toolTypeFrom(settings, bot) === "script",
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
@@ -5687,9 +5700,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
-        // "Always allow" below it, refused at read-only; a side thread's only the former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
+        // "Always allow" below it, refused at read-only; a side thread's only the former), at most "Agents per bot" of them. A plugin's definition brings its words only.
         // One budget per root conversation, reset only by a turn the user's message starts (as `seenUrls`).
-        const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); } });
+        const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); }, perBot: () => agentsPerBotFrom(settings) });
+        const agentModels = async (backend: string, computer?: string) => agents()?.manager.startOptions(backend, computer);
+        const agentLook: NonNullable<AgentStartPolicyOptions["look"]> = async (q) => {
+          const manager = agents()?.manager;
+          if (manager === undefined) throw new ContractError("closed", "MOSS is still starting its agents; try again in a moment");
+          return manager.lookAtStart(q);
+        };
         const agentBackendIds = () => agents()?.backends().map((b) => b.id) ?? [];
         const definitionOf = (name: string) => agentDefinitionOf(registry, name);
         // C-M3: a bot's call that would ask raises a card on the daemon's one broker (lane C's `botApprovalCheck`); the
@@ -5926,7 +5945,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return b?.name === undefined || b.pluginId === undefined ? undefined : trustedTitleName({ kind: "plugin", record: registry.get(b.pluginId) }, b.name);
             },
             definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
-            running: (bot) => agents()?.manager.running(bot) ?? 0,
+            running: (bot) => agents()?.manager.running(bot) ?? [],
+            look: agentLook, modelsOf: agentModels, botModel: (ctx) => ctx.current().model,
+            // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
+            providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
           // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
           recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
@@ -6021,7 +6043,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({
           side: { tools: (id) => side()?.tools(id) ?? [] },
-          agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: (backend) => startOptions.options(backend) },
+          agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: agentModels, opened: (ctx) => agentStarts.opened(ctx.sessionId), keyShown: (ctx, start) => agentStarts.keyShown(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }), settled: (ctx, start, end) => agentStarts.settled(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }, end) },
           // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
           // Windows (lane WS7) the core's background commands too.
           stopTask: async (ctx: BotSessionContext, id: string) =>
@@ -6821,6 +6843,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error("[parts] the environment node, the browser and the agents are up");
       point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
+      // What another of the person's environments may ask before it starts a session here: these agents and their models.
+      const byPerson = { caller: { kind: "user" as const, client: "app" as const } };
+      startedParts.place?.answersFor({
+        backends: async () => (await agentCalls["agent.backends"]!({}, byPerson)) as { backends: AgentBackendView[] },
+        options: async (backend) => (await agentCalls["agent.options"]!({ backend }, byPerson)) as AgentBackendOptions,
+      });
       const nextPartsTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.

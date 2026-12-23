@@ -7,7 +7,7 @@ import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/
 import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
 import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
-import { AppsPage, EntryRows, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
+import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
@@ -16,6 +16,7 @@ import { qrEncode, qrPath } from "./qr";
 import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
+import { VersionRow } from "./VersionRow";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
@@ -688,6 +689,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <VersionRow call={props.versionCall} />
           <OpenSourceRow {...(props.onOpenLink !== undefined ? { onOpenLink: props.onOpenLink } : {})} />
         </>
       );
@@ -792,6 +794,8 @@ function Page({ props }: { props: SettingsModalProps }) {
               </Row>
             );
           })}
+          {/* MOSS's: how many agents each of its bots may have. */}
+          {props.app === "moss" ? <OwnRow door={props.door} id="bots.agentsPerBot" item={props.item} /> : null}
         </>
       );
     case "devices":

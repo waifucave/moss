@@ -320,6 +320,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-start-model -screen conversation -scenario startAgentModel
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
@@ -336,6 +337,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
+  shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
@@ -360,6 +362,7 @@ for AP in light dark; do
   done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
+  shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -413,6 +416,7 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
@@ -595,6 +599,34 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   done
   wait "$test_pid" || echo "IW keyboard motion test failed"
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
+fi
+
+# The bots of the side panel live, one is dragged to its place, and a hold opens its menu.
+if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/RailOrderUITests/testFilm \
+    > "$DD/rail-order.log" 2>&1 &
+  test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+    flag="$container/tmp/moss-rail-order"
+    if [ -n "$container" ] && [ -f "$flag" ]; then
+      xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$OUT/moss-rail-order-light.mp4" >/dev/null 2>&1 &
+      video_pid=$!
+      for i in $(seq 1 60); do
+        [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -INT "$video_pid" 2>/dev/null || true
+      wait "$video_pid" || true
+      break
+    fi
+    sleep 0.5
+  done
+  wait "$test_pid" || echo "IW rail order film test failed"
+  grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
 fi
 
 # Inspect the actual installed primary as well as the two Appearance screens.

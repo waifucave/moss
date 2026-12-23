@@ -5,3 +5,6 @@ Packages/*/.build/
 
 # XcodeGen stages the versioned primary from the six stable icon sets.
 /Apps/MOSS/Assets.xcassets/MossRelease.appiconset/
+
+# What the build is (Scripts/stamp.py).
+/MOSSStamp.xcconfig

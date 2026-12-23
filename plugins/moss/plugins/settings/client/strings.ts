@@ -53,6 +53,9 @@ export const S = {
   // `moss` in a new terminal window (the engine's line says where it stands).
   terminal: "Use moss in the terminal",
   terminalFailed: "The engine didn't make the change. Try again in a moment.",
+  // Which MOSS this is.
+  version: "Version",
+  builtAt: (when: string) => `Built ${when}`,
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).

@@ -107,6 +107,9 @@ class ScreenWatchModel(
     /** The link goes through a slow relay: a smaller video ([relayWords] is shown). */
     var relayed by mutableStateOf(false)
         private set
+    /** This phone can't decode the video: whole pictures were asked for instead ([TabWatchModel.picturesWords] is shown). */
+    var pictures by mutableStateOf(false)
+        private set
     var framesShown by mutableIntStateOf(0)
         private set
     /** Touches put the pointer where the finger is, instead of moving it like a trackpad. Change it with [useDirectTouch]. */
@@ -319,7 +322,7 @@ class ScreenWatchModel(
     // The stream
 
     private suspend fun run(g: Int) {
-        val w = try { client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val w = try { if (pictures) client.watchScreenPictures(display.id) else client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
                 state = State.Failed(failureWords(e))
                 job = null
@@ -359,7 +362,12 @@ class ScreenWatchModel(
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
                     if (unsupported) {
-                        failed(w, noVideoWords)
+                        if (pictures) { failed(w, noVideoWords); return }
+                        // The same screen once more, as pictures.
+                        w.stop(); watch = null
+                        controllable = false; cursorJob?.cancel(); cursorJob = null
+                        showsVideo = false; pictures = true
+                        run(g)
                         return
                     }
                 }
@@ -440,7 +448,7 @@ class ScreenWatchModel(
         }
         const val watchOnlyWords = "You can watch this screen, but not control it from here right now."
         const val notReachedWords = "That didn't reach your environment."
-        const val noVideoWords = "This phone can't show the video your environment sends."
+        const val noVideoWords = "This phone can't show the video your environment sends. Try again, or update MOSS on the environment."
 
         /** Why a watch ended, in plain words; the computer's own sentence follows when it gave one for a failure. */
         fun words(reason: TabEndReason, message: String?): String {
