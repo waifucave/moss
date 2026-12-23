@@ -24,6 +24,8 @@ export type CoreEvent = Record<string, unknown>;
 export interface Projection {
   items: ConversationItem[];
   turn: TurnState;
+  /** The event (`seq`) each item came with, by the item's id. */
+  came: ReadonlyMap<string, number>;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -167,9 +169,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // Keep nested calls in the working list until results, stops and approvals have updated them.
   const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
+  const came = new Map<string, number>();
+  let from: number | undefined;
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
     byId.set(item.id, item);
+    if (from !== undefined) came.set(item.id, from);
     return item;
   };
   let turn: TurnState = { running: false };
@@ -218,6 +223,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     const type = str(e.type);
     const at = num(e.ts) ?? num(e.at) ?? 0;
     const seq = num(e.seq);
+    from = seq;
     const key = seq !== undefined ? String(seq) : `${at}-${items.length}`;
     switch (type) {
       case "user_message": {
@@ -540,5 +546,5 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
-  return { items: visible, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

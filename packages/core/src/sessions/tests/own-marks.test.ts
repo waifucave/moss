@@ -93,3 +93,22 @@ test("a running turn's view says how many tokens its model has written, and a fi
   expect([seen, host.get("s_code")?.turnTokens]).toEqual([[40, 75, undefined], undefined]);
   expect(JSON.stringify(host.history("s_code"))).not.toContain("75");
 });
+
+test("how far the person has read a session is kept: never back, never past its end, up to their own words when they write; a copy of it begins unopened", async () => {
+  home = mkdtempSync(join(tmpdir(), "moss-marks-"));
+  const open = () => new DurableSessionHost({ home: home!, clock: new FakeClock(), computer: "Studio" } as never);
+  let host = open();
+  const driver = new FakeSessionDriver();
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
+  expect(host.get("s_code")!.seen).toBeUndefined();
+  const { seq } = await host.sendUser("s_code", { text: "go", device: "d", clientMessageId: "m", sentAt: 1 });
+  expect(host.get("s_code")!.seen).toBe(seq);
+  for (const text of ["one", "two", "three"]) driver.emit({ type: "assistant_message", text });
+  const end = host.history("s_code").at(-1)!.seq;
+  const at = (seen: number) => { host.setOwn("s_code", { seen }); return host.get("s_code")!.seen; };
+  expect([at(end - 1), at(seq), at(end + 100)]).toEqual([end - 1, end - 1, end]);
+  host.duplicate("s_code", "s_branch", "Branch", { upTo: end });
+  expect(host.get("s_branch")!.seen).toBeUndefined();
+  host = open();
+  expect(host.get("s_code")!.seen).toBe(end);
+});

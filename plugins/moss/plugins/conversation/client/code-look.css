@@ -771,13 +771,106 @@ button.cl-conv-working__beside:hover {
 .cl-conv__footer .cl-conv__jump {
   flex: none;
   box-sizing: border-box;
-  width: 35px;
+  gap: 0;
+  width: auto;
+  min-width: 35px;
   height: 35px;
   margin: 6px 0 21px;
+  background: color-mix(in srgb, var(--moss-color-control) 45%, var(--moss-color-surface));
+  font-size: 13px;
+  transition: opacity 200ms ease, transform 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+.cl-conv__footer .cl-conv__jump:is(:hover, [data-wide]:not([data-running])) {
+  background: var(--moss-color-control);
+}
+
+.cl-conv__footer .cl-conv__jump[data-running] {
+  border-color: color-mix(in srgb, var(--cl-person-line, var(--moss-color-hairline-raised)) 26%, transparent);
+}
+
+@starting-style {
+  .cl-conv__footer .cl-conv__jump {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.cl-conv__footer .cl-conv__jump[data-going] {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+
+.cl-conv__jump-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 33px;
+}
+
+/* No width of its own while there is nothing to count; it opens to its words and closes over them. */
+.cl-conv__jump-words {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition: grid-template-columns 260ms cubic-bezier(0.3, 0.8, 0.3, 1), opacity 160ms ease;
+}
+
+.cl-conv__jump-words > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.cl-conv__jump[data-wide] .cl-conv__jump-words {
+  grid-template-columns: 1fr;
+  margin-right: 13px;
+  margin-left: 3px;
+  opacity: 1;
+}
+
+/* Before the first thing that came since the person last saw the end: the word between two waves, the width of the column. */
+.cl-conv-new {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 12px 0;
+  color: var(--cl-person-line, var(--moss-color-text));
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.cl-conv-new__wave {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  overflow: hidden;
+  opacity: 0.6;
+}
+
+/* One wave wider than its place, so it can run by one as it comes; then it lies still. */
+.cl-conv-new__wave > svg {
+  display: block;
+  width: calc(100% + 36px);
+  animation: cl-conv-wave 2.4s ease-out both;
+}
+
+@keyframes cl-conv-wave {
+  from { transform: none; }
+  to { transform: translateX(-36px); }
 }
 
 .cl-conv__jump .cl-conv-dots {
+  gap: 3px;
   margin: 0;
+}
+
+.cl-conv__jump .cl-conv-dots__dot {
+  width: 4px;
+  height: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -791,6 +884,15 @@ button.cl-conv-working__beside:hover {
   .cl-conv .cl-conv-folded__name {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
+  }
+
+  .cl-conv__footer .cl-conv__jump,
+  .cl-conv__jump-words {
+    transition: none;
+  }
+
+  .cl-conv-new__wave > svg {
+    animation: none;
   }
 
   .cl-conv .cl-conv-dots__dot {

@@ -35,6 +35,7 @@ import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
+import type { Fresh } from "./fresh";
 import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
@@ -219,6 +220,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
       setChosen({ session: props.session, view: v.transcript ?? "standard" });
+      setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
     return () => {
       live = false;
@@ -416,6 +418,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
+  const [seen, setSeen] = useState<{ session: string; upTo: number | undefined } | undefined>(undefined);
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
   const show: TranscriptView = code && said !== undefined ? said.view : "standard";
@@ -423,7 +426,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
-      if (me?.id === props.session) setChosen({ session: me.id, view: me.transcript ?? "standard" });
+      if (me?.id !== props.session) return;
+      setChosen({ session: me.id, view: me.transcript ?? "standard" });
+      setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
   const frame = useRef<HTMLDivElement>(null);
@@ -459,7 +464,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session }), [events, cardEvents, names, nameOf]);
+  const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session }), [events, cardEvents, names, nameOf]);
+  // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
+  const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
+  const fresh = useMemo<Fresh | undefined>(
+    () => (archived || !code || core === undefined || loadedFor !== props.session || seen?.session !== props.session ? undefined : { came, seen: seen.upTo, onSeen }),
+    [archived, code, core, loadedFor, seen, came, onSeen, props.session],
+  );
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
   // render of this entry. A `Date.now()` in the props would be new each render, and the view would build its timeline and
   // draw every message again for it (the cost grows with the conversation: an owner's has hundreds).
@@ -523,6 +534,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         items={items as ConversationItem[]}
         turn={turn}
         {...(own?.session === props.session && own.tokens !== undefined ? { turnTokens: own.tokens } : {})}
+        {...(fresh !== undefined ? { fresh } : {})}
         now={now}
         hasEarlier={hasEarlier}
         earlierFailed={earlierFailed}

@@ -794,6 +794,11 @@
                   "type": "boolean",
                   "const": true
                 },
+                "seen": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "awake": {
                   "type": "boolean",
                   "const": true
@@ -1581,6 +1586,11 @@
               "unread": {
                 "type": "boolean",
                 "const": true
+              },
+              "seen": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               "awake": {
                 "type": "boolean",
@@ -4210,7 +4220,7 @@
       }
     },
     "session.read": {
-      "doc": "The person has this coding session open: it is no longer unread.",
+      "doc": "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -4227,6 +4237,11 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "upTo": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -9216,6 +9231,11 @@
               "unread": {
                 "type": "boolean",
                 "const": true
+              },
+              "seen": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
               },
               "awake": {
                 "type": "boolean",

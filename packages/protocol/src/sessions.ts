@@ -274,6 +274,8 @@ export const SessionView = z.object({
   pins: z.number().int().nonnegative().optional(),
   /** It ended a turn and the person hasn't had it open since (`session.read`), or they marked it so. Absent: read. */
   unread: z.literal(true).optional(),
+  /** The last of its events (`seq`) the person has seen, on whichever device: what came after it is new. Absent: never opened. */
+  seen: z.number().int().nonnegative().optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
   awake: z.literal(true).optional(),
   /** The tokens the running turn's model has written so far, where its agent says so. Gone when the turn ends. */
@@ -897,8 +899,8 @@ export const SESSIONS_METHODS = {
   sessionRead: defineMethod({
     name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId }), result: Ok,
-    doc: "The person has this coding session open: it is no longer unread.",
+    params: z.object({ id: SessionId, upTo: z.number().int().nonnegative().optional() }), result: Ok,
+    doc: "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is.",
   }),
   sessionKeepAwake: defineMethod({
     name: "session.keepAwake", owner: "D", roles: ["app", "remote"], userOnly: true,

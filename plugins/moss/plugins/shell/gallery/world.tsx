@@ -318,6 +318,8 @@ export interface WorldOptions {
   pins?: string[];
   /** What the light model suggests to write next. */
   nextMessages?: string[];
+  /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
+  comes?: { session: string; items: number };
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -399,15 +401,28 @@ const coreHandlers: Handlers = {
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
 
+/** What a world's session still has to say (`comes`), said now. */
+export const arrivals = new WeakMap<object, () => void>();
+
 /** A world's runtime: the bundled parts plus any extra plugins, over the mock core and API. */
 const TOKENS = {};
 
 export function world(options: WorldOptions = {}): UiRuntime {
   const transcripts = options.transcripts ?? {};
-  const events = (id: string) => {
+  const all = (id: string) => {
     const t = transcripts[id];
     return t ? toEvents(t.items, t.running) : [];
   };
+  /** How many of a session's events are there when it opens. */
+  const cut = (id: string) => {
+    const t = transcripts[id];
+    if (t === undefined || options.comes?.session !== id) return Infinity;
+    const items = t.items.slice(0, -options.comes.items);
+    // Without the word that ends a finished turn.
+    return toEvents(items, t.running).length - (t.running ? 0 : 1);
+  };
+  const events = (id: string) => all(id).slice(0, cut(id));
+  const follows = new Map<string, (e: CoreEvent) => void>();
   let cards = options.cards ?? [];
   const listeners = new Set<() => void>();
   const raise = (id: string) => {
@@ -506,7 +521,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
               watch: () => () => undefined,
               history: (id: string) => later({ events: events(id), hasMore: false }),
-              follow: () => () => undefined,
+              follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },
           }
         : {}),
@@ -587,7 +602,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     },
   };
 
-  return runtimeWith({
+  const runtime = runtimeWith({
     spot: catalogSpot,
     entries: plugins.flatMap((p) => p.entries),
     component: (pluginId, name) => plugins.find((p) => p.pluginId === pluginId)?.client[name] as EntryComponent | undefined,
@@ -605,6 +620,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
       : {}),
     os: "macos",
   });
+  arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
+  return runtime;
 }
 
 /** A card waiting in a session, as plugins hear of it. */

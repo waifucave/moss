@@ -25,6 +25,8 @@ export const S = {
   pin: "Pin",
   unpin: "Unpin",
   jumpToLatest: "Jump to latest",
+  newReplies: (n: number) => (n === 1 ? "1 new reply" : `${n} new replies`),
+  newLine: "New",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 
   // The turn's own status line.

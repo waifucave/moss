@@ -15,7 +15,6 @@ import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
-import { IconArrowDown } from "./icons";
 import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
@@ -37,6 +36,8 @@ import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
+import { goSmoothly, NewLine, useFresh, type Fresh } from "./fresh";
+import { JumpButton } from "./JumpButton";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -98,6 +99,8 @@ export interface ConversationViewProps extends ConversationActions {
   turn?: TurnState;
   /** The tokens the running turn's model has written so far. */
   turnTokens?: number;
+  /** How far the person has seen this session, where the host keeps it: what came after is marked as new. */
+  fresh?: Fresh;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -589,6 +592,7 @@ export function ConversationView(props: ConversationViewProps) {
       if (frame !== undefined) cancel(frame);
     };
   }, [pendingKey]);
+  const freshLook = useRef<(() => void) | undefined>(undefined);
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
@@ -597,6 +601,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (following.current) setShowJump(false);
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
+    freshLook.current?.();
     if (away && following.current) props.onBackAtEnd?.();
     readBack();
   };
@@ -624,8 +629,28 @@ export function ConversationView(props: ConversationViewProps) {
   // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
-  // The way back to the end: never while a card waits (its place and its buttons come first).
-  const jump = showJump && pendingKey === "";
+  // The way back to the end: never while a card or a question waits (its place and its buttons come first).
+  const jump = showJump && pendingKey === "" && !asks;
+  const fresh = useFresh({ session: props.session, units, fresh: props.fresh, running, hasEarlier: hasEarlier === true, viewport, following });
+  freshLook.current = fresh.look;
+  const goOn = () => {
+    const el = viewport.current;
+    if (!el) return;
+    const next = fresh.count === 0 ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === fresh.next);
+    if (next !== undefined) {
+      // To the first new thing, with the line over it when it stands there: from there on they read down.
+      following.current = false;
+      pinnedTop.current = -1;
+      goSmoothly(el, next.previousElementSibling?.classList.contains("cl-conv-new") ? (next.previousElementSibling as HTMLElement) : next);
+    } else {
+      following.current = true;
+      toBottom(el);
+      setShowJump(false);
+      fresh.look();
+    }
+    // The button goes away under the focus: the transcript takes it, so the keyboard stays in the conversation.
+    el.focus({ preventScroll: true });
+  };
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
   const [openCard, setOpenCard] = useState<string | undefined>(undefined);
   const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
@@ -688,7 +713,9 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : (
+            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : unit.key === fresh.line ? (
+              <Fragment key={unit.key}><NewLine />{renderRow(unit)}</Fragment>
+            ) : (
               renderRow(unit)
             ),
           )}
@@ -745,21 +772,8 @@ export function ConversationView(props: ConversationViewProps) {
         <span className="cl-conv__announce" role="status">
           {status ?? ""}
         </span>
-        {/* The way back to the end (the look reference of 2026-12-22 has it again; it was away from 2026-12-20): round, one arrow, and
-            the running dots while the session works. */}
-        {jump && (
-          <button type="button" className="cl-conv__jump" aria-label={S.jumpToLatest} title={S.jumpToLatest} onClick={() => {
-            const el = viewport.current;
-            if (!el) return;
-            following.current = true;
-            toBottom(el);
-            setShowJump(false);
-            // The button goes away under the focus: the transcript takes it, so the keyboard stays in the conversation.
-            el.focus({ preventScroll: true });
-          }}>
-            {turn?.running === true ? <RunningDots /> : <IconArrowDown />}
-          </button>
-        )}
+        <span className="cl-conv__announce" aria-live="polite">{jump && fresh.count > 0 ? S.newReplies(fresh.count) : ""}</span>
+        <JumpButton shown={jump} count={fresh.count} running={running} onPress={goOn} />
       </div>
     </div>
     </CodeColours.Provider>

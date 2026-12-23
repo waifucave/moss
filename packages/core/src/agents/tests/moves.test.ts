@@ -389,6 +389,23 @@ describe("a session moved", () => {
       await both(1);
     });
 
+    test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {
+      const w = world();
+      const id = await session(w);
+      const end = projectRecords(w.host.history(id), { kind: "coding" }).at(-1)!.seq!;
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      const from = w.host.get(id)!.seen;
+      expect([w.there.host.get(id)!.seen, from! < end]).toEqual([from, true]);
+      expect(await w.press("session.read", { id, upTo: end })).toEqual({ ok: true });
+      await waitFor(() => w.there.host.get(id)!.seen === end, "read there too");
+      await w.there.press("session.read", { id, upTo: from });
+      await w.there.press("session.read", { id });
+      expect([w.host.get(id)!.seen, w.there.host.get(id)!.seen]).toEqual([end, end]);
+    });
+
     test("name, pin, archive and how much it shows: the last change wins, whichever computer it was made on, away or not", async () => {
       const w = world();
       const id = await moved(w);
