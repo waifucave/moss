@@ -266,7 +266,7 @@ export const stories: Story[] = [
     title: "The + menu's plugins",
     notes: "A search, each with its picture and a switch for this session, and the way to all of them. One that waits for its sign-in says so.",
     height: 520,
-    render: () => <Bottom><Coding hint="commands" mac mic={MIC} press={["Add", "Plugins"]} /></Bottom>,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} takesFiles press={["Add", "Plugins"]} /></Bottom>,
   },
   {
     id: "composer/plan-note",

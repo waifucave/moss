@@ -519,7 +519,7 @@ export function Composer(props: ComposerProps) {
               }))) }],
               foot: [{ id: "manage", label: S.managePlugins, icon: <IconPlugins />, action: true, leads: true, onPick: () => plugins.onOpen() }],
             } }] : []),
-            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
+            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: LEVEL_WORDS[level.level]?.short ?? levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
           ],
         }]}
       />
