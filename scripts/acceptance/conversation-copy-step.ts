@@ -62,10 +62,11 @@ export async function buildCopy(root: string): Promise<string> {
 
 const RETRY = ".cl-conv-note[data-tone=error] button.cl-conv-note__retry";
 
-/** The copy's document text, all of its documents. */
+/** The copy's document text, all of its documents, and each of its rows' own: in a frame of another origin a row scrolled out of sight is left out of the page's
+ *  text (`content-visibility`), and in a short tab the line "New" over a reply is enough to move the question before it up there. */
 async function copyText(ctx: ExampleCtx): Promise<string> {
   let out = "";
-  for (const d of await layerDocs(ctx.cdp, COPY_ID)) out += String(await ctx.cdp.evaluate(d.session, "document.body ? document.body.innerText : ''").catch(() => ""));
+  for (const d of await layerDocs(ctx.cdp, COPY_ID)) out += String(await ctx.cdp.evaluate(d.session, "document.body ? [document.body.innerText, ...[...document.querySelectorAll('[data-unit]')].map((e) => e.textContent)].join('\\n') : ''").catch(() => ""));
   return out;
 }
 
@@ -123,7 +124,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
       return t.includes(hello) && t.includes("ACCEPTANCE-REPLY-OK") ? true : undefined;
     }, async () => {
       const units: string[] = [];
-      for (const d of await layerDocs(cdp, COPY_ID)) units.push(String(await cdp.evaluate(d.session, `[...document.querySelectorAll('[data-unit]')].map((e) => e.getAttribute('data-unit') + ':' + (e.textContent || '').slice(0, 40)).join(' | ') + ' vis=' + document.visibilityState`).catch(() => "?")));
+      for (const d of await layerDocs(cdp, COPY_ID)) units.push(String(await cdp.evaluate(d.session, `[...document.querySelectorAll('[data-unit]')].map((e) => e.getAttribute('data-unit') + ':' + (e.textContent || '').slice(0, 40) + ' ' + ((q) => Math.round(q.top) + '..' + Math.round(q.bottom))(e.getBoundingClientRect()) + (e.checkVisibility({ contentVisibilityAuto: true }) ? '' : ' (left out)')).join(' | ') + ' vis=' + document.visibilityState + ((v) => v ? ' view=' + v.clientHeight + ' of ' + v.scrollHeight + ' at ' + Math.round(v.scrollTop) + ', the frame ' + innerWidth + 'x' + innerHeight : '')(document.querySelector('.cl-conv__viewport'))`).catch(() => "?")));
       const ev = (await log()).slice(-8).map((e) => e.type === "turn_completed" || e.type === "error" || e.type === "agent_error" ? JSON.stringify(e).slice(0, 300) : `${String(e.type)}${typeof e.text === "string" ? `:${e.text.slice(0, 30)}` : ""}`).join(" ") + ` || session: ${JSON.stringify((await rpc.request<{ session: Record<string, unknown> }>("session.get", { id: session }).catch(() => ({ session: {} }))).session).slice(0, 400)}`;
       return `${(await copyText(ctx)).replace(/\s+/g, " ").slice(-200)} || units: ${units.join(" // ")} || log: ${ev} || refused: ${refusals().slice(-2).join(" | ")}`;
     });

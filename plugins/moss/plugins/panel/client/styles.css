@@ -132,6 +132,37 @@ button.cl-session__row[aria-current="true"] {
   margin-right: 8px;
 }
 
+/* A pinned answer: its first words, and under the pointer the cross that takes the pin off. */
+.cl-session__unpin {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-session__unpin > .cl-panel-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.cl-session__unpin:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-session__pin:not(:hover, :focus-within) > .cl-session__unpin {
+  color: transparent;
+}
+
 .cl-session__connector[data-off] > .cl-session__row {
   color: var(--moss-color-text-muted);
 }
