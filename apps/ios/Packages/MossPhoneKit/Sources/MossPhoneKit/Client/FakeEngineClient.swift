@@ -1537,11 +1537,14 @@ public actor FakeEngineClient: EngineClient {
             func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
             let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
             if scenario == .botStepStands {
-                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.3)
-                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(10)
-                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.15)
-                finishTurn(session: session, reply: "Yes, and lots of it: cut it small so it warms through quickly.")
-                await wait(2)
+                // A phrase that stands, a new one, and an answer whose four bubbles are written in a tenth of a second.
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.5)
+                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(7)
+                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.8)
+                let four = ["Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+                for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
+                finishTurn(session: session, reply: four.joined(separator: "\n\n"))
+                await wait(3.5)
                 continue
             }
             emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)

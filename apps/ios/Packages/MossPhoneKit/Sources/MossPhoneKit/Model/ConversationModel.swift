@@ -194,10 +194,75 @@ public final class ConversationModel {
             await self.loadComposer()
             await self.refreshBrowser()
             if let t = self.autoSend { self.draft = t; await self.send() }
-            for await event in stream { self.apply(event) }
+            for await event in stream { self.hears(event) }
         }
     }
-    public func stopListening() { if ownerDriven { return }; listener?.cancel(); listener = nil }
+    public func stopListening() { if ownerDriven { return }; showAll(); listener?.cancel(); listener = nil }
+
+    // MARK: One bubble after the other
+
+    /// The person looks at the end of this conversation: only then a bubble waits for the one before it (`BubblePace`).
+    @ObservationIgnored var watched = false { didSet { if !watched { showAll() } } }
+    @ObservationIgnored private var pace = BubblePace<EngineEvent>()
+    @ObservationIgnored private var paceTask: Task<Void, Never>?
+    /// The answer as far as it was heard: some of it may still wait.
+    @ObservationIgnored private var ahead = ""
+
+    /// What the engine says, shown when its turn comes. What follows a bubble that waits stays after it.
+    func hears(_ event: EngineEvent) {
+        let now = Self.uptime() * 1000
+        switch event {
+        case .replyBubble(let subject, let text, let first) where subject == sessionID:
+            // The first thing heard of a turn that ran already stands at once.
+            let begins = !first || heard || !pace.isEmpty
+            ahead = first ? text : ahead + text
+            if !watched || !begins { showAll(); apply(event); return }
+            for (i, part) in Pace.parts(text, count: Self.bubbles).enumerated() {
+                pace.come(.replyBubble(subject: subject, text: part, first: first && i == 0), letters: part.count, at: now)
+            }
+        case .message(let subject, let m) where subject == sessionID && kind == .bot:
+            let begun = ahead.trimmingCharacters(in: .whitespacesAndNewlines)
+            ahead = ""
+            if !watched || m.role == .user || messages.contains(where: { $0.id == m.id }) { showAll(); apply(event); return }
+            guard m.role == .bot, !m.text.isEmpty, heard || !pace.isEmpty, m.text.hasPrefix(begun) else { pace.come(event, letters: m.text.count, at: now); break }
+            let rest = String(m.text.dropFirst(begun.count).drop { $0.isWhitespace })
+            let parts = Pace.parts(rest, count: Self.bubbles)
+            for (i, part) in parts.dropLast().enumerated() {
+                pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0), letters: part.count, at: now)
+            }
+            pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
+        case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
+             .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
+             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
+            if pace.isEmpty { apply(event); return }
+            pace.come(event, letters: 0, at: now)
+        default:
+            if case .eventsMissed = event { showAll() }
+            apply(event)
+            return
+        }
+        lookAtPace()
+    }
+    private static func bubbles(_ text: String) -> Int { Markdown.pieces(Markdown.cachedBlocks(text)).count }
+
+    private func lookAtPace() {
+        paceTask?.cancel()
+        while true {
+            let (show, wait) = pace.next(Self.uptime() * 1000)
+            if let show { apply(show); continue }
+            guard let wait else { return }
+            paceTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(wait))
+                if !Task.isCancelled { self?.lookAtPace() }
+            }
+            return
+        }
+    }
+    /// Shows at once what still waits: the person writes, reads further up, or leaves.
+    func showAll() {
+        paceTask?.cancel()
+        for event in pace.all() { apply(event) }
+    }
 
     public func apply(_ event: EngineEvent) {
         switch event {
@@ -347,6 +412,7 @@ public final class ConversationModel {
     /// Asked again meanwhile: one more read after it.
     public func reread() {
         guard !gone else { return }
+        showAll()
         if rereading { rereadAgain = true; return }
         rereading = true
         rereadTask = Task { [weak self] in await self?.rereadPages() }
@@ -391,6 +457,7 @@ public final class ConversationModel {
     public func send() async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
+        showAll()
         let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
