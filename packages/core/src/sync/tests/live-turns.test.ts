@@ -88,7 +88,9 @@ describe("a bot followed through another computer", () => {
     const bubbles = () => w.heard.filter((h) => /^(first|next):/.test(h));
     let at = 0;
     for (let i = 1; i < ANSWER.length; i++) {
-      const upTo = ANSWER.slice(0, i).join("\n\n").length + 12;
+      // A few letters say what comes next; a table is one once the line under its heads is there.
+      const next = ANSWER[i]!, says = next.startsWith("|") ? next.split("\n").slice(0, 2).join("\n").length + 1 : 10;
+      const upTo = ANSWER.slice(0, i).join("\n\n").length + 2 + says;
       for (; at < upTo; at += 7) w.driver.emit({ type: "assistant_delta", threadId: "main", delta: text.slice(at, at + 7) });
       await waitFor(`bubble ${i}`, () => bubbles().length >= i);
       counts.push(bubbles().length);
