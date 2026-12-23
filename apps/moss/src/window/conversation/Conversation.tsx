@@ -22,7 +22,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
-import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
@@ -36,6 +36,7 @@ import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
+import { written } from "./writtenStep";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
@@ -368,7 +369,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         <Before take={take}>{timeline}</Before>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
+        {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(accent !== undefined ? { accent } : {})} /> : null}
         <div />
       </div>
       {!props.compact && <ConversationEdge />}
@@ -612,8 +613,61 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
+/** The step's words, deleted and written again while it stands (writtenStep.ts). The whole words keep the bubble's size and place;
+ *  the letters are drawn over them in a box of their own, so nothing else is laid out or drawn. Out of sight they stand. */
+function WrittenStep({ words, accent }: { words: string; accent?: ReplyAccent }) {
+  const paint = accent === undefined ? undefined : faceAccentPaint(accent);
+  const bubble = useRef<HTMLDivElement>(null), letters = useRef<HTMLSpanElement>(null);
+  const seen = useRef(false);
+  const run = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    const el = bubble.current, box = letters.current;
+    if (el === null || box === null || typeof IntersectionObserver !== "function") return;
+    const text = box.firstChild as Text, cursor = box.lastElementChild as HTMLElement;
+    const all = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(words)].map((s) => s.segment);
+    let timer: ReturnType<typeof setTimeout> | undefined, since = performance.now(), shown = -1;
+    const show = (n: number, strong: number): void => {
+      if (n !== shown) { text.data = n === all.length ? words : all.slice(0, n).join(""); shown = n; }
+      cursor.style.opacity = String(strong);
+    };
+    const step = (): void => {
+      const w = written(performance.now() - since, all.length);
+      show(w.letters, w.cursor);
+      timer = setTimeout(step, w.next);
+    };
+    run.current = () => {
+      clearTimeout(timer);
+      const calm = faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.toggleAttribute("data-written", !calm);
+      show(all.length, 1);
+      if (calm || !seen.current || document.visibilityState === "hidden") return;
+      since = performance.now();
+      step();
+    };
+    run.current();
+    return () => clearTimeout(timer);
+  }, [words]);
+  useEffect(() => {
+    const el = bubble.current;
+    if (el === null || typeof IntersectionObserver !== "function") return;
+    const again = (): void => run.current();
+    const watch = new IntersectionObserver((at) => { const now = at.at(-1)!.isIntersecting; if (now !== seen.current) { seen.current = now; again(); } });
+    const less = matchMedia("(prefers-reduced-motion: reduce)");
+    watch.observe(el);
+    document.addEventListener("visibilitychange", again);
+    less.addEventListener("change", again);
+    return () => { watch.disconnect(); document.removeEventListener("visibilitychange", again); less.removeEventListener("change", again); };
+  }, []);
+  return (
+    <div className="bubble bubble--bot" ref={bubble}>
+      <span className="step" aria-hidden="true" data-step>{words}</span>
+      <span className="step step__letters" aria-hidden="true" ref={letters}>{" "}<span className="step__cursor" style={paint === undefined ? undefined : { background: `light-dark(${paint.rimLight}, ${paint.rimDark})` }} /></span>
+    </div>
+  );
+}
+
 /** The spoken description is throttled independently of the animation. */
-function StatusLine(props: { bot: BotRow; phrase: string }) {
+function StatusLine(props: { bot: BotRow; phrase: string; accent?: ReplyAccent }) {
   const [told, setTold] = useState(props.phrase);
   const last = useRef(0);
   useEffect(() => {
@@ -624,9 +678,7 @@ function StatusLine(props: { bot: BotRow; phrase: string }) {
     <div className="status-line" data-status-line>
       {props.bot.mood === "asking"
         ? <Face name={props.bot.name} {...(props.bot.face !== undefined ? { face: props.bot.face } : {})} mood="asking" size={32} surface="page" />
-        : <div className="bubble bubble--bot">
-            <span className="step" aria-hidden="true" data-step>{props.phrase}</span>
-          </div>}
+        : <WrittenStep words={props.phrase} {...(props.accent !== undefined ? { accent: props.accent } : {})} />}
       <span className="visually-hidden" role="status" aria-live="polite" data-status-text data-status-told>{told}</span>
     </div>
   );

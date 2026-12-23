@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { MOTION, damping, near, spring, springAt } from "../src/window/conversation/motion";
 import { BLOCK, rowBlocks } from "../src/window/conversation/rowBlocks";
 import { THINKING, ThinkingLine } from "../src/window/conversation/thinkingLine";
+import { WRITTEN, written } from "../src/window/conversation/writtenStep";
 
 /** How far past its place a bubble swings, as a part of the way it had to go. */
 const swing = (between: number): number => { let least = 0; for (let t = 0; t < 2; t += 0.001) least = Math.min(least, springAt(t, near(between))); return -least; };
@@ -81,5 +82,26 @@ describe("the blocks a conversation is drawn in", () => {
     expect(first[0]!.said).toBe(all[BLOCK]!.text);
     expect(rowBlocks(all, [], 5).map((b) => b.at)).toEqual([0, 5, 5 + BLOCK]);
     expect(rowBlocks([], first)).toEqual([]);
+  });
+});
+
+describe("the words of a step while it stands", () => {
+  const all = "Comparing two recipes".length;
+  test("they stand, go letter by letter, come back letter by letter, and stand again; never empty for more than a moment", () => {
+    const seen: { at: number; letters: number }[] = [];
+    let t = 0;
+    while (t < 12_000) { const w = written(t, all); seen.push({ at: t, letters: w.letters }); expect(w.next).toBeGreaterThan(0); expect(w.cursor).toBeGreaterThan(0); t += w.next; }
+    expect(written(WRITTEN.stand - 1, all).letters).toBe(all);
+    // One letter at a time while written, two at most while deleted; whole again and again.
+    for (let i = 1; i < seen.length; i++) { const by = seen[i]!.letters - seen[i - 1]!.letters; expect(by).toBeLessThanOrEqual(1); expect(by).toBeGreaterThanOrEqual(-2); }
+    let empty = 0;
+    for (let i = 1; i < seen.length; i++) if (seen[i - 1]!.letters === 0) empty = Math.max(empty, seen[i]!.at - seen[i - 1]!.at);
+    expect(empty).toBeLessThan(60);
+    expect(seen.filter((s, i) => s.letters === all && seen[i - 1]?.letters === all - 1).length).toBeGreaterThan(3);
+  });
+  test("while the words stand almost nothing is due", () => {
+    let n = 0;
+    for (let t = 0; t < WRITTEN.stand; t += written(t, all).next) n++;
+    expect(n).toBeLessThan(30);
   });
 });

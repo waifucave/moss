@@ -229,7 +229,7 @@ describe("MOSS's window", () => {
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
     expect(r.container.querySelector("[data-status-line] [data-step]")?.textContent).toBe("Reading notes.txt");
     // One line and nothing beside it: no tool's icon, no second row.
-    expect(r.container.querySelector("[data-status-line] .bubble--bot")!.children).toHaveLength(1);
+    expect([...r.container.querySelector("[data-status-line] .bubble--bot")!.children].map((el) => el.className)).toEqual(["step", "step step__letters"]);
     expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
@@ -249,6 +249,29 @@ describe("MOSS's window", () => {
   });
 
   const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+
+  test("a step that stands is deleted and written again; the bubble keeps its words' size, a new step stands at once, and out of sight it rests", async () => {
+    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"];
+    let see: (on: boolean) => void = () => undefined;
+    g["IntersectionObserver"] = class { constructor(fn: (at: { isIntersecting: boolean }[]) => void) { see = (on) => fn([{ isIntersecting: on }]); } observe() { see(true); } disconnect() {} };
+    try {
+      const at = (step: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+      viewTo = [];
+      const r = await draw(at("Comparing two recipes"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+      const whole = () => r.container.querySelector("[data-step]")!.textContent, letters = () => r.container.querySelector(".step__letters")!.textContent!;
+      expect(letters()).toBe("Comparing two recipes");
+      const seen = new Set<string>();
+      for (let i = 0; i < 60; i++) { await later(30); seen.add(letters()); expect(whole()).toBe("Comparing two recipes"); }
+      expect([...seen].every((s) => "Comparing two recipes".startsWith(s))).toBe(true);
+      expect(seen.size).toBeGreaterThan(8);
+      await act(async () => { for (const f of viewTo) f(at("Checking the cooking time")); });
+      expect(letters()).toBe("Checking the cooking time");
+      expect(r.container.querySelector("[data-status-told]")!.textContent).toBe("Comparing two recipes");
+      see(false);
+      for (let i = 0; i < 25; i++) { await later(60); expect(letters()).toBe("Checking the cooking time"); }
+      r.unmount();
+    } finally { g["IntersectionObserver"] = had; }
+  });
 
   test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
     viewTo = []; messageTo = [];

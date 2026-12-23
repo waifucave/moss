@@ -51,7 +51,7 @@ const MARGIN = 80;
 
 interface Size { w: number; h: number }
 /** The conversation as it was drawn before a change. */
-export interface Shot { tops: Map<Element, Map<number, number>>; line?: { bubble: HTMLElement; words: string; size: Size; bottom: number } }
+export interface Shot { tops: Map<Element, Map<number, number>>; line?: { bubble: HTMLElement; step: string; words: string; size: Size; bottom: number } }
 
 /** A line of the conversation, or one bubble or component of a bot's message; what only goes with the one before it (a time) counts for none. */
 interface Unit { el: HTMLElement; counts: boolean; row: Element; n: number }
@@ -99,6 +99,10 @@ function sizeOf(el: HTMLElement): Size {
 
 const lineOf = (scroller: HTMLElement): HTMLElement | null => scroller.querySelector<HTMLElement>(":scope > [data-status-line] > .bubble");
 
+/** The step a thinking bubble says, and the letters of it that are there now. */
+const stepOf = (line: HTMLElement): string => line.querySelector("[data-step]")?.textContent ?? "";
+const lettersOf = (line: HTMLElement): string => line.hasAttribute("data-written") ? line.lastElementChild?.textContent ?? "" : stepOf(line);
+
 export function shoot(scroller: HTMLElement): Shot {
   const line = lineOf(scroller), tops: Shot["tops"] = new Map();
   for (const { el, row, n } of units(scroller)) {
@@ -107,14 +111,14 @@ export function shoot(scroller: HTMLElement): Shot {
   }
   return {
     tops,
-    ...(line !== null ? { line: { bubble: line, words: line.textContent ?? "", size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
+    ...(line !== null ? { line: { bubble: line, step: stepOf(line), words: lettersOf(line), size: sizeOf(line), bottom: topOf(line, scroller) + line.offsetHeight } } : {}),
   };
 }
 
 /** Whether what the thinking bubble says, or whether it is there, changed since. */
 export const lineChanged = (scroller: HTMLElement, before: Shot): boolean => {
   const line = lineOf(scroller);
-  return line !== (before.line?.bubble ?? null) || line !== null && line.textContent !== before.line!.words;
+  return line !== (before.line?.bubble ?? null) || line !== null && stepOf(line) !== before.line!.step;
 };
 
 const push = (el: HTMLElement, x: number, y: number, near: number): void => {
@@ -194,5 +198,5 @@ export function play(scroller: HTMLElement, before: Shot, field?: DOMRect): void
     else if (row !== null) arrive(el, row.classList.contains("bubble-row--user") ? "right" : "left");
     else if (line !== null && el.contains(line)) arrive(el, "left");
   }
-  if (line !== null && before.line?.bubble === line && before.line.words !== line.textContent) become(line, before.line.size, before.line.words);
+  if (line !== null && before.line?.bubble === line && before.line.step !== stepOf(line)) become(line, before.line.size, before.line.words);
 }
