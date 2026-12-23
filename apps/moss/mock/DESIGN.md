@@ -40,6 +40,7 @@ It stands in the conversation, after the bot's words, up to 440 wide, and looks 
 | Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
 | Own answer | the last tile, "Something else"; Return in it does what the button does |
 | Foot | Skip at the left; at the right a black rounded rectangle (Mac: 32 high, corner 10; iPad: 38, corner 12) with the Return key after its word: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; its word and key are 60 % until this question has an answer. Return presses it from the empty message box and from a marked option |
+| Several cards open (a bot may ask up to four) | one card has the keys, and only its button shows the Return key: the one that came last, until the person presses or writes in another; answered or skipped, they go back to the one before it. The iPad and the iPhone show one open card at a time |
 | Pressing an option | marks it; nothing goes on by itself |
 | Height | the tallest question's, with Skip at its foot, so the arrows stay where they are |
 | Motion | the questions fade over 0.16 s; none with reduced motion |

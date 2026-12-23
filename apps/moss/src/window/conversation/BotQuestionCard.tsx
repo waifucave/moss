@@ -2,7 +2,7 @@
 // the person's own words. One question shows at a time, with arrows to the others. A press on an option marks it; the button goes on to the
 // next question without an answer ("Next"), and at the last one sends them all ("Done"). Return does the same, in the own words, on a marked option and in an
 // empty message box.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { KeyCap } from "../ReturnSign";
 import { answerOf, type QuestionDraft } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -11,6 +11,19 @@ import type { Question } from "../../../../../plugins/moss/plugins/conversation/
 const EMPTY: QuestionDraft = { selected: [], other: "" };
 /** A press leaves the keyboard where it was, in the message box. */
 const stay = (e: React.MouseEvent) => e.preventDefault();
+
+/** The open cards, the one that has the keys last: a bot may have several questions open (the engine allows four), and Return may press
+ *  one button only. A card that comes takes the keys; so does one the person presses or writes in. */
+let cards: readonly object[] = [];
+const watchers = new Set<() => void>();
+const arrange = (next: readonly object[]): void => { cards = next; watchers.forEach((w) => w()); };
+const watch = (w: () => void) => { watchers.add(w); return () => void watchers.delete(w); };
+function useKeys(): [mine: boolean, take: () => void] {
+  const [me] = useState(() => ({}));
+  const take = useCallback(() => { if (cards.at(-1) !== me) arrange([...cards.filter((c) => c !== me), me]); }, [me]);
+  useEffect(() => { take(); return () => arrange(cards.filter((c) => c !== me)); }, [me, take]);
+  return [useSyncExternalStore(watch, () => cards.at(-1) === me), take];
+}
 
 export function BotQuestionCard({ questions, name, answer, skip }: {
   questions: readonly Question[];
@@ -23,6 +36,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
   const [at, setAt] = useState(0);
   const [sent, setSent] = useState(false);
   const card = useRef<HTMLElement>(null);
+  const [keys, takeKeys] = useKeys();
   const last = questions.length - 1;
 
   // Whoever answers with the keys goes on in the next question.
@@ -31,6 +45,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
   }, [at]);
 
   useEffect(() => {
+    if (!keys) return;
     const onKey = (e: KeyboardEvent): void => {
       const el = card.current, to = e.target;
       if (e.key !== "Enter" || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || el === null || !(to instanceof HTMLElement) || el.closest("[hidden]") !== null) return;
@@ -45,7 +60,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [keys]);
 
   const send = (going: Promise<unknown>) => { setSent(true); going.then(undefined, () => setSent(false)); };
   const keep = (i: number, draft: QuestionDraft) => { const all = drafts.map((d, j) => (j === i ? draft : d)); setDrafts(all); };
@@ -93,14 +108,14 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
         </label>
         <div className="ask__foot">
           <button type="button" className="ask__skip" data-question-skip disabled={sent} onMouseDown={stay} onClick={() => send(skip())}>Skip</button>
-          <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}<KeyCap /></button>
+          <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}{keys ? <KeyCap /> : null}</button>
         </div>
       </div>
     );
   };
 
   return (
-    <section ref={card} className="ask" data-several={last > 0 || undefined} aria-label={`${name} asks`}>
+    <section ref={card} className="ask" onPointerDownCapture={takeKeys} onFocusCapture={takeKeys} data-several={last > 0 || undefined} aria-label={`${name} asks`}>
       {questions.map(page)}
       {last > 0 && (
         <div className="ask__turn" role="group" aria-label={`Question ${at + 1} of ${last + 1}`}>

@@ -72,6 +72,11 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
     { header: "Seat", question: "Which seats do you want?", multiSelect: true, options: [{ label: "Window" }, { label: "Aisle" }, { label: "Table" }] },
   ] });
+  // And a second one, asked while the first still waits.
+  fake.say("juniper", { type: "assistant_message", text: "One more thing, for when you're there." });
+  fake.say("juniper", { type: "question_asked", callId: "ask_table", questions: [
+    { header: "Table", question: "Shall I book a table for the evening?", multiSelect: false, options: [{ label: "Yes, for two" }, { label: "No, thanks" }] },
+  ] });
   const day = 3_600_000, coding = (id: string, bot: string, title: string, backend: string, status: string, ago: number) => ({ id, kind: "coding", bot, computer: "Studio", title, status, startedAt: Date.now() - ago - day, updatedAt: Date.now() - ago, backend });
   fake.coding.sessions = [
     coding("a1", "luna", "Read the receipts into one table", "claude-code", "prompting", 20_000),
