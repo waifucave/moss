@@ -36,9 +36,9 @@ It stands in the conversation, after the bot's words, up to 440 wide, and looks 
 | The question | over the tiles, in the messages' own size and weight, never bold; it begins where a message's words do (16 from the bubble's edge, 13 from its top), and so does Skip. The question's short name isn't shown |
 | Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
 | Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
-| Own answer | the last tile, "Something else"; with words in it a round send button stands at its end |
-| Foot | Skip at the left. Only where several may be chosen a black pill at the right: "Next" while another question has no answer, else "Submit"; grey until something is chosen |
-| Pressing an option | answers that question and goes on to the next one without an answer; the last one sends them all |
+| Own answer | the last tile, "Something else"; Return in it does what the button does |
+| Foot | Skip at the left; at the right a black pill: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; grey until this question has an answer |
+| Pressing an option | marks it; nothing goes on by itself |
 | Height | the tallest question's, with Skip at its foot, so the arrows stay where they are |
 | Motion | the questions fade over 0.16 s; none with reduced motion |
 

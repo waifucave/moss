@@ -25,13 +25,17 @@ final class QuestionRun {
 
     func turn(to p: Int) { withAnimation(.easeOut(duration: 0.16)) { at = p } }
 
-    /// A press on an option: it answers a question that takes one, and marks it in a question that takes several.
-    func choose(_ i: Int) {
+    /// A press on an option marks it: the one, or one of several.
+    func mark(_ i: Int) {
         guard !sending else { return }
         if question.questions[at].multiSelect { draft.toggle(i, in: at); return }
         draft.other[at] = nil
         if !draft.isPicked(i, in: at) { draft.toggle(i, in: at) }
-        goOn()
+    }
+    /// As `mark`, and a question that takes one is answered with it.
+    func choose(_ i: Int) {
+        mark(i)
+        if !question.questions[at].multiSelect { goOn() }
     }
 
     /// The person's own words. The key on the screen says Send, and an attached Return does the same.

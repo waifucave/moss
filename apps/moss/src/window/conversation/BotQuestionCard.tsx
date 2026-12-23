@@ -1,6 +1,6 @@
 // A bot's open question, drawn as a choice is (BasicReply.tsx): a bubble with a tile for each option, the question over them and a last tile for
-// the person's own words. One question shows at a time, with arrows to the others. A press on an option answers that question: the card goes on
-// to the next one without an answer, and the last answer sends them all. A question that takes several waits for its button.
+// the person's own words. One question shows at a time, with arrows to the others. A press on an option marks it; the button goes on to the
+// next question without an answer ("Next"), and at the last one sends them all ("Done"). Return in the own words does the same.
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { answerOf, type QuestionDraft } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
@@ -29,7 +29,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
   }, [at]);
 
   const send = (going: Promise<unknown>) => { setSent(true); going.then(undefined, () => setSent(false)); };
-  const keep = (i: number, draft: QuestionDraft) => { const all = drafts.map((d, j) => (j === i ? draft : d)); setDrafts(all); return all; };
+  const keep = (i: number, draft: QuestionDraft) => { const all = drafts.map((d, j) => (j === i ? draft : d)); setDrafts(all); };
   const goOn = (i: number, all: QuestionDraft[]) => {
     const answers = questions.map((q, j) => answerOf(q, all[j]!));
     if (sent || answers[i] === "") return;
@@ -44,7 +44,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
   const page = (q: Question, i: number) => {
     const draft = drafts[i]!, own = draft.other.trim() !== "";
     const others = questions.every((o, j) => j === i || answerOf(o, drafts[j]!) !== "");
-    const go = !others ? "Next" : "Submit";
+    const go = others ? "Done" : "Next";
     return (
       <div className="ask__page" key={i} data-shown={i === at || undefined} inert={i !== at} role="group" aria-label={q.question}>
         <p className="ask__question" dir="auto"><bdi>{q.question}</bdi></p>
@@ -53,9 +53,8 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
           return (
             <button
               type="button" key={o.label} className="ask__option" disabled={sent} onMouseDown={stay} {...(q.multiSelect ? { role: "checkbox", "aria-checked": on } : { "aria-pressed": on })}
-              onClick={() => q.multiSelect
-                ? keep(i, { ...draft, selected: on ? draft.selected.filter((l) => l !== o.label) : [...draft.selected, o.label] })
-                : goOn(i, keep(i, { selected: [o.label], other: "" }))}
+              onClick={() => keep(i, !q.multiSelect ? { selected: [o.label], other: "" }
+                : { ...draft, selected: on ? draft.selected.filter((l) => l !== o.label) : [...draft.selected, o.label] })}
             >
               <span>
                 <bdi>{o.label}</bdi>
@@ -72,11 +71,10 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
             onChange={(e) => keep(i, { selected: q.multiSelect ? draft.selected : [], other: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) { e.preventDefault(); goOn(i, drafts); } }}
           />
-          {own && !q.multiSelect && <button type="button" className="ask__go" aria-label={go} title={go} disabled={sent} onClick={() => goOn(i, drafts)}><MossIcon name="arrow-up" size={16} /></button>}
         </label>
         <div className="ask__foot">
           <button type="button" className="ask__skip" data-question-skip disabled={sent} onMouseDown={stay} onClick={() => send(skip())}>Skip</button>
-          {q.multiSelect && <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}</button>}
+          <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}</button>
         </div>
       </div>
     );

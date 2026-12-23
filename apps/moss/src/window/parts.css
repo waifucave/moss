@@ -202,7 +202,6 @@
 .ask__own { cursor: text; }
 .ask__own input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; }
 .ask__own input::placeholder { color: var(--muted); opacity: 1; }
-.ask__go { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--bg); }
 .ask__foot { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-top: auto; }
 .ask__skip { height: 32px; padding: 0 var(--edge); border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; }
 .ask__skip:enabled:hover, .ask__turn button:enabled:hover { background: var(--hover); }
