@@ -2,6 +2,7 @@
 // added, each result with where it comes from, and Install, which asks for the plugin's OK on a
 // sealed card; then the indexes themselves. Opened from a placeholder (a panel no plugin fills), it says what it is
 // looking for and starts with that search.
+import { Page, PageButton } from "@waifucave/moss-plugin-sdk/page";
 import { IconPlugin, IconSearch } from "./icons";
 import { withCode } from "./inline-code";
 import { S } from "./strings";
@@ -120,19 +121,8 @@ export function PluginIndex(props: PluginIndexProps) {
   // Inside the Plugins page's Find tab: its content only (the page draws the frame, the title and the tabs).
   if (props.bare) return body;
   return (
-    <div className="cl-plugin-index">
-      <div className="cl-plugin-index__page">
-        <header className="cl-plugin-index__head">
-          <h1 className="cl-plugin-index__title">{S.title}</h1>
-          {props.onOpenInstalled && (
-            <button type="button" className="cl-plugin-index__button" onClick={props.onOpenInstalled}>
-              {S.installed}
-            </button>
-          )}
-        </header>
-        <p className="cl-plugin-index__intro">{S.intro}</p>
-        {body}
-      </div>
-    </div>
+    <Page className="cl-plugin-index" title={S.title} actions={props.onOpenInstalled && <PageButton onClick={props.onOpenInstalled}>{S.installed}</PageButton>}>
+      <div className="cl-plugin-index__body">{body}</div>
+    </Page>
   );
 }
