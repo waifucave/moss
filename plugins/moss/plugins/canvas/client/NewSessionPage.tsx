@@ -419,7 +419,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (menu !== which) return null;
     const m = drawn[which];
     return (
-      <div className="cv-start__menu" data-side={m.side}>
+      <div className="cv-start__menu" data-side={m.side} data-of={menu}>
         <ChoiceMenu label={m.label} side={m.side} place="below" sections={m.sections} opener={pills[which]} onClose={close} {...(m.keys ? { keys: true } : {})} {...(m.find ? { find: { label: S.findFolder, value: find, onChange: setFind } } : {})} />
       </div>
     );

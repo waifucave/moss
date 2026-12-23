@@ -167,6 +167,8 @@ export interface DaemonBotsInput {
   shellMode?: BotSideOptions["shellMode"];
   /** What an agent here offers to start with (`agents/index.ts` `AgentsOptions.startOptions`). */
   agentStartOptions?: AgentsOptions["startOptions"];
+  /** The answer styles there are (`agent/output-styles.ts`). */
+  outputStyles?: AgentsOptions["outputStyles"];
   execTool?: (bot?: string) => boolean;
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
@@ -823,6 +825,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // records the mode, and begins on that computer.
             ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
             ...(b.agentStartOptions === undefined ? {} : { startOptions: b.agentStartOptions }),
+            ...(b.outputStyles === undefined ? {} : { outputStyles: b.outputStyles }),
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
@@ -1059,6 +1062,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           more: {
             home: input.mossHome,
             awaiting: (id) => s.bots.awaitingConversation(id),
+            points: () => agents?.manager.points,
             ...(treeOf && replyWiring ? { access: {
               tree: treeOf, self: runner.self,
               refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),

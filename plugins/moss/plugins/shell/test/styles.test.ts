@@ -333,6 +333,8 @@ describe("the line and the handle (docs/brand.md)", () => {
     const set = rules.filter((r) => r.declarations.some((d) => d.property === "--cl-box-shadow"));
     expect(set.map((r) => r.declarations.find((d) => d.property === "--cl-box-shadow")!.value)).toEqual(["var(--cl-soft-shadow)"]);
     expect(set[0]!.prelude).toContain(":not(:has(.cl-conv__stack, iframe[data-moss-sealed]");
+    const menus = rules.filter((r) => r.declarations.some((d) => d.property === "--cl-menu-shadow"));
+    expect(menus.map((r) => [r.prelude.trim(), r.declarations[0]!.value])).toEqual([[".cl-window:has(iframe[data-moss-sealed])", "none"]]);
   });
 
   test("the corners are his: the box 16, a menu and a card 14, a marked answer 11, a button 7, a row and a tab 8", () => {
@@ -389,9 +391,11 @@ describe("the panel filling the area", () => {
   });
 
   test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {
-    expect(decl(tabsCss, ".cl-panel-tabs__expand", "position")).toBe("sticky");
-    expect(decl(tabsCss, ".cl-panel-tabs__expand", "right")).toBe("0");
-    expect(decl(tabsCss, ".cl-panel-tabs__expand", "margin-left")).toBe("auto");
+    expect(["position", "right", "margin-left"].map((p) => decl(tabsCss, ".cl-panel-tabs__end", p))).toEqual(["sticky", "0", "auto"]);
+    // Its signs are as large and as far apart as the bar's, and both rows end alike: the panel's sign has one place in the window.
+    expect(["width", "height"].map((p) => decl(tabsCss, ".cl-panel-tabs__expand", p))).toEqual(["width", "height"].map((p) => decl(rules, ".cl-panel-toggle", p)));
+    expect(decl(tabsCss, ".cl-panel-tabs__end", "gap")).toBe(decl(rules, ".cl-panel-toggles", "gap"));
+    expect(decl(tabsCss, ".cl-window__panel .cl-panel-tabs", "padding-right")).toBe(decl(rules, ".cl-window:not([data-panel]) .cl-window__bar", "padding-right"));
     expect(decl(tabsCss, '.cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand', "display")).toBe("none");
   });
 });

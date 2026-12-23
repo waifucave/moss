@@ -1184,7 +1184,7 @@ button.cl-tab--start[data-selected] {
   flex: none;
 }
 
-/* The panel host and its toggles: two views at most, one above the other, each with its header (as tall as the title
+/* The panel host and its toggles: one view at a time, with its header (as tall as the title
    bar), and the host's placeholder for a panel no plugin fills. */
 .cl-panel-toggles {
   display: flex;
@@ -1216,7 +1216,7 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text);
 }
 
-/* The host: one view, or two one above the other. */
+/* The host: the view of the tab in front. */
 .cl-panel {
   display: flex;
   flex: 1 1 auto;
@@ -2192,6 +2192,11 @@ button.cl-tab--start[data-selected] {
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
   --cl-box-shadow: var(--cl-soft-shadow);
+}
+
+/* A shadow never falls on a waiting card: no menu has one while there is one in the window. */
+.cl-window:has(iframe[data-moss-sealed]) {
+  --cl-menu-shadow: none;
 }
 
 /* At the box the text runs sharp and the box's own edge cuts it (his picture of 2026-12-23): no blur and no fade there. The page's ground

@@ -1,4 +1,4 @@
-// Another computer's screen in MOSS's side panel, MOSS's main process half (protocol `screen.ts`, "The person's own app watching ANOTHER
+// Another computer's screen in a window of the app's own (MOSS's side panel, MOSS Code's floating picture), the main process's half (protocol `screen.ts`, "The person's own app watching ANOTHER
 // computer"): the window asks for a session on a computer's display, and main makes the engine calls (`screen.remote.watch`,
 // `screen.remote.stop`), opens the session's two streams on the engine's window door (`stream.open` for
 // `screen.remote/<session>`, `from` and `into`) and carries their bytes: the downlink's chunks (base64 on the socket) go to the window as bytes
@@ -8,7 +8,12 @@
 // The streams belong to this connection: when it goes, the engine ends the sessions, and the window is told they are over. One session
 // per `watch`; a failed open ends the session on the engine, so none is left to wait out its 15 second attach.
 import { STREAM_EVENT_NOTIFICATION, ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";
-import type { RemoteDisplay, RemoteDisplays, RemoteEnvironment, RemoteScreenPort, RemoteWatch } from "../shared/remote-screen";
+
+/** What the window's port takes (`RemoteScreenPort` in the plugin SDK's `screen-viewer/port.ts`, which this class fills). */
+type RemoteDisplay = ScreenDisplay & { os?: ScreenOs };
+type RemoteDisplays = { ok: true; displays: RemoteDisplay[]; reason?: string; away?: string[] };
+type RemoteEnvironment = { name: string; state: string; hasDisplay: boolean; link?: string };
+type RemoteWatch = { ok: true; session: string; window: number; relayed: boolean; stills: boolean; only?: RemoteDisplay; away?: string[] } | { ok: false; why: string };
 
 /** A window's frame is an ack or an input: a few bytes to a few hundred. */
 export const UPLINK_MAX = 64 * 1024;
@@ -46,7 +51,7 @@ const awayOf = (v: unknown): { away?: string[] } => (Array.isArray(v) ? { away: 
 /** The pictures this window lets the computer have on the way: enough for a far link; the computer sends fewer when they would queue. */
 const WINDOW = 8;
 
-export class RemoteScreens implements RemoteScreenPort {
+export class RemoteScreens {
   readonly #deps: RemoteScreenDeps;
   readonly #live = new Map<string, Live>();
   /** The session of each stream the engine opened for this window. */
