@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Deals an app's UI tests into parts that CI runs side by side, each on its own runner (.github/workflows/ios.yml).
+
+  ui-parts.py deal <enumerated.json> <times.json> <part> <of>   prints the part's tests, one `Target/Class/test` a line
+  ui-parts.py ran <list> <xcodebuild log>                       fails if a test of the list has no result in the log
+  ui-parts.py times <times.json> <xcodebuild log>...            rewrites the times from logs (a test's shortest pass, else its shortest failure)
+
+`enumerated.json` is what the BUILT test bundle says it holds (xcodebuild -enumerate-tests), never a list kept by hand: a new test is dealt out with
+the others, and since every part deals the same tests with the same times, each test is in exactly one part. The times (seconds) only balance the
+parts: a test they don't know counts as 30 s, and one that is gone counts for nothing.
+"""
+import json
+import re
+import sys
+
+UNKNOWN = 30.0
+# What a test costs beside its own time: ending the app, the next test's start.
+BETWEEN = 2.0
+RESULT = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' (passed|failed) \(([\d.]+) seconds\)")
+
+
+def enumerated(data):
+    """Every enabled test of `xcodebuild -enumerate-tests -test-enumeration-style flat -test-enumeration-format json`."""
+    if data.get("errors"):
+        sys.exit("ui-parts: xcodebuild could not list the tests: %s" % data["errors"])
+    tests = set()
+    for value in data["values"]:
+        for t in value["enabledTests"]:
+            tests.add(t["identifier"].removesuffix("()"))
+    if not tests:
+        sys.exit("ui-parts: the test bundle lists no test")
+    return sorted(tests)
+
+
+def deal(tests, times, parts):
+    """The longest test first, each to the part with the least so far (the lowest number on a tie)."""
+    out = [[] for _ in range(parts)]
+    load = [0.0] * parts
+    for t in sorted(tests, key=lambda t: (-times.get(t, UNKNOWN), t)):
+        at = min(range(parts), key=lambda i: (load[i], i))
+        out[at].append(t)
+        load[at] += times.get(t, UNKNOWN) + BETWEEN
+    return [sorted(p) for p in out], load
+
+
+def results(text):
+    return [("%s/%s/%s" % m.group(1, 2, 3), m.group(4), float(m.group(5))) for m in RESULT.finditer(text)]
+
+
+def missing(tests, text):
+    seen = {name for name, _, _ in results(text)}
+    return [t for t in tests if t not in seen]
+
+
+def times_of(texts):
+    best = {}
+    for text in texts:
+        for name, result, seconds in results(text):
+            key = (result != "passed", seconds)
+            if name not in best or key < best[name]:
+                best[name] = key
+    return {name: round(best[name][1]) for name in sorted(best)}
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def main(argv):
+    if len(argv) == 5 and argv[0] == "deal":
+        part, of = int(argv[3]), int(argv[4])
+        if not 1 <= part <= of:
+            sys.exit("ui-parts: part %d of %d" % (part, of))
+        tests = enumerated(json.loads(read(argv[1])))
+        parts, load = deal(tests, json.loads(read(argv[2])), of)
+        print("ui-parts: %d tests in %d parts of about %s s; this is part %d, %d tests" % (len(tests), of, ", ".join("%.0f" % x for x in load), part, len(parts[part - 1])), file=sys.stderr)
+        print("\n".join(parts[part - 1]))
+    elif len(argv) == 3 and argv[0] == "ran":
+        tests = read(argv[1]).split()
+        gone = missing(tests, read(argv[2]))
+        for t in gone:
+            print("::error::%s was dealt to this part and has no result" % t)
+        print("ui-parts: %d of %d tests have a result" % (len(tests) - len(gone), len(tests)))
+        return 1 if gone or not tests else 0
+    elif len(argv) >= 3 and argv[0] == "times":
+        with open(argv[1], "w", encoding="utf-8") as f:
+            json.dump(times_of([read(p) for p in argv[2:]]), f, indent=1)
+            f.write("\n")
+    else:
+        sys.exit(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
