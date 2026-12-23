@@ -114,14 +114,21 @@ import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
 import { AnyPlace, StartPlaces } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
+import { HandOver } from "./agents/hand-over";
+import { MoveHalves } from "./agents/move-halves";
+import { SessionMoves } from "./agents/moves";
+import { mossSessions } from "./runtime-sdk/sessions";
+import { agentMemoryDirs } from "./agents/agent-memory";
+import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
+import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
+import { LiveTurnSync } from "./sync/live-turns";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
 import { blocking, during } from "./loop-watch";
@@ -318,6 +325,8 @@ export interface DaemonParts {
   agents?: DaemonAgents;
   /** Where a session starts, here and on the person's other environments (agents/places.ts). */
   place?: AnyPlace;
+  /** Moving a session to another of the person's environments (agents/moves.ts). */
+  moves?: SessionMoves;
   /** The agent presets the bots' plugins contribute (`agents` point), for `agent.definitions`. */
   agentDefinitions?: () => AgentDefView[];
   /** Lane C's approval broker for the agents (#267). */
@@ -437,6 +446,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  let bashSpawner: FencedSpawner | undefined;
   // The attached computer of each session, shared by the bots' drivers and the agents (a session started from another begins on its parent's).
   const attachments = new AttachmentBook();
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
@@ -533,7 +543,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
         // (fence/peer-floor.ts): never more than a bot here gets.
         ...(input.spawner === false ? {} : { bash: {
-          spawner: input.spawner ?? fencedSpawner({ fence: spawnFence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
+          spawner: bashSpawner = input.spawner ?? fencedSpawner({ fence: spawnFence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
           // A Linux holder runs a peer's call that was given its folder under the agent runtime's own sandbox, the one a
           // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
           peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
@@ -828,6 +838,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
+      // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
+      await bashSpawner?.look?.().catch(() => undefined);
       const s = blocking("parts: the bot side made", () => createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents, attachments, phones }),
@@ -913,6 +925,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
           }));
           const peerMethods = peerSessionMethods({
+            home: input.mossHome,
             bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
             ...(input.updateGate ? { updateGate: input.updateGate } : {}),
             ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
@@ -958,12 +971,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             log: (line) => log(`[sessions sync] ${line}`),
           });
           closers.push(() => sync.close());
+          const live = new LiveTurnSync({ computer: () => runner.self, transport: links.transport, registry: links.registry, host: s.host, ...(lease ? { holder: () => lease.state().holder } : {}) });
+          closers.push(() => live.close());
         }
       });
       await during("parts: the bot side started", () => s.start());
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
-        Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
+        Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local",
+          pictureThere: async (computer, p) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return (await place.ask<{ path: string }>(computer, "picture.put", p)).path; },
+          ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
         // tree), its outputs, its context use and its connectors (sessions/panel-reads.ts).
         const treeOf = node?.tree;
@@ -1155,20 +1172,32 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     const registry = input.bots ? input.bots.registry : undefined;
     let place: AnyPlace | undefined;
+    let moves: SessionMoves | undefined;
     if (agents && node && links) {
       const { manager } = agents;
       const computers = node.registry;
       const self = () => computers.self().name;
+      const arriving = new HandOver({ host: side!.host, manager, self, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
-        self, files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
+        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
+        files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
       });
       const p = place;
       const off = p.mount();
-      closers.push(() => { off(); p.close(); });
+      const moving = moves = new SessionMoves({
+        host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
+        self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
+        agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
+      });
+      // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
+      const offLinks = links.transport.watch((v) => { if (v.up) moving.askAgain(links.registry.get(v.peer)?.computer); });
+      moving.askAgain();
+      arriving.tellAll();
+      closers.push(() => { offLinks(); moving.close(); off(); p.close(); });
     }
-    return { ...(place ? { place } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

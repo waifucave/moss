@@ -5,6 +5,8 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.*
@@ -196,6 +198,31 @@ class ChatInteractionTest {
         compose.onNodeWithTag("reply-preview").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel reply").performClick()
         compose.onNodeWithTag("reply-preview").assertDoesNotExist()
+    }
+
+    /** The bubble stays where it is as the swipe is recognised and goes with the finger from there; how far counts from the touch. */
+    @Test fun aSwipedMessageGoesWithTheFingerWithoutAJump() {
+        chat()
+        val message = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        fun left() = message.fetchSemanticsNode().boundsInRoot.left
+        val stood = left()
+        var recognised = 0f
+        var far = 0f
+        message.performTouchInput {
+            recognised = viewConfiguration.touchSlop + 1f
+            far = 60.dp.toPx()
+            down(center)
+            moveBy(Offset(-recognised, 0f))
+        }
+        compose.waitForIdle()
+        assertEquals("nothing jumps as the swipe is recognised", stood, left(), 1f)
+        message.performTouchInput { moveBy(Offset(-20f, 0f)) }
+        compose.waitForIdle()
+        assertEquals("it goes with the finger", stood - 20f, left(), 1f)
+        message.performTouchInput { moveBy(Offset(-(far - recognised - 20f) - 1f, 0f)); up() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reply-preview").assertIsDisplayed()
+        assertEquals("and stands where it was afterwards", stood, left(), 1f)
     }
 
     @Test fun holdingAMessageOffersNativeTextActions() {

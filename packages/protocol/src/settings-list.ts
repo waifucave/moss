@@ -18,6 +18,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** The hello feature an engine that serves the list names (`protocol.hello`'s result `features`). */
@@ -154,42 +155,50 @@ export type WindowSetting = z.infer<typeof WindowSetting>;
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: z.object({ prompts: z.array(SecretPrompt) }),
     doc: "Pending private entry cards in conversations. Contains names and purposes only.",
   }),
   secretSubmit: defineMethod({
     name: "secret.submit", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.answer,
     params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
     result: z.object({ saved: z.boolean() }),
     doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
   }),
   secretSaved: defineMethod({
     name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: SavedSecrets,
     doc: "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
   }),
   secretSave: defineMethod({
     name: "secret.save", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { tool: "Secrets" },
     params: z.strictObject({ name: SecretName, purpose: utf16(500, 1), value: utf16(8192, 1) }), result: SavedSecrets,
     doc: "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
   }),
   secretRemove: defineMethod({
     name: "secret.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { tool: "Secrets" },
     params: z.strictObject({ name: SecretName }), result: SavedSecrets,
     doc: "The person removes a saved secret in Settings.",
   }),
   readsList: defineMethod({
     name: "reads.list", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: ReadRules,
     doc: "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
   }),
   readsDeny: defineMethod({
     name: "reads.deny", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { action: "reads.deny" },
     params: z.strictObject({ rule: utf16(2048, 1) }), result: ReadRules,
     doc: "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
   }),
   readsRemove: defineMethod({
     name: "reads.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { action: "reads.remove" },
     params: z.strictObject({ rule: utf16(4096, 1) }), result: ReadRules,
     doc: "Takes one rule off that list, by its exact text.",
   }),
@@ -207,18 +216,21 @@ export const SETTINGS_LIST_METHODS = {
   }),
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName.optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
     doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
     result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
     doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, id: utf16(300, 1) }),
     /** A small PNG, base64; null when the system gives none (or that environment is off or its MOSS is older). */
     result: z.object({ png: utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }),
@@ -226,6 +238,7 @@ export const SETTINGS_LIST_METHODS = {
   }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { setting: "*" },
     params: z.object({
       computer: ComputerName,
       id: utf16(300, 1),

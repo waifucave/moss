@@ -1449,6 +1449,9 @@ function launcherIdentity(st: Stats): string | null {
   return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
 }
 
+/** Whether the launcher and the install were in order at the last look, by launcher and install marker: what `available` answers with. */
+const installSeen = new Map<string, boolean>();
+
 export function winFencedSpawner(o: {
   fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
@@ -1461,8 +1464,7 @@ export function winFencedSpawner(o: {
   let groupNow: string | null | undefined; // the sandbox group's SID, looked up once per engine start (`comBlockProblem`)
   let comChecked: { at: number; problem: string | null } | null = null; // the COM block's last look (`comBlockProblem`)
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
-  /** The launcher's digest check as the synchronous looks have it (the sandbox's status, a lift at the stop, another engine's
-   *  holds): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
+  /** The launcher's digest check as a synchronous look has it (`available` before anything was seen): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
   const launcherNow = (): string | null => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
     let key: string | null;
@@ -1497,17 +1499,41 @@ export function winFencedSpawner(o: {
     if (marker.members.some((m) => m.principalSid === null)) return { why: setupBashRefusal("a principal's SID isn't recorded") };
     return { marker };
   };
+  const seenKey = (): string => `${deps.launcher}\0${installMarkerAt() ?? ""}`;
+  const noted = <T extends { marker: InstallMarker } | { why: string }>(got: T): T => { installSeen.set(seenKey(), !("why" in got)); return got; };
   /** Rule 1's first half: the pinned launcher and this owner's install. */
   const install = (): { marker: InstallMarker } | { why: string } => {
     const problem = launcherNow();
     const at = problem === null ? installMarkerAt() : null;
-    return installOf(problem, at === null ? null : deps.readFile(at));
+    return noted(installOf(problem, at === null ? null : deps.readFile(at)));
   };
   /** `install` with the files read off the event loop, the launcher's digest read in full (a launch, a start duty, the reset watches). */
   const installLater = async (): Promise<{ marker: InstallMarker } | { why: string }> => {
     const problem = await launcherFresh();
     const at = problem === null ? installMarkerAt() : null;
-    return installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at));
+    return noted(installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at)));
+  };
+  /** `install` off the event loop: the last full digest verdict while the file is the same one, else a full read; the marker read every time. For
+   *  what starts nothing (`available`, another engine's holds): a launch calls `installLater`, which hashes the launcher every time. */
+  const installSoon = async (): Promise<{ marker: InstallMarker } | { why: string }> => {
+    if (deps.launcherProblemLater === undefined) return install();
+    const key = await during("win fence: launcher identity", () => statAsync(deps.launcher).then(launcherIdentity).catch(() => null));
+    const seen = launcherSeen.get(deps.launcher);
+    if (key === null || seen?.key !== key) return installLater();
+    const at = seen.problem === null ? installMarkerAt() : null;
+    return noted(installOf(seen.problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at)));
+  };
+  let looking: Promise<unknown> | undefined;
+  /** One look at a time, off the event loop; what it finds is the next answer of `available`. */
+  const lookAgain = (): Promise<unknown> => (looking ??= installSoon().catch(() => undefined).finally(() => { looking = undefined; }));
+  /** Whether a fenced process can be started here, as last seen, and looked at again meanwhile. Asked at every permission check: the launcher's
+   *  metadata alone once took 8.5 s there on a busy disk, with the engine standing still. It only decides whether to try or to ask the person;
+   *  `run` checks the launcher and the install in full before every start, so a sandbox removed since is refused there. */
+  const availableNow = (): boolean => {
+    const seen = deps.launcherProblemLater === undefined ? undefined : installSeen.get(seenKey());
+    if (seen === undefined) return !("why" in install());
+    void lookAgain();
+    return seen;
   };
   // Reset polls only need to know whether the installation is still there.
   // Never reuse a failure to release anything. Recheck the marker every time,
@@ -1773,8 +1799,8 @@ export function winFencedSpawner(o: {
    *  are not: the reset ends every process of the account before it remakes it). Each lock taken without waiting and let go
    *  at once; an account whose lock file can't be opened is skipped (nobody can lease it); none when the pool or its locks
    *  can't be read (no command of any engine runs then). */
-  const otherEngineHolds = (): string[] => {
-    const got = install();
+  const otherEngineHolds = async (): Promise<string[]> => {
+    const got = await installSoon();
     if ("why" in got) return [];
     let store: LeaseStore;
     try { store = deps.leases(); } catch { return []; }
@@ -1873,7 +1899,7 @@ export function winFencedSpawner(o: {
       // The security reviewer's other-engine gap: a command of ANOTHER engine on this Windows account (a second MOSS home)
       // can't be stamped for, so while any pool account is locked by a process other than this one, nothing is granted:
       // the names stay owed (no try counted) and are granted at a later command's start, once the lock is free.
-      const busy = otherEngineHolds();
+      const busy = await otherEngineHolds();
       if (busy.length > 0) {
         state.watch.defer(fresh);
         const unsaid = fresh.filter((f) => !state.toldWaiting.has(f.toLowerCase()));
@@ -2295,7 +2321,9 @@ export function winFencedSpawner(o: {
     (t as { unref?: () => void }).unref?.();
   };
   return {
-    get available() { return !("why" in install()); },
+    get available() { return availableNow(); },
+    // A look of its own: one under way may have read before what the caller waits to see.
+    look: async () => { await looking; await lookAgain(); },
     // Rule 8b's count: every command of this process from its exclusions' check to its end, so a fresh grant waits
     // until none is between that check and its own session grant.
     run: async (r: FencedRun): Promise<FencedRunResult> => {

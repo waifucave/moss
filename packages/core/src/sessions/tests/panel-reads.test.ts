@@ -2,12 +2,13 @@
 // symlink shown as its target, the bounds), a folder that isn't a repository, the outputs folder's names, the context
 // use from the last measured turn, and the connectors' counts. Temp folders only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
-import { DIFF_FILE_MAX_LINES, folderDiff } from "../diff";
+import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
+import { personGit } from "../work/git";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
@@ -145,6 +146,37 @@ describe("the session panels' reads", () => {
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
+
+  test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
+    const home = temp("crlf-home");
+    writeFileSync(join(home, ".gitconfig"), "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.invalid\n");
+    const was = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const top = temp("crlf"), dir = join(top, "work"), tree = join(top, "tree");
+      mkdirSync(dir);
+      const own = async (...args: string[]) => { const r = await personGit(dir, args); if (!r.ok) throw new Error(`git ${args.join(" ")}: ${r.err}`); };
+      await own("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "notes.txt"), "one\r\ntwo\r\nthree\r\n");
+      writeFileSync(join(dir, "other.txt"), "a\r\nb\r\n");
+      await own("add", ".");
+      await own("commit", "-q", "-m", "first");
+      await own("worktree", "add", "-q", "-b", "moss/x", tree);
+      expect(readFileSync(join(tree, "notes.txt"), "utf8")).toBe("one\r\ntwo\r\nthree\r\n");
+      for (const at of [dir, tree]) {
+        expect((await folderDiff(at)).files).toEqual([]);
+        writeFileSync(join(at, "notes.txt"), "one\r\nTWO\r\nthree\r\n");
+        writeFileSync(join(at, "other.txt"), "a\r\nb\r\n");
+        writeFileSync(join(at, "new.txt"), "new\r\nlines\r\n");
+        const d = await folderDiff(at);
+        expect(d.files.map((f) => [f.path, f.added, f.removed])).toEqual([["notes.txt", 1, 1], ["new.txt", 2, 0]]);
+        expect(d.files.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.map((l) => `${l.kind}:${l.text}`)))).toEqual(["context:one", "del:two", "add:TWO", "context:three", "add:new", "add:lines"]);
+        expect(await folderDiffLines(at, { path: "notes.txt", from: 1, to: 3 })).toEqual({ lines: ["one", "TWO", "three"], total: 3 });
+      }
+    } finally {
+      if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
+    }
+  });
 
   test("a large patch keeps its counts and fits the phone frame", () => {
     const lines = Array.from({ length: 1200 }, () => ({ kind: "add" as const, text: "x".repeat(900) }));
