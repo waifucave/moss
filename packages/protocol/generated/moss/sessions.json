@@ -5225,7 +5225,7 @@
       }
     },
     "session.replyFileOpen": {
-      "doc": "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+      "doc": "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words. In a coding session the file may lie on another of the person's environments (it moved from there, or runs there): then that one is asked, judges it by its own read rules, and only a press to open brings a read-only copy here.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -5234,38 +5234,71 @@
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 128,
-            "pattern": "^[A-Za-z0-9._:-]+$"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "seq": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 20
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "reveal",
+                  "stat"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "seq",
+              "n",
+              "action"
+            ]
           },
-          "seq": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "n": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 20
-          },
-          "action": {
-            "type": "string",
-            "enum": [
-              "open",
-              "reveal",
-              "stat"
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "reveal",
+                  "stat"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "path",
+              "action"
             ]
           }
-        },
-        "required": [
-          "id",
-          "seq",
-          "n",
-          "action"
         ]
       },
       "result": {
@@ -5284,6 +5317,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "required": [

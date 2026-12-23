@@ -274,9 +274,9 @@ describe("the gallery", () => {
     expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 140]); // a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
-  test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
+  test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
     const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
-    // The waiting card is drawn once, in the pinned stack; the transcript goes on under it.
+    // The waiting card is drawn once, in the stack at the end; the transcript goes on under it.
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);

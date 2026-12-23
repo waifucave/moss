@@ -118,6 +118,7 @@ import { AnyPlace, StartPlaces } from "./agents/places";
 import { putThere, SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { actHere, actThere, KeptTold } from "./sessions/kept-there";
+import { answerFile, namedFilesDeps } from "./sessions/named-files";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
@@ -495,6 +496,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     /** The person's methods on the sessions here, for what another of their computers asks of one kept here. */
     let sessionMethods: Record<string, MethodHandler> = {};
+    /** Why a session may not read a file here, by this computer's read rules. */
+    let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
@@ -883,7 +886,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         homeReads: { fence, personReads, userHome: input.userHome },
         ...(replyWiring === undefined ? {} : {
           replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
-          replyRefusal: async (sessionId: string, realPath: string) => {
+          replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
             const meta = side?.host.get(sessionId);
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
@@ -1003,6 +1006,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "session.act", act);
           }),
+          askFile: async (computer, q) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place.ask(computer, "session.file", q); },
           fileThere: (computer, session, file) => putThere(async (p) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "file.put", p);
@@ -1211,6 +1215,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const { manager, backends } = agents;
       const computers = node.registry;
       const self = () => computers.self().name;
+      const fileDoor = () => ({
+        history: (id: string) => side!.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: self(),
+        ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+      });
       const arriving = new HandOver({ host: side!.host, manager, self, startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
@@ -1218,6 +1226,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         kept: {
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves }, raw),
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
+          file: (raw) => answerFile(namedFilesDeps(fileDoor(), side!.host), raw),
         },
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },

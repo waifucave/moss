@@ -10,6 +10,7 @@ extension EnvironmentValues {
 extension ComposerPreset {
     var ear: @Sendable () -> any DictationEar {
         #if DEBUG
+        if dictation == "live" || dictation == "call" { let call = dictation == "call"; return { LiveEar(call: call) } }
         if let name = dictation { return { ScriptedEar(named: name) } }
         #endif
         return { SystemEar() }
@@ -60,7 +61,7 @@ struct DictationButton: View {
 }
 
 /// What ends a box's dictation besides the microphone, with the words so far kept: typing, the keyboard coming up, a menu, leaving
-/// the app or the screen. A refusal is said once, in an alert.
+/// the screen (leaving the app is `Dictation`'s own). A refusal is said once, in an alert.
 struct Dictates: ViewModifier {
     @Binding var dictation: Dictation?
     let text: String
@@ -68,7 +69,6 @@ struct Dictates: ViewModifier {
     let covered: Bool
     @State private var keyboard = false
     @Environment(\.dictationEar) private var ear
-    @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
 
     func body(content: Content) -> some View {
@@ -77,13 +77,15 @@ struct Dictates: ViewModifier {
             .onDisappear { dictation?.end() }
             .onChange(of: text) { _, now in dictation?.changed(to: now) }
             .onChange(of: covered) { _, now in if now { dictation?.end() } }
-            .onChange(of: phase) { _, now in if now == .background { dictation?.end() } }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
                 // It announces itself again when only its height changes.
                 if !keyboard { dictation?.end() }
                 keyboard = true
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+            #if DEBUG
+            .overlay(alignment: .top) { if LeaveTimes.enabled { LeaveTimesLabel() } }
+            #endif
             .alert(dictation?.refusal?.title ?? "", isPresented: Binding(get: { dictation?.refusal != nil }, set: { if !$0 { dictation?.refusal = nil } }),
                    presenting: dictation?.refusal) { refusal in
                 if refusal == .microphone {
