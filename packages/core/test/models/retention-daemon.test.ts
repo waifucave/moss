@@ -96,7 +96,7 @@ test("the message waits behind one card, and one press answers it on Opus 5.5", 
   const shown = async () => (await app!.request("session.history", { id: session, limit: 100 })).events as { type: string; text?: string; code?: string }[];
   expect((await shown()).some((e) => e.type === "agent_error")).toBe(false);
   const c = card()!;
-  expect(c.options.map((x) => x.label)).toEqual(["Not now", "Use Claude Opus 5.5"]);
+  expect(c.options.map((x) => x.label)).toEqual(["Not now", "Use Opus 5.5"]);
   await broker.answer(c.id, { optionId: "use", hash: c.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(c.id)!, input: "click", at: Date.now() } }, { role: "app" });
   await until("the answer", async () => (await shown()).some((e) => e.type === "assistant_message" && e.text === "from claude-opus-5-5"));
   expect(stored()).toEqual({ model: "anthropic/claude-opus-5-5", reasoningEffort: "medium" });

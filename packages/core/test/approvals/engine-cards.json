@@ -5948,7 +5948,7 @@
      {
       "id": "use",
       "kind": "approve",
-      "label": "Use Claude Opus 5.5"
+      "label": "Use Opus 5.5"
      }
     ],
     "say": {
