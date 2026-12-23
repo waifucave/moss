@@ -400,6 +400,8 @@ export class MossEngine {
   /** The person's own order of their bots (`bot.order`), and whether this connection heard it change (then newer than an answer). */
   private order: OrderOfBots = { pinned: [] };
   private heardOrder = false;
+  /** Our own changes on their way: until the last one is kept, what the engine says of an earlier one is old. */
+  private orderSends = 0;
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
   private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string }>();
@@ -1039,7 +1041,7 @@ export class MossEngine {
         if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
         break;
       case "bot_order_changed":
-        if (Array.isArray((e.order as OrderOfBots | undefined)?.pinned)) { this.order = e.order as OrderOfBots; this.heardOrder = true; }
+        if (this.orderSends === 0 && Array.isArray((e.order as OrderOfBots | undefined)?.pinned)) { this.order = e.order as OrderOfBots; this.heardOrder = true; }
         break;
       case "bot_summary_changed": {
         const s = e.summary as BotSummary;
@@ -1295,8 +1297,16 @@ export class MossEngine {
   private setOrder(order: OrderOfBots): void {
     this.order = order;
     this.changed();
-    // Not kept: the list goes back to what the engine has.
-    void this.client?.request("bot.setOrder", { order }, 5_000).catch(async () => { this.heardOrder = false; await this.loadOrder(); this.changed(); });
+    const client = this.client;
+    if (client === undefined) return;
+    this.orderSends++;
+    void client.request("bot.setOrder", { order }, 5_000).then(() => { this.orderSends--; }, async () => {
+      this.orderSends--;
+      // Not kept: the list goes back to what the engine has.
+      this.heardOrder = false;
+      await this.loadOrder();
+      this.changed();
+    });
   }
 
   private async loadOrder(): Promise<void> {
