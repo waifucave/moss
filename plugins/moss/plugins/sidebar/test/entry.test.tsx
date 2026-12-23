@@ -182,7 +182,11 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Pin", "Rename", "Copy session ID", "Copy branch name", "Archive", "Delete…"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Rename", "Permissions", "Copy", "Archive", "Delete…"]);
+    // A row with more to it has a menu of its own.
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
+    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Session ID", "Branch name"]);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     fireEvent.keyDown(document.activeElement!, { key: "p" });
     await openMenu(row.id);
     fireEvent.keyDown(document.activeElement!, { key: "a" });
@@ -201,12 +205,32 @@ describe("the sidebar entry", () => {
     ]);
   });
 
+  test("a row's menu names the session's own level, else its computer's, and shows its folder here; it lies over the conversation only while nothing waits there", async () => {
+    const root = "home/Studio/projects/moss";
+    const list = [s("own", { kind: "coding", root, title: "Own", level: "automatic" }), s("plain", { kind: "coding", root, title: "Plain" }), s("asks", { kind: "coding", root, title: "Asks", needsYou: { cards: 1, questions: 0 } })];
+    const { core, routes } = await mount({ route: "agent", params: { session: "plain" } }, { list: async () => list });
+    const value = () => screen.getByRole("menuitem", { name: /^Permissions/ }).querySelector(".cl-menu__value")?.textContent;
+    await openMenu("own");
+    expect([value(), document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")]).toEqual(["Automatic", true]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Its folder" }));
+    expect(core.calls.filter((c) => c.method === "session.folderOpen").map((c) => c.params)).toEqual([{ id: "own" }]);
+    await openMenu("plain");
+    expect(value()).toBe("Ask always");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Permissions/ }));
+    expect(routes).toEqual([{ route: "settings", params: { section: "levels" } }]);
+    cleanup();
+    await mount({ route: "agent", params: { session: "asks" } }, { list: async () => list });
+    await openMenu("own");
+    expect(document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")).toBe(false);
+  });
+
   test("an archived session is in a folded group at the end, and its menu puts it back", async () => {
     const { core } = await mount(undefined, { list: async () => [...SESSIONS, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     expect(screen.queryByText("Put away")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
     expect(screen.getByText("Put away")).toBeTruthy();
-    expect(await openMenu("old-1")).toEqual(["Copy session ID", "Put back", "Delete…"]);
+    expect(await openMenu("old-1")).toEqual(["Open in", "Copy", "Put back", "Delete…"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });

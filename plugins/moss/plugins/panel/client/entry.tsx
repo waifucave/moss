@@ -6,6 +6,7 @@
 // branches, outputs, context use and connectors are the core's own calls (`session.changes` and the rest), each read from
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
+import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -16,14 +17,6 @@ import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
 interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number }[] }
-
-const LEVEL_LABELS: Record<string, string> = {
-  "read-only": "Read only",
-  ask: "Ask before every action",
-  "ask-risky": "Ask before risky actions",
-  "accept-edits": "Ask before risky actions, edits allowed",
-  automatic: "Fully automatic",
-};
 
 /** The folder a tree path names (`home/Studio/projects/moss` → `moss`), with where it sits. */
 function folder(path: string): { name: string; path: string; at?: string } {
@@ -130,7 +123,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     // A level change is a sealed card from every layer (§5.5); Change opens Settings' Levels page, where the pick
     // raises it.
     ...(computer
-      ? { level: { label: LEVEL_LABELS[computer.level] ?? computer.level, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
+      ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
       : {}),
     folders: s.root ? [folder(s.root)] : [],
     ...(s.repository ? { repository: s.repository } : {}),

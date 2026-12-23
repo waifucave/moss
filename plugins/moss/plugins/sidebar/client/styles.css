@@ -527,6 +527,22 @@
   max-height: min(420px, calc(100vh - 16px));
 }
 
+/* A row's own menu beside it, past the sidebar: as wide as its longest line. */
+.cl-sidebar__menu[data-over] .cl-menus {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+.cl-sidebar__menu[data-over] .cl-menu:not([data-second]) {
+  flex: none;
+}
+
+.cl-sidebar__menu[data-over] .cl-menu[data-second] {
+  flex: none;
+  width: max-content;
+  min-width: 180px;
+}
+
 /* A name written anew takes the row's place. */
 .cl-sidebar__agent:has(> .cl-sidebar__name-field) > .cl-sidebar__close {
   display: none;
