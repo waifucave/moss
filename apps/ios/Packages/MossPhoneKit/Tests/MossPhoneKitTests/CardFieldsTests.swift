@@ -17,16 +17,17 @@ final class CardFieldsTests: XCTestCase {
 
     func testThePhonesFieldListIsTheProtocols() throws {
         XCTAssertEqual(Card.fieldNames, try protocolFieldNames())
-        XCTAssertEqual(CardView.labels["computer"], "Environment")
+        XCTAssertEqual(Card.labels["computer"], "Environment")
         // Every field under the heading has the desktop's label.
-        for name in Card.bodyFields { XCTAssertNotNil(CardView.labels[name], "no label for \(name)") }
+        for name in Card.fieldNames { XCTAssertNotNil(Card.labels[name], "no label for \(name)") }
     }
 
-    func testACardWithAFieldThePhoneDoesntKnowIsAnsweredOnTheComputer() {
+    func testACardWithAFieldThePhoneDoesntKnowShowsItAndIsAnsweredHere() {
         var c = SampleData.cards[0]
-        XCTAssertTrue(c.drawnWhole)
         c.fields["somethingNew"] = .text("x")
-        XCTAssertFalse(c.drawnWhole)
+        XCTAssertTrue(c.drawnWhole)
+        XCTAssertEqual(c.bodyFields.last, "somethingNew")
+        XCTAssertEqual(c.label("somethingNew"), "Something new")
     }
 
     func testTheProviderConsentCardShowsItsProvider() throws {
@@ -34,8 +35,8 @@ final class CardFieldsTests: XCTestCase {
         let c = SampleData.providerConsentCard
         XCTAssertTrue(c.drawnWhole)
         XCTAssertNotNil(c.fields["host"], "the provider whose key is used is in host")
-        XCTAssertTrue(Card.bodyFields.contains("host"))
-        XCTAssertEqual(CardView.labels["host"], "Site")
+        XCTAssertTrue(c.bodyFields.contains("host"))
+        XCTAssertEqual(Card.labels["host"], "Site")
     }
 
     func testTheNoInternetCardIsWholeAndHasNothingToOpen() {
@@ -159,22 +160,23 @@ final class CardFieldsTests: XCTestCase {
         XCTAssertEqual(Card.Child.oneLine("Calendar\n☐ Send email as you"), "Calendar ⏎ ☐ Send email as you")
         XCTAssertEqual(Card.Child.oneLine("a\r\nb\u{2028}c"), "a ⏎  ⏎ b ⏎ c")
         XCTAssertFalse(Card.Child.oneLine("x\u{85}y").contains("\u{85}"))
-        // Two checkboxes that read the same (once on one line) go to the computer.
-        var same = ok; same.children = [.init(id: "a", label: "Office", checked: true), .init(id: "b", label: "Office", checked: false)]
-        XCTAssertFalse(same.drawnWhole)
-        var lookAlike = ok; lookAlike.children = [.init(id: "a", label: "Mail\nSend", checked: true), .init(id: "b", label: "Mail ⏎ Send", checked: false)]
-        XCTAssertFalse(lookAlike.drawnWhole, "a label that only differs by a line break reads the same")
-        var spaced = ok; spaced.children = [.init(id: "a", label: "Office", checked: true), .init(id: "b", label: "  Office ", checked: false)]
-        XCTAssertFalse(spaced.drawnWhole, "labels that differ only by spaces at either end read the same")
-        var endBreak = ok; endBreak.children = [.init(id: "a", label: "Office", checked: true), .init(id: "b", label: "Office\n", checked: false)]
-        XCTAssertFalse(endBreak.drawnWhole, "a trailing line break doesn't tell two labels apart either")
-        var different = ok; different.children = [.init(id: "a", label: "Office", checked: true), .init(id: "b", label: " Office mail", checked: false)]
-        XCTAssertTrue(different.drawnWhole, "labels that read differently are drawn")
-        // A label too long to be on screen whole goes to the computer; one at the limit is drawn.
-        var atLimit = ok; atLimit.children = [.init(id: "a", label: String(repeating: "x", count: Card.Cut.checkboxLabel), checked: true)]
-        XCTAssertTrue(atLimit.drawnWhole)
-        var tooLong = ok; tooLong.children = [.init(id: "a", label: String(repeating: "x", count: Card.Cut.checkboxLabel + 1), checked: true)]
-        XCTAssertFalse(tooLong.drawnWhole, "a label longer than the screen holds is answered on the computer")
+        // Two checkboxes that read the same (once on one line, whatever the spaces) are told apart by their ids; one with no name goes by its id.
+        for (one, two) in [("Office", "Office"), ("Mail\nSend", "Mail ⏎ Send"), ("Office", "  Office "), ("Office", "Office\n")] {
+            var same = ok; same.children = [.init(id: "a", label: one, checked: true), .init(id: "b", label: two, checked: false), .init(id: "c", label: " ", checked: false), .init(id: "d", label: "Office mail", checked: false)]
+            XCTAssertTrue(same.drawnWhole)
+            XCTAssertTrue(same.childLines["a"]!.hasSuffix(" (a)")); XCTAssertTrue(same.childLines["b"]!.hasSuffix(" (b)"))
+            XCTAssertEqual(same.childLines["c"], "c"); XCTAssertEqual(same.childLines["d"], "Office mail")
+        }
+        // A label of any length is drawn here.
+        var long = ok; long.children = [.init(id: "a", label: String(repeating: "x", count: 2_000), checked: true)]
+        XCTAssertTrue(long.drawnWhole)
+        // Two boxes under one id are broken data: said, never approved, and still refused.
+        var twice = ok; twice.id = "card_plug0009"; twice.children = [.init(id: "a", label: "A", checked: true), .init(id: "a", label: "B", checked: false)]
+        XCTAssertEqual(twice.broken, "Two of its boxes are one and the same.")
+        await model.apply(.cardRequested(twice))
+        try? await Task.sleep(for: .milliseconds(50))
+        model.seenOnScreen(twice)
+        XCTAssertFalse(model.mayAnswer(twice)); XCTAssertTrue(model.mayAnswer(twice, with: twice.options[1]), "a no is always there")
 
         // A card whose content changed starts again from the engine's defaults.
         var changed = ok; changed.id = "card_plug0003"; changed.hash = String(repeating: "f", count: 64)
@@ -197,6 +199,7 @@ final class CardFieldsTests: XCTestCase {
                         options: [CardOption(id: "always", kind: .approve, label: "Always allow", rememberAlways: true), CardOption(id: "deny", kind: .deny, label: "Deny")])
         XCTAssertTrue(tall.drawnWhole)
         XCTAssertTrue(tall.cutFields.isEmpty, "nothing in it is cut: it is the scrolling that hides host and rule")
+        XCTAssertTrue(tall.bodyFields.contains("rule"), "a rule this phone can't put in a sentence is shown as it came")
         let fake = FakeEngineClient(scenario: .quiet)
         let model = CardsModel(client: fake, app: .moss, now: { SampleData.now }, settleWait: .zero)
         await model.load()

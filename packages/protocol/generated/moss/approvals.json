@@ -128,6 +128,13 @@
                     "local-model"
                   ]
                 },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "app",
+                    "foreground"
+                  ]
+                },
                 "issuedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -191,6 +198,10 @@
                         "enum": [
                           "always"
                         ]
+                      },
+                      "more": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -400,6 +411,11 @@
                     ]
                   }
                 },
+                "accessRow": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
                 "children": {
                   "maxItems": 1025,
                   "type": "array",
@@ -451,6 +467,46 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "say": {
+                  "type": "object",
+                  "properties": {
+                    "ask": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "labels": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "additionalProperties": {
+                        "type": "string",
+                        "maxLength": 80
+                      }
+                    },
+                    "always": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "said": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    }
+                  },
+                  "required": [
+                    "ask",
+                    "labels",
+                    "said"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -606,6 +662,13 @@
                   "local-model"
                 ]
               },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "foreground"
+                ]
+              },
               "issuedAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -669,6 +732,10 @@
                       "enum": [
                         "always"
                       ]
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -878,6 +945,11 @@
                   ]
                 }
               },
+              "accessRow": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
               "children": {
                 "maxItems": 1025,
                 "type": "array",
@@ -929,6 +1001,46 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "say": {
+                "type": "object",
+                "properties": {
+                  "ask": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "labels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  },
+                  "always": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "said": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "ask",
+                  "labels",
+                  "said"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -1099,6 +1211,13 @@
                     "local-model"
                   ]
                 },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "app",
+                    "foreground"
+                  ]
+                },
                 "issuedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -1140,6 +1259,10 @@
                         "enum": [
                           "always"
                         ]
+                      },
+                      "more": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -1517,6 +1640,13 @@
                   "local-model"
                 ]
               },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "foreground"
+                ]
+              },
               "issuedAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -1580,6 +1710,10 @@
                       "enum": [
                         "always"
                       ]
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -1782,6 +1916,11 @@
                   ]
                 }
               },
+              "accessRow": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
               "children": {
                 "maxItems": 1025,
                 "type": "array",
@@ -1832,6 +1971,45 @@
                     "checked"
                   ]
                 }
+              },
+              "say": {
+                "type": "object",
+                "properties": {
+                  "ask": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "labels": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 80
+                    }
+                  },
+                  "always": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "said": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "ask",
+                  "labels",
+                  "said"
+                ]
               }
             },
             "required": [
@@ -1981,6 +2159,13 @@
                   "local-model"
                 ]
               },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "foreground"
+                ]
+              },
               "issuedAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -2022,6 +2207,10 @@
                       "enum": [
                         "always"
                       ]
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [

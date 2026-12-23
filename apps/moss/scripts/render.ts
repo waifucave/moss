@@ -16,7 +16,7 @@ import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
+import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, CARD_SETS, type CardSet, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -88,7 +88,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
   await engine.bots.edit("juniper", { face: { shape: "ball", color: "gold", eyes: "capsule" } });
 }
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
-let cardSet = "default";
+let cardSet: CardSet = "default";
 let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
@@ -116,10 +116,11 @@ const cardSetWatch = setInterval(() => {
   }
   let want = "default";
   try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
-  if (want !== cardSet && (want === "default" || want === "three" || want === "long" || want === "offline")) {
-    cardSet = want;
-    engine.setCardSet(want);
-    if (want === "offline" && !offlineSaid) {
+  const set = CARD_SETS.find((x) => x === want);
+  if (set !== undefined && set !== cardSet) {
+    cardSet = set;
+    engine.setCardSet(set);
+    if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
       engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_internet", text: WAITING_TEXT });

@@ -15,7 +15,9 @@ export interface CardMeta {
   bot?: string;
   computer: string | null;
   issuedAt: number;
-  options: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[];
+  /** It asks whether an app, or the mouse and keyboard, may be used. */
+  access?: "app" | "foreground";
+  options: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[];
 }
 
 export interface StripBotInfo {
@@ -26,7 +28,7 @@ export interface StripBotInfo {
 
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */
 export type IslandStripCard =
-  | { id: string; kind: "approval"; tool?: boolean; titled?: true; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] }
+  | { id: string; kind: "approval"; tool?: boolean; titled?: true; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
   | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
 /** Pairing words belong in a local window. */
@@ -39,7 +41,7 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
   // Other approvals keep their usual placement.
   return cards.filter((c) => !isOwnChange(c)).map((c) => {
     const options = c.options.length > 0
-      ? { options: c.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember !== undefined ? { remember: o.remember } : {}) })) }
+      ? { options: c.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember !== undefined ? { remember: o.remember } : {}), ...(o.more !== undefined ? { more: o.more } : {}) })) }
       : {};
     const matched = c.bot !== undefined ? bots.find((b) => b.id === c.bot) : undefined;
     const source: StripBotInfo | undefined = matched ?? (c.bot !== undefined ? { id: c.bot, name: c.bot } : undefined);
@@ -51,6 +53,6 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
       ...options,
     };
     if (c.kind === "elicitation") return { ...base, kind: "link" as const };
-    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "change" && c.subject === "local-model" ? { titled: true as const } : {}) };
+    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "change" && c.subject === "local-model" ? { titled: true as const } : {}), ...(c.access !== undefined ? { access: c.access } : {}) };
   });
 }

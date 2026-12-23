@@ -23,6 +23,8 @@ public enum CardNote: Equatable, Sendable {
 @MainActor @Observable
 public final class CardsModel {
     let privateEntries: PrivateEntries
+    /// The icons of the apps its cards ask about.
+    public let icons: AppIcons
     public private(set) var cards: [Card] = []
     public private(set) var answering: Set<String> = []
     public private(set) var notes: [String: CardNote] = [:]
@@ -50,6 +52,7 @@ public final class CardsModel {
     public init(client: EngineClient, app: PhoneApp, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 settleWait: Duration = .milliseconds(1200)) {
         privateEntries = PrivateEntries(client: client)
+        icons = AppIcons(client: client)
         self.client = client; self.app = app; self.now = now; self.settleWait = settleWait
     }
     // MARK: What counts as on screen
@@ -178,7 +181,7 @@ public final class CardsModel {
     /// Why its approve buttons don't answer now, in one line for the card, or nil when they do. (Deny waits only out the
     /// moment after a card shows or changes: refusing is always possible.)
     public func waitReason(_ card: Card) -> String? {
-        if !card.drawnWhole || note(for: card) != nil { return nil }
+        if card.broken != nil || note(for: card) != nil { return nil }
         if settling.contains(card.id) { return "Wait a moment: this card just arrived or changed." }
         if !sighted.contains(Self.key(card)) { return "Scroll up to the top of this card first: answer only what you have seen." }
         let n = card.cutFields.subtracting(opened[card.id] ?? []).count
@@ -215,10 +218,10 @@ public final class CardsModel {
         guard (card.children ?? []).contains(where: { $0.id == child }) else { return }
         hold(.readEnd(Self.boxField(child), card), on: surface)
     }
-    /// Whether this option answers now. Every option: drawn whole, not inside the moment after it showed or changed, not
+    /// Whether this option answers now. A broken card is only ever refused. Every option: not inside the moment after it showed or changed, not
     /// busy, nothing noted. An approve also: on screen from its heading (the view's report) and every cut part opened.
     public func mayAnswer(_ card: Card, with option: CardOption) -> Bool {
-        guard card.drawnWhole, !settling.contains(card.id), !answering.contains(card.id), note(for: card) == nil else { return false }
+        guard card.broken == nil || option.kind == .deny, !settling.contains(card.id), !answering.contains(card.id), note(for: card) == nil else { return false }
         return option.kind == .deny || (sighted.contains(Self.key(card)) && seenWhole(card))
     }
     /// Whether its approve options answer now (the strictest of its buttons).
@@ -239,7 +242,10 @@ public final class CardsModel {
         }
     }
     /// The list became `new`: cards that arrived, changed, or now sit somewhere else wait a moment.
-    private func replace(with new: [Card]) {
+    /// Broken cards the person put away (by id and content): no answer can settle them, so they would come back with every read.
+    private var putAway: Set<String> = []
+    private func replace(with next: [Card]) {
+        let new = next.filter { !putAway.contains(Self.key($0)) }
         let old = cards
         var moved: [String] = []
         for (i, c) in new.enumerated() {
@@ -323,9 +329,9 @@ public final class CardsModel {
         if set.contains(child) { set.remove(child) } else { set.insert(child) }
         ticked[Self.key(card)] = set
     }
-    /// What an answer carries: an approve, the ticked checkboxes; anything else, none.
+    /// What an answer carries: a no, nothing; any other answer, the ticked checkboxes.
     func children(for card: Card, with option: CardOption) -> [String] {
-        guard option.kind == .approve, let kids = card.children, !kids.isEmpty else { return [] }
+        guard option.kind != .deny, let kids = card.children, !kids.isEmpty else { return [] }
         return kids.map(\.id).filter { isTicked($0, of: card) }
     }
 
@@ -356,6 +362,7 @@ public final class CardsModel {
 
     /// Takes a settled card off the screen.
     public func dismiss(_ card: Card) {
+        if card.broken != nil { putAway.insert(Self.key(card)) }
         replace(with: cards.filter { $0.id != card.id })
         notes[card.id] = nil
     }

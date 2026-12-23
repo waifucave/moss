@@ -19,7 +19,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 type SealedField = CardFieldProps["name"];
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
-import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
+import { IconCheck, IconChevron, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
@@ -52,7 +52,7 @@ function Slot({ name, lines }: { name: SealedField; lines?: number }) {
 /** One sealed button per option: the deny options first, then an "always" approve, then the plain
  *  approve, so the one-time OK sits last, where the eye ends. With no options known, the first of
  *  each kind. */
-function Buttons({ options, lead }: { options: readonly ApprovalOption[] | undefined; lead?: ReactElement | null }) {
+function Buttons({ options, lead, asGiven }: { options: readonly ApprovalOption[] | undefined; lead?: ReactElement | null; /** The engine's own order. */ asGiven?: boolean }) {
   if (!options || options.length === 0) {
     return (
       <div className="cl-conv-approval__buttons">
@@ -66,7 +66,7 @@ function Buttons({ options, lead }: { options: readonly ApprovalOption[] | undef
       </div>
     );
   }
-  const ordered = [
+  const ordered = asGiven ? options : [
     ...options.filter((o) => o.kind === "deny"),
     ...options.filter((o) => o.kind === "approve" && o.remember === "always"),
     ...options.filter((o) => o.kind === "approve" && o.remember !== "always"),
@@ -168,6 +168,39 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             </div>
           </Card>
         </div>
+      </section>
+    );
+  }
+  // Whether an app may be used: the app's icon, the question and its note in one sealed frame, "Always allow", and the other answers one press away.
+  if (item.access) {
+    const options = item.options ?? [];
+    return (
+      <section className="cl-conv-approval" data-kind="approval" data-card={item.cardKind ?? "tool"} data-access={item.access} data-state="pending" aria-label={S.approvalPending}>
+        <Card id={item.cardId}>
+          <div className="cl-conv-approval__card">
+            <div className="cl-conv-approval__head">
+              <div className="cl-conv-approval__title">
+                <Card.Field name={folded ? "title" : "summary"} lines={folded ? 1 : undefined} />
+              </div>
+            </div>
+            <Buttons
+              asGiven
+              options={options.filter((o) => !o.more)}
+              lead={<>
+                <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                  {S.approvalOpen}
+                </button>
+                {options.some((o) => o.more) ? (
+                  <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                    {S.approvalMoreOptions}
+                    <span className="cl-conv-chevron" aria-hidden="true"><IconChevron /></span>
+                  </button>
+                ) : null}
+              </>}
+            />
+            {all ? <div id={moreId}><Buttons asGiven options={options.filter((o) => o.more)} /></div> : null}
+          </div>
+        </Card>
       </section>
     );
   }

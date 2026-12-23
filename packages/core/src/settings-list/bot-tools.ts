@@ -177,9 +177,9 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       const c = await here(p.environment);
       const e = c.entries.find(x => x.id === p.id);
       if (!e || !c.online || e.change === "no" || e.change === "here" || (e.kind === "secret" && p.value !== null)) return denied;
-      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : undefined;
+      const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
-      if (ask && !await confirmChange(d, e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : "Always allow these tools?",
+      if (ask && !await confirmChange(d, e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ID: e.id, To: String(p.value) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

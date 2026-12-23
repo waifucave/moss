@@ -34,7 +34,7 @@ struct QuoteStrip: View {
             if let close {
                 Spacer(minLength: 0)
                 Button(action: close) {
-                    MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44)
+                    MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityLabel("Cancel reply")
             }
         }

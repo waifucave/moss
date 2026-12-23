@@ -33,6 +33,8 @@ export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
   set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
   choices(computer: string, list: string): Promise<{ value: string; title: string }[]>;
+  /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
+  icon?(computer: string, id: string): Promise<string | undefined>;
   /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
   setField(pluginId: string, key: string, value: SettingInput): Promise<string | undefined>;
   /** Opens the app's own key dialog for a plugin's secret field; none: the field is typed in the page. */
@@ -64,6 +66,7 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     environments: o.environments,
     set: (computer, id, value) => change("settings.set", { computer, id, value }),
     choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: { value: unknown; title: string }[] }).choices.map((c) => ({ value: String(c.value), title: c.title })),
+    icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),
     mutes: async () => ((await call("notify.mutes", {})) as { muted: string[] }).muted,

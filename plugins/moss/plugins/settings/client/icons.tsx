@@ -10,6 +10,7 @@ export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconCompon
   notifications: iconComponent("bell", 16, "cl-settings-icon"),
   plugins: iconComponent("plugin", 16, "cl-settings-icon"),
   tools: iconComponent("tools", 16, "cl-settings-icon"),
+  opensky: iconComponent("computer-use", 16, "cl-settings-icon"),
   privacy: iconComponent("document-lock", 16, "cl-settings-icon"),
   levels: iconComponent("shield", 16, "cl-settings-icon"),
 };

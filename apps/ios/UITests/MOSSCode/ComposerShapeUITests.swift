@@ -231,18 +231,27 @@ final class ComposerShapeUITests: XCTestCase {
         XCTAssertTrue(waitFor(app.buttons["composer-permission"], toSay: "edits allowed"), "the session's level changed: \(app.buttons["composer-permission"].label)")
     }
 
+    /// The system's check on a menu's item is its selected state, which VoiceOver reads.
+    private func checked(_ title: String, in app: XCUIApplication) -> Bool {
+        let item = menuItem(app, title)
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline, !item.isSelected { Thread.sleep(forTimeInterval: 0.25) }
+        print("IW menu \(title): type \(item.elementType.rawValue) selected \(item.isSelected) says '\(words(item))'")
+        return item.isSelected
+    }
+
     func testChoosingAModeMovesTheCheck() {
         let app = launch()
         open(app)
         let plus = app.buttons["Add to message"]
         plus.tap()
-        XCTAssertTrue(waitFor(menuItem(app, "Work"), toSay: "Selected"))
+        XCTAssertTrue(checked("Work", in: app), "the mode in use is checked")
         let plan = menuItem(app, "Plan")
         plan.tap()
         XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
         plus.tap()
-        XCTAssertTrue(waitFor(menuItem(app, "Plan"), toSay: "Selected"))
-        XCTAssertFalse(words(menuItem(app, "Work")).contains("Selected"))
+        XCTAssertTrue(checked("Plan", in: app), "the check moved to the mode chosen")
+        XCTAssertFalse(menuItem(app, "Work").isSelected)
     }
 
     func testThePlusMenuGrowsOutOfThePlus() {

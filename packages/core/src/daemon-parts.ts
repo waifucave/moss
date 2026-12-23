@@ -962,7 +962,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
         const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
         const counter = new MossUsageCounter({ ledger, host: s.host, warn: (line) => log(`[usage] ${line}`) });
-        counter.start();
+        void counter.start();
         closers.push(() => {
           counter.stop();
           ledger.close();

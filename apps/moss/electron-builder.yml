@@ -173,6 +173,12 @@ deb:
   recommends:
     - libappindicator3-1
     - gnome-keyring
+    # What OpenSky's computer use works Linux's apps with (plugins/moss/plugins/opensky-browser).
+    - python3-gi
+    - gir1.2-atspi-2.0
+    - gir1.2-gtk-3.0
+    - xdotool
+    - xclip
 rpm:
   packageName: moss
   description: *bwrap-note
@@ -182,6 +188,9 @@ rpm:
     - --rpm-rpmbuild-define=_build_id_links none
     # zstd, as the deb (fpm has no name for it, so the spec's own line is set again after fpm's): level 12, on every processor.
     - --rpm-tag=%define _binary_payload w12T0.zstdio
+    - "--rpm-tag=Recommends: python3-gobject"
+    - "--rpm-tag=Recommends: xdotool"
+    - "--rpm-tag=Recommends: xclip"
   artifactName: moss-${version}.${arch}.${ext}
   desktop:
     entry:

@@ -595,6 +595,18 @@ class ScreenWatchTest {
         assertEquals(150.0 - 390, side.follow(Pt(720.0, 890.0), display, 80.0).origin.y, 0.01)
     }
 
+    @Test fun onItsSideTheButtonsAreBesideThePictureWhereverThatCostsItNothing() {
+        val mac = Dim(1440.0, 900.0); val hd = Dim(1920.0, 1080.0)
+        // A long phone has room for them beside both; its camera's edge is not theirs.
+        val phone = Dim(915.0, 412.0)
+        for (d in listOf(mac, hd)) assertEquals(ScreenSide(beside = true, onLeft = false, left = 30.0, right = 64.0), ScreenSide.of(phone, 30.0, 0.0, d))
+        assertEquals(ScreenSide(beside = true, onLeft = true, left = 64.0, right = 30.0), ScreenSide.of(phone, 0.0, 30.0, mac))
+        // Where the screen fills the phone they lie over it.
+        val small = Dim(667.0, 375.0)
+        assertEquals(ScreenSide(beside = false, onLeft = false, left = 0.0, right = 0.0), ScreenSide.of(small, 0.0, 0.0, hd))
+        assertTrue(ScreenSide.of(small, 0.0, 0.0, mac).beside)
+    }
+
     @Test fun aTouchInTheRoomIsOneOnThePicture() {
         val z = ScreenZoom().lay(Dim(360.0, 500.0), display)
         assertEquals(ScreenGesture.Tap(Pt(180.0, 112.5)), z.onPicture(ScreenGesture.Tap(Pt(180.0, 250.0))))

@@ -39,11 +39,17 @@ public struct QuestionDraft: Equatable, Sendable {
     /// How many of the call's questions still have no answer.
     public var unanswered: Int { question.questions.indices.filter { answer(for: $0).isEmpty }.count }
 
-    /// Every question's answer, keyed by its own text (exactly as the engine sent it), or nil while one has none.
+    /// Every question's answer, keyed by its own text (exactly as the engine sent it), or nil while one has none. Questions that read
+    /// the same share a key: its value then says each one's answer, by the question's header or its place ("Question 2: Blue").
     public var answers: [String: String]? {
         guard unanswered == 0, question.answerableHere else { return nil }
         var out: [String: String] = [:]
-        for (i, part) in question.questions.enumerated() { out[part.text] = answer(for: i) }
+        for (text, places) in Dictionary(grouping: question.questions.indices, by: { question.questions[$0].text }) {
+            if places.count == 1 { out[text] = answer(for: places[0]); continue }
+            let headers = places.map { question.questions[$0].header ?? "" }
+            let named = !headers.contains("") && Set(headers).count == headers.count
+            out[text] = places.enumerated().map { n, i in "\(named ? headers[n] : "Question \(i + 1)"): \(answer(for: i))" }.joined(separator: "\n")
+        }
         return out
     }
 }

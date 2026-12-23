@@ -174,6 +174,9 @@ function storeIntoSlot(secrets: DaemonSecretStore, account: string): CredentialS
 
 export interface PluginAuth {
   list(id: string): Promise<PluginAuthView[]>;
+  /** What the key sync says of each of a plugin's sign-ins now (where it came from, who renews it, which version it is), as a text to
+   *  compare, by its index. From memory: it reads no store. */
+  originsOf(id: string): Map<number, string>;
   /** The providers a third party's model plugin serves that are signed in through it (its own secret), or that take no
    *  sign-in at all (a local model): what `models.list`'s `signedIn` adds to the providers' keychain slots. A bundled
    *  plugin's provider is its slot's, so it is never here. */
@@ -218,12 +221,18 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     entry.method === "api-key" || entry.method === "oauth-pkce" ? entry.secret : entry.method === "custom" ? entry.handler : undefined;
 
   const origins = deps.origins ?? NO_KEY_ORIGINS;
+  // The item a sign-in fills: a bundled model plugin's provider slot, or the plugin's own secret.
+  const itemOf = (id: string, n: NumberedEntry, provider: string | undefined): KeyItemId | undefined => {
+    const name = secretName(n.entry);
+    return provider !== undefined ? { store: "named", name: modelPluginSlotFor(provider).account } : name !== undefined ? { store: "plugin", pluginId: id, name } : undefined;
+  };
+  const originOf = (item: KeyItemId | undefined, n: NumberedEntry) => ({
+    from: item !== undefined ? origins.fromOf(item) : undefined,
+    renewsOn: item !== undefined && n.entry.method === "oauth-pkce" ? origins.renewsOn(item) : undefined,
+  });
   const view = async (id: string, n: NumberedEntry, provider: string | undefined): Promise<PluginAuthView> => {
     const name = secretName(n.entry);
-    // The item a sign-in fills: a bundled model plugin's provider slot, or the plugin's own secret.
-    const item: KeyItemId | undefined = provider !== undefined ? { store: "named", name: modelPluginSlotFor(provider).account } : name !== undefined ? { store: "plugin", pluginId: id, name } : undefined;
-    const from = item !== undefined ? origins.fromOf(item) : undefined;
-    const renewsOn = item !== undefined && n.entry.method === "oauth-pkce" ? origins.renewsOn(item) : undefined;
+    const { from, renewsOn } = originOf(itemOf(id, n, provider), n);
     const base = { index: n.index, method: n.entry.method, ...(name !== undefined ? { secret: name.slice(0, 64) } : {}), ...(from !== undefined ? { from } : {}), ...(renewsOn !== undefined ? { renewsOn } : {}) };
     const run = running.get(`${id}#${n.index}`);
     if (run === "refreshing") return { ...base, state: "refreshing" };
@@ -349,6 +358,16 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       const r = record(id);
       const bundled = bundledModelProviderOf(r);
       return Promise.all(authEntriesOf(r).map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)));
+    },
+
+    originsOf(id) {
+      const r = record(id);
+      const bundled = bundledModelProviderOf(r);
+      return new Map(authEntriesOf(r).map((n) => {
+        const item = itemOf(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined);
+        const { from, renewsOn } = originOf(item, n);
+        return [n.index, JSON.stringify([item === undefined ? null : origins.versionOf(item), from, renewsOn])] as const;
+      }));
     },
 
     async signIn(id, index, key) {
@@ -485,24 +504,32 @@ export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; 
   };
 }
 
-/** Key sync: where a key came from, or which computer renews a sign-in, moved (`origins.watch`). Each sign-in of every plugin
- *  that has any is told to `emit` (the `plugin_auth_changed` event the apps' rows read again on), once after `quietMs` without
- *  another change, so a catch-up burst of hundreds of records is one event per sign-in. Returns what stops it. */
+/** Key sync: a key or a sign-in changed on another computer, or which computer renews one did (`origins.watch`). Each sign-in that
+ *  moved is told to `emit` (the `plugin_auth_changed` event the apps' rows read again on), `quietMs` after the first news of it,
+ *  so a catch-up burst of hundreds of records is one event per sign-in. What didn't move is neither read nor told: the origins say
+ *  "may have changed" for every renewed lease (every 10 s with a paired computer) and every link's news, and each event makes
+ *  every open app read its sign-ins again. Returns what stops it. */
 export function announceAuthOnOrigins(o: {
   origins: Pick<KeyOrigins, "watch">;
   registry: { list(): PluginRecord[] };
-  auth: Pick<PluginAuth, "list">;
+  auth: Pick<PluginAuth, "list" | "originsOf">;
   emit(id: string, auth: PluginAuthView): void;
   quietMs?: number;
 }): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = (): Map<string, Map<number, string>> => new Map(o.registry.list().filter((r) => authEntriesOf(r).length > 0).map((r) => [r.id, o.auth.originsOf(r.id)]));
+  let told = read();
   const off = o.origins.watch(() => {
-    if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(() => {
+    // From the first news on, never put off by more of it: news that keeps coming would keep a real change from being told.
+    timer ??= setTimeout(() => {
       timer = undefined;
-      for (const r of o.registry.list()) {
-        if (authEntriesOf(r).length === 0) continue;
-        void o.auth.list(r.id).then((views) => { for (const v of views) o.emit(r.id, v); }, () => undefined);
+      const before = told;
+      told = read();
+      for (const [id, now] of told) {
+        const moved = new Set([...now].filter(([index, origin]) => before.get(id)?.get(index) !== origin).map(([index]) => index));
+        if (moved.size === 0) continue;
+        // A listing that failed told nobody: the next change tries it again.
+        void o.auth.list(id).then((views) => { for (const v of views) if (moved.has(v.index)) o.emit(id, v); }, () => { told.delete(id); });
       }
     }, o.quietMs ?? 400);
     (timer as { unref?: () => void }).unref?.();

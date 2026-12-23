@@ -14,6 +14,8 @@ const settle = () => act(async () => { await Bun.sleep(5); });
 
 const entry = (id: string, over: Partial<ListedSetting> = {}): ListedSetting => ({ id, section: "x", title: id, kind: "toggle", value: true, belongs: "computer", change: "yes", ...over });
 const RELAY = entry("links.relay", { title: "Relay", kind: "choice", value: "n0", choices: [{ value: "n0", title: "Public" }, { value: "off", title: "None" }] });
+const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }];
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ENTRIES: ListedSetting[] = [
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
@@ -24,6 +26,8 @@ const ENTRIES: ListedSetting[] = [
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
+  entry("opensky:foreground", { title: "Your mouse and keyboard", kind: "choice", value: "ask", choices: APP_CHOICES }),
+  entry("opensky:com.example.notebook", { title: "Notebook", kind: "choice", value: "always", choices: APP_CHOICES }),
   entry("plugin:moss/push.origin", { title: "Push address", kind: "text", value: "https://push.example.test", change: "no" }),
 ];
 const PLUGINS: SettingsModalProps["values"]["plugins"] = [
@@ -40,6 +44,7 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
   let muted: string[] = [];
   const answers: Record<string, (p: any) => unknown> = {
     "settings.set": () => ({ applied: true }),
+    "settings.icon": ({ id }) => ({ png: id === "opensky:com.example.notebook" ? PNG : null }),
     "settings.choices": () => ({ choices: Array.from({ length: 20 }, (_, i) => ({ value: i === 0 ? "a/one" : `a/m${i}`, title: i === 0 ? "One · Alpha" : `Model ${i} · Beta` })) }),
     "plugin.settings.set": () => ({ applied: false, card: "c" }),
     "plugin.remove": () => ({ applied: false, card: "c" }),
@@ -82,6 +87,7 @@ describe("every place is a row", () => {
     "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }),
     "tools:*": () => document.querySelector("section[data-item='moss/web']"),
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
+    "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
   };
   const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
   const { DEFAULT_SHARD } = require("@waifucave/moss-plugin-sdk/ui") as typeof import("@waifucave/moss-plugin-sdk/ui");
@@ -113,6 +119,34 @@ describe("every place is a row", () => {
       });
     }
   }
+});
+
+describe("OpenSky's apps", () => {
+  const row = (id: string) => document.querySelector<HTMLElement>(`[data-item="${id}"]`)!;
+  test("each app with its icon, its name and its three answers, the mouse and keyboard first; a press sends the new answer", async () => {
+    const { of } = mount("opensky");
+    await settle();
+    expect([...document.querySelectorAll("[data-item^='opensky:']")].map((r) => (r as HTMLElement).dataset.item)).toEqual(["opensky:foreground", "opensky:com.example.notebook"]);
+    const app = row("opensky:com.example.notebook");
+    expect(app.querySelector("img")!.getAttribute("src")).toBe(`data:image/png;base64,${PNG}`);
+    expect(within(app).getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Always allow", "true"], ["Ask", "false"], ["Refuse", "false"]]);
+    expect(row("opensky:foreground").querySelector("[data-moss-icon=pointer]")).not.toBeNull();
+    fireEvent.click(within(app).getByRole("radio", { name: "Refuse" }));
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "opensky:com.example.notebook", value: "refuse" }]);
+  });
+
+  test("one plain line before the first answer; an app with no icon shows its letter", async () => {
+    mount("opensky", { entries: [RELAY] });
+    await settle();
+    expect(screen.getByText("The apps your bots ask to use show up here.")).toBeTruthy();
+    cleanup();
+    const { of } = mount("opensky", { entries: [entry("opensky:com.example.sketch", { title: "Sketchbook", kind: "choice", value: "ask", choices: APP_CHOICES })] });
+    await settle();
+    expect(row("opensky:com.example.sketch").querySelector(".cl-settings__app")!.textContent).toBe("S");
+    expect(of("settings.icon")).toEqual([{ computer: "Studio", id: "opensky:com.example.sketch" }]);
+    expect(screen.queryByText("The apps your bots ask to use show up here.")).toBeNull();
+  });
 });
 
 describe("the rows", () => {

@@ -102,6 +102,28 @@
       },
       "canonical": "{\"A\":\"upper first\",\"a\":false,\"b\":{\"x\":true,\"y\":[3,{\"p\":2,\"q\":1}]}}",
       "sha256": "ab47301cc7ae33cb0a276a13d5e9538ec7fb0a5cb1b64cac5248efab0f1cc638"
+    },
+    {
+      "name": "app-card",
+      "input": {
+        "access": "app",
+        "accessRow": "opensky:com.apple.TextEdit",
+        "options": [
+          {
+            "id": "always",
+            "kind": "approve",
+            "label": "Always allow"
+          },
+          {
+            "id": "once",
+            "kind": "approve",
+            "label": "Allow once",
+            "more": true
+          }
+        ]
+      },
+      "canonical": "{\"access\":\"app\",\"accessRow\":\"opensky:com.apple.TextEdit\",\"options\":[{\"id\":\"always\",\"kind\":\"approve\",\"label\":\"Always allow\"},{\"id\":\"once\",\"kind\":\"approve\",\"label\":\"Allow once\",\"more\":true}]}",
+      "sha256": "8e6fa80603e21242de3434e062baf0ef80e07ca0a29dcce20fe783f200a9d3ad"
     }
   ],
   "card": {

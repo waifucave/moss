@@ -17,6 +17,9 @@ import {
   APPROVAL_STATES,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  ACCESS_CARDS,
+  APP_ACCESS,
+  APP_ACCESS_KINDS,
   OTHER_CARDS,
   ATTACHMENTS,
   BASIC,
@@ -65,7 +68,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -189,6 +192,17 @@ export const stories: Story[] = [
     id: "conversation/no-internet",
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
+  },
+  {
+    id: "conversation/approval-app",
+    title: "Whether a bot may use an app",
+    notes: "The app's own icon, one question, Always allow; the other answers are behind More options.",
+    render: () => <View items={APP_ACCESS} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
+    id: "conversation/approval-app-kinds",
+    title: "An app with no icon that can run commands, and the mouse and keyboard",
+    render: () => <View items={APP_ACCESS_KINDS} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/questions",

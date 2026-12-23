@@ -43,6 +43,8 @@ export interface CardRow {
   own?: true;
   /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
   short?: true;
+  /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
+  small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }

@@ -42,7 +42,7 @@ class HostSettingsTest {
         for (app in PhoneApp.entries) {
             val (_, model) = made(app)
             val titles = model.tabs.map { it.title }
-            assertEquals(listOf("Plugins", "Tools", "Private files", "Approval level", "Voice"), titles.takeLast(5))
+            assertEquals(listOf("Plugins", "Tools", "OpenSky", "Private files", "Approval level", "Voice"), titles.takeLast(6))
             assertTrue(titles.indexOf("Keys and sign-ins") in 0 until titles.indexOf("Devices"))
             assertEquals(listOf("Units", "Home town", "Severe weather only"), model.fieldsOf("weather").map { fieldWords(it.title) })
             val ids = model.tabs.flatMap { it.entries }.map { it.id }

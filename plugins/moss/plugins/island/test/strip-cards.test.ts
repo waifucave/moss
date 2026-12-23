@@ -40,3 +40,8 @@ describe("the island's strip", () => {
     expect(islandCards([meta, { ...meta, id: "card_8", origin: "agent" }]).map((c) => c.id)).toEqual(["card_8"]);
   });
 });
+
+test("a card about an app keeps what it is and which answers sit behind More options", () => {
+  const meta = { id: "card_app", kind: "tool", computer: "Studio", issuedAt: 5, access: "app" as const, options: [{ id: "always", kind: "approve" as const }, { id: "refuse", kind: "deny" as const, more: true as const }] };
+  expect(islandCards([meta])[0]).toMatchObject({ kind: "approval", tool: true, access: "app", options: [{ id: "always", kind: "approve" }, { id: "refuse", kind: "deny", more: true }] });
+});
