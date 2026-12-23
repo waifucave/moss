@@ -548,8 +548,8 @@ export async function checkRest(page, name) {
       const own = SIDEBAR_GROUND[name];
       if (own === undefined && Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
       // MOSS Code's bar rests at the page's own tone exactly, and the input at its own, a step from it.
-      const page = Number(/\d+/.exec(box.ground)[0]);
-      if (own !== undefined && Math.abs(levels[0] - page) > 1) throw new Error(`The resting bar isn't the page's tone (${page}): ` + levels.join("/"));
+      const tone = Number(/\d+/.exec(box.ground)[0]);
+      if (own !== undefined && Math.abs(levels[0] - tone) > 1) throw new Error(`The resting bar isn't the page's tone (${tone}): ` + levels.join("/"));
       if (own !== undefined && Math.abs(levels[1] - INPUT_GROUND[name]) > 2) throw new Error("The input's ground differs: " + levels.join("/"));
       if (own !== undefined && Math.abs(levels[2] - own) > 4) throw new Error("The sidebar's ground differs: " + levels.join("/"));
     }
