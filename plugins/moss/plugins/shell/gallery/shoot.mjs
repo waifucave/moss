@@ -444,16 +444,19 @@ async function checkBarBacking(page, id, keep) {
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once two
-  // pictures in a row are the same (the bar is drawn anew in pieces, and a shard that was just stopped settles). So they differ by the line alone.
+  // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once it
+  // has stood unchanged for five pictures (the bar is drawn anew in pieces, and a shard that was just stopped settles). Two were not enough: on a busy
+  // runner a bar whose blur was half drawn stood that long, and a line showed that nobody would see. One that stood and then changed is said in the log. So they differ by the line alone.
   const settled = async (not) => {
     let last = await page.screenshot({ clip, caret: "hide" });
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0, same = 0; i < 40; i++) {
       await page.waitForTimeout(100);
       const next = await page.screenshot({ clip, caret: "hide" });
       const still = next.equals(last) && !(not && next.equals(not));
+      if (!still && same > 0) console.log(`  ${id}: the bar stood for ${same + 1} pictures and then changed`);
+      same = still ? same + 1 : 0;
       last = next;
-      if (still) break;
+      if (same === 4) break;
     }
     return last;
   };
