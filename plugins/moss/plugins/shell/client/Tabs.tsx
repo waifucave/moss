@@ -37,7 +37,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; found?: { seq: number; ask: number }; actions?: () => readonly WindowAction[]; onActions?: (actions: readonly WindowAction[] | undefined) => void; tasksPanel?: boolean; terminalPanel?: boolean }>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; found?: { seq: number; ask: number }; actions?: () => readonly WindowAction[]; onActions?: (actions: readonly WindowAction[] | undefined) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void }>, "props">) {
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
@@ -60,7 +60,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
-        conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true, ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true, ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}

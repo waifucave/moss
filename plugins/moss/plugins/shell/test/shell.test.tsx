@@ -80,6 +80,17 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
   Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
   Files: stub("panel:files"),
+  ChangesAsked: stub("panel:diff"),
+  /** A conversation whose steps changed two files, with the box's two presses. */
+  EditsConversation: ({ props }) => {
+    const open = props.onOpenChanges as ((files: string[], file?: string) => void) | undefined;
+    return open === undefined ? <span>no way to the changes</span> : (
+      <>
+        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"])}>View changes</button>
+        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"], "src/b.ts")}>b.ts</button>
+      </>
+    );
+  },
   LinkedColumn: ({ props }) => (
     <>
       <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
@@ -869,6 +880,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     fireEvent.click(screen.getByRole("button", { name: "open the agent" }));
     await act(() => settle(20));
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
+  });
+
+  test("the files the steps changed open in the changes panel, all of them or the one pressed", async () => {
+    const own = entry("moss/edits", "conversation", "EditsConversation", { enabledAt: 5, source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [own, entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "View changes" }));
+    await act(() => settle(20));
+    expect(frontView()).toBe("diff");
+    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"n":1}');
+    fireEvent.click(screen.getByRole("button", { name: "b.ts" }));
+    await act(() => settle(20));
+    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","n":2}');
   });
 
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {

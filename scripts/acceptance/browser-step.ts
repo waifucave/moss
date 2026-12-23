@@ -172,7 +172,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   // A page that doesn't load: the bot is told so with the reason, at the opening and when it reads the tab again, never handed an empty page; then the site that is there.
   const nowhere = await jsCall(`try { await fixtureTab.goto("http://nowhere.invalid/"); nodeRepl.write("LOADED"); } catch (e) { nodeRepl.write("SAID:" + e.message); }\ntry { nodeRepl.write("READ:" + await fixtureTab.snapshot()); } catch (e) { nodeRepl.write("AGAIN:" + e.message); }\nawait fixtureTab.goto(${JSON.stringify(`${fixture.url}second`)}); nodeRepl.write(await fixtureTab.snapshot());`);
   noCards("a page that doesn't load", nowhere);
-  if (nowhere.isError || !/SAID:The page http:\/\/nowhere\.invalid\/ didn't load: ERR_\w+/.test(nowhere.text) || !/AGAIN:The page http:\/\/nowhere\.invalid\/ didn't load/.test(nowhere.text) || !/Browser fixture second page/.test(nowhere.text)) fail(`a page that doesn't load: ${nowhere.text.slice(0, 500)}`);
+  if (nowhere.isError || !/SAID:The page http:\/\/nowhere\.invalid\/ didn't load: ERR_NAME_NOT_RESOLVED/.test(nowhere.text) || !/AGAIN:The page http:\/\/nowhere\.invalid\/ didn't load/.test(nowhere.text) || !/Browser fixture second page/.test(nowhere.text)) fail(`a page that doesn't load: ${nowhere.text.slice(0, 500)}`);
   lines.push(`a page that doesn't load is told with its reason (${/ERR_\w+/.exec(nowhere.text)?.[0]})`);
   // 6. Loopback, by the tab's owner (browser/network.ts): refused to a bot's tab, whatever the name; a code session's tab
   //    reaches it (its dev servers, SESSION_POLICY), as the filter's rule says.
