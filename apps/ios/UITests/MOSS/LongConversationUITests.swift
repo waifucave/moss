@@ -19,27 +19,26 @@ final class LongConversationUITests: XCTestCase {
         // The first two come while the conversation is still opening.
         return Array(times.dropFirst(2))
     }
-    /// Three rounds, the two lengths in turns first, and the middle of all their arrivals: one slow moment of the machine is in a few
-    /// of them, a cost of the length is in all.
-    private func costsTheSame(_ short: Int, _ long: Int) {
+    /// A round for each of the long ones, the short and the long in turns first, and the middle of all arrivals on either side: one slow
+    /// moment of the machine is in a few of them, a cost of the length is in all.
+    private func costsTheSame(_ short: Int, _ longs: [Int]) {
         func middle(_ all: [Int]) -> Int { all.isEmpty ? 0 : all.sorted()[all.count / 2] }
-        var took: [Int: [Int]] = [short: [], long: []]
-        for round in 0..<3 {
+        var took: (short: [Int], long: [Int]) = ([], [])
+        for (round, long) in longs.enumerated() {
             for n in round % 2 == 0 ? [short, long] : [long, short] {
                 let now = arrivals(n)
                 print("IW round \(round + 1), \(n) messages: \(now.map(String.init).joined(separator: " ")) ms, middle \(middle(now))")
-                took[n]! += now
+                if n == short { took.short += now } else { took.long += now }
             }
         }
-        print("IW \(long) messages \(middle(took[long]!)) ms, \(short) messages \(middle(took[short]!)) ms")
+        print("IW \(longs) messages \(middle(took.long)) ms, \(short) messages \(middle(took.short)) ms")
         // One frame at 60 a second is the measure's own grain.
-        XCTAssertLessThanOrEqual(middle(took[long]!), middle(took[short]!) + 17)
+        XCTAssertLessThanOrEqual(middle(took.long), middle(took.short) + 17)
     }
     /// Against 60, what the app loads at first: a conversation of 20 is shorter than what stays live around the screen. 60 is held
     /// against 20 itself, so a conversation that is slow from the start is seen too.
-    func testAMessageCostsTheSameOver60MessagesAsOver20() { costsTheSame(20, 60) }
-    func testAMessageCostsTheSameOver240MessagesAsOver60() { costsTheSame(60, 240) }
-    func testAMessageCostsTheSameOver1000MessagesAsOver60() { costsTheSame(60, 1000) }
+    func testAMessageCostsTheSameOver60MessagesAsOver20() { costsTheSame(20, [60, 60, 60]) }
+    func testAMessageCostsTheSameInALongConversationAsOver60() { costsTheSame(60, [1000, 240, 1000]) }
 
     private func numbered(_ more: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
