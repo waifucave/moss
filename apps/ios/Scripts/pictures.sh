@@ -163,7 +163,7 @@ for AP in light dark; do
   done
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
-  shoot "$AP" moss "$MOSS" basic-table-largest -screen conversation -scenario quiet -open alpha -settingsTab basic-table-four -scrollBy -620 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$AP" moss "$MOSS" basic-table-largest -screen conversation -scenario quiet -open alpha -settingsTab basic-table-four -scrollBy -1060 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot "$AP" moss "$MOSS" basic-words-all-top -screen conversation -scenario quiet -open alpha -settingsTab basic-words-all -scrollTop
   if [ "$LABEL" = after ]; then
     for part in controls progress calculator discovery draft mail study functions physics flow breakdown scatter markets time weather tracking places offers media reservation routes table compare gallery; do
