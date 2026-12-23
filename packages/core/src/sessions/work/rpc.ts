@@ -20,9 +20,11 @@ import { folderDiff, folderDiffLines } from "../diff";
 import { sessionFolder, type PanelAccess } from "../session-folder";
 import { couldCreatePr, createPr } from "./create-pr";
 import { switchBranch } from "./branches";
-import type { WorkFeed } from "./feed";
+import { AwayWork, keptOf } from "./away";
+import { WorkFeed, type WorkHost } from "./feed";
+import { GuestSessions, type KeptSession } from "./guests";
 import type { GhRunner } from "./github";
-import type { PullRequests } from "./pulls";
+import { PullRequests } from "./pulls";
 import { branchesOf, repoOf, repositoryName } from "./repo";
 import type { SeenChanges } from "./seen";
 import { StepReader, type StepLog } from "./steps";
@@ -63,6 +65,13 @@ export interface TasksHost extends StepLog {
   stop(id: string, reason?: string): Promise<void>;
 }
 
+/** The session host as the whole of it needs it (`DurableSessionHost`). */
+export interface DurableWorkHost extends WorkHost, TasksHost {
+  list(): SessionView[];
+  /** Whether the session is a copy of one another computer keeps and runs. */
+  runsElsewhere(id: string): boolean;
+}
+
 export interface SessionWorkDeps {
   view(id: string): SessionView | undefined;
   awaiting?(id: string): boolean;
@@ -73,7 +82,10 @@ export interface SessionWorkDeps {
   /** This computer's name; absent, every session is taken to run here. */
   self?(): string;
   /** Asks the computer that runs a session (`askComputer`). */
-  elsewhere?(computer: string, id: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean): Promise<unknown>;
+  elsewhere?(computer: string, id: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean, kept?: KeptSession): Promise<unknown>;
+  /** What this computer says of a session it keeps itself while its agent runs on another computer; undefined for a copy of
+   *  that computer's own session. */
+  kept?(view: SessionView): KeptSession | undefined;
   feed?: WorkFeed;
   pulls?: PullRequests;
   gh?: GhRunner;
@@ -86,6 +98,15 @@ interface For { phone?: { device?: string; client: "ios" | "android" } }
 
 const PULL_WORDS = "Pull requests aren't available here.";
 const RUNS = new Set(["starting", "prompting", "cancelling"]);
+
+/** The running ones first, as they began; then the ended, the latest first. */
+const inOrder = (tasks: SessionTask[]): SessionTask[] =>
+  tasks.sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (a.state === "running" ? a.startedAt - b.startedAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
+
+const NO_SESSION = "no coding session";
+/** That computer's MOSS doesn't answer this: it has no such door, or it looks for a session of its own and has none. */
+const olderThere = (err: unknown): boolean =>
+  servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && err.code === "not_found" && err.message.startsWith(NO_SESSION));
 
 export interface SessionWorkService {
   handlers: Record<string, MethodHandler>;
@@ -150,8 +171,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
         failed: of.failed, session: c.id, canStop: running, ...(of.count > 0 ? { steps: true } : {}),
       });
     }
-    return out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared)
-      .sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || (a.state === "running" ? a.startedAt - b.startedAt : (b.endedAt ?? 0) - (a.endedAt ?? 0)));
+    return inOrder(out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared));
   }
 
   /** Stops one task of `v`'s; false when there is none such to stop. */
@@ -263,7 +283,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
 
   /** What a read answers for a session whose computer can't be asked now. */
   const unreachable = (call: SessionWorkCall, computer: string, err: unknown): unknown => {
-    const older = servesNo(err, DEVICES_METHODS.linkSessionWork.name);
+    const older = olderThere(err);
     const why = older ? `${computer}'s MOSS is older and can't show this here. Update MOSS there.` : `${computer} can't be reached now, so its changes can't be shown.`;
     switch (call) {
       case "session.diff": return none(why);
@@ -273,6 +293,31 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.taskSteps": return { steps: [], more: 0 };
       case "session.taskOutput": return { text: "", cut: false };
       default: throw new ContractError(older ? "refused" : "computer_offline", older ? `${computer}'s MOSS is older and can't do this from here. Update MOSS there.` : `${computer} can't be reached now. Nothing changed.`);
+    }
+  };
+
+  /** A session kept here whose agent runs elsewhere: its conversation, its steps and the sessions it started are here, its
+   *  folder and its commands there. */
+  const both = async (call: SessionWorkCall, v: SessionView, p: Params, who: For, ask: () => Promise<unknown>): Promise<unknown> => {
+    switch (call) {
+      case "session.tasks": {
+        const own = await tasksOf(v);
+        const theirs = (await ask() as { tasks: SessionTask[] }).tasks.filter((t) => !own.some((o) => o.id === t.id));
+        const all = inOrder([...own, ...theirs]);
+        const running = all.filter((t) => t.state === "running").length;
+        return { tasks: all.slice(0, SESSION_TASKS_MAX), running, finished: all.length - running };
+      }
+      case "session.taskSteps": return here[call](v, p as never, who);
+      case "session.stopTask": {
+        const task = p["task"] as string | undefined;
+        if (task !== undefined) return started(v.id).some((c) => c.id === task) ? here[call](v, p as never, who) : ask();
+        const own = await here[call](v, p as never, who) as { stopped: number };
+        return { stopped: own.stopped + (await ask() as { stopped: number }).stopped };
+      }
+      case "session.clearTasks":
+        await ask();
+        return here[call](v, p as never, who);
+      default: return ask();
     }
   };
 
@@ -291,15 +336,19 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const self = deps.self?.();
     // A person's read of a session on another computer goes there; anything that came over the link already is answered here.
     if (codes(v) && self !== undefined && v.computer.toLowerCase() !== self.toLowerCase() && caller.kind !== "peer") {
-      if (deps.elsewhere === undefined) return unreachable(call, v.computer, undefined);
       const { id, ...rest } = p;
-      try {
-        const spec = specs[call];
-        return spec.result.parse(await deps.elsewhere(v.computer, id, call, rest, who.phone !== undefined));
-      } catch (err) {
-        if (servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && ["offline", "computer_offline", "timeout", "closed"].includes(err.code))) return unreachable(call, v.computer, err);
-        throw err;
-      }
+      const kept = deps.kept?.(v);
+      const ask = async (): Promise<unknown> => {
+        if (deps.elsewhere === undefined) return unreachable(call, v.computer, undefined);
+        try {
+          const spec = specs[call];
+          return spec.result.parse(await deps.elsewhere(v.computer, id, call, rest, who.phone !== undefined, kept));
+        } catch (err) {
+          if (olderThere(err) || (err instanceof ContractError && ["offline", "computer_offline", "timeout", "closed"].includes(err.code))) return unreachable(call, v.computer, err);
+          throw err;
+        }
+      };
+      return kept === undefined ? ask() : both(call, v, p, who, ask);
     }
     return here[call](v, p as never, who);
   };
@@ -326,12 +375,14 @@ const ASK_TIMEOUT_MS = 200_000;
 const READ_TIMEOUT_MS = 30_000;
 
 /** Asks the computer that runs a session, over the link. */
-export function askComputer(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string }): NonNullable<SessionWorkDeps["elsewhere"]> {
-  return async (computer, id, call, params, phone) => {
+export function askComputer(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; /** The branches that computer says a kept session's turns ended on. */ branches?(id: string, branches: readonly string[]): void }): NonNullable<SessionWorkDeps["elsewhere"]> {
+  return async (computer, id, call, params, phone, kept) => {
     const device = deviceOfComputer(o.registry, computer);
     if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now`);
     const link = await o.transport.connect(device);
-    const r = await link.request<{ result: unknown }>(WORK.name, { id, computer: o.self(), call, params, ...(phone ? { phone: true } : {}) }, { timeoutMs: ACTS.has(call) ? ASK_TIMEOUT_MS : READ_TIMEOUT_MS });
+    const r = await link.request<{ result: unknown; branches?: unknown }>(WORK.name, { id, computer: o.self(), call, params, ...(phone ? { phone: true } : {}), ...(kept === undefined ? {} : { kept: { ...kept, branches: [...kept.branches] } }) }, { timeoutMs: ACTS.has(call) ? ASK_TIMEOUT_MS : READ_TIMEOUT_MS });
+    const branches = kept === undefined ? undefined : WORK.result.safeParse(r).data?.branches;
+    if (branches !== undefined && kept !== undefined && branches.join("\n") !== kept.branches.join("\n")) o.branches?.(id, branches);
     return r?.result;
   };
 }
@@ -345,6 +396,9 @@ export function mountSessionWork(o: {
   level: () => string;
   view(id: string): SessionView | undefined;
   setWork(id: string, work: SessionWork): void;
+  /** The sessions this computer keeps whose agent runs elsewhere, and those of other computers' whose agent runs here. */
+  kept?: { host: WorkHost; of(view: SessionView): KeptSession | undefined; look(view: SessionView): Promise<unknown>; gapMs?: number; settleMs?: number };
+  guests?: { sessions: GuestSessions; /** Refuses a folder no agent works in here. */ checkRoot(root: string): Promise<void> };
   /** Every change of a session's view: a copy may arrive after what its computer said of its work. */
   watchViews(fn: (view: SessionView) => void): Unsubscribe;
   service: SessionWorkService;
@@ -359,12 +413,18 @@ export function mountSessionWork(o: {
     const p = WORK.params.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "not a call about a session's folder");
     peerComputer(o.registry, from, p.data.computer, raw, o.isStale);
-    const { id, call, params, phone } = p.data;
-    const v = o.view(id);
-    if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `no coding session ${id} here`);
+    const { id, call, params, phone, kept } = p.data;
+    let v = o.view(id);
+    if (v === undefined && kept !== undefined && o.guests !== undefined) {
+      await o.guests.checkRoot(kept.root);
+      v = o.guests.sessions.take(from, id, kept);
+    }
+    if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `${NO_SESSION} ${id} here`);
     if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
     if ((call === "session.switchBranch" || call === "session.createPr") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
-    return { result: await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from } } : {}) };
+    const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from } } : {});
+    const keeper = o.guests?.sessions.keeper(id);
+    return { result, ...(keeper === undefined ? {} : { branches: [...keeper.branches] }) };
   }));
 
   // Another computer's sessions, as it says: only of sessions this computer's own copies say run there.
@@ -377,7 +437,10 @@ export function mountSessionWork(o: {
       if (v === undefined) {
         early.set(s.id, { computer, work: s.work });
         if (early.size > 500) early.delete(early.keys().next().value!);
-      } else if (same(v.computer, computer)) o.setWork(s.id, s.work);
+      } else if (same(v.computer, computer)) {
+        if (s.branches !== undefined && o.kept?.of(v) !== undefined) o.kept.host.setWorkBranches(s.id, s.branches);
+        o.setWork(s.id, s.work);
+      }
     }
     return { ok: true as const };
   }));
@@ -389,8 +452,14 @@ export function mountSessionWork(o: {
     if (same(v.computer, e.computer)) o.setWork(v.id, e.work);
   }));
 
-  const send = (device: string, sessions: { id: string; work: SessionWork }[]): void => {
+  const send = (device: string, all: { id: string; work: SessionWork }[]): void => {
     if (o.registry.get(device)?.runsCore !== true) return;
+    // A session another computer keeps is told to that computer alone, with its branches: it keeps those too.
+    const sessions = all.flatMap((s) => {
+      const keeper = o.guests?.sessions.keeper(s.id);
+      return keeper === undefined ? [s] : keeper.device === device ? [{ ...s, branches: [...keeper.branches] }] : [];
+    });
+    if (sessions.length === 0) return;
     void (async () => {
       const link = await o.transport.connect(device);
       for (let i = 0; i < sessions.length; i += 100) await link.request(CHANGED.name, { computer: o.self(), sessions: sessions.slice(i, i + 100) }, { timeoutMs: READ_TIMEOUT_MS });
@@ -408,6 +477,12 @@ export function mountSessionWork(o: {
     }, o.gatherMs ?? 1_000);
     (timer as { unref?: () => void }).unref?.();
   }));
+  const kept = o.kept;
+  const away = kept === undefined ? undefined : new AwayWork({
+    host: kept.host, away: (v) => !same(v.computer, o.self()) && kept.of(v) !== undefined, look: kept.look,
+    ...(kept.gapMs === undefined ? {} : { gapMs: kept.gapMs }), ...(kept.settleMs === undefined ? {} : { settleMs: kept.settleMs }),
+  });
+  if (away !== undefined) offs.push(() => away.close());
   const up = new Set<string>();
   const heard = (l: { peer: string; up: boolean }): void => {
     if (!l.up) { up.delete(l.peer); return; }
@@ -415,11 +490,66 @@ export function mountSessionWork(o: {
     up.add(l.peer);
     const all = o.feed.all();
     if (all.length > 0) send(l.peer, all);
+    const computer = o.registry.get(l.peer)?.computer;
+    if (computer !== undefined) void away?.up(computer);
   };
   offs.push(o.transport.watch(heard));
   for (const l of o.transport.links()) heard(l);
   return () => {
     clearTimeout(timer);
     for (const off of offs) off();
+  };
+}
+
+/** The whole of it over a computer's session host, as the daemon wires it. */
+export function wireSessionWork(o: {
+  host: DurableWorkHost;
+  self(): string;
+  /** A tree path as a folder of this computer's, or why it isn't one. */
+  localFolder: SessionWorkDeps["localFolder"];
+  /** The person's GitHub CLI; absent, no pull requests. */
+  github?: GhRunner;
+  seen?: SeenChanges;
+  more?: Partial<SessionWorkDeps>;
+  link?: Pick<Parameters<typeof mountSessionWork>[0], "transport" | "registry" | "level" | "isStale" | "gatherMs"> & { checkRoot(root: string): Promise<void> };
+  /** Tests shorten the waits. */
+  waits?: { firstLookMs?: number; gapMs?: number; settleMs?: number };
+  log?(line: string): void;
+}): { deps: SessionWorkDeps; service: SessionWorkService; feed: WorkFeed; start(): void; close(): void } {
+  const guests = new GuestSessions(o.self);
+  const pulls = new PullRequests({ gh: o.github ?? (async () => ({ ok: false, out: "", err: "", missing: true })), changed: () => feed.pullsChanged() });
+  const feed: WorkFeed = new WorkFeed({
+    host: guests.beside(o.host), pulls, ...(o.log === undefined ? {} : { log: o.log }), ...o.waits,
+    folderOf: (v) => {
+      if (v.root === undefined || (v.kind !== "coding" && v.kind !== "agent") || v.computer.toLowerCase() !== o.self().toLowerCase()) return undefined;
+      const at = o.localFolder(v.root);
+      return "reason" in at ? undefined : at.path;
+    },
+  });
+  const kept = (v: SessionView): KeptSession | undefined =>
+    v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id));
+  const elsewhere = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
+  const deps: SessionWorkDeps = {
+    ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept,
+    ...(o.seen === undefined ? {} : { seen: o.seen }), ...(o.github === undefined ? {} : { pulls, gh: o.github }), ...(elsewhere === undefined ? {} : { elsewhere }),
+  };
+  const service = sessionWork(deps);
+  let off: Unsubscribe | undefined;
+  return {
+    deps, service, feed,
+    start() {
+      feed.start();
+      if (o.link === undefined) return;
+      const { checkRoot, ...link } = o.link;
+      off = mountSessionWork({
+        ...link, self: o.self, view: (id) => o.host.get(id), setWork: (id, w) => o.host.setWork(id, w), watchViews: (fn) => o.host.watch(fn), service, feed,
+        guests: { sessions: guests, checkRoot },
+        kept: { host: o.host, of: kept, look: (v) => elsewhere!(v.computer, v.id, "session.changes", {}, false, kept(v)), ...(o.waits?.gapMs === undefined ? {} : { gapMs: o.waits.gapMs }), ...(o.waits?.settleMs === undefined ? {} : { settleMs: o.waits.settleMs }) },
+      });
+    },
+    close() {
+      off?.();
+      feed.close();
+    },
   };
 }
