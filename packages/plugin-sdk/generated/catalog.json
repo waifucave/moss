@@ -2758,7 +2758,7 @@
     {
       "name": "font.serif",
       "type": "fontFamily",
-      "default": "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, serif",
+      "default": "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, \"Liberation Serif\", \"DejaVu Serif\", serif",
       "doc": "The serif accent."
     },
     {

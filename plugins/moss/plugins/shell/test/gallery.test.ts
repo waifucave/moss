@@ -325,7 +325,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("plugin-index-for-panel").querySelector(".cl-plugin-index__looking")?.textContent).toContain("the terminal panel");
     // The Plugins page: what is installed, by group, and one opened.
     expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toContain("On");
-    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-plugin-index__title")?.textContent).toBe("Alpha");
+    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-page__title")?.textContent).toBe("Alpha");
     // The sidebar's Library button leads to the page, and one file shows beside the list.
     expect(frame("library").querySelector('.cl-sidebar__action[aria-current="page"]')!.textContent).toBe("Library");
     expect([frame("library").querySelectorAll(".cl-library__file").length, frame("library").querySelector(".cl-library__beside")]).toEqual([9, null]);
