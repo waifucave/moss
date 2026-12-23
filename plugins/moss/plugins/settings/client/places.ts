@@ -37,6 +37,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "coding.branchPrefix": code("coding", CODING),
   "ui.appearance": both("appearance"),
   "ui.theme": code("appearance", LOOK),
+  "ui.codeTheme": code("appearance", LOOK),
+  "ui.codeFont": code("appearance", LOOK),
   "ui.language": code("appearance", "MOSS's window has no other language yet."),
   "push.setup": both("notifications"),
   "push.enabled": both("notifications"),

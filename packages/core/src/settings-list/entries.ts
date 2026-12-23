@@ -10,7 +10,7 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
@@ -409,6 +409,14 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
+  put({ id: "ui.codeTheme", section: "appearance", title: "Colours of code", apps: CODE, kind: "choice", choices: CODE_THEME_IDS.map((id) => ({ value: id, title: CODE_THEMES[id].title })), value: ui?.codeTheme ?? "theme", belongs: "computer", rule: "open" }, async (value) => {
+    await s.call("ui.set", { patch: { codeTheme: value } });
+  });
+  put({ id: "ui.codeFont", section: "appearance", title: "Font of code", help: "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own.", apps: CODE, kind: "text", value: ui?.codeFont ?? "", belongs: "computer", rule: "open" }, async (value) => {
+    const font = (value as string).trim();
+    if (!CODE_FONT.test(font)) throw new ContractError("invalid", "Type a font's name, like JetBrains Mono");
+    await s.call("ui.set", { patch: { codeFont: font } });
+  });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
   put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: CODE, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
