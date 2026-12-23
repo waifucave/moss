@@ -299,6 +299,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
+  shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
@@ -323,6 +324,7 @@ for AP in light dark; do
   done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
+  shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -376,6 +378,7 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels

@@ -53,6 +53,23 @@ struct FadeFit: Layout {
     }
 }
 
+/// Text of several lines held to about `lines` of them, its foot faded where there is more; the whole of it once `open`.
+struct Folded: ViewModifier {
+    let open: Bool
+    let lines: Int
+    @ScaledMetric(relativeTo: .subheadline) private var line: CGFloat = 20
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let room = CGFloat(lines) * line
+        let cut = !open && height > room + line / 2
+        content.fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .frame(height: cut ? room : nil, alignment: .top)
+            .mask { LinearGradient(stops: [.init(color: .black, location: cut ? 1 - 1 / CGFloat(lines) : 1), .init(color: .black.opacity(cut ? 0 : 1), location: 1)], startPoint: .top, endPoint: .bottom) }
+    }
+}
+
 extension View {
     /// A session's or bot's name: whole when it fits, faded at its end when it does not.
     func fadesWhenLong(wrapLines: Int = 3, alwaysFade: Bool = false) -> some View { modifier(FadingName(wrapLines: wrapLines, alwaysFade: alwaysFade)) }

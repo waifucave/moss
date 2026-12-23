@@ -96,6 +96,7 @@ struct MenuDoor: UIViewRepresentable {
         let door = Door(type: .custom)
         door.showsMenuAsPrimaryAction = true
         door.isAccessibilityElement = false
+        door.accessibilityElementsHidden = true
         return door
     }
 

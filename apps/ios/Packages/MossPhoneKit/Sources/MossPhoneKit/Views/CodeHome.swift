@@ -146,7 +146,7 @@ struct CodeHome: View {
                     ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
                 } label: { chip(model.environment ?? host.name, .monitor) }
                 Menu {
-                    Button("Use computer settings") { model.permission = nil }
+                    Button("Use environment settings") { model.permission = nil }
                     ForEach(PermissionLevel.allCases) { level in
                         Button(level.title) {
                             if level.needsConfirmation { confirm = true } else { model.permission = level }

@@ -250,7 +250,7 @@ public struct ScreenWatchScreen: View {
 
     @ViewBuilder private var status: some View {
         switch model.state {
-        case .starting: Text("Connecting to your computer…").font(.footnote).foregroundStyle(Theme.subtle)
+        case .starting: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
         case .live: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {

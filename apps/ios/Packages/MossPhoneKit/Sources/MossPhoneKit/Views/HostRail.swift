@@ -209,7 +209,8 @@ struct HostRail: View {
         .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : "") + (model.isPinned(row.id) ? ", pinned" : ""))
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .background { MenuDoor(open: menu == row.id, items: choices(row)) { if menu == row.id { menu = nil } } }
+        // The row itself says its choices to VoiceOver (below): this button behind it is no element of its own.
+        .background { MenuDoor(open: menu == row.id, items: choices(row)) { if menu == row.id { menu = nil } }.accessibilityHidden(true) }
         .accessibilityActions {
             ForEach(choices(row), id: \.id) { item in Button(item.title, action: item.act) }
             if model.canStep(row.id, by: -1) { Button("Move up") { model.step(row.id, by: -1) } }
