@@ -361,7 +361,8 @@ export function alwaysLineProblem(words: string, rule: { thing: string; bot: str
   if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
   const act = line.slice(`Always: ${who} may `.length);
   if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
-  const tail = rule.thing.split("/").slice(-2).join("/");
+  // (A Windows path has backslashes; the card shortens it to the same "…/folder/name".)
+  const tail = rule.thing.split(/[\\/]/).slice(-2).join("/");
   const file = act.slice("change ".length).split(" on ")[0]!;
   if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
   const where = act.slice("change ".length + file.length);
