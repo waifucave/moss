@@ -21,7 +21,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /** A block of code in a bot's answer: a bubble of its own with the rim, its language and the button that copies it above, the code
- *  below in its colours. A long line runs on under the edge: the code moves sideways by itself. */
+ *  below in its colours. It is as wide as its longest line, and at most as wide as the conversation: there a long line runs on under
+ *  the edge and the code moves sideways by itself. */
 @Composable
 internal fun CodeBubble(block: MdBlock.Code, /** The ground, and the code on it, while the thinking bubble becomes them. */ ground: Modifier? = null, comes: Modifier = Modifier) {
     val c = MossTheme.colors
@@ -30,11 +31,12 @@ internal fun CodeBubble(block: MdBlock.Code, /** The ground, and the code on it,
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1_600); copied = false } }
     val drawn = remember(block, c.dark, quiet) { CodeColours.coloured(block.text, block.language, c.dark, quiet) }
-    Box(Modifier.fillMaxWidth().testTag("code-bubble").then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE).bubbleRim()).clip(BUBBLE_SHAPE)) {
+    Box(Modifier.width(IntrinsicSize.Max).testTag("code-bubble").then(ground ?: Modifier.background(c.botBubble, BUBBLE_SHAPE).bubbleRim()).clip(BUBBLE_SHAPE)) {
         Column(comes.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = BubbleSize.horizontal, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(MossIcon.Code.vector, null, Modifier.size(18.dp), tint = quiet)
-                FadingText(CodeColours.name(block.language), MossType.footnote.copy(fontWeight = FontWeight.Medium), quiet, Modifier.weight(1f).padding(horizontal = 8.dp))
+                FadingText(CodeColours.name(block.language), MossType.footnote.copy(fontWeight = FontWeight.Medium), quiet, // However short the code, its language and the button stand well apart.
+                    Modifier.weight(1f).padding(start = 8.dp, end = 24.dp))
                 IconButton(onClick = { clipboard.setText(AnnotatedString(block.text)); copied = true }, modifier = Modifier.size(44.dp)) {
                     Icon((if (copied) MossIcon.Check else MossIcon.Copy).vector, if (copied) "Copied" else "Copy code", Modifier.size(18.dp), tint = quiet)
                 }

@@ -53,13 +53,20 @@ final class CodeBubbleTests: XCTestCase {
             .sizeThatFits(in: CGSize(width: 345, height: 20_000))
     }
 
-    /// Long lines never widen the conversation, and every line of the code stands on its own.
-    @MainActor func testCodeTakesTheColumnAndItsLinesRunOn() {
-        let short = size(CodeBubble(code: "ls", language: "sh")), long = size(CodeBubble(code: "ls " + String(repeating: "long ", count: 80), language: "sh"))
-        XCTAssertEqual(short.width, 345, accuracy: 0.5)
-        XCTAssertEqual(long.width, 345, accuracy: 0.5)
-        XCTAssertEqual(short.height, long.height, accuracy: 0.5)
-        XCTAssertGreaterThan(size(CodeBubble(code: "a\nb\nc", language: nil)).height, short.height + 25)
+    /// As wide as its longest line needs, and never wider than the conversation; however short, its language and the button have their room.
+    @MainActor func testCodeIsAsWideAsItsLongestLine() {
+        func code(_ text: String, _ language: String? = "sh") -> CGSize { size(CodeBubble(code: text, language: language)) }
+        let tiny = code("ls"), some = code("ls\n" + String(repeating: "x", count: 30)), more = code(String(repeating: "x", count: 35)), long = code("ls " + String(repeating: "long ", count: 80))
+        XCTAssertGreaterThan(tiny.width, 130)
+        XCTAssertLessThan(tiny.width, 190)
+        XCTAssertEqual(code("bun install").width, tiny.width, accuracy: 0.5, "its head's own width")
+        XCTAssertGreaterThan(some.width, tiny.width + 40)
+        XCTAssertGreaterThan(more.width, some.width + 20)
+        XCTAssertLessThan(more.width, 345)
+        XCTAssertEqual(long.width, 345, accuracy: 0.5, "a longer line runs on under the edge")
+        XCTAssertEqual(tiny.height, long.height, accuracy: 0.5, "and stays one line")
+        XCTAssertGreaterThan(code("a\nb\nc").height, tiny.height + 25)
+        XCTAssertLessThanOrEqual(code("ls", String(repeating: "language", count: 20)).width, 345.5)
     }
 
     /// Whatever its name and its state say, and before anything is known, a block is as high as every other.

@@ -88,14 +88,19 @@ class CodeBubbleTest {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) { MossTheme { Column(Modifier.width(368.dp)) { what() } } }
     }
 
-    @Test fun codeTakesTheColumnAndItsLinesRunOn() {
-        draw { CodeBubble(MdBlock.Code("sh", "ls")); CodeBubble(MdBlock.Code("sh", "ls " + "long ".repeat(80))) }
+    /** As wide as its longest line needs, and never wider than the conversation; however short, its language and the button have their room. */
+    @Test fun codeIsAsWideAsItsLongestLine() {
+        val codes = listOf("ls", "bun install", "ls\n" + "x".repeat(30), "x".repeat(37), "ls " + "long ".repeat(80))
+        draw { for (code in codes) CodeBubble(MdBlock.Code("sh", code)) }
         val sizes = compose.onAllNodesWithTag("code-bubble", useUnmergedTree = true).fetchSemanticsNodes().map { it.size }
-        assertEquals("a long line widens nothing and stays one line", 1, sizes.toSet().size)
-        assertEquals(with(compose.density) { 368.dp.roundToPx() }, sizes[0].width)
-        assertEquals(2, compose.onAllNodesWithTag("code-lines", useUnmergedTree = true).fetchSemanticsNodes().size)
-        assertEquals(2, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Copy code"))).fetchSemanticsNodes().size)
-        assertEquals(2, compose.onAllNodes(androidx.compose.ui.test.hasText("Shell"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        val (tiny, small, some, more, long) = sizes.map { with(compose.density) { it.width.toDp() } }
+        assertTrue("$tiny", tiny > 120.dp && tiny < 190.dp)
+        assertEquals("its head's own width", tiny, small)
+        assertTrue("$some $more", some > tiny + 40.dp && more > some + 20.dp && more < 368.dp)
+        assertEquals("a longer line runs on under the edge", 368.dp, long)
+        assertEquals("and stays one line", sizes[0].height, sizes[4].height)
+        assertEquals(codes.size, compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Copy code"))).fetchSemanticsNodes().size)
+        assertEquals(codes.size, compose.onAllNodes(androidx.compose.ui.test.hasText("Shell"), useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     /** Whatever its name and its state say, and before anything is known, a block is as high as every other. */

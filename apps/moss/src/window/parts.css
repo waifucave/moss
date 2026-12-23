@@ -99,11 +99,12 @@
 .bubble__rim { position: absolute; inset: 0; z-index: 3; box-sizing: border-box; border-radius: inherit; pointer-events: none; }
 .bubble--table, .bubble--code { position: relative; }
 
-/* Code in a bot's answer: a bubble of its own (CodeBlock.tsx). A long line runs on under the edge. */
-.bubble--bot.bubble--code { min-width: 280px; max-width: 100%; box-sizing: border-box; padding: 0; overflow: clip; }
+/* Code in a bot's answer: a bubble of its own (CodeBlock.tsx), as wide as its longest line and at most as wide as the conversation:
+   there a long line runs on under the edge. */
+.bubble--bot.bubble--code { max-width: 100%; box-sizing: border-box; padding: 0; overflow: clip; }
 .code-block__bar { display: flex; align-items: center; gap: 8px; padding: 5px 7px 0 var(--bubble-x); color: var(--muted); font-size: 12.5px; font-weight: 500; user-select: none; }
 .code-block__bar > bdi { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-.code-block__bar .cl-conv-copy { min-width: 28px; height: 28px; justify-content: center; color: inherit; }
+.code-block__bar .cl-conv-copy { margin-inline-start: 16px; min-width: 28px; height: 28px; justify-content: center; color: inherit; }
 .code-block__bar .cl-conv-copy__label { display: none; }
 .bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
 .bubble--bot .code-block__lines code { padding: 0; background: none; font: inherit; white-space: inherit; }

@@ -70,6 +70,10 @@ describe("a bot's answer in its bubbles", () => {
     expect(come(`Here they are:\n${table}`, 5).out).toEqual(["Here they are:\n"]);
     expect(come(`${table}\nThat's all.`, 5).out.map((p) => p.trim())).toEqual([table.trim()]);
   });
+  test("long code comes whole and at once: nothing of it before its end, and the words after it don't hold it", () => {
+    const code = `\`\`\`ts\n${"const answer = 42; // and more\n\n".repeat(200)}\`\`\``;
+    expect(come(`Put this in:\n\n${code}\n\nThen look.`, 7, 40).out.map((p) => p.trim())).toEqual(["Put this in:", code]);
+  });
   test("an ordinary paragraph, a long list and long code stay whole", () => {
     expect(come(sentence.repeat(6), 3).out).toEqual([]);
     expect(come(`You need:\n\n${`- ${sentence}\n`.repeat(30)}`, 7).out).toEqual([]);
