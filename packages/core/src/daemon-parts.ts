@@ -155,6 +155,7 @@ export interface DaemonBotsInput {
   modelOffer?: BotSideOptions["modelOffer"];
   /** Where a model that has ended goes (`model-ended.ts`), for the bots and MOSS's coding agent. */
   movedOn?: BotSideOptions["movedOn"];
+  endedName?: BotSideOptions["endedName"];
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
   refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
@@ -846,6 +847,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
         ...(b.movedOn ? { movedOn: b.movedOn } : {}),
+        ...(b.endedName ? { endedName: b.endedName } : {}),
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),

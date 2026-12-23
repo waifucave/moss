@@ -249,7 +249,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
-import { movedOn, movedText, withEndedModels } from "./model-ended";
+import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
@@ -5719,6 +5719,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         contributed: () => contributedProviders(registry.list()),
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
+      endedName: (model) => endedName(activeCatalog(), model),
       movedOn: (model, effort) => { const catalog = activeCatalog(), to = movedOn(catalog, model, effort); return to === undefined ? undefined : { ...to, text: movedText(catalog, to.from, to.model) }; },
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).

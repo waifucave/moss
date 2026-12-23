@@ -458,6 +458,8 @@ export const ModelListing = z.object({
    *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
    *  once and offers its modes as choices; picking one sets the model to this id. */
   variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before: a picker says it in the model's row. */
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 

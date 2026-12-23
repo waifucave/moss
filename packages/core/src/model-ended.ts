@@ -23,6 +23,12 @@ type Catalog = Pick<WinterCatalog, "models">;
 
 const nameOf = (catalog: Catalog, model: string): string => catalog.models.find((m) => m.key === model)?.displayName ?? model;
 
+/** The name of a model that has ended; undefined for one that is still served. */
+export function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
+  const row = catalog.models.find((m) => m.key === model);
+  return row !== undefined && modelEnded(row, now) ? row.displayName : undefined;
+}
+
 /** Every effort a provider names, weakest first: what "as far as it has it" is measured on. */
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
@@ -55,8 +61,8 @@ export function movedText(catalog: Catalog, from: string, to: string): string {
 export function endedRefusalText(catalog: Catalog, asked: string, from: string | undefined, where: "bot" | "session", now: Date = new Date()): string | undefined {
   const pick = where === "bot" ? "Pick another model in the bot's settings." : "Pick another model for this session.";
   if (from !== undefined) return `${nameOf(catalog, from)} has ended, and your account can't use ${nameOf(catalog, asked)}. ${pick}`;
-  const row = catalog.models.find((m) => m.key === asked);
-  return row !== undefined && modelEnded(row, now) ? `${row.displayName} has ended. ${pick}` : undefined;
+  const ended = endedName(catalog, asked, now);
+  return ended === undefined ? undefined : `${ended} has ended. ${pick}`;
 }
 
 export interface EndedModelDeps {

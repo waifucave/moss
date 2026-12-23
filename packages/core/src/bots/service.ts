@@ -287,6 +287,8 @@ export interface BotServiceOptions {
   modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
   /** Where a model that has ended goes, and the sentence that says so (`model-ended.ts`); undefined for one that is still served. */
   movedOn?(model: string, effort?: string): { model: string; effort?: string; from: string; text: string } | undefined;
+  /** The name of a model that has ended, for the line that says so; undefined for one that is still served. */
+  endedName?(model: string): string | undefined;
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
    *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
   refreshModels?(): Promise<void>;
@@ -847,7 +849,8 @@ export class BotService {
     const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => r.type === "input" && r.input.from === "routine" && (r.input as { note?: string }).note === to.text);
     const fallback = (): { model: string; effort?: string; note: string } => ({
       model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      note: `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`,
+      note: ((ended) => (ended === undefined ? `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`
+        : `${ended} has ended, so this run used the bot's own model (${eff.model}). Another can be picked in the routine.`))(this.#o.endedName?.(named)),
     });
     const offer = this.#o.modelOffer?.(wanted);
     if (offer === "absent" || offer === "not-running") return fallback();

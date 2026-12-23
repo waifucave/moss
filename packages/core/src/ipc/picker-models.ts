@@ -1,4 +1,4 @@
-import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import { loadCatalog, modelEnded } from "@waifucave/clover-provider-catalog";
 import type { CredentialPresence } from "../runtime-sdk/host";
 import type { SyncConfigModel } from "@waifucave/moss-protocol";
 import { facingNameOf, type ModelTag } from "../runtime-sdk/model-tag";
@@ -64,7 +64,7 @@ export function pickerModels(deps: { credentials: CredentialPresence; home: stri
     if (local ? own.length === 0 : !credentialPresent(provider.id)) continue;
     for (const row of newestFirst((local ? own : catalog.models).filter((r) => r.providerId === provider.id), catalog)) {
       // A vendor-retired row (`deprecated`, SDK 0.0.23) still resolves for a stored tag but is never offered.
-      if (row.status === "blocked" || row.status === "deprecated") continue;
+      if (row.status === "blocked" || modelEnded(row)) continue;
       // WS-24: a row a real turn would refuse tools on is never offered here either — see this
       // function's own doc, and `toolsRefusedFor`'s.
       if (toolsRefusedFor(row)) continue;

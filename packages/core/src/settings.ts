@@ -6,6 +6,7 @@ import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
+import { modelEnded } from "@waifucave/clover-provider-catalog";
 import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk/model-plugins/light-model";
 import { choicesOf, FAMILY_LIGHT_MODELS } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
@@ -2359,7 +2360,7 @@ export function permittedProviders(filterProviderIds?: ReadonlySet<string>): Arr
     if (filterProviderIds !== undefined && !filterProviderIds.has(p.id)) continue;
     // `deprecated` (SDK 0.0.23: a vendor-retired row) is never offered either — it still resolves for a
     // stored tag, but nothing here may name it as a fresh choice.
-    const models = catalog.models.filter((m) => m.providerId === p.id && m.status !== "blocked" && m.status !== "deprecated").map((m) => m.key as ModelTag);
+    const models = catalog.models.filter((m) => m.providerId === p.id && m.status !== "blocked" && !modelEnded(m)).map((m) => m.key as ModelTag);
     if (models.length === 0) continue;
     out.push({ providerId: p.id, displayName: p.displayName, models });
   }
