@@ -385,6 +385,11 @@ const coreHandlers: Handlers = {
     : { tasks: TASK_INSIDE.tasks.map((t) => ({ id: t.id, kind: "command" as const, title: t.title, state: "running" as const, startedAt: t.startedAt!, failed: 0, canStop: true })), running: 1, finished: 0 }),
   "session.taskSteps": () => ({ steps: TASK_INSIDE.steps, more: TASK_INSIDE.more }),
   "session.taskOutput": () => ({ text: "", cut: false }),
+  "session.servers": () => ({ servers: [
+    { url: "http://localhost:3000/", computer: "Laptop", title: "bun run storybook" },
+    { url: "http://localhost:5173/", computer: "Studio", title: "bun run dev" },
+    { url: "http://localhost:8787/", computer: "Studio", title: "wrangler" },
+  ] }),
   "models.list": () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, ...(m.detail ? { provider: m.detail } : {}), efforts: MODELS.efforts ?? [] })) as never }),
   "archive.list": ({ query }) => {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
