@@ -98,14 +98,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.29,
-          "outputPerMTokUsd": 3.5,
-          "cacheReadPerMTokUsd": 0.17
+          "inputPerMTokUsd": 0.28,
+          "outputPerMTokUsd": 3.96,
+          "cacheReadPerMTokUsd": 0.044
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-09-27): \"\"pricing\":{\"currency\":\"usd\",\"input_cents_per_million\":29,\"output_cents_per_million\":350,\"cache_read_cents_per_million\":17,...}\" — USD 0.29 input / 3.5 output / 0.17 cached input per 1M tokens",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `DeepSeek-V4-Pro`, input $0.28 / output $3.96 / cached input $0.044 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4-pro",
       "modelFamily": "deepseek",
@@ -175,17 +175,176 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.03,
-          "outputPerMTokUsd": 0.6,
-          "cacheReadPerMTokUsd": 0.03
+          "inputPerMTokUsd": 0.19,
+          "outputPerMTokUsd": 0.65,
+          "cacheReadPerMTokUsd": 0.012
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `DeepSeek-V4.1-Flash` (read 2026-09-27): wafer.pricing input_cents_per_million 3 / output_cents_per_million 60 / cache_read_cents_per_million 3 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `DeepSeek-V4.1-Flash`, input $0.19 / output $0.65 / cached input $0.012 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash",
       "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "wafer/DeepSeek-V4.1-Flash-1214",
+      "providerId": "wafer",
+      "upstreamId": "DeepSeek-V4.1-Flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `DeepSeek-V4.1-Flash-1214` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `DeepSeek-V4.1-Flash-1214` (read 2026-12-23): capabilities.messages.vision False",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `DeepSeek-V4.1-Flash-1214` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `DeepSeek-V4.1-Flash-1214` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `DeepSeek-V4.1-Flash-1214` (read 2026-12-23): capabilities.messages.reasoning true",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.066,
+          "outputPerMTokUsd": 0.5,
+          "cacheReadPerMTokUsd": 0.0065
+        },
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `DeepSeek-V4.1-Flash-1214`, input $0.066 / output $0.5 / cached input $0.0065 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "wafer/Ergo",
+      "providerId": "wafer",
+      "upstreamId": "Ergo",
+      "displayName": "Ergo",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): capabilities.messages.vision False",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): capabilities.messages.reasoning true",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1,
+          "outputPerMTokUsd": 3,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): wafer.pricing {\"currency\": \"usd\", \"input_cents_per_million\": 100, \"output_cents_per_million\": 300, \"cache_read_cents_per_million\": 3} (cents)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Ergo` (read 2026-12-23): maximum output 131072",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "amazon/ergo-1.0",
+      "modelFamily": "other",
       "strength": "medium"
     },
     {
@@ -230,7 +389,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "glm-5.1",
       "modelFamily": "glm",
       "strength": "strong"
@@ -298,14 +457,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.98,
+          "inputPerMTokUsd": 0.19,
           "outputPerMTokUsd": 4.4,
-          "cacheReadPerMTokUsd": 0.26
+          "cacheReadPerMTokUsd": 0.18
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `GLM-5.2` (read 2026-09-27): wafer.pricing input_cents_per_million 98 / output_cents_per_million 440 / cache_read_cents_per_million 26 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `GLM-5.2`, input $0.19 / output $4.4 / cached input $0.18 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.2",
       "modelFamily": "glm",
@@ -374,14 +533,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 1.4,
-          "outputPerMTokUsd": 4.4,
-          "cacheReadPerMTokUsd": 0.26
+          "inputPerMTokUsd": 0.179,
+          "outputPerMTokUsd": 1.4,
+          "cacheReadPerMTokUsd": 0.178
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `GLM-5.3` (read 2026-09-27): wafer.pricing input_cents_per_million 140 / output_cents_per_million 440 / cache_read_cents_per_million 26 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `GLM-5.3`, input $0.179 / output $1.4 / cached input $0.178 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
@@ -451,14 +610,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.3,
-          "outputPerMTokUsd": 0.5,
+          "inputPerMTokUsd": 0.05,
+          "outputPerMTokUsd": 0.2,
           "cacheReadPerMTokUsd": 0.03
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `GLM-5.3-Flash` (read 2026-09-27): wafer.pricing input_cents_per_million 30 / output_cents_per_million 50 / cache_read_cents_per_million 3 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `GLM-5.3-Flash`, input $0.05 / output $0.2 / cached input $0.03 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
@@ -535,16 +694,100 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 1,
-          "outputPerMTokUsd": 9,
-          "cacheReadPerMTokUsd": 0.3
+          "inputPerMTokUsd": 0.192,
+          "outputPerMTokUsd": 15,
+          "cacheReadPerMTokUsd": 0.182
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `Kimi-K3` (read 2026-09-27): wafer.pricing input_cents_per_million 100 / output_cents_per_million 900 / cache_read_cents_per_million 30 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `Kimi-K3`, input $0.192 / output $15.0 / cached input $0.182 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "wafer/Kimi-K3.1-Pro",
+      "providerId": "wafer",
+      "upstreamId": "Kimi-K3.1-Pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): capabilities.messages.vision True",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): for the Anthropic Messages dialect: capabilities.messages.tools true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): capabilities.messages.reasoning true",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.8,
+          "outputPerMTokUsd": 9,
+          "cacheReadPerMTokUsd": 0.18
+        },
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): wafer.pricing {\"currency\": \"usd\", \"input_cents_per_million\": 180, \"output_cents_per_million\": 900, \"cache_read_cents_per_million\": 18, \"cache_read_microcents_per_million\": 18000000} (cents)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own public model list, entry `Kimi-K3.1-Pro` (read 2026-12-23): maximum output 131072",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"
     },
@@ -590,7 +833,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -637,7 +880,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "qwen3.5-397b-a17b",
       "modelFamily": "qwen",
       "strength": "medium"
@@ -706,14 +949,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.08,
-          "outputPerMTokUsd": 2.45,
-          "cacheReadPerMTokUsd": 0.06
+          "inputPerMTokUsd": 0.06,
+          "outputPerMTokUsd": 1.96,
+          "cacheReadPerMTokUsd": 0.05
         },
         "source": "official-doc",
-        "sourceRef": "https://pass.wafer.ai/v1/models — Wafer's own unauthenticated public model list, entry `Qwen3.8-27B` (read 2026-09-27): wafer.pricing input_cents_per_million 8 / output_cents_per_million 245 / cache_read_cents_per_million 6 (US cents)",
+        "sourceRef": "https://pass.wafer.ai/v1/models (read 2026-12-23): entry `Qwen3.8-27B`, input $0.06 / output $1.96 / cached input $0.05 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "qwen3.8-27b",
       "modelFamily": "qwen",

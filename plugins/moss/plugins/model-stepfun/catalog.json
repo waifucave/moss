@@ -400,6 +400,111 @@
       "strength": "weak"
     },
     {
+      "key": "stepfun/step-5",
+      "providerId": "stepfun",
+      "upstreamId": "step-5",
+      "displayName": "Step 5",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"上下文窗口 1M tokens\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"最大输出 64K tokens\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"输入类型 文本、图片、视频\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"工具调用 支持\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"工具调用 支持\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"支持 low、medium、high、xhigh、max；Chat Completions API 使用 reasoning_effort\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.043,
+          "outputPerMTokUsd": 2.98,
+          "cacheReadPerMTokUsd": 0.1043
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/pricing/details (read 2026-12-23) — `step-5`: 7 / 0.70 / 20 元 per 1M tokens (input / cached input / output); USD = CNY x 0.149 (ECB reference rate of 2026-12-22: 0.14911).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"支持 JSON Mode 与 JSON Schema\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/models/step-5 (read 2026-12-23) — \"提示缓存 支持\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "step-5",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "stepfun/step-5-preview",
       "providerId": "stepfun",
       "upstreamId": "step-5-preview",
@@ -477,12 +582,12 @@
         "value": {
           "inputPerMTokUsd": 1.043,
           "outputPerMTokUsd": 2.98,
-          "cacheReadPerMTokUsd": 0.05215
+          "cacheReadPerMTokUsd": 0.1043
         },
         "source": "official-doc",
-        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/pricing/details (read 2026-09-27): \"step-5-preview | 1M tokens | 7元 | 0.35元 | 20元\" — CNY 7 input / 20 output / 0.35 cached input per 1M tokens; USD = CNY × 0.1490 (CNY→USD reference rate for 2026-09-25, https://www.investing.com/currencies/cny-usd-historical-data)",
+        "sourceRef": "https://platform.stepfun.com/docs/zh/guides/pricing/details (read 2026-12-23) — `step-5-preview`: 7 / 0.70 / 20 元 per 1M tokens (input / cached input / output); USD = CNY x 0.149 (ECB reference rate of 2026-12-22: 0.14911).",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "step-5-preview",
       "modelFamily": "other",

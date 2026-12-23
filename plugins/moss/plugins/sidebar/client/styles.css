@@ -52,7 +52,7 @@
   align-items: center;
   margin-left: auto;
   padding: 0 6px;
-  color: var(--moss-plugin-moss-mark);
+  color: var(--moss-color-text);
 }
 
 /* Bots or code: two halves on a track. */

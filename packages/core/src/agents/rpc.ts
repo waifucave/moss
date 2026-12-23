@@ -18,6 +18,7 @@ import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
 import type { AnyPlace, Worktree } from "./places";
+import type { SessionMoves } from "./moves";
 
 export interface AgentMethodsOptions {
   manager: AgentManager;
@@ -43,6 +44,8 @@ export interface AgentMethodsOptions {
   /** Where a session starts, here and on the person's other environments (`places.ts`). Without it only this computer's
    *  folders are started in, by name, and there are no worktrees or clones. */
   place?: () => AnyPlace | undefined;
+  /** Moving a session to another environment (`moves.ts`). */
+  moves?: () => SessionMoves | undefined;
   /** A session this computer keeps (`session.putFile`). */
   session?: (id: string) => SessionView | undefined;
   now?: () => number;
@@ -147,6 +150,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person sets up a session, at one of their computers");
     return place().ask(computer, call, { ...rest, ...more() });
   };
+  const moves = (ctx: { caller: Caller }): SessionMoves => {
+    if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person moves a session, at one of their computers");
+    const at = o.moves?.();
+    if (at === undefined) throw new ContractError("refused", "Sessions can't be moved here yet. Try again in a moment.");
+    return at;
+  };
   const A = AGENTS_METHODS;
   const methods: Record<string, AgentMethod> = {
     [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", () => ({ recent: o.startOptions?.recent().roots.map((r) => r.root) ?? [] })),
@@ -154,6 +163,11 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [A.agentClone.name]: asked(A.agentClone, "agent.clone"),
     [A.agentCloneStatus.name]: asked(A.agentCloneStatus, "agent.cloneStatus"),
     [A.agentCloneStop.name]: asked(A.agentCloneStop, "agent.cloneStop"),
+    [SESSIONS_METHODS.sessionMove.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMove, raw); moves(ctx).start(p.id, p.computer, p.ask !== false); return { ok: true }; },
+    [SESSIONS_METHODS.sessionMoveStatus.name]: async (raw, ctx) => moves(ctx).status(parse(SESSIONS_METHODS.sessionMoveStatus, raw).id),
+    [SESSIONS_METHODS.sessionMoveGo.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMoveGo, raw); moves(ctx).go(p.id, p.take); return { ok: true }; },
+    [SESSIONS_METHODS.sessionMoveCopy.name]: async (raw, ctx) => ({ id: await moves(ctx).copy(parse(SESSIONS_METHODS.sessionMoveCopy, raw).id) }),
+    [SESSIONS_METHODS.sessionMoveStop.name]: async (raw, ctx) => { moves(ctx).stop(parse(SESSIONS_METHODS.sessionMoveStop, raw).id); return { ok: true }; },
     [SESSIONS_METHODS.sessionPutFile.name]: async (raw, ctx) => {
       const p = parse(SESSIONS_METHODS.sessionPutFile, raw);
       if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "a file is sent from the app");
@@ -278,15 +292,15 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves">,
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.session ? { session: o.session } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment");

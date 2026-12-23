@@ -302,7 +302,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot__actions", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -391,6 +391,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
   { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
   { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
+  { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript scrolled past it",

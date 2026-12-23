@@ -26,7 +26,8 @@
         "name": "Fish Audio",
         "speak": "speak",
         "ready": "ready",
-        "listen": "listen"
+        "listen": "listen",
+        "about": "It costs money on your own Fish Audio account, and what you say goes to Fish Audio."
       }
     ]
   }

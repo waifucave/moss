@@ -178,20 +178,30 @@ describe("the two stand-ins for a restore are armed for exactly one restore", ()
   });
 });
 
+/** Waits for what a test is about to look at, however slow the machine; a minute is far past any of it. */
+const until = async (what: string, ok: () => boolean | Promise<boolean>): Promise<void> => {
+  for (const end = Date.now() + 60_000; !(await ok()); await sleep(10)) if (Date.now() > end) throw new Error(`${what}: not within a minute`);
+};
+/** The backup is at rest: none is being written, and none began for longer than the tests' quiet time. */
+const atRest = async (w: Awaited<ReturnType<typeof libraryWorld>>): Promise<void> => {
+  for (let n = -1; n !== w.light.backups || w.ctl.view.library.backup === "writing"; await sleep(150)) n = w.light.backups;
+};
+
 describe("the library's backup in the plugin's data folder", () => {
   test("several changes make one write after the quiet time, in pieces whole and in order", async () => {
     const light = new FakeLight({ created: false });
     light.backupSize = BACKUP_PIECE * 2 + 1000;
     const w = await libraryWorld({ light, debounceMs: 60 });
     // The startup's own dirty reports before anything was backed up are changes too: settle them first.
-    await sleep(150);
+    await atRest(w);
     const before = light.backups;
     light.changed();
     await sleep(15);
     light.changed();
     await sleep(15);
     light.changed();
-    await sleep(500);
+    await until("the write after the changes", () => light.backups > before);
+    await atRest(w);
     expect(light.backups - before).toBe(1);
     expect(w.ctl.view.library.backup).toBe("saved");
     expect(w.ctl.view.library.backupBytes).toBe(BACKUP_PIECE * 2 + 1000);
@@ -200,17 +210,22 @@ describe("the library's backup in the plugin's data folder", () => {
     expect(kept.subarray(0, 4)).toEqual(enc.encode("PK\x03\x04"));
     expect(JSON.parse(readFileSync(join(w.dir, BACKUP_META), "utf8")).bytes).toBe(kept.length);
     expect(existsSync(join(w.dir, `${BACKUP_FILE}.part`))).toBe(false);
-  });
+  }, 120_000);
 
   test("LibraryStatus says it is backed up, its size and when; and the library comes back after a restart", async () => {
     const w = await libraryWorld({ light: new FakeLight({ created: false }), debounceMs: 20 });
+    await atRest(w);
+    const before = w.light.backups;
     w.light.changed();
-    await sleep(300);
-    const s = (await w.tool("LibraryStatus", {})).text;
+    await until("the write after the change", () => w.light.backups > before);
+    await atRest(w);
+    // The panel tells the host half of its state; the tool answers from there.
+    let s = "";
+    await until("the tool no longer saying that it is being written", async () => !(s = (await w.tool("LibraryStatus", {})).text).includes("being written"));
     expect(s).toMatch(/backed up: yes, \d+ bytes, \d+ photos, at \d{4}-\d\d-\d\dT/);
     expect(s).toContain("comes back after a restart");
     expect(s).toContain("24 photos");
-  });
+  }, 120_000);
 
   test("a failed write is said plainly in the panel and the status tool, never silent, and the kept file stays", async () => {
     const dir = tmpDir();
@@ -219,15 +234,16 @@ describe("the library's backup in the plugin's data folder", () => {
     writeFileSync(join(dir, BACKUP_FILE), old);
     const light = new FakeLight({ created: false });
     const w = await libraryWorld({ dir, light, debounceMs: 20 });
-    await sleep(100);
+    await atRest(w);
     light.failBackup = "the editor was still writing its storage";
     light.changed();
-    await sleep(300);
+    await until("the failed write", () => w.ctl.view.library.backup === "failed");
+    await until("the tool saying so", async () => (await w.tool("LibraryStatus", {})).text.includes("NOT written"));
     expect(w.ctl.view.library.backup).toBe("failed");
     expect(w.ctl.view.note).toEqual({ text: "The library's backup could not be written: the editor was still writing its storage", error: true });
     expect((await w.tool("LibraryStatus", {})).text).toContain("backup: NOT written: The library's backup could not be written: the editor was still writing its storage");
     expect(Array.from(readFileSync(join(dir, BACKUP_FILE)))).toEqual(Array.from(old));
-  });
+  }, 120_000);
 });
 
 describe("a restore at open", () => {

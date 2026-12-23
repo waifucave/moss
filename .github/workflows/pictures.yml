@@ -6,7 +6,7 @@ name: pictures
 #   pictures · <unit>          real MOSS Code and MOSS from source over a real engine on a fresh home: the acceptance units that keep renders
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
-#   pictures · galleries       (four legs, 1 to 4 of 4) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
+#   pictures · galleries       (six legs, 1 to 6 of 6) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
 # printed as a PNG with its words (`@@TEXT <name>` … `@@ENDTEXT <name>`); the job fails on a leak in the words (README-LEAKS.txt),
@@ -147,6 +147,10 @@ jobs:
           git checkout HEAD -- apps/moss/src/main/test-runs.ts apps/moss/src/main/render-marker.ts
           git status --short | head -60
 
+      - name: Scroll bars only while scrolling, as on a Mac with a trackpad (the website's scenes)
+        if: ${{ startsWith(inputs.scenes, 'site-') }}
+        run: defaults write NSGlobalDomain AppleShowScrollBars -string WhenScrolling
+
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render
         if: ${{ !inputs.readme_only }}
@@ -178,6 +182,9 @@ jobs:
 
       - name: Print the pictures (usual size first)
         if: ${{ !cancelled() && !inputs.readme_only }}
+        env:
+          # The website's scenes are kept as drawn.
+          PRINT_AS: ${{ startsWith(inputs.scenes, 'site-') && 'png' || 'jpg' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
@@ -379,18 +386,18 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
-  # Use the same four gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
+  # Use the same six gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
   # The first also renders the canvas and base theme. Each leg prints its own selection under
-  # galleries-<i>of4. The stories filter only controls which finished pictures are printed.
+  # galleries-<i>of6. The stories filter only controls which finished pictures are printed.
   galleries:
-    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 4
+    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 6
     if: ${{ !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -415,12 +422,12 @@ jobs:
         continue-on-error: true
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
-          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/4
+          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/6
         run: bun scripts/workspaces.ts run gallery
 
       - name: This leg's minutes
         if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 4" "$LEG_START" 18
+        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 6" "$LEG_START" 18
 
       - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
         if: ${{ !cancelled() }}
@@ -429,7 +436,7 @@ jobs:
         run: |
           ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
           filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of4" "$filter"
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of6" "$filter"
 
       # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
       - name: Fail the job when the gallery step failed

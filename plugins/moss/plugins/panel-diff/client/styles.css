@@ -173,6 +173,13 @@
   cursor: pointer;
 }
 
+/* A deleted file has nothing to open: its row keeps the arrow's room, so the numbers stay in one column. */
+.cl-diff-file__room {
+  flex: none;
+  width: 28px;
+  margin-right: 6px;
+}
+
 .cl-diff-file__open:hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);

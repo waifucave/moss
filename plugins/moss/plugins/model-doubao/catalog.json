@@ -1042,6 +1042,104 @@
       "strength": "weak"
     },
     {
+      "key": "doubao/doubao-seed-2-2-turbo-261215",
+      "providerId": "doubao",
+      "upstreamId": "doubao-seed-2-2-turbo-261215",
+      "displayName": "Doubao Seed 2.2 Turbo",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1024000,
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"上下文窗口: 1024K\"; K expanded as decimal, as on the sibling rows.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"最大输出: 256K\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"多模态理解\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"工具调用\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"工具调用\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.volcengine.com/docs/82379/1956279 (read 2026-12-23): `doubao-seed-2-2-turbo-261215` default high; \"传入 minimal ：将关闭思考\", medium maps to high, xhigh maps to max.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "minimal",
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.447,
+          "outputPerMTokUsd": 2.235,
+          "cacheReadPerMTokUsd": 0.02235
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1099320 (read 2026-12-23): \"Doubao-Seed-2.2-turbo | 输入长度 [0, 1024] | 3.00 | ... | 0.15 | ... | 15.00\" — CNY 3 input / 15 output / 0.15 cached input per 1M tokens; USD = CNY x 0.149 (ECB reference rate of 2026-12-22: 0.14911). Audio input is dearer and not recorded.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.volcengine.com/docs/82379/1330310 (read 2026-12-23): \"结构化输出\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "doubao-seed-2.2-turbo-261215",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "doubao/doubao-seed-evolving",
       "providerId": "doubao",
       "upstreamId": "doubao-seed-evolving",

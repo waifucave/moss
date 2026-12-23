@@ -207,13 +207,14 @@ describe("the new session page", () => {
     expect(["acme/site", "https://github.com/acme/site", "github.com/acme/site.git", "git@github.com:acme/site.git", "site", "https://example.com/acme/site"].map(repositoryOf)).toEqual(["acme/site", "acme/site", "acme/site", "acme/site", undefined, undefined]);
   });
 
-  test("a microphone stands before the arrow, and its words land where the cursor is", async () => {
+  test("a microphone stands alone in the empty box, the arrow comes with the first word, and its words land where the cursor is", async () => {
     const d = door();
     let insert: ((words: string) => void) | undefined;
     show(d, { mic: (put) => { insert = put; return <button type="button">Dictate</button>; } });
     await pill(/^Folder: web-app/);
-    expect(screen.getByRole("button", { name: "Dictate" }).nextElementSibling).toBe(send());
+    expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
     write("Fix the page.");
+    expect(screen.getByRole("button", { name: "Dictate" }).compareDocumentPosition(send()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const el = box() as HTMLTextAreaElement;
     act(() => { el.focus(); el.setSelectionRange(7, 7); insert!("login"); });
     expect(el.value).toBe("Fix the login page.");
@@ -221,5 +222,11 @@ describe("the new session page", () => {
     // Two phrases before the next drawing add up.
     act(() => { insert!("and"); insert!("start"); });
     expect(el.value).toBe("Fix the login and start page.");
+  });
+
+  test("a microphone that draws nothing leaves the arrow in the empty box, off", async () => {
+    show(door(), { mic: () => null });
+    await pill(/^Folder: web-app/);
+    expect(send().disabled).toBe(true);
   });
 });

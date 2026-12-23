@@ -19,6 +19,7 @@ import { z } from "zod";
 import { utf16 } from "./strings";
 import { BotId, CardId, ChangeResult, SessionId, Timestamp } from "./common";
 import { AnswerKeyAlg, AnswerKeyHolder } from "./devices";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 // -------------------------------------------------------------------------------------------------
@@ -222,6 +223,7 @@ export const SURFACES_METHODS = {
   }),
   cardPlacement: defineMethod({
     name: "card.placement", owner: "RT", roles: ["app"], noSessions: true,
+    chat: NOT_A_SETTING.window,
     params: z.object({ ids: z.array(CardId).max(256).optional() }),
     result: z.object({ placements: z.array(z.object({ card: CardId, place: CardPlacement })).max(1024) }),
     doc: "Where the router places each pending card on this computer now (all of them, or the ids named).",
@@ -231,6 +233,7 @@ export const SURFACES_METHODS = {
      *  surface on Windows and Linux), and `signature` is the key's own over `programAnswerKeyStatement`. The first key of a
      *  program applies at once; replacing one is a sensitive change, a sealed card (`{ applied: false, card }`). */
     name: "device.programKey.set", owner: "RT", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({
       publicKey: Base64, held: AnswerKeyHolder, alg: AnswerKeyAlg.optional(), signature: Base64,
       rotation: z.object({ from: Base64, at: Timestamp, signature: Base64 }).optional(),
@@ -244,6 +247,7 @@ export const SURFACES_METHODS = {
      *  waiting on its card (`accepted`) where nothing else of the person's could answer that card. Where the card can be
      *  answered (any other device's own key; on macOS the signed app's own press), it answers the card's id instead. */
     name: "device.programKey.reset", owner: "RT", roles: ["cli"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ program: Program }),
     result: z.object({ opened: z.literal(true).optional(), accepted: z.literal(true).optional(), card: CardId.optional(), none: z.literal(true).optional() }),
     doc: "From the person's terminal: lets a program whose answer key was lost here register a new one (once, 10 minutes).",

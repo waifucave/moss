@@ -217,6 +217,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
             <OpenIcon />
           </button>
         )}
+        {onOpenFile && file.status === "deleted" && <span className="cl-diff-file__room" aria-hidden="true" />}
       </div>
       {open && canOpen && (
         // Another edit of the file draws it anew: what was unfolded was of the file before.

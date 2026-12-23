@@ -17,6 +17,8 @@ const line = (message: CoworkNativeToDaemon): Uint8Array => Buffer.from(serializ
 const closedFds = new Set<number>();
 const closeOnce = (fd: number): void => { if (closedFds.has(fd)) return; closedFds.add(fd); closeDescriptor(fd); };
 const settle = (ms = 10) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** What a session does with a line or an end comes when its pump has read it, which no fixed time waits for on a loaded machine: waits until it is so, 5 s at most. */
+const until = async (so: () => boolean): Promise<void> => { for (let i = 0; i < 500 && !so(); i += 1) await settle(); };
 
 interface Rig { port: ReturnType<typeof createCoworkLauncherPort>; peer: FdLineChannel; peerFd: number; calls: { argv: string[][]; killed: number; verified: [number, string][]; closed: number[]; opened: number[]; executables: string[] }; options: Partial<CoworkLauncherPortOptions>; exit: () => void }
 function rig(over: Partial<CoworkLauncherPortOptions> & { present?: ProcessInspection; verify?: boolean } = {}): Rig {
@@ -130,13 +132,13 @@ describe.skipIf(!supported)("the session", () => {
     // Both lines are read off the descriptor by the session's pump, which a fixed 10 ms does not wait for on a loaded
     // runner: wait until the session holds them (bounded), then subscribe.
     const held = () => (session as unknown as { buffered: unknown[] }).buffered.length;
-    for (let i = 0; i < 500 && held() < 2; i += 1) await settle();
+    await until(() => held() >= 2);
     expect(held()).toBe(2);
     const seen: string[] = [];
     session.onMessage(message => { if (message.t === "pong") seen.push(message.id); });
     expect(seen).toEqual(["req-1", "req-2"]);
     sendMessage(r.peerFd, line({ t: "pong", id: "req-3" }));
-    for (let i = 0; i < 500 && seen.length < 3; i += 1) await settle();
+    await until(() => seen.length >= 3);
     expect(seen).toEqual(["req-1", "req-2", "req-3"]);
   });
   test("sends are canonical L1 lines with the descriptors attached to the one line that carries them", async () => {
@@ -154,7 +156,8 @@ describe.skipIf(!supported)("the session", () => {
       if (trouble === "hello") sendMessage(r.peerFd, line(HELLO));
       else if (trouble === "garbage") sendMessage(r.peerFd, Buffer.from("{\"v\":2,\"t\":\"nonsense\"}\n"));
       else { const [extra, extraPeer] = socketPair("stream"); closedFds.delete(extra); closedFds.delete(extraPeer); cleanups.push(() => { closeOnce(extra); closeOnce(extraPeer); }); sendMessage(r.peerFd, line({ t: "pong", id: "req-1" }), [extra]); }
-      await settle(30);
+      await until(() => closes > 0 && !session.isLive());
+      await settle(30); // a second close would come now
       expect(`${trouble}:${closes}:${session.isLive()}`).toBe(`${trouble}:1:false`);
       expect(() => session.send({ t: "ping", id: "req-1" })).toThrow();
       cleanups.splice(0).reverse().forEach(run => { try { run(); } catch { /* closed */ } });
@@ -164,11 +167,11 @@ describe.skipIf(!supported)("the session", () => {
     const eof = await opened();
     let closed = false; eof.session.onClose(() => { closed = true; });
     void eof.r.peer.close(); closeOnce(eof.r.peerFd); // the peer channel holds its own duplicate; both must go for the socket to end
-    await settle(30);
+    await until(() => closed);
     expect(closed).toBe(true);
     const exits = await opened();
     exits.r.exit();
-    await settle(30);
+    await until(() => !exits.session.isLive());
     expect(exits.session.isLive()).toBe(false);
     const closing = await opened();
     closing.session.close();
@@ -182,7 +185,7 @@ describe.skipIf(!supported)("the session", () => {
     session.onMessage(() => { throw new Error("consumer fault"); });
     session.onMessage(message => { if (message.t === "pong") seen.push(message.id); });
     sendMessage(r.peerFd, line({ t: "pong", id: "req-1" }));
-    await settle();
+    await until(() => seen.length > 0);
     expect(seen).toEqual(["req-1"]); expect(session.isLive()).toBe(true);
   });
 });
