@@ -1,0 +1,28 @@
+name: voice probe
+
+# What a hosted Mac lets the voice plugin's own small program do (native/voice/macos): write down speech and speak, offline, with macOS's own recogniser and voice.
+# Each row is a `[voice] name=value` line in the job log; nothing is uploaded and no microphone is opened.
+
+on:
+  push:
+    branches: ['lane/ctl-code-voice*']
+    paths:
+      - native/voice/**
+      - .github/workflows/voice-probe.yml
+  workflow_dispatch:
+
+concurrency:
+  group: voice-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: voice probe · macos-26
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: native/voice/macos/probe.sh
