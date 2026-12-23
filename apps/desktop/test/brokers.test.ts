@@ -127,7 +127,9 @@ describe("lane G's surface host: a whole place on the screen, and places the app
   test("Settings at a section and an item, or a bot's tab; nothing else, and only for the moss tree", () => {
     expect(openTarget({ kind: "settings", section: "devices", item: "laptop" })).toEqual({ kind: "settings", section: "devices", item: "laptop" });
     expect(openTarget({ kind: "settings" })).toEqual({ kind: "settings" });
-    expect(openTarget({ kind: "settings", section: "Devices!" })).toBeUndefined();
+    // A page a plugin adds, by its entry.
+    for (const section of ["moss/voice#settings", "luna#look"]) expect(openTarget({ kind: "settings", section })).toEqual({ kind: "settings", section });
+    for (const section of ["Devices!", "moss/voice", "moss/voice#", "../devices", "a b"]) expect([section, openTarget({ kind: "settings", section })]).toEqual([section, undefined]);
     expect(openTarget({ kind: "bot", bot: "alpha" })).toEqual({ kind: "bot", bot: "alpha" });
     expect(openTarget({ kind: "url", url: "https://example.com" })).toBeUndefined();
     // By capability, never by id (F2).

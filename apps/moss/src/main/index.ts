@@ -822,7 +822,7 @@ const str = (v: unknown, max: number): string | undefined => (typeof v === "stri
 const panelChannels = new Set([
   "view", "menu-draft", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
   "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
-  "open-link", "open-reply-file",
+  "open-link", "open-microphone-settings", "open-reply-file",
 ].map(name => "moss:" + name));
 
 function handle(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => unknown): void {
@@ -864,6 +864,8 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
 
 /** The longest a hold's words are waited for: a language's first time may fetch its model. */
 const TALK_WRITTEN_MS = 200_000;
+/** The system's own page of who may use the microphone; Linux has none. */
+const MICROPHONE_SETTINGS = ({ darwin: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", win32: "ms-settings:privacy-microphone" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
 const talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
@@ -876,15 +878,19 @@ const talk = new Talk(async (held, bot) => {
     const until = Date.now() + TALK_WRITTEN_MS;
     if (held === "up") engine.talkSaid({ bot, why: "Writing it down…" });
     for (;;) {
-      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
+      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown; settings?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
       if (result?.ok === false) {
         engine.setSpeaking(false);
-        if (held !== "cancel" && typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300), ...(result.settings === "microphone" && MICROPHONE_SETTINGS !== undefined ? { settings: true as const } : {}) });
         else if (held === "up") engine.talkSaid(undefined);
         return false;
       }
-      if (held !== "up") return true;
-      if (result?.waiting === true && Date.now() < until) continue;
+      if (held === "down") return true;
+      if (result?.waiting === true && Date.now() < until) {
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        continue;
+      }
+      if (held === "cancel") return true;
       const words = typeof result?.text === "string" ? result.text.slice(0, 2_000).trim() : "";
       if (words === "") { engine.talkSaid(undefined); return true; }
       const sent = await engine.send(bot, words, randomUUID());
@@ -1374,6 +1380,11 @@ function wireBridge(): void {
     try { new URL(url); } catch { return false; }
     // A headless run opens nothing on the screen.
     if (!headless) void shell.openExternal(url);
+    return true;
+  });
+  handle("moss:open-microphone-settings", (w) => {
+    if (MICROPHONE_SETTINGS === undefined || !personPressed(w)) return false;
+    if (!headless) void shell.openExternal(MICROPHONE_SETTINGS);
     return true;
   });
   handle("moss:open-reply-file", async (w, a) => {

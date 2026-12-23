@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect, useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
+import { WindowShell } from "../client/WindowShell";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
 import type { PageHost } from "../client/page-host";
@@ -331,6 +332,28 @@ describe("where the window starts, with no bots in it", () => {
     cleanup();
     await mount(undefined, [], []);
     expect(document.querySelector(".cl-new-session")).not.toBeNull();
+  });
+
+  test("the app's own asks go to their place in the window as it stands: Settings at a page over the open tab, a session to its tab", async () => {
+    const was = COMPONENTS.Shell!;
+    COMPONENTS.Shell = WindowShell as EntryComponent;
+    try {
+      await mount();
+      fireEvent.click(screen.getByRole("button", { name: "go older" }));
+      await act(() => settle(20));
+      const older = stubText("conversation");
+      const tabs = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]")].map((e) => e.getAttribute("data-tab"));
+      const strip = tabs();
+      await act(async () => { emitLayerMessage({ type: "command", name: "open-settings", args: { section: "moss/voice#settings" } }); await settle(20); });
+      expect(document.querySelector(".cl-window__dialog")?.textContent).toContain('"section":"moss/voice#settings"');
+      expect(stubText("conversation")).toBe(older);
+      await act(async () => { emitLayerMessage({ type: "command", name: "open-session", args: { session: "code-1" } }); await settle(20); });
+      expect(document.querySelector(".cl-window__dialog")).toBeNull();
+      expect(stubText("conversation")).toContain('"session":"code-1"');
+      expect(tabs()).toEqual(strip);
+    } finally {
+      COMPONENTS.Shell = was;
+    }
   });
 
   test("a route the window kept from before (a bot's tab, its editor) is dropped: the window starts as on a first start, and doesn't break", async () => {
