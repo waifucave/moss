@@ -10,7 +10,7 @@ import { SettingsList } from "../../src/settings-list/service";
 const SELF = "a".repeat(32), BETA = "b".repeat(32);
 type Row = { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string };
 
-function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[]; os?: string } = {}) {
+function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[]; os?: "macos" | "windows" } = {}) {
   const requests: [string, unknown][] = [];
   const sources: SettingsSources = {
     self: () => ({ name: "Studio", device: SELF, os: o.os ?? "macos", level: "ask-risky" }), mainName: () => "Studio",
@@ -101,7 +101,7 @@ test("MOSS asked in a chat to always allow an app asks the person on a card firs
 });
 
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {
-  const key = async (os: string) => { const w = world([], { os }); return (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "ui.newSessionKey")!; };
+  const key = async (os: "macos" | "windows") => { const w = world([], { os }); return (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "ui.newSessionKey")!; };
   const [mac, windows] = [await key("macos"), await key("windows")];
   expect([mac.value, mac.help]).toEqual(["off", "Hold Command, Option and Shift and press the letter, wherever you are. MOSS Code opens on a new session. A Mac doesn't say when another program has the same key; then both hear it."]);
   expect([windows.value, windows.help]).toEqual(["N", "Hold Ctrl, Alt and Shift and press the letter, wherever you are. MOSS Code opens on a new session."]);

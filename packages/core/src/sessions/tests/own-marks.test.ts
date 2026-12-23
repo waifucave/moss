@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import type { SessionDriver } from "../../contracts/session-host";
+import type { SessionDriver, TurnControl } from "../../contracts/session-host";
 import { DurableSessionHost } from "../durable-host";
 import { markUnread } from "../unread";
 
@@ -59,7 +59,7 @@ test("a running turn's view says how many tokens its model has written, and a fi
   host.watch((v) => { if (v.turnTokens !== seen.at(-1)) seen.push(v.turnTokens); });
   const driver: SessionDriver = {
     canFold: false,
-    turn: async (_input, ctl) => { for (const n of [0, 40, 40, 75]) ctl.written?.(n); return { reason: "end_turn", text: "done" }; },
+    turn: async (_input: unknown, ctl: TurnControl) => { for (const n of [0, 40, 40, 75]) ctl.written?.(n); return { reason: "end_turn", text: "done" }; },
     interrupt: async () => undefined, release: async () => undefined,
   } as never;
   host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
