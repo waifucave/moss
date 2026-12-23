@@ -87,6 +87,7 @@ import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
+import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -472,6 +473,8 @@ interface Hosted {
   followers: number;
   /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
   reply?: ReplyBubbles;
+  /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
+  mirrored?: string;
   /** Inputs waiting for a turn of their own, in the order they will run. */
   queue: QueueItem[];
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
@@ -1038,6 +1041,7 @@ export class DurableSessionHost implements SessionHost {
   #closed = false;
   readonly #watchers = new Listeners<SessionView>();
   readonly #taps = new Listeners<{ record: SessionRecord; view: SessionView }>();
+  readonly #liveEvents = new Listeners<{ id: string; event: { type: string; [key: string]: unknown } }>();
   readonly #offApprovals: Unsubscribe | undefined;
   readonly #offIcons: Unsubscribe;
   /** The icons the person chose (`session.setIcon`): every view carries its session's, whatever the session's own log holds
@@ -1946,7 +1950,25 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** The whole bubbles of the answer a bot is writing now; empty when there are none. */
-  replySoFar(id: string): string { return this.#sessions.get(id)?.reply?.shown ?? ""; }
+  replySoFar(id: string): string {
+    const s = this.#sessions.get(id);
+    return s === undefined ? "" : (this.#runsLive(s) ? undefined : s.mirrored) ?? s.reply?.shown ?? "";
+  }
+
+  /** Every live event of a bot's own conversation that runs here, for the person's other computers (`sync/live-turns.ts`). */
+  tapLive(fn: (e: { id: string; event: { type: string; [key: string]: unknown } }) => void): Unsubscribe { return this.#liveEvents.add(fn); }
+
+  /** A live event of a bot that runs on another computer, for whoever follows it here. Never recorded; what runs here is its own. */
+  mirrorLive(id: string, event: LiveEvent): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined || s.meta.kind !== "bot" || this.#runsLive(s)) return;
+    if (event.type === "reply_bubble") {
+      // A bubble whose beginning isn't here can't be shown as an answer.
+      if (!event.first && s.mirrored === undefined) return;
+      s.mirrored = event.first ? event.text : `${s.mirrored}${event.text}`;
+    }
+    s.transient.emit(structuredClone({ ...event, threadId: "main" }));
+  }
 
   /** Imported speech is history, never queued input or authority to run a tool.
    *  Folded input outside a turn remains out of the queue on restart too. */
@@ -2416,6 +2438,7 @@ export class DurableSessionHost implements SessionHost {
       // A late record the runner appended (this computer's own set aside, come back): known as held, once read.
       if (hosted.late !== undefined) holdLate(hosted.late, copy);
       indexReport(hosted, copy);
+      if (copy.type === "turn_started" || copy.type === "turn_ended" || copy.type === "driver" && endsAnswer(copy.event, hosted.meta.id)) delete hosted.mirrored;
       hosted.subscribers.emit(structuredClone(copy));
       replay.apply(copy);
       hosted.view = { ...hosted.view, updatedAt: copy.ts };
@@ -2847,6 +2870,7 @@ export class DurableSessionHost implements SessionHost {
     s.interruptAfterCompaction = false;
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
+    delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
     // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
     // their senders told.
@@ -3573,6 +3597,12 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
+  /** To whoever follows the session here, and a bot's own to the person's other computers. */
+  #emitLive(s: Hosted, event: { type: string; [key: string]: unknown }): void {
+    s.transient.emit(event);
+    if (s.reply !== undefined && (event["threadId"] === undefined || event["threadId"] === "main" || event["threadId"] === s.meta.id)) this.#liveEvents.emit({ id: s.meta.id, event });
+  }
+
   /** Records one driver event now: the checks and tracking `ctl.record` always did. */
   #recordDriverNow(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
     // A turn the host has already ended (a release records its end before the driver's interrupt) says nothing
@@ -3596,12 +3626,12 @@ export class DurableSessionHost implements SessionHost {
         const text = s.reply.push(event.delta);
         running.times?.wrote(event.delta.length);
         if (text !== undefined) running.times?.bubble(s.followers);
-        s.transient.emit(structuredClone(event));
-        if (text !== undefined) s.transient.emit({ type: "reply_bubble", text, first });
+        this.#emitLive(s, structuredClone(event));
+        if (text !== undefined) this.#emitLive(s, { type: "reply_bubble", text, first });
         return;
       }
     }
-    if (TRANSIENT_EVENT_TYPES.has(event.type as never)) s.transient.emit(structuredClone(event));
+    if (TRANSIENT_EVENT_TYPES.has(event.type as never)) this.#emitLive(s, structuredClone(event));
     else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);
     else {
       this.#tryRecord(s, { type: "driver", event: structuredClone(event) });
