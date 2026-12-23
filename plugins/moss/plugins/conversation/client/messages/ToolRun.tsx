@@ -9,7 +9,7 @@ import { Elapsed, RunningDots } from "../Running";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
-import { countsOf, editedFiles } from "../edits";
+import { countsOf, madeBy, editedFiles } from "../edits";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
 import { callWords, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
@@ -31,6 +31,9 @@ export interface ToolRunProps extends MessageSpotProps<ToolRunItem> {
   /** The `tool.result` spot (keyed by tool name): a replacement for one call's result, or `undefined` to draw the
    *  default, which it is handed (`standard`) to fall back on. */
   renderResult?: (call: ToolCall, standard: ReactNode) => ReactNode | undefined;
+  /** Its line alone, for a whole turn's work (the short view): what it stands for is drawn after it, and that it goes on is said under the
+   *  conversation. */
+  line?: boolean;
 }
 
 export function outputPreview(output: string): { text: string; moreLines: number; cut: boolean } {
@@ -117,7 +120,7 @@ function DiffChip({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
     const open = ctx.actions.onOpenChanges;
     if (added === 0 && removed === 0) return null;
     return open
-      ? <button type="button" className="cl-conv-diff" title={S.editView} aria-label={`${S.editView}, ${S.editLines(added, removed)}`} onClick={() => open(paths, paths[0])}><Counts added={added} removed={removed} /></button>
+      ? <button type="button" className="cl-conv-diff" title={S.editView} aria-label={`${S.editView}, ${S.editLines(added, removed)}`} onClick={() => open(paths, paths[0], madeBy([call]))}><Counts added={added} removed={removed} /></button>
       : <span className="cl-conv-diff"><Counts added={added} removed={removed} /></span>;
   }
   const diff = call.diff;
@@ -216,10 +219,10 @@ function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageC
 
 /** One call in an opened run: its words, and its result once the row is opened. A run's only call has nothing to choose from: its tool's
  *  name heads the frame, and its result shows at once. */
-function CallRow({ call, start, opens, where, body, under, aside, children }: { call: ToolCall; start: boolean; opens: boolean; where: ReactNode; body: ReactNode; under: ReactNode; aside: ReactNode; children: ReactNode }) {
-  const [picked, setPicked] = useState(false);
+function CallRow({ call, start, first = false, opens, where, body, under, aside, children }: { call: ToolCall; start: boolean; /** Open until the person folds it. */ first?: boolean; opens: boolean; where: ReactNode; body: ReactNode; under: ReactNode; aside: ReactNode; children: ReactNode }) {
+  const [picked, setPicked] = useState<boolean | undefined>(undefined);
   const id = useId();
-  const open = opens && (start || picked);
+  const open = opens && (start || (picked ?? first));
   return (
     <li className="cl-conv-call" data-tool={toolKind(call.tool ?? call.name)} data-status={call.status} data-open={open || undefined} data-alone={start || undefined}>
       <div className="cl-conv-call__head">
@@ -237,7 +240,7 @@ function CallRow({ call, start, opens, where, body, under, aside, children }: { 
   );
 }
 
-export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
+export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = false }: ToolRunProps) {
   // What the run is counted, named and opened by; a load under way still shows as work going on.
   const calls = runSteps(item.calls);
   const loading = item.calls.some((c) => c.loads === true && (c.status === "running" || c.status === "waiting"));
@@ -265,19 +268,19 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
     const picture = safeAsset(call.picture?.url);
     const standard = (
       <>
-        {picture !== undefined ? <img className="cl-conv-call__picture" src={picture} alt={call.picture!.name} decoding="async" /> : drawn ?? <Output call={call} />}
+        {picture !== undefined ? <img className="cl-conv-call__picture" src={picture} alt={call.picture!.name} decoding="async" /> : drawn ?? (call.output === "" && call.edits !== undefined ? null : <Output call={call} />)}
         {!(drawn && toolKind(call.tool ?? call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
       </>
     );
     const custom = renderResult?.(call, standard);
     return (
-      <CallRow key={call.callId} call={call} start={!nested && alone} opens={custom !== undefined || picture !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
+      <CallRow key={call.callId} call={call} start={!nested && alone} first={ctx.stepsOpen === true} opens={custom !== undefined || picture !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
         where={(nested || !alone) && FILE_TOOLS.has(call.tool ?? call.name) && callWords(call) !== undefined ? <CallDetail call={call} ctx={ctx} whole /> : null}
         body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
         under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
         aside={<>
-          {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. */}
-          {call.command === undefined && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
+          {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. Of several files it would name one. */}
+          {call.command === undefined && (call.edits?.length ?? 0) < 2 && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
           <DiffChip call={call} ctx={ctx} />
           {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
@@ -295,11 +298,11 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         ref={summary}
         className="cl-conv-tools__summary"
         aria-expanded={expanded}
-        aria-controls={expanded ? bodyId : undefined}
+        aria-controls={expanded && !line ? bodyId : undefined}
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
-        {status === "running" && <RunningDots />}
+        {status === "running" && !line && <RunningDots />}
         <RunMark name={kind} status={status} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
@@ -317,7 +320,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         )}
         {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
-        {status === "running" && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
+        {status === "running" && !line && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
         <Counts added={lines.added} removed={lines.removed} />
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />
@@ -329,12 +332,12 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
           {seen.slice(-MAX_ROW_PICTURES).map((p) => <img key={p.id} src={p.url} alt="" decoding="async" />)}
         </span>
       )}
-      {expanded && (
+      {expanded && !line && (
         <ol className="cl-conv-tools__calls" id={bodyId}>
           {calls.map((call) => action(call))}
         </ol>
       )}
-      {apps.map((call) => (
+      {!line && apps.map((call) => (
         <div key={call.callId} className="cl-conv-app">
           <AppView call={{ session: ctx.session, callId: call.callId }} />
         </div>

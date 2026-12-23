@@ -84,6 +84,8 @@ export interface SessionsMethodsDeps {
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** A session's own plugins changed: its agent's tools and skills follow. */
+  pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
   followedLevel?(id: string): Level | undefined;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
@@ -635,6 +637,26 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.botsPause.name]: handler(M.botsPause, async ({ paused }, ctx) => {
       requireUser(ctx, "pause or resume the bots");
       await bots.setPaused(paused, ctx.caller);
+      return { ok: true as const };
+    }),
+
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id }, ctx) => {
+      requireUser(ctx, "read a session");
+      if (host.get(id)?.unread === true) host.setOwn(id, { unread: false });
+      return { ok: true as const };
+    }),
+
+    [M.sessionKeepAwake.name]: acts(M.sessionKeepAwake, "id", async ({ id, on }, ctx) => {
+      requireUser(ctx, "keep the environment awake");
+      host.setOwn(id, { awake: on });
+      return { ok: true as const };
+    }),
+
+    [M.sessionSetPlugin.name]: acts(M.sessionSetPlugin, "id", async ({ id, plugin, on }, ctx) => {
+      requireUser(ctx, "choose a session's plugins");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "Choose a coding session");
+      host.setOwn(id, { plugin: { id: plugin, on } });
+      await deps.pluginsSwitched?.(id);
       return { ok: true as const };
     }),
 

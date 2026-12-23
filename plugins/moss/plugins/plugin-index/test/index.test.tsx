@@ -3,7 +3,8 @@ import { plain } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { iconUrl, PluginIndexEntry, toDetail, toInstalled, toResults } from "../client/entry";
-import { Detail, Installed, PluginIcon, stateText } from "../client/Installed";
+import { Detail, groupInstalled, Installed, kindsOf, PluginIcon, stateText } from "../client/Installed";
+import type { InstalledPlugin } from "../client/types";
 import { ENTRIES, INDEXES, INSTALLED, INSTALLED_ICONS, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "../gallery/fixtures";
 
 afterEach(cleanup);
@@ -138,6 +139,18 @@ describe("the Plugins page: what is installed", () => {
   const groupNames = () => screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"));
   const names = (group: string) => within(screen.getByRole("list", { name: group })).getAllByRole("listitem").map((li) => li.querySelector(".cl-plugin-index__name")?.textContent);
 
+  test("the list narrows to what a plugin brings; what the person added comes before what came with the app", async () => {
+    const p = (id: string, labels: string[], bundled = false): InstalledPlugin => ({ id, name: id, state: "running", enabled: true, source: "", children: [], labels, ...(bundled ? { bundled } : {}) }) as unknown as InstalledPlugin;
+    const all = [p("a-moss", ["Tools", "Theme"], true), p("tarot", ["Tools", "App page"]), p("paint", ["Theme"])];
+    const ids = (kind?: string) => groupInstalled(all, "", kind).flatMap((g) => g.plugins.map((x) => x.id));
+    expect([kindsOf(all), ids(), ids("Theme"), ids("App page")]).toEqual([["Theme", "Tools", "App page"], ["paint", "tarot", "a-moss"], ["paint", "a-moss"], ["tarot"]]);
+    render(<Installed plugins={all} query="" onQuery={() => undefined} onOpen={() => undefined} loading={false} />);
+    fireEvent.click(screen.getByRole("radio", { name: "App page" }));
+    expect(screen.getAllByRole("button", { name: /^Open/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Open tarot"]);
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    expect(screen.getAllByRole("button", { name: /^Open/ })).toHaveLength(3);
+  });
+
   test("a row shows what the plugin brings as small labels, and its parts keep their own; none names a kind of plugin", async () => {
     await mount({});
     const row = screen.getByRole("button", { name: "Open Tarot panel" }).closest("li")!;
@@ -168,7 +181,7 @@ describe("the Plugins page: what is installed", () => {
     expect(core.calls.map((c) => c.method)).toEqual(["plugin.list", "plugin.ui"]);
     expect(groupNames()).toEqual(["Needs you", "On", "Off"]);
     expect(names("Needs you")).toEqual(["My panelIn development", "Story mode", "Weather routine"]);
-    expect(names("On")).toEqual(["linear", "MOSS", "Tarot panel"]);
+    expect(names("On")).toEqual(["linear", "Tarot panel", "MOSS"]);
     expect(names("Off")).toEqual(["Terminal plus"]);
     const moss = screen.getByRole("button", { name: "Open MOSS" }).closest("li")!;
     expect(moss.textContent).toContain("2 parts");

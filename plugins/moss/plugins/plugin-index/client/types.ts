@@ -61,6 +61,8 @@ export interface InstalledPlugin {
   icon?: { url: string; /** It may have none to show (the app's `/_icon/` route): one that doesn't load is the puzzle. */ mayFail?: true } | "moss";
   /** Where it came from, in words ("From the plugin index"…). */
   source: string;
+  /** It came with the app: listed after what the person added. */
+  bundled?: boolean;
   state: "found" | "refused" | "invalid" | "off" | "waiting" | "running" | "stopped";
   reason?: string;
   enabled: boolean;

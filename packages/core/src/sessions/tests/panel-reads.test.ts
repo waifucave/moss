@@ -133,7 +133,7 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; there?: unknown } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
@@ -144,8 +144,15 @@ describe("the session panels' reads", () => {
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
       contextWindowOf: () => o.window,
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
+      ...(o.there === undefined ? {} : { connectorsThere: () => Promise.resolve(o.there) }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
+
+  test("a session on another environment has that environment's connectors; one that waits for a sign-in says so with no button here, as its browser is there", async () => {
+    const m = methods({ there: { total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true, canSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] } });
+    expect(await m["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] });
+    expect(await methods()["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 3, needSignIn: 1 });
+  });
 
   test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
     const home = temp("crlf-home");
@@ -284,6 +291,19 @@ describe("the session panels' reads", () => {
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
   });
+  test("session.programs names the editors and terminals installed here, and session.folderOpen opens the folder in one", async () => {
+    const dir = temp("folder"), apps = temp("apps");
+    mkdirSync(join(apps, "Zed.app"));
+    const did: string[][] = [];
+    const make = (platform: NodeJS.Platform) => sessionPanelMethods({ home: temp("home"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ path: dir }),
+      programs: { platform, apps: [apps], which: (c) => (c === "code" ? "/usr/bin/code" : null), start: async (file, args) => { did.push([file, ...args]); } } });
+    expect(await make("darwin")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "zed", name: "Zed" }] });
+    expect(await make("linux")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "vscode", name: "VS Code" }] });
+    await make("darwin")["session.folderOpen"]!({ id: "s_code", program: "zed" }, USER);
+    await make("linux")["session.folderOpen"]!({ id: "s_code", program: "vscode" }, USER);
+    expect(did).toEqual([["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/code", dir]]);
+    await expect(make("darwin")["session.folderOpen"]!({ id: "s_code", program: "cursor" }, USER)).rejects.toMatchObject({ message: "That program isn't installed here any more." });
+  });
   test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {
     const dir = temp("folder");
     const did: [string, boolean][] = [];
@@ -315,6 +335,15 @@ describe("the session panels' reads", () => {
     await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's file is opened from the app on this computer" });
     expect(did).toHaveLength(2);
   });
+  test("session.nextMessages: what was made for the session, none where nothing makes them, and only for the person", async () => {
+    const deps = (nextMessages?: { of(id: string): Promise<string[]> }) => ({ home: temp("next"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ reason: "none" }), ...(nextMessages ? { nextMessages } : {}) });
+    const ask = (m: ReturnType<typeof sessionPanelMethods>, ctx: never = USER) => m["session.nextMessages"]!({ id: "s_code" }, ctx);
+    const made = sessionPanelMethods(deps({ of: async (id) => [`Go on with ${id}`] }));
+    expect(await ask(made)).toEqual({ messages: ["Go on with s_code"] });
+    expect(await ask(sessionPanelMethods(deps()))).toEqual({ messages: [] });
+    await expect((async () => ask(made, { caller: { kind: "session", session: "s_code" } } as never))()).rejects.toThrow();
+  });
+
   describe("a bot listed before its conversation's copy arrives", () => {
     const m = () => methods({ awaiting: "s_bot_wait" });
     const id = { id: "s_bot_wait" };

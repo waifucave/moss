@@ -71,6 +71,7 @@ struct CodeSessionHeader: View {
                 Section {
                     Button("Changes", moss: .branch) { panel = .changes }
                     Button("Files", moss: .folder) { panel = .files }
+                    Button("Options", moss: .gear) { panel = .options }
                 }
             } label: {
                 MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)

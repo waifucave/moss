@@ -50,7 +50,7 @@ describe("the root and the shell", () => {
     const s = setup();
     expect(s.root).toMatchObject({ pluginId: "core", spot: "app.root", context: { material: "vibrancy", os: "macos", safeMode: false } });
     const { item, info } = mountShell(s);
-    expect(item).toMatchObject({ kind: "frame", layer: "moss", ref: "moss/shell#app.root" });
+    expect(item).toMatchObject({ kind: "frame", layer: "moss", ref: "moss/shell#app.root", name: "MOSS Code" });
     expect(info).toMatchObject({ pluginId: "moss/shell", component: "Shell", module: "/_moss/moss.js", css: ["/_moss/moss.css"] });
     expect(info.context.bots).toEqual([{ id: "alpha", name: "Alpha" }]);
   });
@@ -91,7 +91,8 @@ describe("a part from another layer: a frame with a single-use token", () => {
 
   test("the installed composer wins and shows as a frame from its own origin", () => {
     const { item } = withFixture();
-    expect(item).toMatchObject({ kind: "frame", layer: "fixture-composer", ref: "fixture-composer#composer" });
+    // An entry with no title of its own is called by its plugin's name.
+    expect(item).toMatchObject({ kind: "frame", layer: "fixture-composer", ref: "fixture-composer#composer", name: "Fixture composer" });
     expect(item.url).toMatch(/^moss-plugin:\/\/fixture-composer\/\?mount=t\d+$/);
   });
 

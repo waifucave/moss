@@ -83,6 +83,8 @@ export interface AgentHooks {
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** A session's own plugins changed. */
+  pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows with none of its own: its environment's. */
   followedLevel?(id: string): Level | undefined;
   /** A restart's dormant agent and coding sessions, reattached. */
@@ -599,6 +601,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
+        ...(hooks?.pluginsSwitched === undefined ? {} : { pluginsSwitched: (id: string) => hooks.pluginsSwitched!(id) }),
         ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),

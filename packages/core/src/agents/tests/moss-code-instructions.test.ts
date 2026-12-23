@@ -106,6 +106,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     expect([next.system.includes("make quick"), next.system.includes("make check"), next.whole.includes("hello")]).toEqual([true, false, true]);
   }, 60_000);
 
+  test("a running turn's view says how much its model has written so far, over all its requests; a finished one says nothing", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const seen: (number | undefined)[] = [];
+    w.host.watch((v) => { if (v.turnTokens !== seen.at(-1)) seen.push(v.turnTokens); });
+    const id = await start(w, `CALL Read ${JSON.stringify({ file_path: join(w.project, "none.txt") })}`);
+    await say(w, id, "again");
+    // Five tokens an answer: two answers in the first turn, one in the second.
+    expect([seen, w.host.get(id)?.turnTokens]).toEqual([[5, 10, undefined, 5, undefined], undefined]);
+    expect(JSON.stringify(w.host.history(id))).not.toContain("written");
+  }, 60_000);
+
   test("what it notes in one session is in the next one's request, with no card; another project's notes and the rest of MOSS's home stay closed", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);

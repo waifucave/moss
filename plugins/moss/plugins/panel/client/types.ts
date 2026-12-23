@@ -97,6 +97,8 @@ export interface SessionViewProps {
     /** That computer's level (spec §9.1): what its bots may do without asking. A change is always a sealed
      *  card (§5.5), so a pick shows as asked for until the card is answered. */
     level?: { label: string; /** Its short name, for the row. */ short?: string | undefined; requested?: string; onChange?: () => void };
+    /** Whether that computer stays awake for this session. */
+    awake?: { on: boolean; onSwitch: (on: boolean) => void };
     /** The folders it works in, as paths on that computer. */
     folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
     repository?: string;
@@ -108,7 +110,7 @@ export interface SessionViewProps {
   /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
   context?: { used: number; detail?: string } | { notReported: true };
   /** Their plugins by name where the engine gives them; else the counts alone. */
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true }[]; onOpen?: (plugin?: string) => void; onSignIn?: (plugin: string) => void; note?: string };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];

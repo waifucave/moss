@@ -267,6 +267,15 @@ export const SessionView = z.object({
   /** Why MOSS put it in the archive itself, in a sentence for the person (`session.moveCopy`). Absent: they did. */
   archivedWhy: utf16(300, 1).optional(),
   pinned: z.boolean().optional(),
+  /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
+   *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
+  transcript: z.enum(["short", "all"]).optional(),
+  /** It ended a turn and the person hasn't had it open since (`session.read`), or they marked it so. Absent: read. */
+  unread: z.literal(true).optional(),
+  /** Its environment stays awake for it (`session.keepAwake`). */
+  awake: z.literal(true).optional(),
+  /** The tokens the running turn's model has written so far, where its agent says so. Gone when the turn ends. */
+  turnTokens: z.number().int().positive().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -417,6 +426,20 @@ export const SessionDiff = z.object({
 });
 export type SessionDiff = z.infer<typeof SessionDiff>;
 
+/** The most calls one `session.turnChanges` names. */
+export const TURN_CALLS_MAX = 500;
+/** What single edits of a session changed, as each was made (`session.turnChanges`). */
+export const SessionTurnChanges = z.object({
+  /** One entry a file of a call, in the order they were made. No `hunks`: too large to keep. A call that changed files (`tool_result.edits`)
+   *  and has no entry here has none kept. */
+  edits: z.array(z.object({ call: utf16(256, 1), path: utf16(4_096, 1), hunks: z.array(SessionDiffHunk).optional() })),
+  /** The session's oldest edits were dropped for room. */
+  dropped: z.boolean(),
+  /** Why there are none to show (the environment that keeps the session can't be reached). */
+  notice: utf16(1_000).optional(),
+});
+export type SessionTurnChanges = z.infer<typeof SessionTurnChanges>;
+
 /** What a coding session changed, for its overview (`session.changes`): the same comparison its changes panel opens with. */
 export const SessionChanges = z.object({
   /** The branch the changes are on, against `base`. */
@@ -479,7 +502,7 @@ export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
 export const SESSION_TASKS_MAX = 200;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
-  "session.diff", "session.diffLines", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
+  "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
@@ -679,6 +702,12 @@ export const SESSIONS_METHODS = {
     result: z.object({ lines: z.array(utf16(100_000)).max(DIFF_LINES_MAX), total: z.number().int().nonnegative() }),
     doc: "Unchanged lines of one file `session.diff` listed, by their numbers on the new side (`from` to `to`, at most 1000 a call), with how many lines the file has: what unfolds between a diff's hunks. Same access as `session.diff`, a layer's `files` capability included.",
   }),
+  sessionTurnChanges: defineMethod({
+    name: "session.turnChanges", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    params: z.object({ id: SessionId, calls: z.array(utf16(256, 1)).min(1).max(TURN_CALLS_MAX) }),
+    result: SessionTurnChanges,
+    doc: "The lines the named calls of a coding session or an agent changed, with three unchanged ones around them, as each edit was made: what one turn did, whatever the files are now. Kept with the session (at most 64 KB an edit and 20 MB a session, the oldest dropped first), never for a file its read rules keep closed. Same access as `session.diff`, a layer's `files` capability included.",
+  }),
   sessionMarkSeen: defineMethod({
     name: "session.markSeen", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -759,17 +788,30 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
   }),
+  sessionPrograms: defineMethod({
+    name: "session.programs", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({}), result: z.object({ programs: z.array(z.object({ id: utf16(32, 1), name: utf16(64, 1) })).max(40) }),
+    doc: "The editors and terminals installed on this environment that a session's folder opens in.",
+  }),
   sessionFolderOpen: defineMethod({
     name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: SessionParams, result: Ok,
-    doc: "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+    params: SessionParams.extend({ /** One of `session.programs`; none: the file manager. */ program: utf16(32, 1).optional() }), result: Ok,
+    doc: "The person's own app shows a session's folder in this computer's file manager, or opens it in one of the programs `session.programs` names. Refused for a session whose folder is on another computer.",
   }),
   sessionOutputOpen: defineMethod({
     name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,
     doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
+  }),
+  sessionNextMessages: defineMethod({
+    name: "session.nextMessages", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({ messages: z.array(utf16(80, 1)).max(3) }),
+    doc: "What the person might write next to a coding session's agent: one to three short messages for the box, made after an answer by the light model that writes titles, once an answer and only when asked for. None while the agent works or waits for the person, for an answer older than half an hour, or without such a model. Nothing is sent: a press puts one into the box.",
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -790,6 +832,8 @@ export const SESSIONS_METHODS = {
         plugin: AnyPluginId, name: Text, needSignIn: z.boolean(),
         /** It waits for a sign-in in the browser that `session.connectorSignIn` starts. */
         canSignIn: z.literal(true).optional(),
+        /** Turned off for this session. */
+        off: z.literal(true).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
@@ -868,6 +912,24 @@ export const SESSIONS_METHODS = {
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
     doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
+  sessionRead: defineMethod({
+    name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId }), result: Ok,
+    doc: "The person has this coding session open: it is no longer unread.",
+  }),
+  sessionKeepAwake: defineMethod({
+    name: "session.keepAwake", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, on: z.boolean() }), result: Ok,
+    doc: "Keeps the environment a coding session runs on from sleeping while the session isn't in the archive. A closed laptop sleeps all the same.",
+  }),
+  sessionSetPlugin: defineMethod({
+    name: "session.setPlugin", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, plugin: AnyPluginId, on: z.boolean() }), result: Ok,
+    doc: "Turns a plugin's tools and skills off for one coding session, or on again. It stays on everywhere else.",
+  }),
   sessionOrganize: defineMethod({
     name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -875,9 +937,11 @@ export const SESSIONS_METHODS = {
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
       z.object({ archived: z.boolean() }).strict(),
+      z.object({ transcript: z.enum(["short", "standard", "all"]) }).strict(),
+      z.object({ unread: z.literal(true) }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

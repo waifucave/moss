@@ -27,6 +27,8 @@ export const S = {
   tabs: { installed: "Installed", add: "Add", updates: "Updates", find: "Find plugins", indexes: "Indexes" },
   tabsLabel: "Plugins",
   installedSearch: "Search your plugins",
+  kinds: "What it brings",
+  kindAll: "All",
   installedEmpty: "No plugins are installed.",
   installedNone: (q: string) => `None of your plugins matches “${q}”.`,
   loading: "Loading…",

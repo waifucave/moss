@@ -8,6 +8,7 @@ export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconCompon
   devices: iconComponent("devices", 16, "cl-settings-icon"),
   appearance: iconComponent("palette", 16, "cl-settings-icon"),
   notifications: iconComponent("bell", 16, "cl-settings-icon"),
+  coding: iconComponent("file-text", 16, "cl-settings-icon"),
   plugins: iconComponent("plugin", 16, "cl-settings-icon"),
   tools: iconComponent("tools", 16, "cl-settings-icon"),
   opensky: iconComponent("computer-use", 16, "cl-settings-icon"),
