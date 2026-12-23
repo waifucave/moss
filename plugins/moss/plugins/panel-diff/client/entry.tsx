@@ -6,7 +6,7 @@
 import { useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { DiffLayoutSwitch, DiffPanel, DiffTitle } from "./DiffPanel";
+import { DiffFiles, DiffLayoutSwitch, DiffPanel, DiffTitle } from "./DiffPanel";
 import { S } from "./strings";
 import type { DiffFile, DiffLayout } from "./types";
 
@@ -30,6 +30,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const core = useCore();
   const api = usePluginApi();
   const [layout, setLayout] = useState<DiffLayout>("unified");
+  const [goTo, setGoTo] = useState<{ path: string } | undefined>(undefined);
   const [target, setTarget] = useState<string | undefined>(undefined);
   const [base, setBase] = useState<string | undefined>(undefined);
   // What the session's row says of its work: another count, branch or turn's end reads the changes again.
@@ -49,6 +50,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const ask = props.openChanges;
   useEffect(() => {
     if (ask === undefined) return;
+    setGoTo(undefined);
     setBase(undefined);
     setTarget(undefined);
   }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -97,8 +99,8 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   return (
     <>
       <Header slot={props.header}>
-        <span className="cl-diff-title__what" title={S.whatLong}>{S.what}</span>
-        {diff.base !== "" && <DiffTitle base={diff.base} bases={diff.bases ?? []} onBase={setBase} target={diff.target} targets={diff.targets} onTarget={setTarget} />}
+        {diff.base !== "" ? <DiffTitle base={diff.base} bases={diff.bases ?? []} onBase={setBase} target={diff.target} targets={diff.targets} onTarget={setTarget} what={S.whatLong} /> : <span className="cl-diff-title" />}
+        <DiffFiles files={diff.files} onPick={(path) => setGoTo({ path })} />
         <DiffLayoutSwitch layout={layout} onChange={setLayout} />
       </Header>
       <DiffPanel
@@ -106,6 +108,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
         files={diff.files}
         layout={layout}
         initialOpen={opened}
+        {...(goTo !== undefined ? { goTo } : {})}
         {...(first !== undefined ? { inSight: first } : {})}
         {...(without.length > 0 ? { without: S.without(without) } : {})}
         {...(core && session ? { onSeen: seen, readLines: (path: string, from: number, to: number) => core.call("session.diffLines", { id: session, path, from, to, ...asked }) } : {})}

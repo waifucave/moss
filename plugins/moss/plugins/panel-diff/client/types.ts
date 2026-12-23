@@ -42,6 +42,8 @@ export interface DiffPanelProps {
   initialOpen?: string[];
   /** The file scrolled to when the panel is drawn. */
   inSight?: string;
+  /** The file picked from the list in the head: it opens and comes into sight. A new object for each pick. */
+  goTo?: { path: string };
   /** A line above the list: files asked for that aren't among the changes. */
   without?: string;
   /** Open the file itself (in the files panel or an editor). */
@@ -63,4 +65,6 @@ export interface DiffTitleProps {
   /** Other targets to compare against: the last commit, a branch. */
   targets?: string[];
   onTarget?: (target: string) => void;
+  /** What the comparison is of, in its tooltip. */
+  what?: string;
 }

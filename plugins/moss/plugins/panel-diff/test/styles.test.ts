@@ -12,8 +12,8 @@ const LEAVES: string[] = [
   ".cl-diff-file__folder", ".cl-diff-file__name", ".cl-diff-file__note",
 ];
 
-/** None. */
-const POSITIONED: string[] = [];
+/** The menu a button opens, under it. */
+const POSITIONED: string[] = [".cl-diff-menu"];
 
 describe("the panel-diff stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {

@@ -19,12 +19,19 @@ describe("the diff entry", () => {
     );
     await act(() => settle());
     expect(within(header).getByLabelText("Comparing main with working tree")).toBeTruthy();
+    // The list of files in the head: a pick opens that one, beside what is open.
+    const other = FILES.filter((f) => (f.hunks?.length ?? 0) > 0)[1]!.path;
+    fireEvent.click(within(header).getByRole("button", { name: "Changed files" }));
+    expect(within(header).getAllByRole("menuitem")).toHaveLength(FILES.length);
+    fireEvent.click(within(header).getAllByRole("menuitem").find((i) => i.dataset.menuItem === other)!);
+    expect([...document.querySelectorAll<HTMLElement>(".cl-diff-file[data-open]")].map((e) => e.dataset.path)).toEqual([FILES[0]!.path, other]);
     fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.diff").map((c) => c.params)).toEqual([{ id: "code-1" }, { id: "code-1", target: "last commit" }]);
     expect(within(header).getByLabelText("Comparing main with last commit")).toBeTruthy();
-    fireEvent.click(within(header).getByRole("radio", { name: "Split" }));
-    expect(within(header).getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(header).getByRole("button", { name: "Layout" }));
+    fireEvent.click(within(header).getByRole("menuitemradio", { name: "Split" }));
+    expect(document.querySelector(".cl-diff-file__body")!.getAttribute("data-layout")).toBe("split");
     expect(screen.getAllByText(FILES[0]!.path.split("/").pop()!).length).toBeGreaterThan(0);
     header.remove();
   });
@@ -43,7 +50,7 @@ describe("the diff entry", () => {
       const [first, second] = FILES.filter((f) => (f.hunks?.length ?? 0) > 0).map((f) => f.path) as [string, string];
       const { rerender } = render(view());
       await act(() => settle());
-      expect(within(header).getByText("Session's changes")).toBeTruthy();
+      expect(within(header).getByTitle("Everything this session changed so far, not one turn alone")).toBeTruthy();
       expect(seen).toEqual([]);
       fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
       await act(() => settle());
