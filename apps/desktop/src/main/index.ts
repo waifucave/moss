@@ -39,7 +39,8 @@ import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./relea
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
-import { requestUserSend } from "./ui/engine-send";
+import { ENGINE_SAID, requestSendWith, requestUserSend } from "./ui/engine-send";
+import { sentFiles } from "./ui/sent-with";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
 import { OptionalCalls } from "./pair/optional-calls";
@@ -987,6 +988,10 @@ async function ready(): Promise<void> {
       if (target === undefined) return refuse("not a place the user's words go");
       const images = sendImages(message.images);
       if ("error" in images) return refuse(`images: ${images.error}`, images.error);
+      // Files go to a coding session, as with its first message; a bot's are the ones the person picked in the app's own dialog.
+      const files = sentFiles(message.files);
+      if ("error" in files) return refuse("files that can't go", `${ENGINE_SAID}${files.error}`);
+      if (files.length > 0 && !("session" in target)) return refuse("files go to a coding session only");
       const client = pair.client;
       if (client === undefined) return refuse("MOSS Code isn't running");
       // One key press or click that came to THIS frame (its own activation) and that the main process saw come to the
@@ -1001,6 +1006,7 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
+      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why);
       return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {

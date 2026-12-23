@@ -20,7 +20,7 @@ import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
-import type {
+import type { UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
@@ -1722,10 +1722,11 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
  *  send of a part without it. A send counts only inside a press or click (the frame's own activation, and the app saw that input
  *  come to the window within a second: one send for one press), or after a hold: a press and its release the app itself saw in
  *  this frame give it one send within 30 s of the release, its activation no longer needed (hold-to-talk: the words come after
- *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. */
-export function useUserSend(): ((to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => Promise<void>) | undefined {
+ *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. `files`, with what they hold, go to a coding session
+ *  only and are placed where its agent runs. */
+export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) => Promise<void>) | undefined {
   const part = usePart();
-  const send = useCallback(async (to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => {
+  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage) => {
     // Whether this is the user's own words is the app's to say, not the page's: a send inside a press or click (the frame's own
     // activation, and the press seen by the app within a second), or after a hold the app saw released (once, within 30 s of the
     // release, with no activation needed). Any other send is refused there.
