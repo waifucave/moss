@@ -109,6 +109,8 @@ import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-rea
 import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
+import { AnyPlace, StartPlaces } from "./agents/places";
+import { SentFiles } from "./agents/sent-files";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
@@ -305,6 +307,8 @@ export interface DaemonParts {
   bots?: BotSide;
   /** Lane K's agents, when they run here. */
   agents?: DaemonAgents;
+  /** Where a session starts, here and on the person's other environments (agents/places.ts). */
+  place?: AnyPlace;
   /** The agent presets the bots' plugins contribute (`agents` point), for `agent.definitions`. */
   agentDefinitions?: () => AgentDefView[];
   /** Lane C's approval broker for the agents (#267). */
@@ -1127,7 +1131,21 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => b.close());
     }
     const registry = input.bots ? input.bots.registry : undefined;
-    return { ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    let place: AnyPlace | undefined;
+    if (agents && node && links) {
+      const { manager } = agents;
+      const computers = node.registry;
+      const self = () => computers.self().name;
+      place = new AnyPlace({
+        self, files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
+        here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
+        link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
+      });
+      const p = place;
+      const off = p.mount();
+      closers.push(() => { off(); p.close(); });
+    }
+    return { ...(place ? { place } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

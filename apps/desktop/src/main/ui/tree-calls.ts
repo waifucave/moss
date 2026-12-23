@@ -25,6 +25,7 @@ import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
+import { startCall, START_CALLS } from "./start-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -83,7 +84,7 @@ const KIND_READS = [kindCapability("conversation.*", "sessions"), kindCapability
 const SESSION_READ: TreeCall = { disposition: READ, needs: KIND_READS, byKind: true };
 const ARCHIVE_READ: TreeCall = { disposition: READ, needsAll: KIND_READS };
 
-const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+export const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Which of `ui.set`'s shapes a call is: a bot's tab lists (`editorListParams`) or the look (`settingsParams`). Decided
  *  from the params alone; each shape is checked again whole. */
@@ -168,6 +169,13 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // person's own press, in a folder they picked in main's dialog (a pick token, `agentStart`), with no prompt.
   "agent.backends": read(SESSIONS_READ),
   "agent.start": press(SESSIONS_START),
+  // Where it starts (`start-calls.ts`): the folders of an environment and the person's GitHub repositories, as tokens and
+  // names, never paths; a clone begun or stopped by the person's own press, and how it goes.
+  "agent.folders": read(SESSIONS_START),
+  "agent.repositories": read(SESSIONS_START),
+  "agent.clone": press(SESSIONS_START),
+  "agent.cloneStatus": read(SESSIONS_START),
+  "agent.cloneStop": press(SESSIONS_START),
   "agent.listOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
@@ -697,6 +705,11 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if ((r.method === "plugin.settings.get" || r.method === "plugin.settings.set") && namesBot(r.params) && verdict.by === BOTS_EDIT) return editorSetting(r, part);
   if (r.method === "ui.pick") return pick(r, part, c);
   if (r.method === "session.resend") return resend(r, part);
+  // Naming the environment, its folders and the person's repositories are the new session page's: MOSS's own parts'. An
+  // installed part's sessions.start covers picks and recent folders of this environment only. Such a call answers what was
+  // refused, and why, instead of throwing.
+  if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
+  if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
@@ -978,14 +991,9 @@ export function homeTreePathOf(path: string, computer: string, home: string = ho
   return `home/${computer}/${rel.split(sep).join("/")}`;
 }
 
-/** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
- *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
- *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
- *  session starts with no prompt (the agent starts with the person's first message). The page gets back the session's
- *  id only. */
-async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ session: string }> {
-  const raw = obj(r.params);
-  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt", "projectName"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort, a project name and a first message, not ${k.slice(0, 40)}`);
+/** What a start says beside its place, checked: the agent, a model and effort it offers, a project's name and the first words
+ *  (which take the right to send as well). `computer`: the environment whose agent it is, this one when absent. */
+export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<string, unknown>, computer?: string): Promise<Record<string, unknown>> {
   if (raw.projectName !== undefined && (typeof raw.projectName !== "string" || !raw.projectName.trim() || raw.projectName.length > 120 || /[\r\n]/.test(raw.projectName))) throw r.refuse("Give the project a short name.");
   if (raw.model !== undefined && (typeof raw.model !== "string" || raw.model.length === 0 || raw.model.length > 200)) throw r.refuse("which model?");
   if (raw.effort !== undefined && (typeof raw.effort !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.effort))) throw r.refuse("which effort?");
@@ -998,7 +1006,7 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   // What the agent offers, where it says (`agent.options` known): a model or effort it does not list never reaches it. Where its
   // options are unknown until it starts, the shape check above is all there is. Checked before the folder's token is spent.
   if (raw.model !== undefined || raw.effort !== undefined) {
-    const offered = obj(await r.request("agent.options", { backend: raw.backend }));
+    const offered = obj(await r.request("agent.options", { backend: raw.backend, ...(computer === undefined ? {} : { computer }) }));
     if (offered.known === true && Array.isArray(offered.models)) {
       const models = offered.models.map(obj);
       const dflt = obj(offered.default);
@@ -1010,6 +1018,22 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
       }
     }
   }
+  return {
+    backend: raw.backend,
+    ...(raw.projectName === undefined ? {} : { projectName: (raw.projectName as string).trim() }),
+    ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),
+  };
+}
+
+/** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
+ *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
+ *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
+ *  session starts with no prompt (the agent starts with the person's first message). The page gets back the session's
+ *  id only. */
+async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ session: string }> {
+  const raw = obj(r.params);
+  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt", "projectName"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort, a project name and a first message, not ${k.slice(0, 40)}`);
+  const params = await startParams(r, c, raw);
   const path = (r.tokens ?? new PickTokens()).redeem(raw.root, part, "agent.start");
   if (path === undefined) throw r.refuse("pick the session's folder first");
   const listed = obj(await r.request("computer.list", {}));
@@ -1017,11 +1041,7 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
   const root = homeTreePathOf(path, self.name);
   if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
-  const got = obj(await r.request("agent.start", {
-    backend: raw.backend, computer: self.name, root,
-    ...(raw.projectName === undefined ? {} : { projectName: raw.projectName.trim() }),
-    ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),
-  }));
+  const got = obj(await r.request("agent.start", { ...params, computer: self.name, root }));
   if (typeof got.session !== "string") throw r.refuse("the session didn't start");
   r.openSession?.(c.windowId, got.session);
   return { session: got.session };

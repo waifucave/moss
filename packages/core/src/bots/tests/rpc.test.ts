@@ -343,8 +343,15 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionStageImage, { ...stage, id: "s_nosuch" }, thePhone)).code).toBe(ERR.NOT_FOUND);
     b.host.open({ id: "s_box", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Box", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     const here = sessionsMethods({ home: tempDir(), computer: "Studio", bots: b.bots, host: b.host, clock: new FakeClock(), localDevice: "studio0000000000000" });
-    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone }).catch((e: unknown) => e);
+    // One this computer keeps while its agent runs on another takes its pictures here (they go there with the message); a copy of
+    // one that other computer keeps doesn't.
+    expect(((await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone })) as { path: string }).path).toMatch(/\/images\/image_\d+\.png$/);
+    const box = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Box", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    box.host.open({ id: "c_box1", kind: "coding", computer: "Box" }, new FakeSessionDriver());
+    b.host.ingest(box.host.get("c_box1")!, box.host.history("c_box1"), { from: "devbox00000000000000", late: false });
+    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "c_box1" }, { caller: thePhone }).catch((e: unknown) => e);
     expect(elsewhere instanceof MethodError && elsewhere.message).toContain("runs on Box");
+    await box.shutdown();
     await b.shutdown();
   });
 
