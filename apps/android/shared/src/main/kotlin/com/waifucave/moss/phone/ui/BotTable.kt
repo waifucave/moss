@@ -166,7 +166,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
         fun after(col: Int) = if (col == columns - 1) side else gap
         val pads = (0 until columns).sumOf { before(it) + after(it) }
         val ends = List(columns) { table.ends.getOrElse(it) { ColumnEnd.Start } }
-        val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.map { it == ColumnEnd.End }, (room - pads - columns).toFloat(), letter, (room - before(0) - after(0)).toFloat()).map { ceil(it).toInt() }
+        val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.map { it == ColumnEnd.End }, (room - pads - columns).toFloat(), letter, (room - before(0) - after(0)).toFloat(), (gap + side).toFloat()).map { ceil(it).toInt() }
         val count = rows.count()
         val cells = List(count) { r -> List(columns) { col -> measurables[count + r * columns + col].measure(Constraints.fixedWidth(widths[col])) } }
         val x = IntArray(columns); var at = 0

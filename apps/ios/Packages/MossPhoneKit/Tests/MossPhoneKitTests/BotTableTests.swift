@@ -73,13 +73,15 @@ final class BotTableTests: XCTestCase {
         XCTAssertEqual(shared.reduce(0, +), 320, accuracy: 0.5, "the room is used")
         XCTAssertEqual(shared[2], 40, "a number never wraps")
         XCTAssertTrue(shared[0] >= 80 && shared[1] >= 90, "whole words")
-        let close = widths([85, 45, 60, 100], [70, 45, 60, 55], [false, true, true, false], 280)
-        XCTAssertEqual(close.reduce(0, +), 280, accuracy: 0.5, "close to fitting, it fits")
-        XCTAssertEqual(close[0], 85, "and only the widest gives way")
+        let close = widths([85, 45, 60, 100], [70, 45, 60, 55], [false, true, true, false], 260)
+        XCTAssertEqual(close.reduce(0, +), 260, accuracy: 0.5, "close to fitting, it fits")
+        XCTAssertEqual(close[0], 85, "and what a row is about stays on its line")
         let wide = widths([200, 300, 300, 60], [90, 120, 180, 60], [false, false, false, true], 320)
         XCTAssertGreaterThan(wide.reduce(0, +), 320, "wider than the room")
         XCTAssertLessThanOrEqual(wide[0], 320 * 0.42 + 0.5, "the first column leaves the others most of it")
         XCTAssertTrue(wide[1] >= 120 && wide[2] >= 180 && wide[3] == 60)
+        let beside = BotTableWords.widths(natural: [300, 900, 170, 60], word: [150, 200, 90, 60], numbers: [false, false, false, true], room: 260, letter: 8, view: 320, pad: 26)
+        XCTAssertLessThanOrEqual(beside[0] + 26 + max(beside[1], beside[2]), 320.5, "a whole column of words is seen beside the first")
     }
 
     @MainActor private func size<V: View>(_ view: V, _ type: DynamicTypeSize = .large) -> CGSize {

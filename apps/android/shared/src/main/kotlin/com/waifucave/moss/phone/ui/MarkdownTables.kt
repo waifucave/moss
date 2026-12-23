@@ -87,9 +87,10 @@ object MarkdownTables {
      * How wide the columns are, in pixels, their padding left out: as wide as what is in them where there is [room]; else the columns
      * of words give way, never under their longest word nor so far that a cell becomes a tower of lines; and where that isn't enough
      * the table is wider than the room, with a first column that leaves the others most of it. [natural]: each column on one line;
-     * [word]: its longest word; [numbers]: what never wraps; [letter]: a letter's usual width.
+     * [word]: its longest word; [numbers]: what never wraps; [letter]: a letter's usual width; [view]: what the first column could take
+     * of what is seen, and [pad] what the next one keeps free around it.
      */
-    fun widths(natural: List<Float>, word: List<Float>, numbers: List<Boolean>, room: Float, letter: Float, view: Float = room): List<Float> {
+    fun widths(natural: List<Float>, word: List<Float>, numbers: List<Boolean>, room: Float, letter: Float, view: Float = room, pad: Float = 0f): List<Float> {
         if (natural.sum() <= room) return natural
         fun least(i: Int, letters: Float) = if (numbers[i]) natural[i] else minOf(natural[i], maxOf(minOf(word[i], 24 * letter), letters * letter, minOf(natural[i] / 5, 30 * letter)))
         val low = natural.indices.map { least(it, 12f) }
@@ -98,17 +99,19 @@ object MarkdownTables {
             val wish = natural.sum() - low.sum()
             return low.mapIndexed { i, w -> w + spare * (natural[i] - w) / wish }
         }
-        // Close to fitting, the widest give way first: a few words on two lines are read sooner than what is out of sight.
-        val two = natural.indices.map { if (numbers[it]) natural[it] else minOf(low[it], maxOf(minOf(word[it], 24 * letter), natural[it] / 2)) }
+        // Close to fitting, the widest give way first, never the one that says what a row is about: a few words on two lines are read
+        // sooner than what is out of sight.
+        val two = natural.indices.map { if (numbers[it]) natural[it] else if (it == 0) low[0] else minOf(low[it], maxOf(minOf(word[it], 24 * letter), natural[it] / 2)) }
         if (two.sum() <= room) {
             fun cut(at: Float) = natural.indices.map { minOf(natural[it], maxOf(two[it], at)) }
             var fits = 0f; var over = natural.max()
             repeat(24) { val at = (fits + over) / 2; if (cut(at).sum() <= room) fits = at else over = at }
             return cut(fits)
         }
-        return natural.indices.map { i ->
-            if (i > 0) least(i, 18f) else minOf(low[0], maxOf(view * .42f, minOf(word[0], room * .6f)))
-        }
+        // Beside the first there is always room for a whole column of words.
+        val first = minOf(natural[0], maxOf(view * .42f, minOf(word[0], room * .6f)))
+        val beside = maxOf(view - first - pad, 12 * letter)
+        return natural.indices.map { if (it == 0) first else if (numbers[it]) natural[it] else minOf(least(it, 18f), beside) }
     }
 
     // The page a copied answer goes with.

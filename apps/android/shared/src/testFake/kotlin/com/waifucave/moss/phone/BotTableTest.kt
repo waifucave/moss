@@ -137,13 +137,15 @@ class BotTableTest {
         assertEquals("the room is used", 320f, shared.sum(), .5f)
         assertEquals("a number never wraps", 40f, shared[2])
         assertTrue("whole words", shared[0] >= 80f && shared[1] >= 90f)
-        val close = widths(listOf(85f, 45f, 60f, 100f), listOf(70f, 45f, 60f, 55f), listOf(false, true, true, false), 280f)
-        assertEquals("close to fitting, it fits", 280f, close.sum(), .5f)
-        assertEquals("and only the widest gives way", 85f, close[0])
+        val close = widths(listOf(85f, 45f, 60f, 100f), listOf(70f, 45f, 60f, 55f), listOf(false, true, true, false), 260f)
+        assertEquals("close to fitting, it fits", 260f, close.sum(), .5f)
+        assertEquals("and what a row is about stays on its line", 85f, close[0])
         val wide = widths(listOf(200f, 300f, 300f, 60f), listOf(90f, 120f, 180f, 60f), listOf(false, false, false, true), 320f)
         assertTrue("wider than the room", wide.sum() > 320f)
         assertTrue("the first column leaves the others most of it", wide[0] <= 320f * .42f + .5f)
         assertTrue(wide[1] >= 120f && wide[2] >= 180f && wide[3] == 60f)
+        val beside = MarkdownTables.widths(listOf(300f, 900f, 170f, 60f), listOf(150f, 200f, 90f, 60f), listOf(false, false, false, true), 260f, 8f, 320f, 26f)
+        assertTrue("a whole column of words is seen beside the first", beside[0] + 26f + maxOf(beside[1], beside[2]) <= 320.5f)
     }
 
     private fun show(text: String, scale: Float = 1f, dark: Boolean = false) = compose.setContent {

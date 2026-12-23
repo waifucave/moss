@@ -69,8 +69,9 @@ struct BotTableWords: Hashable {
     /// How wide the columns are, their padding left out: as wide as what is in them where there is `room`; else the columns of words
     /// give way, never under their longest word nor so far that a cell becomes a tower of lines; and where that isn't enough the table is
     /// wider than the room, with a first column that leaves the others most of it. `natural`: each column on one line; `word`: its
-    /// longest word; `numbers`: what never wraps; `letter`: a letter's usual width; `view`: what is seen of a table wider than its room.
-    static func widths(natural: [CGFloat], word: [CGFloat], numbers: [Bool], room: CGFloat, letter: CGFloat, view: CGFloat? = nil) -> [CGFloat] {
+    /// longest word; `numbers`: what never wraps; `letter`: a letter's usual width; `view`: what the
+    /// first column could take of what is seen, and `pad` what the next one keeps free around it.
+    static func widths(natural: [CGFloat], word: [CGFloat], numbers: [Bool], room: CGFloat, letter: CGFloat, view: CGFloat? = nil, pad: CGFloat = 0) -> [CGFloat] {
         let all = natural.reduce(0, +)
         if all <= room { return natural }
         func least(_ i: Int, _ letters: CGFloat) -> CGFloat {
@@ -78,15 +79,18 @@ struct BotTableWords: Hashable {
         }
         let low = natural.indices.map { least($0, 12) }, spare = room - low.reduce(0, +)
         if spare >= 0 { return low.indices.map { low[$0] + spare * (natural[$0] - low[$0]) / (all - low.reduce(0, +)) } }
-        // Close to fitting, the widest give way first: a few words on two lines are read sooner than what is out of sight.
-        let two = natural.indices.map { numbers[$0] ? natural[$0] : min(low[$0], max(min(word[$0], 24 * letter), natural[$0] / 2)) }
+        // Close to fitting, the widest give way first, never the one that says what a row is about: a few words on two lines are read
+        // sooner than what is out of sight.
+        let two = natural.indices.map { numbers[$0] ? natural[$0] : $0 == 0 ? low[0] : min(low[$0], max(min(word[$0], 24 * letter), natural[$0] / 2)) }
         if two.reduce(0, +) <= room {
             func cut(_ at: CGFloat) -> [CGFloat] { natural.indices.map { min(natural[$0], max(two[$0], at)) } }
             var fits: CGFloat = 0, over = natural.max() ?? 0
             for _ in 0..<24 { let at = (fits + over) / 2; if cut(at).reduce(0, +) <= room { fits = at } else { over = at } }
             return cut(fits)
         }
-        return natural.indices.map { $0 > 0 ? least($0, 18) : min(low[0], max((view ?? room) * 0.42, min(word[0], room * 0.6))) }
+        // Beside the first there is always room for a whole column of words.
+        let view = view ?? room, first = min(natural[0], max(view * 0.42, min(word[0], room * 0.6))), beside = max(view - first - pad, 12 * letter)
+        return natural.indices.map { $0 == 0 ? first : numbers[$0] ? natural[$0] : min(least($0, 18), beside) }
     }
 }
 
@@ -101,15 +105,15 @@ private final class TableMeasure {
     }
     nonisolated(unsafe) private static let kept: NSCache<Key, TableMeasure> = { let c = NSCache<Key, TableMeasure>(); c.countLimit = 64; return c }()
 
-    static func of(_ words: BotTableWords, size: DynamicTypeSize, room: CGFloat, view: CGFloat) -> TableMeasure {
+    static func of(_ words: BotTableWords, size: DynamicTypeSize, room: CGFloat, view: CGFloat, pad: CGFloat) -> TableMeasure {
         let key = Key(words, size, room, view)
         if let hit = kept.object(forKey: key) { return hit }
-        let made = TableMeasure(words, size, room, view)
+        let made = TableMeasure(words, size, room, view, pad)
         kept.setObject(made, forKey: key)
         return made
     }
 
-    private init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat, _ view: CGFloat) {
+    private init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat, _ view: CGFloat, _ pad: CGFloat) {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         let cell = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits), small = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
         let digits = UIFont(descriptor: cell.fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]]), size: cell.pointSize)
@@ -138,7 +142,7 @@ private final class TableMeasure {
             return words.rows.reduce(head) { $1.indices.contains(at) ? max($0, measure($1[at], digits, at == 0 ? .medium : .regular)) : $0 }
         }
         let all = 0..<words.columns
-        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54, view: view)
+        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54, view: view, pad: pad)
     }
 }
 
@@ -212,7 +216,7 @@ struct BotTable: View {
         let page = bounds.isEmpty ? 393 : bounds.width
         let room = max(120, page - 2 * ComposerMetrics.chatSide - (edge > 0 ? 0 : taken))
         let pads = (0..<words.columns).reduce(0) { $0 + before($1) + after($1) }
-        let widths = TableMeasure.of(words, size: size, room: room - pads, view: room - before(0) - after(0)).widths
+        let widths = TableMeasure.of(words, size: size, room: room - pads, view: room - before(0) - after(0), pad: Self.gap + edge).widths
         let total = widths.reduce(pads, +), wider = total > room + 0.5
         return ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
