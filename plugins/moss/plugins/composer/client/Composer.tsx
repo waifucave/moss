@@ -27,6 +27,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconCheck, IconChevronDown, IconCloud, IconCross, IconFile, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
@@ -521,7 +522,7 @@ export function Composer(props: ComposerProps) {
               ...(allModels || !baseModels.some((m) => m.signedIn === true) ? baseModels : baseModels.filter((m) => m.signedIn === true || m.id === currentBase)).map((m) => ({
                 id: m.id,
                 label: m.label,
-                detail: m.detail,
+                detail: m.endsOn === undefined ? m.detail : [m.detail, modelEnds(m.endsOn)].filter(Boolean).join(" · "),
                 checked: m.id === currentBase,
                 onPick: () => model.onChange({ model: m.id, effort: model.effort }),
               })),

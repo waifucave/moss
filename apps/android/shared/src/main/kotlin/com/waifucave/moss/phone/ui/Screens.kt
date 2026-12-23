@@ -219,7 +219,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             val groups = model.modelGroups
                             groups.forEachIndexed { i, g ->
                                 if (i > 0) Spacer(Modifier.height(2.dp))
-                                ChoiceRow(g.title, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
+                                ChoiceRow(g.row, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
                             }
                         }
                         val group = ModelGroup.groupOf(model.model, model.modelGroups)
@@ -333,7 +333,7 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, focusedLabelColor = c.text),
                     )
                     ExposedDropdownMenu(menu, { menu = false }) {
-                        groups.forEach { g -> DropdownMenuItem({ Text(g.title) }, onClick = { model.model = g.base.id; menu = false }) }
+                        groups.forEach { g -> DropdownMenuItem({ Text(g.row) }, onClick = { model.model = g.base.id; menu = false }) }
                     }
                 }
                 if (group != null && group.hasModes) {

@@ -1951,7 +1951,7 @@ export class MossEngine {
       const o = v as { model?: unknown; label?: unknown } | undefined;
       return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
     };
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown }[] }>("models", "models.list", {});
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown; endsOn?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
     return r.models.map((m) => {
       // Read defensively: only non-empty strings, and a default only when it is one of the levels.
@@ -1961,6 +1961,7 @@ export class MossEngine {
         ...(efforts.length > 0 ? { efforts } : {}),
         ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
         ...variantOfRow(m.variantOf),
+        ...(typeof m.endsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.endsOn) ? { endsOn: m.endsOn } : {}),
       };
     });
   }

@@ -376,6 +376,13 @@ class ModelGroupTest {
         assertEquals("A Fast", ModelGroup.groups(listOf(ModelChoice("a", "A Fast", variantOf = ModelVariant("gone", "fast"))))[0].title)
     }
 
+    @Test fun aModelThatEndsSoonSaysTheDayInItsRow() {
+        val g = ModelGroup.groups(listOf(ModelChoice("a", "Model A", shortName = "A", endsOn = "2027-02-18"), kimi, ModelOption("b", "B", endsOn = "soon").choice))
+        assertTrue(g[0].row.startsWith("Model A \u00B7 ends 18 ") && g[0].shortRow.startsWith("A \u00B7 ends 18 "))
+        assertEquals(listOf("Model A", "Kimi", "B"), g.map { it.title })
+        assertEquals(listOf("Kimi", "B"), g.drop(1).map { it.row })
+    }
+
     @Test fun theNewSessionPickerGroupsTheSameWay() {
         val options = listOf(ModelOption("gpt-5", "GPT-5"), ModelOption("gpt-5-fast", "GPT-5 Fast", variantOf = ModelVariant("gpt-5", "fast")))
         val g = ModelGroup.groups(options.map { it.choice })

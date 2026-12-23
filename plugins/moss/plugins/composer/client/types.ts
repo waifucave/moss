@@ -33,6 +33,8 @@ export interface ComposerModel {
   /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
    *  for the mode. The menu lists the base model once and offers its modes as choices. */
   variantOf?: { model: string; label: string };
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before (`models.list`'s `endsOn`). */
+  endsOn?: string;
 }
 
 /** The bot's model and effort, changeable at any time; the next turn uses them (spec §6.3). */

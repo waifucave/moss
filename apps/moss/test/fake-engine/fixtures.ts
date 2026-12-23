@@ -248,7 +248,7 @@ export function cardsAt(now: number, third = false, long = false): Card[] {
 export const MODELS = [
   { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "medium", "high"], defaultEffort: "medium", images: true, signedIn: true },
   { id: "anthropic/claude-haiku", name: "Claude Haiku", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: [], images: true, signedIn: true },
-  { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false },
+  { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false, endsOn: "2027-02-18" },
 ];
 
 /** A model title of about 140 characters (the renders' long-model scene): a provider's catalogue can name a model this long. */
