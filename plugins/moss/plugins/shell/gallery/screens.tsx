@@ -31,7 +31,7 @@ import { NewSessionSample } from "../../canvas/gallery/new-session";
 import "../../canvas/client/new-session.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { NOW, waitingCard, world, type WorldOptions } from "./world";
+import { NOW, SEARCH_CARD, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -722,7 +722,7 @@ const SEARCH: { id: string; title: string; notes: string; width?: number; height
   { id: "search-found", title: "Search: panel", notes: "Sessions by their titles and by what was said in them, an archived one, settings, actions: one list, the kind with the best find first.", config: { ...searchOver({}), find: "panel" } },
   { id: "search-off", title: "Search: sessions of an environment that is off", notes: "They are found like the others, and their rows say it.", config: { ...searchOver({ search: "session" }, { computers: LAPTOP_OFF }), find: "laptop" } },
   { id: "search-none", title: "Search: nothing in one kind", notes: "One press searches everything.", config: { ...searchOver({ search: "project" }), find: "panel" } },
-  { id: "search-card", title: "Search while a card waits", notes: "The search lies over no part of the card, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] }) },
+  { id: "search-card", title: "Search while a card waits", notes: "The search lies over no part of the card, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING.map((i) => (i.kind === "approval" ? { ...i, cardId: SEARCH_CARD } : i)), running: true } }, cards: [waitingCard(SEARCH_CARD, "session-panels")] }) },
   { id: "search-narrow", title: "Search in a narrow window", notes: "The line of keys goes, the words fade at their row's end.", width: 480, height: 700, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
   { id: "places-hidden", title: "Back and forward with the sidebar hidden", notes: "The two buttons stand in the bar, after the one that shows the sidebar.", width: 900, height: 600, config: { ...searchOver({ sidebarHidden: true }), start: { route: CODE_TAB, panels: [], sidebarHidden: true, places: [{ route: "start", params: {} }, CODE_TAB] } } },
 ];
