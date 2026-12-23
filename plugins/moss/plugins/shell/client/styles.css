@@ -188,7 +188,7 @@ button.cl-window__title:hover {
 /* The open sessions in the bar's title area (SessionTabs): the start page's fixed tab, then one tab per session. They narrow from
    their full width to a floor, then the strip scrolls sideways (its scrollbar hidden). The strip and its tabs are not part of the
    window's drag area; the bar's empty room after them still is. A tab's close mark keeps its room (so the title never shifts on
-   hover) and shows on the open tab alone. */
+   hover) and shows on hover, on focus and on the selected tab. */
 .cl-tabs {
   display: flex;
   flex: 0 100 auto;
@@ -204,8 +204,6 @@ button.cl-window__title:hover {
   position: relative;
   display: flex;
   flex: 0 1 auto;
-  /* As tall as the row: a scrolling box snaps to whole pixels, and the tab in it stands on a half one. */
-  align-self: stretch;
   align-items: center;
   gap: 2px;
   min-width: 0;
@@ -234,24 +232,40 @@ button.cl-window__title:hover {
   display: none;
 }
 
-/* One tab (TabPill), the same in the bar's strip and in the side panel's row, measured from the owner's reference of 2026-12-22: 32 high with
-   corners of 8. The open one has a quiet ground, a rim of one line and its close mark; the others are an icon and a name, with nothing
-   between them. */
+/* One tab pill (TabPill), the same in the bar's strip and in the side panel's row: `control.tab.*` for its size and corner, `state.*`
+   for hover and selected. Between two pills, a separator (the line: `line.width` of `color.hairline`), hidden beside a selected or
+   hovered pill as a browser's tabs do. */
 .cl-tab {
   /* The bar and a pill are seen through: a mark's gap is cut from the shard, never painted. */
   --moss-shard-ring: transparent;
   position: relative;
   box-sizing: border-box;
   display: flex;
-  flex: 0 1 auto;
+  flex: 0 1 180px;
   align-items: center;
   min-width: 120px;
-  max-width: 220px;
+  max-width: 180px;
   height: var(--moss-control-tab-height);
   border-radius: var(--moss-control-tab-radius);
-  color: var(--moss-color-text);
+  color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-control);
   line-height: var(--moss-font-line-tight);
+}
+
+.cl-tab + .cl-tab::before {
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 0;
+  width: var(--moss-line-width);
+  background: var(--moss-color-hairline);
+  content: "";
+  pointer-events: none;
+}
+
+.cl-tab:is([data-selected], [data-active], :hover)::before,
+.cl-tab:is([data-selected], [data-active], :hover) + .cl-tab::before {
+  visibility: hidden;
 }
 
 .cl-tab:hover {
@@ -260,10 +274,9 @@ button.cl-window__title:hover {
 }
 
 .cl-tab[data-selected],
-.cl-tab[data-active],
-button.cl-tab--start[data-selected] {
-  background: var(--moss-color-control);
-  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+.cl-tab[data-active] {
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
 }
 
 button.cl-tab--start {
@@ -279,6 +292,10 @@ button.cl-tab--start {
 
 button.cl-tab--start:hover {
   background: var(--moss-state-hover-background);
+}
+
+button.cl-tab--start[data-selected] {
+  background: var(--moss-state-selected-background);
 }
 
 .cl-tab__icon {
@@ -304,13 +321,8 @@ button.cl-tab--start:hover {
 
 .cl-tab__main > svg {
   flex: none;
-  width: 20px;
-  height: 20px;
-}
-
-.cl-tab__close > svg {
-  width: 20px;
-  height: 20px;
+  width: var(--moss-icon-size-small);
+  height: var(--moss-icon-size-small);
 }
 
 .cl-tab[data-page] .cl-tab__main {
@@ -396,10 +408,11 @@ button.cl-tab--start:hover {
 }
 
 .cl-tab-float[data-on] {
-  background: var(--moss-color-control);
+  background: var(--moss-state-selected-background);
+  color: var(--moss-state-selected-text);
 }
 
-.cl-tab-float[data-on] .cl-tab__close {
+.cl-tab-float .cl-tab__close {
   visibility: visible;
 }
 
@@ -424,7 +437,7 @@ button.cl-tab--start:hover {
 }
 
 .cl-tab__dot[data-status="running"] {
-  background: var(--cl-person-line, var(--moss-color-accent));
+  background: var(--moss-color-accent);
 }
 
 .cl-tab__dot[data-status="needs-you"] {
@@ -455,11 +468,13 @@ button.cl-tab--start:hover {
   border: none;
   border-radius: var(--moss-radius-small);
   background: transparent;
-  color: inherit;
+  color: var(--moss-color-text-muted);
   cursor: pointer;
   visibility: hidden;
 }
 
+.cl-tab:hover .cl-tab__close,
+.cl-tab:focus-within .cl-tab__close,
 .cl-tab[data-selected] .cl-tab__close,
 .cl-tab[data-active] .cl-tab__close {
   visibility: visible;
@@ -478,7 +493,6 @@ button.cl-tab--start:hover {
 /* A covered neighbour's fill goes too (a selected one's would show past the copy as an empty pill). */
 .cl-tab[data-covered] {
   background: transparent;
-  box-shadow: none;
 }
 
 .cl-tab__close:hover {
@@ -577,10 +591,78 @@ button.cl-tab--start:hover {
   -webkit-app-region: no-drag;
 }
 
-/* This window's tabs, as measured: the theme's own tab numbers stay as they are for every other window. */
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: 32 high with corners of 8. The open
+   one has a quiet ground, a rim of one line and its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws
+   its own tabs from the rules above, so all of this hangs on `.cl-window`, as do the corners its Settings share. */
 .cl-window {
   --moss-control-tab-height: 32px;
   --moss-control-tab-radius: var(--moss-radius-medium);
+  /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
+  --cl-over-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-button-radius: var(--moss-radius-medium);
+  /* The bar's lift of its content row, for the panel's row beside it. */
+  --cl-row-lift: 1px;
+}
+
+/* As tall as the row: a scrolling box snaps to whole pixels, and the tab in it stands on a half one. */
+.cl-window .cl-tabs__scroll {
+  align-self: stretch;
+}
+
+.cl-window .cl-tab {
+  flex: 0 1 auto;
+  max-width: 220px;
+  color: var(--moss-color-text);
+}
+
+.cl-window .cl-tab.cl-tab--start {
+  flex: none;
+}
+
+.cl-window .cl-tab.cl-tab-float {
+  flex: none;
+  max-width: var(--cl-tab-hover-max);
+}
+
+.cl-window .cl-tab + .cl-tab::before {
+  content: none;
+}
+
+.cl-window .cl-tab:is([data-selected], [data-active], [data-on]) {
+  background: var(--moss-color-control);
+  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+}
+
+.cl-window .cl-tab[data-covered] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close {
+  visibility: hidden;
+}
+
+.cl-window .cl-tab__close {
+  color: inherit;
+}
+
+.cl-window svg.cl-tab__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-window .cl-tab__main > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cl-window .cl-tab__close > svg.cl-tab__icon {
+  width: 17px;
+  height: 17px;
+}
+
+.cl-window .cl-tab__dot[data-status="running"] {
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-window__dialog:focus {
