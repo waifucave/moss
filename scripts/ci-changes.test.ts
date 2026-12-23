@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
+import { TARGETS } from "./ci/full-run";
 import { fullInclude, planForFiles } from "./ci/plan";
 import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
@@ -849,18 +850,23 @@ describe("the shape of the full run", () => {
     expect(machine[cache]!.with!.path).toBe("${{ runner.temp }}/moss-headless/cft");
   });
 
-  test("the twice-a-day workflow: two schedules, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
-    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } } };
+  test("the twice-a-day workflow: a push to lane-int/moss and two schedules, one at a time, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
+    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { push: unknown; schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } }; concurrency: unknown; jobs: Record<string, { if?: string }> };
+    expect(nightly.on.push).toEqual({ branches: ["lane-int/moss"] });
+    expect(nightly.concurrency).toEqual({ group: "full-run-lane-int", "cancel-in-progress": false });
+    expect([nightly.jobs.dispatch!.if, nightly.jobs["job-limits"]!.if]).toEqual([undefined, "${{ github.event_name != 'push' }}"]);
     expect(nightly.on.schedule).toHaveLength(2);
     const hours = nightly.on.schedule.map((c) => Number(c.cron.split(" ")[1]));
     expect(Math.abs(hours[1]! - hours[0]!)).toBe(12);
     for (const c of nightly.on.schedule) expect(c.cron.split(" ")[0]).not.toBe("0");
     expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
     const body = text("nightly-lane-int.yml");
-    for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
+    expect(body).toContain('bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE');
+    expect(TARGETS.filter((t) => t.file === "ci.yml")).toEqual([{ file: "ci.yml", title: "CI · all · all", inputs: { only: "all", scope: "all" } }, { file: "ci.yml", title: "CI · acceptance-windows · all", inputs: { only: "acceptance-windows" } }]);
     const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    expect(TARGETS.map((t) => t.file).filter((f) => f !== "ci.yml")).toEqual(left);
     for (const f of left) {
-      expect(body).toContain(`start ${f} ""`);
+      expect([f, TARGETS.find((t) => t.file === f)!.inputs]).toEqual([f, undefined]);
       const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches?: string[]; "branches-ignore"?: string[] }; workflow_dispatch: unknown } };
       const onLaneInt = doc.on.push.branches === undefined ? !(doc.on.push["branches-ignore"] ?? []).includes("lane-int/**") : doc.on.push.branches.some((b) => b.startsWith("lane-int"));
       expect([f, onLaneInt, "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
@@ -871,8 +877,8 @@ describe("the shape of the full run", () => {
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
   });
 
-  test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
-    for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow but the one that starts the full run when it is due (the rest run in the merge queue and twice a day)", () => {
+    for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml" && x !== "nightly-lane-int.yml")) {
       const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
       // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
       const bare = doc.on === "push" || (Array.isArray(doc.on) && doc.on.includes("push")) || (typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null && "push" in doc.on && doc.on.push === null);
@@ -904,7 +910,7 @@ describe("the shape of the full run", () => {
       expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
       expect(doc.on.schedule.length).toBe(1);
       expect("workflow_dispatch" in doc.on).toBe(true);
-      expect(text("nightly-lane-int.yml")).toContain(`start ${f} ""`);
+      expect(TARGETS.map((t) => t.file)).toContain(f);
     }
     for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
   });
