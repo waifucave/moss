@@ -72,6 +72,26 @@ describe("the new session page", () => {
     expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
   });
 
+  test("a chat, chosen in the folder menu, starts with MOSS's own agent and no folder; a folder picked after it makes it a session again", async () => {
+    const d = door();
+    const { started } = show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    fireEvent.click(await pill(/^Chat$/));
+    expect(screen.queryByRole("button", { name: /^(Where in|Runs on|Agent:)/ })).toBeNull();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    fireEvent.click(await pill(/^Folder: docs-site/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    await pill(/^Model:/);
+    write("Plan a birthday");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    const [asked] = d.of("agent.start");
+    expect(asked).toMatchObject({ backend: "moss-code", chat: true, computer: "Studio", prompt: "Plan a birthday" });
+    expect("root" in asked).toBe(false);
+  });
+
   test("asked for from a session's own menu it opens in that folder, here or on another environment; one that isn't there leaves the choice to the person", async () => {
     const chosen = async (at: { computer: string; folder: string }) => { show(door(), { at }); await pill(new RegExp(`^Runs on ${at.computer}`)); };
     await chosen({ computer: "Studio", folder: "docs-site" });
@@ -101,6 +121,22 @@ describe("the new session page", () => {
     press(send());
     await waitFor(() => expect(started).toEqual(["s_new"]));
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+  });
+
+  test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {
+    show(door(), { windows: true });
+    fireEvent.click(await pill(/^Folder: web-app/));
+    const line = () => screen.queryByText("Chats can't run commands on Windows yet. A session in a folder can.");
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    expect(line()).not.toBeNull();
+    fireEvent.click(await pill(/^Chat$/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    expect(line()).toBeNull();
+    cleanup();
+    show(door(), { windows: false, initialChat: true });
+    await pill(/^Chat$/);
+    expect(line()).toBeNull();
   });
 
   test("a file pasted before the folders are read is kept, and goes with the first words", async () => {

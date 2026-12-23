@@ -41,6 +41,8 @@ import { needsYouCount } from "./types";
 import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
 const ARCHIVED = "moss:archived";
+/** The one group of the chats (`SessionView.chat`), each of which has a folder of its own that says nothing to a person. */
+export const CHATS = "moss:chats";
 const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped", "stalled", "crashed", "sign-in"]);
 
 export function sameRoute(a: SidebarRoute, b: SidebarRoute): boolean {
@@ -242,7 +244,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && project.id !== "moss:pinned" && project.id !== ARCHIVED && (
+        {props.onNewSession && project.lead === undefined && !["moss:pinned", ARCHIVED, CHATS].includes(project.id) && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>

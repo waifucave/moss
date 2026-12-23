@@ -131,7 +131,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, short: LEVEL_WORDS[s.level ?? computer.level]?.short, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
       : {}),
     ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
-    folders: s.root ? [folder(s.root)] : [],
+    // A chat's own folder is MOSS's, under a name that says nothing.
+    folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
     ...(s.repository ? { repository: s.repository } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
     ...(s.branch && core && kind === "coding"

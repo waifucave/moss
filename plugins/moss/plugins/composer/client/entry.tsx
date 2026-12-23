@@ -406,7 +406,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })),
       }
     : undefined;
-  const root = session?.root;
+  // A chat's folder is MOSS's own, under a name that says nothing: it isn't shown.
+  const root = session?.chat === undefined ? session?.root : undefined;
   const place = root !== undefined || where !== undefined
     ? {
         ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
@@ -418,12 +419,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const beside = session?.sideOf !== undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
-  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.archived !== true && computer?.link === "self";
+  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
     ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;

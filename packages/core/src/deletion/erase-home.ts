@@ -23,7 +23,7 @@ import { TOKEN_NAMES } from "../auth/tokens";
 import { osStoreItemNames } from "../secrets/file-backend";
 import { bunVault, type Vault } from "../secrets/moss-secret-store";
 import { OLD_INSTALL_HOME_DIR, otherInstallHome } from "../other-installs";
-import { receivedRootOf } from "../bots/staged-files";
+import { chatsRootOf, receivedRootOf } from "../bots/staged-files";
 
 /** What erase leaves, said to the person every time. */
 /** The signal that an erase ran, beside the home (the home itself is gone): `<home>-erased`, an empty file. It carries
@@ -270,14 +270,15 @@ export async function eraseHome(deps: EraseDeps): Promise<EraseOutcome> {
   rmSync(join(check.real, "run"), { recursive: true, force: true });
   rmdirSync(check.real);
   // The files paired phones sent to coding sessions live beside the home (`<home>-received`, lane PH): removed as itself, never
-  // followed if it is a link.
-  const received = receivedRootOf(check.real);
-  try {
-    const st = lstatSync(received);
-    if (st.isSymbolicLink()) unlinkSync(received);
-    else if (st.isDirectory()) rmSync(received, { recursive: true, force: true });
-  } catch {
-    // None.
+  // followed if it is a link. So do the chats' own folders (`<home>-chats`).
+  for (const beside of [receivedRootOf(check.real), chatsRootOf(check.real)]) {
+    try {
+      const st = lstatSync(beside);
+      if (st.isSymbolicLink()) unlinkSync(beside);
+      else if (st.isDirectory()) rmSync(beside, { recursive: true, force: true });
+    } catch {
+      // None.
+    }
   }
   if (check.link !== undefined) {
     try {

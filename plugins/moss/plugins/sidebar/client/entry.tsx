@@ -13,7 +13,7 @@ import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, use
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
-import { Sidebar } from "./Sidebar";
+import { CHATS, Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
@@ -288,7 +288,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     });
     return {
       id: s.id,
-      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
       ...(s.branch ? { branch: s.branch } : {}),
@@ -303,7 +303,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
       // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
-      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.chat === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
     };
   };
@@ -312,11 +312,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
+    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : s.chat ? CHATS : path;
     let project = projects.find((p) => p.id === id);
     if (!project) {
       project = s.pinned
         ? { id, path: id, sessions: [], name: "Pinned" }
+        : id === CHATS ? { id, path: S.chats, sessions: [], name: S.chats }
         : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
       if (s.pinned) projects.unshift(project);
       else projects.push(project);
