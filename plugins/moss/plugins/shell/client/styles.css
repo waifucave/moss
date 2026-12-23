@@ -173,6 +173,11 @@ button.cl-window__title:hover {
   flex: 0 1 auto;
 }
 
+/* Saying nothing it takes no gap either: the line's last button stands where a session's last button does. */
+.cl-window__page-bar + .cl-window__note:empty {
+  margin-left: calc(-1 * var(--moss-space-s));
+}
+
 .cl-window__toggles {
   display: flex;
   flex: none;

@@ -8,7 +8,8 @@
 // The roles and the capability are the other session reads' (`conversation.read`); the server applies them first. A
 // plugin's own connection (a `layer`) also needs `files` for `session.diff`, since the diff carries the folder's file
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
-import { lstatSync, readdirSync, statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
+import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -102,7 +103,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       const at = root === undefined ? undefined : deps.localFolder(root);
       if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this computer.");
       let folder = false;
-      try { folder = statSync(at.path).isDirectory(); } catch { /* gone */ }
+      try { folder = (await stat(at.path)).isDirectory(); } catch { /* gone */ }
       if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
       try { await (deps.open ?? osOpen)(at.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
       return { ok: true as const };
@@ -116,7 +117,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       viewOf(id);
       const dir = outdirPath(deps.home, id);
       let listed = false;
-      try { listed = !output.startsWith(".") && readdirSync(dir).includes(output) && lstatSync(join(dir, output)).isFile(); } catch { /* the folder is gone */ }
+      try { listed = !output.startsWith(".") && (await readdir(dir)).includes(output) && (await lstat(join(dir, output))).isFile(); } catch { /* the folder is gone */ }
       if (!listed) throw new ContractError("not_found", `${output} isn't there any more.`);
       try { await (deps.open ?? osOpen)(join(dir, output), action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${output} here.`); }
       return { ok: true as const };
