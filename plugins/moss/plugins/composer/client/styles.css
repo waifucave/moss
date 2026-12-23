@@ -318,7 +318,7 @@
 }
 
 /* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps, and no name is cut
-   in a word. Step by step (Composer.tsx, `data-drop`) the model and the level take their short names, the effort word goes, the folder, the
+   in a word. The model and the level go by their short names. Step by step (Composer.tsx, `data-drop`) the effort word goes, the folder, the
    environment and the branch are icons alone, then the level, then the model; every full name is in its tooltip. */
 /* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
    picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
@@ -331,18 +331,16 @@
   flex: none;
 }
 
-.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"],
-.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"],
-.cl-composer__under:not([data-drop="0"]) [data-long],
-.cl-composer__under:is([data-drop="0"], :not([data-drop])) [data-short],
-.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short],
-.cl-composer__under[data-drop="5"] :is([data-short], [data-model]),
+.cl-composer__under:not([data-drop="0"]) [data-drop-order="1"],
+.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) [data-drop-order="2"],
+.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] [data-short],
+.cl-composer__under[data-drop="4"] [data-model],
 .cl-composer__pill-icon {
   display: none;
 }
 
-.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] > .cl-composer__pill-icon,
-.cl-composer__under[data-drop="5"] .cl-composer__pill-icon {
+.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] > .cl-composer__pill-icon,
+.cl-composer__under[data-drop="4"] .cl-composer__pill-icon {
   display: inline-flex;
 }
 
@@ -445,7 +443,7 @@
 }
 
 /* The cross goes before the word does. */
-.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) .cl-composer__follow {
+.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) .cl-composer__follow {
   display: none;
 }
 

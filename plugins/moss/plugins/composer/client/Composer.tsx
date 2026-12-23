@@ -52,9 +52,9 @@ function safeAsset(url: string | undefined): string | undefined {
   return url && /^(blob:|data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]|moss-asset:)/i.test(url) ? url : undefined;
 }
 
-/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): the model's and the level's short names, no effort word,
- *  the folder, environment and branch as icons, then the level, then the model as one. No name is cut before the last step. */
-export const FOOTER_DROPS = 5;
+/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): no effort word, the folder, environment and
+ *  branch as icons, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
+export const FOOTER_DROPS = 4;
 
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
@@ -363,8 +363,8 @@ export function Composer(props: ComposerProps) {
   const levelWords = level && (
     <>
       {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
-      <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
-      <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
+      {/* One or two words, as in the owner's reference; the whole name is in the tooltip, the menu and the button's own label. */}
+      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
       {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
     </>
   );
