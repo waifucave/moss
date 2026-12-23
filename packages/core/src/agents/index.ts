@@ -144,7 +144,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing">;
+  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -158,6 +158,7 @@ export interface AgentsOptions {
   /** The person's read rules, and what is said when an agent starts outside MOSS's sandbox while they hold (the manager's). */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  memoryFolder?: AgentManagerOptions["memoryFolder"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
@@ -234,6 +235,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+    ...(o.memoryFolder ? { memoryFolder: o.memoryFolder } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
     ...(o.shellMode === undefined ? {} : { shellMode: o.shellMode }),

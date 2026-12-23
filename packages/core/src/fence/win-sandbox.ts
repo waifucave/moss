@@ -476,6 +476,20 @@ export function descriptionMatches(description: string | null, ownerSid: string)
   return description !== null && description.trim() === ownerSid;
 }
 
+/** Whose the principal is, by its description: this user's, another's (it names another SID), or not known. A question Windows fails, or a description that
+ *  names nobody (an account just being remade has srt-win's own for a moment), is asked again for about five seconds. What stays unknown is never treated as
+ *  this user's, and never said to be another's (a person was sent to set the sandbox up again for it). */
+export async function principalOwner(ask: () => Promise<{ code: number; out: string }>, ownerSid: string, pause: (ms: number) => Promise<unknown> = Bun.sleep): Promise<"mine" | "another" | "unread"> {
+  for (let i = 0; i < 6; i++) {
+    if (i > 0) await pause(1_000);
+    const got = await ask();
+    if (got.code !== 0) continue;
+    if (descriptionMatches(got.out, ownerSid)) return "mine";
+    if (/^S-1-[0-9-]+$/.test(got.out.trim())) return "another";
+  }
+  return "unread";
+}
+
 /** The owner SID in `whoami /user /fo csv /nh` output (`"DOMAIN\\user","S-1-5-21-…"`), or null.
  *  Kept as the portable reader; on Windows the CLI prefers core's token-based `currentUserSid`. */
 export function parseWhoamiSid(stdout: string): string | null {

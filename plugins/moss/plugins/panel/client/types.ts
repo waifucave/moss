@@ -94,7 +94,7 @@ export interface SessionViewProps {
     here: boolean;
     /** That computer's level (spec §9.1): what its bots may do without asking. A change is always a sealed
      *  card (§5.5), so a pick shows as asked for until the card is answered. */
-    level?: { label: string; requested?: string; onChange?: () => void };
+    level?: { label: string; /** Its short name, for the row. */ short?: string | undefined; requested?: string; onChange?: () => void };
     /** The folders it works in, as paths on that computer. */
     folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
     repository?: string;

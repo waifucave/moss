@@ -593,10 +593,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   const EFFORT_OPENS = '[role=menu]:not([data-second]) [data-menu-item="effort"]';
   const EFFORT_ROWS = '[role=menu][data-second][aria-label="Effort"] [role=menuitemradio]';
   await step(2, async () => {
-    const pill = await until("the model pill", 20_000, async () => {
+    // Pressed once it stands still: the session's first turn ends about now, and with it the context meter comes in beside the button and moves it. A press at the place
+    // it had before lands between two buttons and opens nothing.
+    let stood: { x: number; y: number; since: number } | undefined;
+    const pill = await until("the model pill standing still beside the context meter", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, ".cl-composer button[aria-label^=\"Model:\"]").catch(() => undefined);
-        if (c !== undefined) return { session: d.session, c };
+        if (c === undefined) continue;
+        if (await cdp.centerOf(d.session, ".cl-composer__meter").catch(() => undefined) === undefined) return undefined;
+        if (stood === undefined || Math.abs(stood.x - c.x) >= 1 || Math.abs(stood.y - c.y) >= 1) stood = { ...c, since: Date.now() };
+        return Date.now() - stood.since >= 500 ? { session: d.session, c } : undefined;
       }
       return undefined;
     }, () => dumpFrames(cdp));

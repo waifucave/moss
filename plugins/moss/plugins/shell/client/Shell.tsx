@@ -84,6 +84,8 @@ export interface ShellProps {
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
+  /** A place the app asked for (Settings from the menu or a plugin's part, a session from the tray): gone to once per `n`, over what the window shows. */
+  asked?: { n: number; route: ShellRoute };
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
@@ -99,6 +101,8 @@ export interface ShellProps {
   /** The sessions in windows of their own now (one place at a time): the main window has no tab for them, and going to one brings
    *  its window forward. */
   elsewhere?: readonly string[];
+  /** The engine has notices for the person, as the app last said. */
+  notices?: boolean;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -430,9 +434,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
-        ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
+      // The environment it acts on is named only when it is another one than this computer.
+      const actsOn = x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
+        ? x.attachedComputer === undefined ? environments.find((c) => c.name === x.computer) ?? { name: x.computer, link: undefined } : environments.find((c) => c.device === x.attachedComputer)
         : undefined;
+      const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = x?.title?.trim() ? x.title : S.untitled;
       const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
       return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
@@ -559,10 +565,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  // The files a step changed, asked for from the transcript: the changes panel comes forward at them. `n` as above.
+  const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; n: number } | undefined>(undefined);
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
-    id === "diff" && filled.has("files") && session?.root !== undefined
-      ? { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }
+    id === "diff" && session?.root !== undefined
+      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -675,6 +683,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
+  const openChanges = (files: readonly string[], file?: string) => {
+    if (session === undefined) return;
+    setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), n: (a?.n ?? 0) + 1 }));
+    openPanelTab("diff", { person: true });
+  };
   const hidePanel = () => {
     const heldTab = model.tabs.find((t) => !shared(t.kind) && guard.holds(elOfView(viewOf(t))));
     if (heldTab === undefined) setModel((m) => T.setShown(m, false));
@@ -793,7 +806,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks") } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();
@@ -885,6 +898,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       }
     }
   }, [act]);
+  const askedDone = useRef(0);
+  const asked = props.asked;
+  useEffect(() => {
+    if (asked === undefined || asked.n === askedDone.current) return;
+    askedDone.current = asked.n;
+    latest.current.navigate(asked.route);
+  }, [asked]);
 
   // Escape puts the split back while the panel fills the area, unless something in the page took the key (a field, a menu, the terminal, a dialog).
   useEffect(() => {
@@ -926,6 +946,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}
+      notices={props.notices}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}

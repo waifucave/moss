@@ -157,6 +157,8 @@ export interface PageDeps {
   /** The page the root should show now, and closing it. */
   page(): CorePage | null;
   noticesMayFloat?(): boolean;
+  /** The engine's notices were read: whether there are any (the shell leaves their bell room). */
+  noticesRead?(any: boolean): void;
   closePage(): void;
   /** The key the app's own key dialog is for (`ui.secret` from the Plugins page): a plugin and one of its secret
    *  settings, named by main, never by the dialog. */
@@ -230,7 +232,12 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   const client = deps.client();
   if (client === undefined) throw new Error("MOSS Code isn't running");
   // The engine's notices (the root's small pill): the person's own window, on the app's connection. An id is a short plain string; none means every notice.
-  if (name === "notices.list") return client.request("notices.list", {});
+  if (name === "notices.list") {
+    const answer = await client.request("notices.list", {});
+    const list = (answer as { notices?: unknown } | undefined)?.notices;
+    if (Array.isArray(list)) deps.noticesRead?.(list.length > 0);
+    return answer;
+  }
   if (name === "notices.seen" || name === "notices.dismiss") {
     const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;
     return client.request(name, nid === undefined ? {} : { id: nid });

@@ -40,7 +40,7 @@ describe("the conversation's stack of waiting cards", () => {
     const at = css.indexOf(`\n${selector} {`);
     return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
   };
-  test("its fade below is a shadow in the surface token, its ground and the band above it are the surface token, from tokens only", () => {
+  test("the fade over it is a shadow in the surface token, its ground and the band over its first card are the surface token, from tokens only", () => {
     const r = rule(".cl-conv__stack");
     expect(r).toMatch(/box-shadow: [^;]*var\(--moss-color-surface\)/);
     expect(r).toContain("background: var(--moss-color-surface)");

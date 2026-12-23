@@ -45,7 +45,8 @@ import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
-import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
+import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
+import { stoppedWrites } from "./approvals/stopped-writes";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
 import { shellGrantWatch } from "./approvals/shell-grant-watch";
@@ -100,7 +101,7 @@ import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
-import { EngineToolSettings } from "./approvals/tool-settings";
+import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
@@ -165,7 +166,7 @@ import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
 import { mayStartSessions } from "./contracts/device-registry";
 import type { FileDeviceRegistry } from "./devices/registry";
 import { PeerFilesKeeper } from "./bots/peer-files";
-import { agentDefinitionOf, GLOSSARY_TOOL_NAME } from "./runtime-sdk/turn-loop/glossary";
+import { agentDefinitionOf, GLOSSARY_TOOL_NAME, stillAfterWait } from "./runtime-sdk/turn-loop/glossary";
 import { partsServe } from "./runtime-sdk/turn-loop/only-backends";
 import { AgentStarts, agentStartPolicy, type AgentStartPolicyOptions } from "./agents/start-policy";
 import { computerNameFor } from "./devices/registry";
@@ -249,6 +250,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
+import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
@@ -4040,7 +4042,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   ]);
   const modelsDeps: ModelsListDeps = {
     signedIn: signedInNow,
-    defaultModel: () => turnModel() || undefined,
+    // The one that takes its place, when the default has ended.
+    defaultModel: () => { const model = turnModel(); return (model === "" ? undefined : movedOn(activeCatalog(), model)?.model ?? model); },
     inUse: () => { const bots = offlineParts?.side()?.bots; return bots === undefined ? [] : bots.list().map((b) => b.model).filter((m): m is string => m !== undefined); },
     modelOf: (id) => offlineParts?.side()?.host.get(id)?.model,
     there: (id) => {
@@ -4422,6 +4425,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     listing: () => pluginMcp?.toolListing() ?? [],
     emit: (event) => void mossServer?.coreEvent({ ...event }),
   });
+  const loadsForgotten = new LoadsForgotten();
+  toolSettings.watch((row) => loadsForgotten.set(row));
   // The retired Browser tool's permission carries onto OpenSky's js tool, shown there from now on.
   const migratedBrowserPermission = migrateBrowserPermission(loadSettings(dirs.settingsPath));
   if (migratedBrowserPermission !== undefined) {
@@ -4455,7 +4460,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     catalog: async () => {
       const models = catalogModelListings(activeCatalog(), await signedInNow()).filter((m) => m.signedIn).slice(0, 1_000)
-        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}) }));
+        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}), ...(m.endsOn !== undefined ? { endsOn: m.endsOn } : {}) }));
       const model = setup.defaultModel();
       return { models, ...(model !== undefined && models.some((m) => m.id === model) ? { default: { model, ...(setup.state().default?.effort !== undefined ? { effort: setup.state().default!.effort! } : {}) } } : {}) };
     },
@@ -4482,6 +4487,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     place: () => daemonParts?.place,
     moves: () => daemonParts?.moves,
+    keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
+    startThere: () => daemonParts?.startThere,
+    sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
@@ -5722,6 +5730,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         contributed: () => contributedProviders(registry.list()),
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
+      endedName: (model) => endedName(activeCatalog(), model),
+      movedOn: (model, effort) => { const catalog = activeCatalog(), to = movedOn(catalog, model, effort); return to === undefined ? undefined : { ...to, text: movedText(catalog, to.from, to.model) }; },
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
@@ -6090,6 +6100,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const writableAlready = (ctx: BotSessionContext, folder: string) => {
           try { return grantsCover(sandboxOf(ctx).filesystem?.allowWrite ?? [], folder, hostOs()); } catch { return false; }
         };
+        /** How a bot's shell commands are let into a folder, whoever asks (the bot's `RequestAccess`, or MOSS for a stopped command). */
+        const accessDeps: RequestAccessDeps | undefined = broker === undefined ? undefined : {
+          broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
+          pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
+        };
         // A bundled tool's result as it came back: a web search's hits are seen addresses; a browser read's elements are noted.
         const observeToolResult = (ctx: BotSessionContext, tool: string, response: unknown, toolInput: unknown) => {
           const kind = bundledTool(ctx, tool);
@@ -6102,6 +6118,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         agentReach = {
           servers: (kind, backend, bot, opts) => mcp.servers(kind, backend, bot, opts),
           settled: (ms) => mcp.settled(ms),
+          stillStarting: () => mcp.stillStarting(),
+          loads: loadsForgotten,
           runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }),
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
           registry,
@@ -6282,14 +6300,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
         settingsGranted: granted,
+        ...(accessDeps === undefined || hostOs() !== "macos" ? {} : { stoppedWrites: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => stoppedWrites(accessDeps, ctx, origin) }),
         coreTools: (ctx, origin, started) => [
           ...baseTools(ctx, origin),
           ...setupTools(ctx, () => origin() ?? "bot", started),
-          ...(broker === undefined ? [] : [requestAccessTool({
-            broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
-            pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
-          }, ctx, origin)]),
+          // Where the runtime names the place the sandbox stopped a command at (macOS), MOSS asks for it itself (`stoppedWrites`) and no bot has the tool.
+          ...(accessDeps === undefined || hostOs() === "macos" ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
           ...winShellTools(ctx),
         ],
         registry: registry,
@@ -6311,7 +6327,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.
@@ -6395,7 +6411,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(`[bots] ${line}`),
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
-        const makeDriver = withRetentionOffer(withLocalModel({
+        const makeDriver = withEndedModels(withRetentionOffer(withLocalModel({
           own: botDriverFactory(botDeps),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
@@ -6404,7 +6420,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
-        }), retention);
+        }), retention), { catalog: activeCatalog, history: (id) => side()?.host.history(id) ?? [] });
         return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
     };
@@ -6847,6 +6863,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),

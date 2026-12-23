@@ -125,7 +125,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     // A level change is a sealed card from every layer (§5.5); Change opens Settings' Levels page, where the pick
     // raises it.
     ...(computer
-      ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
+      ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, short: LEVEL_WORDS[s.level ?? computer.level]?.short, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
       : {}),
     folders: s.root ? [folder(s.root)] : [],
     ...(s.repository ? { repository: s.repository } : {}),

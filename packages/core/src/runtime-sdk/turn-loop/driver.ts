@@ -49,7 +49,7 @@ import type { ReplyFilesDeps } from "../../sessions/reply-files";
 import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
 import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
 import { liveFolderOf } from "../../fence/live-mounts";
-import type { MountWrites } from "../../mount/writes";
+import { backgroundTaskIds, type MountWrites } from "../../mount/writes";
 import { namedPaths } from "../../mount/grant-folders";
 import { strictestLevel } from "../../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
@@ -69,6 +69,7 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -78,7 +79,10 @@ import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
-import { isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
+import { GONE_BOT_TOOLS, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
+import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
+import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
+import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
@@ -93,17 +97,19 @@ import { TreeDoor, treeResultText, type DoorTreeDeps, type RoutedCall, type Rout
 import type { TreeToolResult, TreeTools } from "../../tree/tools";
 import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
 import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
+import { REQUEST_ACCESS_TOOL } from "../../approvals/request-access";
+import { stoppedWritesOf, type StoppedCall, type StoppedWrites } from "../../approvals/stopped-writes";
 import { blocking, count, during, point } from "../../loop-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
- *  `Glossary`), `NotebookEdit`, worktrees and plan mode (the coding agents'), or the web tools (the web plugin's). */
+ *  `Glossary`), `NotebookEdit`, the task list, worktrees and plan mode (the coding agents'), `TaskOutput` (Read reads the output), or the web tools (the
+ *  web plugin's). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
 export const BOT_BUILTIN_TOOLS: readonly string[] = [
   // On Windows the core serves Bash and PowerShell itself (`fence/win-shell-tools.ts`, the daemon's core tools): the
   // runtime has no Windows sandbox, so its own are left out here and the core's plain names take theirs.
   ...(process.platform === "win32" ? [] : ["Bash"]), "Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion",
-  "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "Monitor",
-  "ListMcpResourcesTool", "ReadMcpResourceTool",
+  "Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool",
 ];
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
@@ -118,7 +124,14 @@ export function serversSignature(servers: readonly BotMcpServer[]): string {
 export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[] = [
   { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs in the environment that holds the files." },
+  { name: "Monitor", description: "Watch a command that keeps running (a log, a server, a build) and be told of each line it prints, as it happens." },
+  { name: "ListMcpResourcesTool", description: "List the resources MCP servers offer: files, records and other data to read, apart from their tools." },
+  { name: "ReadMcpResourceTool", description: "Read one resource of an MCP server, by its server and uri (ListMcpResourcesTool lists them)." },
 ];
+
+/** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
+ *  bots, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }
@@ -374,6 +387,10 @@ export interface BotDriverDeps {
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
+    /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
+    starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
+    /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
+    loads?: Pick<LoadsForgotten, "loaded" | "mustLoad">;
     /** The bundled plugins the first turn went ahead without, still unlisted, handed out once (`PluginMcp.takeFirstTurnLeft`). */
     takeFirstTurnLeft?(): readonly string[];
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
@@ -429,6 +446,8 @@ export interface BotDriverDeps {
    *  is drawn and when a turn ends, and asked before each shell command whether one of them stopped counting (the level went
    *  down mid-turn): that command doesn't run, and the runtime's turn ends so the next one opens under the narrower sandbox. */
   shellGrants?: ShellGrantWatch;
+  /** A shell command the sandbox stopped at a folder: asked for by MOSS itself, the turn going on once it is open (`approvals/stopped-writes.ts`). One per session. */
+  stoppedWrites?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => StoppedWrites;
   /** The fence for the session's own Read, Glob and Grep (`fileToolFenceRefusal`): the MOSS home's default-deny, as
    *  its Bash meets it in `sandbox`. None without it. */
   fileFence?(ctx: BotSessionContext): FileFence | undefined;
@@ -464,7 +483,7 @@ export function takesTurnInput(msg: Record<string, unknown>): boolean {
 /** The persisted half of a session's runtime: the transcript's id; the background tasks its runtime runs (written as each
  *  starts and ends, so an engine that stops or crashes leaves them on disk); and those a runtime that went away took with
  *  it, which the bot is told of at its next turn (`cutTasksNote`), once. */
-interface DriverState { backendSessionId: string; tasks?: KeptTask[]; cut?: KeptTask[] }
+interface DriverState { backendSessionId: string; tasks?: KeptTask[]; cut?: KeptTask[]; /** The plugin texts the conversation has had (`textKeyOf`). */ texts?: string[] }
 
 function keptTasks(v: unknown): KeptTask[] | undefined {
   if (!Array.isArray(v)) return undefined;
@@ -653,6 +672,9 @@ const LIVE_FOLDER_FILE_TOOLS: ReadonlySet<string> = new Set(["Read", "Write", "E
 const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
+const SANDBOX_CHANGED = "MOSS continues this turn under a changed sandbox.";
+/** The most times one host turn tells the bot of files it named that were not shown. */
+const MAX_FILE_NOTES = 3;
 
 /** How long the driver waits for the runtime to clear what was pushed and not taken (`clearQueuedInput`). */
 const CLEAR_GRACE_MS = 2_000;
@@ -985,10 +1007,22 @@ export class BotSessionDriver implements SessionDriver {
   #stopped = false;
   /** A core tool asked for the runtime's turn to end and the host turn to go on (`CoreToolResult.endTurn`): its note. */
   #continueWith: string | undefined;
+  /** How many times this host turn went on already (`MAX_CONTINUATIONS` at most). */
+  #continued = 0;
+  #stoppedWrites: StoppedWrites | undefined;
+  /** The commands of background calls, by call id, until they end: what a stopped write of theirs is remembered under. */
+  readonly #backgroundCommands = new Map<string, string>();
   /** Model turns the pause holds at their start (`#promptHold`), and what let each go other than the resume. */
   readonly #promptHolds = new Set<{ release: AbortController; why?: "interrupt" | "closing" }>();
   /** The records a `message.out` hook holds back, in order. */
   #recordChain: Promise<void> = Promise.resolve();
+  /** How many records wait in `#recordChain`: while any does, the next waits behind it. */
+  #recordsWaiting = 0;
+  /** The bot's message as it is being written, its files blocks left out. */
+  readonly #writing = new FileFormStream();
+  /** What the bot is to be told of files that were not shown and no runtime turn has taken, and how many times it was told in this host turn. */
+  #fileNotes: string[] = [];
+  #fileNotesSaid = 0;
   /** The session's inputs on their way through the `message.in` hooks, one at a time in the order they arrived (a
    *  turn's first input, then each fold): a slow or failing hook never lets a later input reach the model first. */
   #inChain: Promise<void> = Promise.resolve();
@@ -1004,6 +1038,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#ctx = ctx;
     this.#d = deps;
     this.#fileFence = deps.fileFence?.(ctx);
+    this.#stoppedWrites = deps.stoppedWrites?.(ctx, () => this.#origin);
     const shell = deps.tree === undefined ? undefined : (deps.tree.shell ?? shellModeOf(ctx.shellMode));
     // Where an attached session starts: the computer recorded for it (its device is looked up again, so a rename of the
     // computer changes nothing); else its parent's current one (a side thread from its bot's conversation); else its own. A
@@ -1083,7 +1118,7 @@ export class BotSessionDriver implements SessionDriver {
       if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) {
         const tasks = keptTasks(raw.tasks);
         const cut = keptTasks(raw.cut);
-        return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }) });
+        return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
       }
     } catch {
       // none yet
@@ -1187,9 +1222,37 @@ export class BotSessionDriver implements SessionDriver {
     return names;
   }
 
+  /** A plugin's description, as its manifest gives it. */
+  #aboutPlugin(id: string): unknown {
+    try { return (this.#d.registry?.get(id)?.manifest as { description?: unknown } | undefined)?.description; } catch { return undefined; }
+  }
+
+  /** The plugin texts this conversation has had (`plugin-texts.ts`), kept on disk with it; a compaction empties it. */
+  #textsTold<T>(change: (told: Set<string>) => T): T {
+    const state = this.#readState();
+    const told = new Set(state.texts ?? []);
+    const before = told.size;
+    const out = change(told);
+    if (told.size !== before) this.#writeState({ ...this.#readState(), texts: [...told] });
+    return out;
+  }
+  #textsForgotten(): void {
+    const { texts, ...rest } = this.#readState();
+    if (texts !== undefined) this.#writeState(rest);
+  }
+
+  /** The text of a plugin whose tool was just used and whose text the conversation doesn't have (after a compaction, or a tool loaded before). */
+  #textAtUse(name: string): string | undefined {
+    const inc = this.#inc;
+    if (inc === undefined || this.#d.small !== undefined) return undefined;
+    const servers = mergedServers(this.#mcpServers(), undefined, this.#reservedNames());
+    const texts = this.#textsTold((told) => textsWithLoad(servers, (server, tool) => { const full = `mcp__${server}__${tool}`; return name === full || name === inc.names.model(full); }, told));
+    return texts.length === 0 ? undefined : texts.join("\n\n");
+  }
+
   #promptServers(servers: readonly BotMcpServer[], names: ReturnType<typeof botModelNames>): PromptMcpServer[] {
     return servers.map((s) => ({
-      plugin: s.plugin, server: names.group(s),
+      plugin: s.plugin, server: names.group(s), ...(textInPrompt(s) ? {} : { unloaded: true as const, about: pluginLine(this.#aboutPlugin(s.plugin)) }),
       ...(s.instructions === undefined ? {} : { instructions: s.instructions }),
       ...(s.computers === undefined ? {} : { computers: s.computers }),
       ...(s.reachable === undefined ? {} : { reachable: s.reachable }),
@@ -1538,7 +1601,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#door === undefined) return [];
     const run = this.#runTool();
     // An attach answer says, in one line, how many tools that environment has that this one lacks.
-    const own = this.#door.computerTools({ otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
+    const own = this.#door.computerTools({ sendFile: false, otherToolsOn: (computer) => this.#otherTools().filter((t) => t.computers.includes(computer)).length });
     return run === undefined ? own : [...own, run];
   }
 
@@ -1720,6 +1783,12 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
+  /** An on-demand plugin tool the person turned off since this conversation loaded it. */
+  #mustLoad(name: string): boolean {
+    if (this.#d.mcp?.loads?.mustLoad(this.#ctx.sessionId, name) !== true) return false;
+    return mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).some((s) => s.tools.some((t) => t.load !== "preload" && `mcp__${s.server}__${t.name}` === name));
+  }
+
   /** What a call dropped before its hook answered leaves: none of it. */
   async #abandonCall(callId: string): Promise<void> {
     this.#bashTurnDone(callId);
@@ -1818,6 +1887,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
+    if (this.#mustLoad(name)) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: loadAgainMessage(name) } };
     // `run_tool`: the plugins' hooks meet the INNER tool and its arguments; a rewrite of them goes back into the call.
     const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
     let r = wrapped === undefined
@@ -1849,6 +1919,13 @@ export class BotSessionDriver implements SessionDriver {
         const said = `This command was not run: the level went down, so shell commands no longer write to ${lapsed.slice(0, 3).join(", ")}${lapsed.length > 3 ? " and more" : ""} (given with no card at fully automatic). MOSS goes on under the narrower sandbox: run the command again if it is still needed.`;
         if (this.#turn !== undefined && !this.#turn.ended) this.#continueWith = said;
         return { continue: false, stopReason: said, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: said } };
+      }
+      // What its last run was stopped at, though it ended well or ran in the background: asked for now, before it runs.
+      const call = this.#stoppedCall(r.input, signal);
+      const first = call === undefined ? undefined : await this.#stoppedWrites?.before(call);
+      if (first !== undefined) {
+        this.#goOnWith(first.goOn);
+        return { ...(first.goOn === undefined ? {} : { continue: false, stopReason: SANDBOX_CHANGED }), hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `This command was not run. ${first.say}` } };
       }
     }
     // The folder tree (lane XC): a tree path this computer holds becomes its real path, judged below as any local path;
@@ -1946,6 +2023,7 @@ export class BotSessionDriver implements SessionDriver {
     point("bot driver: tool call after hooks start");
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
+    this.#stoppedNoted(raw, input.tool_use_id ?? toolUseId ?? "");
     this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
     // A Read of another computer's picture or PDF, run on this computer's copy: the copy goes now, and the result names
@@ -1971,7 +2049,7 @@ export class BotSessionDriver implements SessionDriver {
     try { this.#d.observe?.toolResult?.(this.#ctx, seenName, response, seenInput); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
-    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
+    const stop = this.#continueWith !== undefined ? { continue: false, stopReason: SANDBOX_CHANGED } : {};
     // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
     const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
     // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
@@ -2004,6 +2082,42 @@ export class BotSessionDriver implements SessionDriver {
     // never lost because the text changed.
     const carried = onceText !== undefined && typeof result === "string" ? `${result}\n${onceText}` : result;
     return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
+  }
+
+  /** A shell call as `approvals/stopped-writes.ts` takes it; undefined for one that runs outside the sandbox. */
+  #stoppedCall(input: unknown, signal: AbortSignal): StoppedCall | undefined {
+    const i = input as { command?: unknown; description?: unknown; dangerouslyDisableSandbox?: unknown } | null;
+    if (this.#stoppedWrites === undefined || typeof i?.command !== "string" || i.dangerouslyDisableSandbox === true) return undefined;
+    return { command: i.command, ...(typeof i.description === "string" ? { description: i.description } : {}), signal, canGoOn: this.#turn !== undefined && !this.#turn.ended && this.#continued < MAX_CONTINUATIONS };
+  }
+
+  #goOnWith(note: string | undefined): void {
+    if (note !== undefined && this.#turn !== undefined && !this.#turn.ended) this.#continueWith = note;
+  }
+
+  /** A command that failed: the folders the sandbox stopped it at, asked for (a card can wait for a person, so this is a hook of its own with the long bound). */
+  async #stoppedFailure(raw: unknown, signal: AbortSignal): Promise<Record<string, unknown>> {
+    const input = raw as ToolUseInput;
+    const call = input.tool_name === "Bash" ? this.#stoppedCall(input.tool_input, signal) : undefined;
+    const writes = call === undefined ? [] : stoppedWritesOf(raw);
+    if (call === undefined || writes.length === 0) return {};
+    const r = await this.#stoppedWrites!.failed(call, writes);
+    if (r === undefined) return {};
+    this.#goOnWith(r.goOn);
+    return { ...(r.goOn === undefined ? {} : { continue: false, stopReason: SANDBOX_CHANGED }), hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: r.say } };
+  }
+
+  /** A command that ended well, or went to the background: remembered for its next try. */
+  #stoppedNoted(raw: unknown, callId: string): void {
+    const input = raw as ToolUseInput;
+    const command = (input.tool_input as { command?: unknown } | null)?.command;
+    if (this.#stoppedWrites === undefined || input.tool_name !== "Bash" || typeof command !== "string") return;
+    if (backgroundTaskIds(input.tool_response).length > 0) {
+      this.#backgroundCommands.set(callId, command);
+      while (this.#backgroundCommands.size > 64) this.#backgroundCommands.delete(this.#backgroundCommands.keys().next().value!);
+    }
+    const writes = stoppedWritesOf(raw);
+    if (writes.length > 0) this.#stoppedWrites.noted(command, writes);
   }
 
   /** A command's Bash note about its write roots (left out, not re-opened, read-only to it), as log lines. */
@@ -2097,6 +2211,7 @@ export class BotSessionDriver implements SessionDriver {
       timeout: 600,
       hooks: [(raw, toolUseId, { signal }) => this.#postToolFailure(raw, toolUseId, signal)],
     };
+    const stopped: HookCallbackMatcher = { timeout: TOOL_HOOK_TIMEOUT_S, hooks: [(raw, _id, { signal }) => this.#stoppedFailure(raw, signal)] };
     // After a call (done or failed), the next request waits while the pause holds: the call itself is never cut off,
     // and no model request goes out until the user resumes (the owner's rule: the pause stops everything).
     const after: HookCallbackMatcher = {
@@ -2106,7 +2221,13 @@ export class BotSessionDriver implements SessionDriver {
         return {};
       }],
     };
-    return { PreToolUse: [pre], PostToolUse: [post, after], PostToolUseFailure: [failed, after], UserPromptSubmit: [this.#promptHold(life)] };
+    const text: HookCallbackMatcher = {
+      hooks: [async (raw) => {
+        const said = this.#textAtUse((raw as ToolUseInput).tool_name ?? "");
+        return said === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: said } };
+      }],
+    };
+    return { PreToolUse: [pre], PostToolUse: [post, text, after], PostToolUseFailure: [failed, ...(this.#stoppedWrites === undefined ? [] : [stopped]), after], UserPromptSubmit: [this.#promptHold(life)] };
   }
 
   /** The plugins folder's names before each of this bot session's shell calls (the drop), by call. */
@@ -2170,6 +2291,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
+      folders: this.#stoppedWrites === undefined ? "tool" : "moss",
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({
@@ -2182,11 +2304,15 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#d.registry === undefined ? {} : { serves: (pluginId: string, entryScope?: unknown) => partsServe(this.#d.registry!, pluginId, { kind: ctx.kind, bot: bot.id }, entryScope) }),
       // What each plugin offers (its servers' tools and instructions), and its builder's own stopped plugins.
       servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
+      told: (change) => this.#textsTold(change),
+      loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
+      ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
+      gone: { ...GONE_TWINS, ...GONE_BOT_TOOLS },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
       others: () => this.#otherToolItems(),
     });
-    if (small === undefined) mcpServers.moss_core = coreToolsServer(() => [...others(), glossary]);
+    if (small === undefined) mcpServers.moss_core = coreToolsServer(() => [...others().map((t) => (ON_DEMAND_CORE_TOOLS.has(t.name) ? { ...t, load: "on-demand" as const } : t)), glossary]);
     else if (others().length > 0) mcpServers.moss_core = coreToolsServer(others);
     // What the conversation shows of a plugin tool beside its real name (`runtime-sdk/tool-display.ts`): its title, by
     // the runtime's name, and what its successful result showed, by call id. Display only: the cards, the rules and
@@ -2270,6 +2396,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#builtSandboxJson = JSON.stringify(sandbox ?? null);
     this.#sandboxHeldSaid = undefined;
     try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
+    this.#stoppedWrites?.opened();
     this.#builtModel = modelKey(bot);
     this.#builtExec = small === undefined && this.#d.execTool?.(ctx.botId) === true;
     this.#builtCatalog = { provider: providerOfModel(bot.model), key: this.#catalogKey(providerOfModel(bot.model)) };
@@ -2315,6 +2442,8 @@ export class BotSessionDriver implements SessionDriver {
       ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
       tools: small !== undefined ? [...small.tools] : this.#builtExec ? [...BOT_BUILTIN_TOOLS, "exec"] : [...BOT_BUILTIN_TOOLS],
+      // Said to be off, not only left out: a call to one then reaches the hooks, which say what to use instead.
+      disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
       ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false } : {
@@ -2326,7 +2455,7 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks(base.hooks, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
+      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
@@ -2447,23 +2576,55 @@ export class BotSessionDriver implements SessionDriver {
     // wakes (lane D's `ctx.wake`), `#promptHold` hands it over before it runs, and nothing reaches here; where it
     // doesn't, that turn's records are dropped (it was held while paused, and ran after).
     if (t === undefined || t.ended) return;
+    const message = event.type === "assistant_message" && typeof event.text === "string" ? event.text : undefined;
     // While a `message.out` hook is on, the bot's text shows only after it ran (§5.3): no streaming deltas, and each
-    // record waits its turn behind the reply before it, so the log keeps the runtime's order.
-    if (this.#hooks.rewritesReplies()) {
-      if (event.type === "assistant_delta") return;
-      const ctl = t.ctl;
+    // record waits its turn behind the reply before it, so the log keeps the runtime's order. The same for a message whose files are being checked.
+    const rewrites = this.#hooks.rewritesReplies();
+    if (event.type === "assistant_delta") {
+      if (rewrites) return;
+      const shown = this.#writing.next(typeof event.delta === "string" ? event.delta : "");
+      if (shown === "") return;
+      event = { ...event, delta: shown };
+    } else if (message !== undefined) this.#writing.end();
+    if (rewrites || this.#recordsWaiting > 0 || (message !== undefined && takeFileForms(message) !== undefined)) {
+      const said = event;
+      this.#recordsWaiting += 1;
       this.#recordChain = this.#recordChain.then(async () => {
-        if (event.type === "assistant_message" && typeof event.text === "string") {
-          const text = await this.#hooks.messageOut(this.#hookSession, event.text).catch(() => event.text as string);
-          ctl.record({ ...event, text });
-          this.#heard(text);
-        } else ctl.record(event);
+        try {
+          if (message === undefined) t.ctl.record(said);
+          else await this.#say(t, said, rewrites ? await this.#hooks.messageOut(this.#hookSession, message).catch(() => message) : message);
+        } finally { this.#recordsWaiting -= 1; }
       });
       t.pending = this.#recordChain;
       return;
     }
     t.ctl.record(event);
-    if (event.type === "assistant_message" && typeof event.text === "string") this.#heard(event.text);
+    if (message !== undefined) this.#heard(message);
+  }
+
+  /** A finished message of the bot: its words, then the files it names (`bots/file-forms.ts`), as attachments under them. */
+  async #say(t: RunningTurn, event: { type: string; [k: string]: unknown }, text: string): Promise<void> {
+    const taken = takeFileForms(text);
+    if (taken === undefined || taken.text !== "") {
+      t.ctl.record({ ...event, text: taken?.text ?? text });
+      this.#heard(taken?.text ?? text);
+    }
+    if (taken === undefined) return;
+    const missed: string[] = [];
+    for (const form of taken.forms) {
+      if (form.files.length === 0) missed.push('a files block that names no file: write {"type":"files","items":["/full/path/report.pdf"]}');
+      else missed.push(...(this.#door === undefined ? form.files.map((f) => `${f}: files can't be shown in this conversation.`) : await this.#door.showFiles(form.files, form.title)));
+    }
+    if (missed.length > 0) this.#tellNotShown(t, missed);
+  }
+
+  /** The bot hears of the files that were not shown: after its next tool call while its runtime works, else in one more runtime turn (`#hostTurn`). */
+  #tellNotShown(t: RunningTurn, missed: readonly string[]): void {
+    if (this.#fileNotesSaid >= MAX_FILE_NOTES) return;
+    this.#fileNotesSaid += 1;
+    const text = formatTurnInput({ from: "note", label: "MOSS", text: `Not shown to the person: ${missed.join("; ")}\nCorrect it, or tell the person.`, by: { kind: "core" } }, this.#ctx.kind);
+    if (this.#turn === t && !t.ended && !t.interrupted) this.#foldIn(t.book, { text });
+    else this.#fileNotes.push(text);
   }
 
   /** A reply stored: the `message.out` hooks that only observe hear it (with the bot and the session), never awaited. */
@@ -2493,6 +2654,11 @@ export class BotSessionDriver implements SessionDriver {
         inc.taskWhat.delete(msg.task_id);
         this.#dropTask(inc, msg.task_id, typeof msg.status === "string" ? msg.status : undefined);
         this.#tasksChanged(inc);
+        const ranAs = typeof msg.tool_use_id === "string" ? this.#backgroundCommands.get(msg.tool_use_id) : undefined;
+        if (ranAs !== undefined) {
+          this.#backgroundCommands.delete(msg.tool_use_id as string);
+          this.#stoppedWrites?.noted(ranAs, stoppedWritesOf(msg));
+        }
         // Its notification reaches the model inside a running turn (after a tool round), or as a turn of the runtime's
         // own, which `#promptHold` hands to the host. Kept for that.
         const status = msg.status === "failed" || msg.status === "stopped" ? msg.status : "completed";
@@ -2510,6 +2676,7 @@ export class BotSessionDriver implements SessionDriver {
     if (main && msg.type === "system" && msg.subtype === "compact_boundary") {
       this.#emit({ type: "compaction", phase: "ended", reason: "full" });
       this.#rebuild = true;
+      this.#textsForgotten();
       void this.#hooks.compactAfter(this.#hookSession).catch(() => {});
     }
     for (const events of [batch.broadcast, batch.persist]) {
@@ -2931,6 +3098,10 @@ export class BotSessionDriver implements SessionDriver {
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
+    this.#continued = 0;
+    this.#stoppedWrites?.turnStarted();
+    this.#fileNotes = [];
+    this.#fileNotesSaid = 0;
     // What the lead says is said when the runtime takes it; not taken, the next turn says it again.
     const onTaken = () => {
       if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
@@ -2940,9 +3111,13 @@ export class BotSessionDriver implements SessionDriver {
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's
     // sandbox changed (`#ensureOpen`), and a new runtime turn led by the tool's note runs inside this host turn. No new
     // turn for the observers (a fetch budget never starts again here) nor for the plugins' turn hooks.
-    for (let n = 0; this.#continueWith !== undefined && n < MAX_CONTINUATIONS; n++) {
-      const note = this.#continueWith;
+    for (let n = 0; n < MAX_CONTINUATIONS + MAX_FILE_NOTES; n++) {
+      await this.#recordChain.catch(() => {});
+      const notes = this.#fileNotes.splice(0);
+      if (this.#continueWith !== undefined && this.#continued < MAX_CONTINUATIONS) notes.unshift(formatTurnInput({ from: "note", label: "MOSS", text: this.#continueWith, by: { kind: "core" } }, this.#ctx.kind));
+      if (this.#continueWith !== undefined) this.#continued++;
       this.#continueWith = undefined;
+      if (notes.length === 0) break;
       if (end.reason !== "end_turn" || ctl.signal.aborted || this.#stopped) break;
       try {
         inc = await this.#ensureOpen();
@@ -2951,7 +3126,7 @@ export class BotSessionDriver implements SessionDriver {
         break;
       }
       const before = end.usage;
-      end = await this.#runtimeTurn(inc, { text: formatTurnInput({ from: "note", label: "MOSS", text: note, by: { kind: "core" } }, this.#ctx.kind) }, book);
+      end = await this.#runtimeTurn(inc, { text: notes.join("\n\n") }, book);
       if (before !== undefined) {
         end = { ...end, usage: { inputTokens: before.inputTokens + (end.usage?.inputTokens ?? 0), outputTokens: before.outputTokens + (end.usage?.outputTokens ?? 0), ...(end.usage?.contextTokens === undefined ? {} : { contextTokens: end.usage.contextTokens }) } };
       }
@@ -2962,7 +3137,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#recordChain.catch(() => {});
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
-    return end.text === undefined ? end : { ...end, text: await this.#hooks.messageOut(hs, end.text).catch(() => end.text!) };
+    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!)) };
   }
 
   /** A core tool whose result asks the turn to go on (`endTurn`) noted for `turn`, while a host turn runs. */
@@ -3170,6 +3345,7 @@ export class BotSessionDriver implements SessionDriver {
     }
     // The harness blocks (the MCP block, the devices, the memory index, the instructions) rebuild at the next turn.
     this.#rebuild = true;
+    this.#textsForgotten();
     await this.#hooks.compactAfter(this.#hookSession).catch(() => {});
     return { compacted: true };
   }

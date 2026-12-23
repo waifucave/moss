@@ -247,7 +247,7 @@ export const SessionView = z.object({
    *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
    *  still parses, and the session starts on its own computer and says so. */
   attachedComputer: utf16(200).optional(),
-  /** A coding session's own approval level, the one the person chose in its composer (`session.setLevel`); its
+  /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
    *  a later release records must still parse here, and reads as the computer's level. */
@@ -502,6 +502,8 @@ export const ModelListing = z.object({
    *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
    *  once and offers its modes as choices; picking one sets the model to this id. */
   variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before: a picker says it in the model's row. */
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 
@@ -841,9 +843,9 @@ export const SESSIONS_METHODS = {
   sessionSetLevel: defineMethod({
     name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
+    params: z.object({ id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional() }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
-    doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
   sessionOrganize: defineMethod({
     name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
@@ -995,20 +997,26 @@ export const SESSIONS_METHODS = {
   sessionReplyFileOpen: defineMethod({
     name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.talk,
-    params: z.object({
-      id: SessionId,
-      seq: z.number().int().nonnegative(),
-      n: z.number().int().min(1).max(20),
-      /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
-      action: z.enum(["open", "reveal", "stat"]),
-    }),
+    params: z.union([
+      z.object({
+        id: SessionId,
+        seq: z.number().int().nonnegative(),
+        n: z.number().int().min(1).max(20),
+        /** `open`: open the file (or its picture's real file) in its usual app; `reveal`: show it in its folder; `stat`: whether it is still there, and its size (for a gone file's greyed chip). */
+        action: z.enum(["open", "reveal", "stat"]),
+      }),
+      /** A coding session's file by its path as the conversation has it (a tool's row, an attachment). */
+      z.object({ id: SessionId, path: utf16(4096, 1), action: z.enum(["open", "reveal", "stat"]) }),
+    ]),
     result: z.object({
       name: utf16(255, 1),
       /** For `stat`: whether the file is still there, and how big it is now. */
       exists: z.boolean().optional(),
       size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      /** Of a coding session's file: why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
+      why: utf16(500, 1).optional(),
     }),
-    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words.",
+    doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words. In a coding session the file may lie on another of the person's environments (it moved from there, or runs there): then that one is asked, judges it by its own read rules, and only a press to open brings a read-only copy here.",
   }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,

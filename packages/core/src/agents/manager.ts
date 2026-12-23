@@ -44,7 +44,7 @@ import { MOSS_CODE_ID } from "./moss-code/backend";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
-import { realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
+import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
@@ -58,7 +58,7 @@ import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { prepareMemberFiles } from "../runtime-sdk/project-keys";
+import { prepareMemberFiles, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
@@ -81,7 +81,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { agentPolicyOf, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
+import { agentPolicyOf, allInMemory, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
@@ -119,6 +119,8 @@ export interface AgentManagerOptions {
   readRecord?: (path: string) => string;
   /** What an agent here offers to start with (`agent.options`): a bot on another environment asks for it over the link. */
   startOptions?: (backend: string) => Promise<AgentBackendOptions>;
+  /** A project folder's memory folder in the MOSS home, for MOSS's coding agent; undefined while memory is off. */
+  memoryFolder?: (root: string) => string | undefined;
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each request (`HookSource`): an agent's permission
    *  requests meet `tool.before` before the broker; refused while the hooks are expected and not up; straight to the
    *  broker when there are none to wait for. */
@@ -238,8 +240,10 @@ export interface AgentSessionHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
-  reattach(views: SessionView[]): void;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
+  reattach(views: SessionView[]): void | Promise<void>;
 }
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
@@ -288,12 +292,16 @@ interface Entry {
   opening?: SessionSpec;
   background?: AgentBackground;
   id: string;
+  /** Its memory folder in the MOSS home (`#memoryOf`), from its start on. */
+  memory?: string;
   /** Admitted with a sandbox MOSS counts on, at a tested version (`#admit`): its commands are held by that sandbox
    *  (no unsandboxed command, its writes to the agent's root), so at ask for risky actions one runs without asking (R5). */
   sandboxHeld?: boolean;
   backend: AgentBackend;
   /** The on-demand tools this session has loaded through the bridge's Glossary (their bridge names; `exposure: "list"`). */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`). */
+  told?: Set<string>;
   /** Its title (the bot's description, or its definition's name): how its cards name it. */
   title?: string;
   bot?: string;
@@ -391,6 +399,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How long sessions are given their agents again before the engine does something else. */
+const REATTACH_SLICE_MS = 40;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
 /** How long a send waits to learn whether an idle agent's program is installed. */
@@ -479,11 +489,16 @@ export class AgentManager {
     });
   }
 
+  /** A session's runtime compacted its conversation: a plugin's text comes again with the next use of its tools. */
+  compacted(id: string): void {
+    this.#entries.get(id)?.told?.clear();
+  }
+
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
     return {
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
     };
   }
 
@@ -606,6 +621,23 @@ export class AgentManager {
   #fenceOf(e: { bot?: string; rootPath: string }): SandboxPolicy {
     const base = agentPolicyOf(this.#o.fence.policy());
     return withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+  }
+
+  /** The memory folder of a session of MOSS's coding agent the person opened, made when it isn't there; undefined for any other session
+   *  (a bot's agent is held as before), while memory is off, and when it can't be made (the session starts without one). */
+  async #memoryOf(e: Entry): Promise<string | undefined> {
+    if (e.bot !== undefined || e.backend.id !== MOSS_CODE_ID || this.#o.memoryFolder === undefined) return undefined;
+    try {
+      await projectRootsOffLoop(e.rootPath);
+      const folder = this.#o.memoryFolder(e.rootPath);
+      if (folder === undefined) return undefined;
+      if (reachesInside(folder, this.#o.home)) ownedFolderChain(this.#o.home, folder);
+      else await mkdir(folder, { recursive: true, mode: 0o700 });
+      return await realpath(folder);
+    } catch (err) {
+      this.#o.log?.(`[agents] ${e.id}: no memory folder: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
   }
 
   /** Everything this environment knows of a bot's start before it is asked for (`start-check.ts`): the agent is here and
@@ -1149,7 +1181,11 @@ export class AgentManager {
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
     const view = this.#o.host.get(id);
-    return view !== undefined && this.reattach(view, true);
+    if (view === undefined) return false;
+    if (view.computer === this.#o.computer) return this.reattach(view, true);
+    // One that another computer runs: away, it waits for a message, which opens it there.
+    void this.#resumeRemote(view).catch((err: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${view.computer}: ${err instanceof Error ? err.message : String(err)}`));
+    return true;
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
@@ -1509,6 +1545,16 @@ export class AgentManager {
         // A card the failed turn left pending has no turn left to answer (the broker's rule 7).
         this.#o.approvals.cancelSession(id);
         entry.session = undefined;
+      },
+      // Its model has ended: set to the one that takes its place, in its records and its view alike.
+      moved: (to) => {
+        entry.model = to.model;
+        if (to.effort === undefined) delete entry.effort;
+        else entry.effort = to.effort;
+        const { effort: _was, ...record } = entry.record;
+        entry.record = { ...record, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
+        entry.transcript.writeRecord(entry.record);
+        if (entry.peer === undefined) this.#o.host.update?.(id, { model: to.model, effort: to.effort ?? null });
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
@@ -1973,12 +2019,14 @@ export class AgentManager {
     e.toolsRestart = false;
     e.toolsUntold = undefined;
     const attachedText = this.#attachedInstructionOf(e, e.bridgeTools);
+    e.memory = await this.#memoryOf(e);
     const door = instructionDoorOf(e.backend.id, e.backend.quirks);
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
       ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
+      ...(e.memory === undefined ? {} : { memory: e.memory }),
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
@@ -2142,7 +2190,7 @@ export class AgentManager {
     // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
     // both must be in it.
     const work = this.#ownRoot(e.rootPath, e.bot);
-    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
+    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !allInMemory([p], e.memory) && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
@@ -2193,6 +2241,13 @@ export class AgentManager {
           return reject();
         }
       }
+    }
+    // Its own memory: free at every level but read-only, as a bot's own is.
+    if (allInMemory(resolved.paths, e.memory) && (askEffect === "read" || askEffect === "search" || askEffect === "edit")) {
+      const allowed = askEffect !== "edit" || this.#levelOf(e) !== "read-only";
+      e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed, by: "own-memory" });
+      const option = raw.options.find((o) => o.kind === (allowed ? "allow_once" : "reject_once"));
+      return option ? { outcome: "selected", optionId: option.optionId } : { outcome: "cancelled" };
     }
     // Every path goes to the broker; the card lists the fenced ones first.
     const fenced = resolved.paths.filter((p) => this.#o.fence.touches([p]) !== null);
@@ -2356,12 +2411,22 @@ export class AgentManager {
   }
 
   /** Reattaches every agent and coding session a restart left dormant (lane D's `reattach` hook). */
-  reattachAll(views: readonly SessionView[]): void {
-    for (const v of views) {
+  async reattachAll(views: readonly SessionView[]): Promise<void> {
+    // Each takes some milliseconds: with many, the engine answers in between.
+    let until = performance.now() + REATTACH_SLICE_MS;
+    let later = false;
+    for (const was of views) {
+      if (performance.now() > until) {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        if (this.#closed) return;
+        until = performance.now() + REATTACH_SLICE_MS;
+        later = true;
+      }
       try {
-        this.reattach(v);
+        // (What was done with it in between holds.)
+        this.reattach(later ? this.#o.host.get(was.id) ?? was : was);
       } catch (err) {
-        this.#o.log?.(`agents: reattaching ${v.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.#o.log?.(`agents: reattaching ${was.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
@@ -2374,6 +2439,7 @@ export class AgentManager {
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       setAgentLevel: (id, level) => this.setLevel(id, level),
+      followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
     };
   }
@@ -2395,16 +2461,17 @@ export class AgentManager {
     await s.setOption(option, value);
   }
 
-  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once. Lowering is in force
+  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once; `null` takes its own level
+   *  away, and it follows its computer's from then on, whatever that becomes. Lowering is in force
    *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
    *  computer is told there, which judges its requests and says when it applies. */
-  async setLevel(sessionId: string, level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(sessionId: string, level: Level | null): Promise<"now" | "at-turn-end"> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      const driver = r.driver as { setLevel?(level: Level): Promise<"now" | "at-turn-end"> };
+      const driver = r.driver as { setLevel?(level: Level | null): Promise<"now" | "at-turn-end"> };
       if (driver.setLevel === undefined) throw new ContractError("refused", `the environment running ${sessionId} can't be told its level`);
       const applies = await driver.setLevel(level);
-      r.daemon.chosen = level;
+      r.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, r.daemon);
       this.#recordLevel(sessionId, level);
       return applies;
@@ -2420,12 +2487,12 @@ export class AgentManager {
     }
     if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
     const before = this.#levelOf(e);
-    const raises = levelAbove(peerLevel(e.level, level), before);
+    const raises = levelAbove(peerLevel(e.level, level ?? this.#o.levelOf?.(e.computer) ?? "read-only"), before);
     if (e.peer === undefined) {
       this.#recordLevel(sessionId, level);
     } else {
-      e.chosen = level;
-      e.daemon.chosen = level;
+      e.chosen = level ?? undefined;
+      e.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, e.daemon);
     }
     if (raises && e.driver.busy()) {
@@ -2437,8 +2504,8 @@ export class AgentManager {
     return "now";
   }
 
-  /** The session's own level in its record (the host's), which its view and the other computers' copies show. */
-  #recordLevel(sessionId: string, level: Level): void {
+  /** The session's own level in its record (the host's), which its view and the other computers' copies show; `null` takes it out. */
+  #recordLevel(sessionId: string, level: Level | null): void {
     if (this.#o.host.update === undefined) throw new ContractError("refused", "this environment can't record a session's level");
     this.#o.host.update(sessionId, { level });
   }
@@ -2462,9 +2529,12 @@ export class AgentManager {
     e.transcript.writeRecord(e.record);
   }
 
+  #closed = false;
+
   /** The daemon is closing: every agent's process ends and its token goes, and the daemon's records stay, so the
    *  next daemon reattaches the sessions the host restores. */
   async close(): Promise<void> {
+    this.#closed = true;
     this.#unpause?.();
     this.#unwatchLevels?.();
     this.#unwatchCards?.();

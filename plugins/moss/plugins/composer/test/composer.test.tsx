@@ -86,9 +86,9 @@ describe("writing and sending", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  test("nothing to send: Send is off and Enter does nothing", () => {
+  test("nothing to send: no Send, and Enter does nothing", () => {
     const { field, onSend } = setup({ value: "   " });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -305,7 +305,11 @@ describe("model, voice and actions", () => {
 
   test("where it works stands at the row's start, the model and the level at its end", () => {
     const { container } = setup({ model: MODELS, level: LEVEL, place: { folder: { name: "web", path: "home/Studio/web" }, computer: { name: "Studio" } } });
-    expect([...container.querySelector(".cl-composer__under")!.children].map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask before risky actions"]);
+    const row = [...container.querySelector(".cl-composer__under")!.children];
+    // The level goes by its short name; its whole one is in the tooltip and read aloud.
+    expect(row.map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask if risky"]);
+    expect(container.querySelector<HTMLElement>("[data-level] [data-short]")!.title).toBe("Ask before risky actions, Studio");
+    expect(container.querySelector("[data-level]")!.getAttribute("aria-label")).toContain("Ask before risky actions");
   });
 
   test("a model's faster modes: the model is listed once, its modes are a Speed choice, a pick sets the mode's own model id", () => {
@@ -347,32 +351,45 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("menuitem", { name: /^Speed/ })).toBeNull();
   });
 
-  test("the level pill names its environment and offers MOSS's five levels; a pick is a request (review SF1)", () => {
-    const onRequest = mock((_l: string) => undefined);
-    setup({ level: { ...LEVEL, onRequest } });
-    fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions" }));
-    expect(screen.getByRole("menu", { name: "Approval level on Studio" })).toBeTruthy();
+  test("the level's words open its menu of MOSS's five levels; a pick is the person's own", () => {
+    const onRequest = mock((_l: string | null) => undefined);
+    setup({ level: { ...LEVEL, follows: LEVEL.level, onRequest } });
+    fireEvent.click(screen.getByRole("button", { name: "Approval level: Ask before risky actions" }));
+    expect(screen.getByRole("menu", { name: "Approval level of this session" })).toBeTruthy();
     const items = screen.getAllByRole("menuitemradio");
     expect(items.map((i) => i.querySelector(".cl-menu__label")?.textContent)).toEqual([
       "Read only", "Ask before every action", "Ask before risky actions", "Ask before risky actions, edits allowed", "Fully automatic",
     ]);
-    expect(screen.getByText("A change raises a card for you to answer, and applies only then.")).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ }));
     expect(onRequest).toHaveBeenCalledWith("accept-edits");
     // Picking the level it already has asks for nothing.
-    fireEvent.click(screen.getByRole("button", { name: /^Approval level on Studio/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level/ }));
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^Ask before risky actions(?!,)/ }));
     expect(onRequest).toHaveBeenCalledTimes(1);
   });
 
-  test("a level asked for shows beside the old one, which stands until the card is answered", () => {
-    setup({ level: { ...LEVEL, requested: "automatic" } });
-    const pill = screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions, Fully automatic asked for" });
-    expect(pill.getAttribute("data-level")).toBe("ask-risky");
-    expect(pill.textContent).toContain("Fully automatic asked for");
-    fireEvent.click(pill);
-    expect(screen.getByRole("menuitemradio", { name: /^Ask before risky actions(?!,)/ }).getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByRole("menuitemradio", { name: /Fully automatic/ }).textContent).toContain("Asked for");
+  test("a level that is the environment's stands as plain words; one of its own stands in a box whose cross, and the menu's last row, follow the environment again", () => {
+    const onRequest = mock((_l: string | null) => undefined);
+    const { container } = setup({ level: { ...LEVEL, follows: LEVEL.level, onRequest } });
+    expect(container.querySelector("[data-own]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Same as Studio" })).toBeNull();
+    cleanup();
+    const own = setup({ level: { ...LEVEL, level: "accept-edits", follows: "ask-risky", onRequest } });
+    expect(own.container.querySelector(".cl-composer__level[data-own]")).toBeTruthy();
+    const cross = screen.getByRole("button", { name: "Same as Studio" });
+    expect(cross.title).toBe("Same as Studio: Ask before risky actions");
+    fireEvent.click(cross);
+    expect(onRequest.mock.calls).toEqual([[null]]);
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Same as Studio/ }));
+    expect(onRequest.mock.calls).toEqual([[null], [null]]);
+  });
+
+  test("where the level can't be changed from here (a bot's) it is plain words", () => {
+    const { container } = setup({ level: { ...LEVEL, onRequest: undefined, follows: "ask" } });
+    expect(container.querySelector("button[data-level]")).toBeNull();
+    expect(container.querySelector("[data-level]")!.getAttribute("aria-label")).toBe("Approval level on Studio: Ask before risky actions");
+    expect(container.querySelector("[data-own]")).toBeNull();
   });
 
   test("a card arriving closes the menu, and the pills wait while it is pending (review item 1)", () => {
@@ -384,7 +401,7 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
     expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /^Approval level on / }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /^Approval level/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("Send and Stop never look alike", () => {
@@ -397,6 +414,7 @@ describe("model, voice and actions", () => {
 
   test("composer.action: a plugin adds a button of its own and hides another", () => {
     setup({
+      value: "hi",
       onAttach: () => undefined,
       renderAction: (id, standard) => (id === "attach" ? null : standard),
       added: <button type="button">Suggest</button>,
@@ -424,7 +442,7 @@ describe("the theme's arrangement (composer.controls.inside)", () => {
     expect(container.querySelector(".cl-composer > .cl-composer__under")).toBeNull();
     expect(container.querySelector(".cl-composer__row .cl-composer__send")).toBeNull();
     const order = [...under.children].map((c) => c.className.split(" ")[0]);
-    expect(order).toEqual(["cl-composer__pill", "cl-composer__pill", "cl-composer__spacer", "cl-composer__send"]);
+    expect(order).toEqual(["cl-composer__level", "cl-composer__pill", "cl-composer__spacer", "cl-composer__send"]);
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(onSend).toHaveBeenCalledTimes(1);
   });

@@ -224,8 +224,10 @@
 .cl-conv-tools__pictures > img {
   display: block;
   width: auto;
+  box-sizing: border-box;
   max-width: 48px;
-  height: 23px;
+  height: 24px;
+  border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
   object-fit: cover;
 }
@@ -723,7 +725,7 @@ button.cl-conv-working__beside:hover {
   max-width: 480px;
   padding: 12px 6px 10px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
 }
 
@@ -747,7 +749,7 @@ button.cl-conv-working__beside:hover {
   min-height: 44px;
   padding: 8px 10px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-option-radius, var(--moss-radius-medium));
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
@@ -921,7 +923,7 @@ button.cl-conv-working__beside:hover {
   height: 28px;
   padding: 0 10px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   font: inherit;
   cursor: pointer;
 }
@@ -946,11 +948,10 @@ button.cl-conv-working__beside:hover {
   padding: 4px 10px;
 }
 
-/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top. Only paint and the split of the
-   same height change here (the strip is as tall as the title and the gap over it were), so every measure of the stack
-   (styles.css: what folds, when, and how tall) holds. A card folded to one line has no strip. */
+/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top, 48 high as in the reference. The
+   stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
-  border-radius: var(--moss-radius-large);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   border-color: var(--moss-color-hairline);
   background: var(--moss-color-surface);
 }
@@ -961,7 +962,156 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
   margin: -14px -16px 0;
-  padding: 7px 16px;
-  border-radius: calc(var(--moss-radius-large) - 1px) calc(var(--moss-radius-large) - 1px) 0 0;
+  padding: 14px 16px;
+  border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
   background: var(--moss-color-raised);
+}
+
+/* The lines a run of steps added and removed, before its chevron, and in the box under it. */
+.cl-conv-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-counts {
+  margin-left: 2px;
+}
+
+.cl-conv__column .cl-conv-call__head > .cl-conv-diff:has(> .cl-conv-counts) {
+  font-family: inherit;
+}
+
+/* The files a stretch of steps changed: one box over the column's width, on the page's own ground (the owner's picture of 2026-12-23). */
+.cl-conv-edits {
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+
+.cl-conv-edits__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 8px 0 17px;
+  border-bottom: 1px solid var(--moss-color-hairline);
+}
+
+.cl-conv-edits__title,
+.cl-conv-edits__view {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-conv-edits__view {
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-edits__view:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-edits__files {
+  margin: 0;
+  padding: 5px 4px;
+  list-style: none;
+}
+
+.cl-conv-edits__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.cl-conv-edits__file {
+  cursor: pointer;
+}
+
+button.cl-conv-edits__file:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-edits__file > .cl-conv-icon {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+/* A long name gives way in its middle: its start fades, its end stays. */
+.cl-conv-edits__name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.cl-conv-edits__head {
+  --cl-fade: 16px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-conv-edits__tail,
+.cl-conv-edits__change {
+  flex: none;
+}
+
+.cl-conv-edits__change,
+.cl-conv-edits__more {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-edits__more {
+  padding-left: 35px;
+}
+
+.cl-conv-edits__push {
+  flex: 1 1 0;
+}
+
+/* Two bars at the row's end, the red one ending at the same place in every row; the green is a little thicker. */
+.cl-conv-edits__bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.cl-conv-edits__bars > span {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-diff-added);
+}
+
+.cl-conv-edits__bars > .cl-conv-edits__removed {
+  height: 3px;
+  background: var(--moss-color-diff-removed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-conv .cl-conv-edits__head {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
 }

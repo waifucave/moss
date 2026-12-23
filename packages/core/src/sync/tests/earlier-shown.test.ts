@@ -220,6 +220,10 @@ describe("what an environment set aside stays in the person's view until it is c
     for (let i = 0; i < 5; i++) w.host("Laptop").update("b_alpha", { computer: "Studio" });
     await Bun.sleep(200);
     expect(calls).toBe(0);
+    // Each time the link comes up is counted as the watch hears it: on a machine that stands still for seconds a link can drop once more by itself.
+    let ups = 0;
+    let isUp = true;
+    laptop.transport.watch((v) => { if (v.peer !== studio.id) return; if (v.up && !isUp) ups++; isUp = v.up; });
     for (let i = 0; i < 5; i++) {
       w.c.net.partition(laptop.key.publicKey, studio.key.publicKey);
       await waitFor("the link down", () => !laptop.transport.links().some((l) => l.peer === studio.id && l.up));
@@ -228,7 +232,8 @@ describe("what an environment set aside stays in the person's view until it is c
       w.host("Laptop").update("b_alpha", { computer: "Studio" });
     }
     await Bun.sleep(200);
-    expect(calls).toBe(5);
+    expect(ups).toBeGreaterThanOrEqual(5);
+    expect(calls).toBe(ups);
   }, 30_000);
 
   test("a clean hand-over: the old runner's last record, written as it hears the studio runs the bot now, reaches the studio in order, with nothing set aside", async () => {

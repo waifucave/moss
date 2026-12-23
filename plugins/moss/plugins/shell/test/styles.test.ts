@@ -269,6 +269,40 @@ describe("the line and the handle (docs/brand.md)", () => {
     for (const rest of ["var(--cl-over-radius, var(--moss-radius-large))", "var(--cl-button-radius, var(--moss-radius-small))", "var(--cl-person-line, var(--moss-color-accent-fill))"]) expect(settings).toContain(rest);
   });
 
+  test("the shift beside the session's column is a length worked out where it is set, so the text and the box move by the same", () => {
+    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toMatch(/@property --cl-axis-shift \{\s*syntax: "<length>";\s*inherits: true;\s*initial-value: 0px;\s*\}/);
+  });
+
+  test("at the box the text runs sharp and is cut by the box's edge: no blur there, and the box is opaque", () => {
+    const of = (prelude: string) => Object.fromEntries((rules.find((r) => r.context.length === 0 && r.prelude.trim() === prelude)?.declarations ?? []).map((d) => [d.property, d.value]));
+    expect(of(".cl-window .cl-conversation-edge::before").display).toBe("none");
+    expect(of(".cl-window .cl-conversation-edge::after")).toMatchObject({ background: "var(--moss-color-surface)", "backdrop-filter": "none", "mask-image": "none" });
+    expect(of('.cl-window .cl-composer__box[data-moss-material="composer"]')).toEqual({ "--cl-material-filter": "none", "--cl-material-fill": "var(--moss-composer-background)" });
+  });
+
+  test("the box has its shadow only where no card waits: a shadow never falls on one", () => {
+    const set = rules.filter((r) => r.declarations.some((d) => d.property === "--cl-box-shadow"));
+    expect(set.map((r) => r.declarations.find((d) => d.property === "--cl-box-shadow")!.value)).toEqual(["var(--cl-soft-shadow)"]);
+    expect(set[0]!.prelude).toContain(":not(:has(.cl-conv__stack, iframe[data-moss-sealed]");
+  });
+
+  test("the corners are his: the box 16, a menu and a card 14, a marked answer 11, a button 7, a row and a tab 8", () => {
+    const of = (name: string) => rules.flatMap((r) => (r.prelude.trim() === ".cl-window" ? r.declarations : [])).find((d) => d.property === name)?.value;
+    expect([of("--moss-composer-radius"), of("--cl-menu-radius"), of("--cl-option-radius"), of("--cl-button-radius"), of("--moss-control-tab-radius")]).toEqual([
+      "calc(var(--moss-radius-large) + 4px)", "calc(var(--moss-radius-large) + 2px)", "calc(var(--moss-radius-large) - 1px)", "calc(var(--moss-radius-medium) - 1px)", "var(--moss-radius-medium)"]);
+  });
+
+  test("the ring of a tab goes round the whole tab, its name and its cross", () => {
+    expect(decl(rules, ".cl-window .cl-tab:has(> .cl-tab__main:focus-visible)", "outline")).toBe("var(--cl-ring-width) solid var(--cl-ring-color, transparent)");
+    expect(decl(rules, ".cl-window .cl-tab__main:focus-visible", "outline")).toBe("none");
+  });
+
+  test("while nobody moves with keys nothing is drawn round what has the focus: no ring, no line in a field, and a box keeps its own edge", () => {
+    const rest = (name: string) => rules.filter((r) => r.prelude === ".cl-window").flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
+    expect([rest("--moss-focus-ring-width"), rest("--cl-ring-width"), rest("--cl-field-line"), rest("--cl-field-edge")]).toEqual(["0px", "0px", "transparent", "initial"]);
+    expect([decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-width"), decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-color")]).toEqual(["1.5px", "var(--cl-person-line, var(--moss-color-focus))"]);
+  });
+
   test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {
     expect(decl(rules, ".cl-divider", "-webkit-app-region")).toBe("no-drag");
     expect(decl(rules, ".cl-divider", "cursor")).toBe("col-resize");

@@ -113,6 +113,14 @@ export const browserStories: Story[] = [
     ),
   },
   {
+    id: "browser-view/did-not-load",
+    title: "A page that didn't load",
+    notes: "The frame says so in the look of a tab with no page, with the reason in plain words and a button that asks for the page again. The live view steps aside until the page is there.",
+    width: 720,
+    height: 420,
+    render: () => <Panel tabs={[tabView("b1", { title: "", url: "https://docs.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" })]} />,
+  },
+  {
     id: "browser-view/paused",
     title: "The live view in another panel",
     notes: "Another panel the person used since has the live view (R8). This one holds the tab's last picture, marked paused on a line above the frame; clicking the picture brings the live view back.",

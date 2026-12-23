@@ -41,6 +41,23 @@
 }
 .cl-voice-talk__button:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); color: var(--moss-color-text, #2A2418); }
 .cl-voice-talk__button[aria-pressed="true"] { background: var(--moss-color-accent-soft, #F6E7C8); color: var(--moss-color-accent-text, #8A5A12); }
+/* Nobody writes it down: the button is dimmed, and what a press shows stands to its left, the way to Settings after it. */
+.cl-voice-talk[data-voice-talk="off"] .cl-voice-talk__button { opacity: 0.45; }
+.cl-voice-talk__open {
+  order: -1;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text, #1F1F1F);
+  font: inherit;
+  font-size: var(--moss-font-size-control, 12px);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cl-voice-talk[data-voice-talk="off"] .cl-voice-talk__note { order: -1; }
 .cl-voice-talk__status, .cl-voice-talk__note { font: 12px/1.3 var(--moss-font-family, system-ui, sans-serif); color: var(--moss-color-text-secondary, #6B6046); }
 /* Words that stand there say enough by themselves; a screen reader still hears what the button does. */
 .cl-voice-talk__status[data-words] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

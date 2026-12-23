@@ -103,6 +103,8 @@ export const KEEP: RegExp[] = [
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
+  // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
+  kp(String.raw`test: main asked Set this session to Fully automatic\?`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
   // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
   kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
@@ -126,8 +128,10 @@ export const KEEP: RegExp[] = [
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
-  kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|[a-z-]{1,24})`),
+  kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
+  // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.
+  kp(String.raw`browser network filter: (?:a connection from another process \(port ${N}\) was closed|the browser's own connection from port ${N} was seen only in reading ${N}|the connection from port ${N} isn't the browser's own after ${N} reading\(s\): (?:it isn't in the socket table|its other end is closed already|another process holds it) \(${N} process\(es\) asked for\))`),
   kp(String.raw`browser: (?:view [\w-]{1,40} has (?:(?:a|no) place in the window(?: now)?|its first picture)|the panel drew the host's tab \(${N}x${N}\))`),
   kp(String.raw`web: ${REF}'s page(?: isn't one the app shows \(a URL or a page in its folder, and a partition\)| failed to load \([A-Z_0-9]{1,50}, -?\d{1,6}\)(?:; asking once more)?|'s process went \([a-z-]{1,30}\))`),
   kp(String.raw`mcp-apps: (?:a page asked to open a link with no press just before; it didn't|a page tried to navigate away; it stays|a page's process went \([a-z-]{1,30}\))`),

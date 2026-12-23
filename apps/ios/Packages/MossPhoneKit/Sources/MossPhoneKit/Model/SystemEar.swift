@@ -33,16 +33,18 @@ public actor SystemEar: DictationEar {
         }
     }
 
-    private var engine: AVAudioEngine?
+    private var microphone: OpenMicrophone?
     private var analyzer: SpeechAnalyzer?
     private var sound: AsyncStream<AnalyzerInput>.Continuation?
     private var converter: AnalyzerInputConverter?
     private var out: AsyncStream<DictationHeard>.Continuation?
-    private var watchers: [any NSObjectProtocol] = []
+    /// From `begin` to `end`: who was stopped while the system still asked or fetched opens no microphone.
+    private var wanted = false
 
     public init() {}
 
     public func begin(getting: @escaping @MainActor @Sendable () -> Void) async throws -> AsyncStream<DictationHeard> {
+        wanted = true
         guard await AVAudioApplication.requestRecordPermission() else { throw DictationRefusal.microphone }
         guard let recogniser = await Recogniser.pick() else {
             let id = Locale.preferredLanguages.first ?? "en"
@@ -57,24 +59,16 @@ public actor SystemEar: DictationEar {
         let (heard, out) = AsyncStream<DictationHeard>.makeStream(bufferingPolicy: .unbounded)
         self.out = out
         do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.record, mode: .default)
-            try session.setActive(true)
             let converter = try await AnalyzerInputConverter.converter(compatibleWith: [module])
-            let engine = AVAudioEngine()
-            let format = engine.inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { throw DictationRefusal.busy }
             let (input, sound) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .unbounded)
-            // Called on the sound's own thread, never on this actor; only that thread uses the converter until the tap is gone.
+            // Called on the sound's own thread, never on this actor; only that thread uses the converter until the microphone is closed.
             nonisolated(unsafe) let live = converter
-            engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: format) { @Sendable buffer, _ in
+            guard wanted else { throw CancellationError() }
+            self.sound = sound; self.converter = converter
+            microphone = try OpenMicrophone(heard: { buffer in
                 for part in (try? live.convert(buffer, at: nil)) ?? [] { sound.yield(part) }
-                out.yield(.level(Self.loudness(buffer)))
-            }
-            self.engine = engine; self.sound = sound; self.converter = converter
-            watch(engine, out)
-            engine.prepare()
-            try engine.start()
+                out.yield(.level(OpenMicrophone.loudness(buffer)))
+            }, lost: { out.yield(.over) })
             let analyzer = SpeechAnalyzer(modules: [module])
             self.analyzer = analyzer
             Task {
@@ -92,6 +86,7 @@ public actor SystemEar: DictationEar {
     }
 
     public func end() async {
+        wanted = false
         guard let analyzer else { close(); out?.finish(); out = nil; return }
         self.analyzer = nil
         let last = sound, converter = converter
@@ -102,36 +97,8 @@ public actor SystemEar: DictationEar {
         out?.finish(); out = nil
     }
 
-    /// The microphone goes, and whatever was playing before may go on.
     private func close() {
-        for w in watchers { NotificationCenter.default.removeObserver(w) }
-        watchers = []
-        if let engine { engine.inputNode.removeTap(onBus: 0); engine.stop() }
-        engine = nil; sound = nil; converter = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-    }
-
-    /// A call, another app that takes the microphone, headphones that go: it is over, never silently deaf.
-    private func watch(_ engine: AVAudioEngine, _ out: AsyncStream<DictationHeard>.Continuation) {
-        let center = NotificationCenter.default
-        watchers = [
-            center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: nil) { note in
-                let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began
-                if began { out.yield(.over) }
-            },
-            center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak engine] _ in
-                if engine?.isRunning != true { out.yield(.over) }
-            },
-            center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil) { _ in out.yield(.over) },
-        ]
-    }
-
-    /// 0 in a quiet room, 1 close to the microphone.
-    private static func loudness(_ buffer: AVAudioPCMBuffer) -> Double {
-        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
-        var sum: Float = 0
-        for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
-        let decibels = 10 * log10(Double(sum / Float(buffer.frameLength)) + 1e-9)
-        return min(1, max(0, (decibels + 50) / 40))
+        microphone?.close()
+        microphone = nil; sound = nil; converter = nil
     }
 }

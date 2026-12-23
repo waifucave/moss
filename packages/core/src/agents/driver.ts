@@ -19,7 +19,7 @@ import type { PromptPicture } from "./acp/session";
 import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import { THINKING_TEXT_MAX_LENGTH, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -83,6 +83,8 @@ export interface AgentDriverOptions {
   /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
    *  this moment takes effect. */
   turnEnded?(): void;
+  /** The session is set to another model from now on, the one that takes the place of its own, which has ended. */
+  moved?(to: { model: string; effort?: string }): void;
   /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
@@ -125,7 +127,7 @@ export type AgentLogEvent =
   | { type: "thinking_delta"; [key: string]: unknown }
   /** `subagent`: the call that started the subagent this call is a step of. */
   | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
-  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
+  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -374,7 +376,7 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); });
+    const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();
@@ -585,13 +587,13 @@ class TextRuns {
       return;
     }
     // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
-    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent" || e.type === "notice") this.flush();
+    if (e.type === "tool_call" || (e.type === "tool_call_update" && e.late !== true) || e.type === "subagent" || e.type === "notice") this.flush();
     switch (e.type) {
       case "tool_call":
         this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }) });
         return;
       case "tool_call_update":
-        this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}) });
+        this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}), ...(e.edits !== undefined ? { edits: e.edits } : {}) });
         return;
       case "usage":
         this.record({ type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens });

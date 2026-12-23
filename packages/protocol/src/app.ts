@@ -420,7 +420,7 @@ export const APP_METHODS = {
        *  folder, which the tree doesn't name, is copied into the bot's scratch folder first. A refusal (typed
        *  `file_reference_invalid`, `INVALID_PARAMS`) carries a plain sentence in `message` for the window to show as it is:
        *  more than `BOT_FILES_MAX`, a file over `BOT_FILE_MAX_BYTES`, a folder, a file that can't be read, a file inside
-       *  MOSS's own folder, or a target that isn't a bot. */
+       *  MOSS's own folder, or a target that isn't a bot. (A coding session's files go by `session.putFile`.) */
       files: z.array(z.strictObject({ path: utf16(4096, 1) })).max(100).optional(),
       /** The client's id for this message, so a resend is not a second message. */
       clientMessageId: utf16(128, 1),

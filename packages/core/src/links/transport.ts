@@ -20,6 +20,7 @@
 //   failed within `failFastMs`; a request in flight when its connection drops fails `offline` (§9.1).
 // * A link re-dials by itself with backoff after a loss, and at once on `networkChanged` (S1: re-dial on every
 //   network change and wake, keep whichever connection answers first).
+import { isUse } from "./use";
 import { pathLabel, viewPath } from "./path-label";
 import { peerTakesTreeCall, treeFeature, treeProtocolOf } from "@waifucave/moss-protocol";
 import { type LinkPath, type LinkView, PEER_PROTOCOL_VERSION_RANGE } from "./versions";
@@ -274,6 +275,16 @@ export class MossLinkTransport implements LinkTransport {
     return [...this.#links.values()].map((l) => l.view());
   }
 
+  readonly #used = new Map<string, number>();
+  /** @internal */
+  use(peer: string, method: string, params: unknown): void { if (isUse(method, params)) this.#used.set(peer, performance.now()); }
+  /** How long ago (ms) the person or an agent last used the link to `peer`: 0 while a stream of theirs is open. */
+  unusedFor(peer: string): number {
+    if (this.#links.get(peer)?.streaming === true) return 0;
+    const at = this.#used.get(peer);
+    return at === undefined ? Infinity : performance.now() - at;
+  }
+
   /** Whether `peer` was heard from within two keepalives on a live connection (the main's exception to fencing
    *  counts only those, not a link merely not yet seen to drop; check 4). */
   recentlyHeard(peer: string): boolean {
@@ -347,6 +358,7 @@ export class MossLinkTransport implements LinkTransport {
 
   /** @internal */
   async serve(method: string, params: unknown, from: string): Promise<unknown> {
+    this.use(from, method, params);
     const fn = this.#handlers.get(method);
     if (!fn && this.#starting) {
       const me = this.#o.registry.get(this.self);
@@ -358,6 +370,7 @@ export class MossLinkTransport implements LinkTransport {
 
   /** @internal */
   deliverNotify(method: string, params: unknown, from: string): void {
+    this.use(from, method, params);
     this.#notify.get(method)?.emit({ params, from });
   }
 
@@ -575,6 +588,7 @@ class PeerLink implements Link {
 
   request<R = unknown>(method: string, params: unknown, opts: LinkRequestOptions = {}): Promise<R> {
     if (opts.signal?.aborted) return Promise.reject(new ContractError("cancelled", "the request was cancelled"));
+    this.#t.use(this.peer, method, params);
     let payload: Uint8Array;
     // Measured only (the mount trace seam), for a live folder's write, read and stat: the params' encoding, the wait for a
     // connection, the call whole (a read's answer, its megabyte, comes back inside the call).
@@ -610,8 +624,12 @@ class PeerLink implements Link {
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
     const s = this.#best;
     if (!s) return; // a notification to an unreachable peer is dropped
+    this.#t.use(this.peer, method, params);
     s.notify(method, params, opts.priority ?? "control");
   }
+
+  /** A stream is open: a screen or a tab watched, a file on its way. */
+  get streaming(): boolean { return this.#best?.streaming === true; }
 
   openStream(label: string, priority: LinkPriority, meta?: unknown): LinkStream {
     const s = this.#best;
@@ -1356,6 +1374,8 @@ class Session {
     s.writeHeader(header);
     return s;
   }
+
+  get streaming(): boolean { return this.#streams.size > 0; }
 
   streamEnded(s: SessionStream): void {
     this.#streams.delete(s);

@@ -95,7 +95,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
   const list = (catalog as { models?: unknown[] } | undefined)?.models;
   if (!Array.isArray(list)) return [];
   return list.flatMap((m) => {
-    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown };
+    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown; endsOn?: unknown };
     if (typeof o.id !== "string") return [];
     const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : modelName(o.id);
     const provider = typeof o.providerName === "string" ? o.providerName : typeof o.provider === "string" ? o.provider : undefined;
@@ -108,6 +108,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
       ...(efforts.length > 0 ? { efforts } : {}),
       ...(typeof o.defaultEffort === "string" && efforts.includes(o.defaultEffort) ? { defaultEffort: o.defaultEffort } : {}),
       ...variantOfListing(o.variantOf),
+      ...(typeof o.endsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.endsOn) ? { endsOn: o.endsOn } : {}),
     }];
   });
 }
@@ -438,16 +439,20 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ? {
             level: {
               computer: computer.name,
-              level: computer.level,
+              // A coding session's own level; without one it follows its computer's.
+              level: session?.level ?? computer.level,
               levels: MOSS_LEVELS,
-              // No onRequest: the core's way to ask for a level change through a sealed card isn't there yet, so the
-              // level is a label (computer.setLevel is never called around a card).
+              ...(kind === "coding" && host !== undefined ? {
+                follows: computer.level,
+                // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
+                onRequest: (level: string | null) => { setNotice(undefined); host.setLevel(level).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+              } : {}),
             },
           }
         : {})}
       {...(attached ? { attached } : {})}
       {...(place ? { place } : {})}
-      {...(full && "used" in full ? { context: full } : {})}
+      {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches ? { branches } : {})}
       {...(folder ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

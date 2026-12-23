@@ -733,7 +733,13 @@ describe("review S2-S4: what the prompt and the servers can't be made to do", ()
     const { embeddedSessionOptions, fillProvider, PROVIDER_FILL_KEYS } = await import("../../../src/runtime-sdk/turn-loop/embedded-session");
     const seam = embeddedSessionOptions({ home: "/tmp/moss-a3-none", spawn: (() => { throw new Error("unused"); }) as never }, { model: "anthropic/claude-x", cwd: "/tmp" });
     expect(seam.settingSources).toEqual([]);
-    expect("hostMessaging" in seam || "allowedTools" in seam || "permissions" in seam || "hooks" in seam).toBe(false);
+    expect("hostMessaging" in seam || "allowedTools" in seam || "permissions" in seam).toBe(false);
+    // Its hooks say nothing of a call, or refuse one to a tool the session doesn't have: never an allow.
+    expect(Object.keys(seam.hooks ?? {})).toEqual(["PreToolUse"]);
+    for (const name of ["SendMessage", "Bash", "mcp__moss__send_message"]) {
+      const said = await Promise.all(seam.hooks!.PreToolUse!.flatMap((m) => m.hooks).map((h) => h({ tool_name: name, tool_input: {} } as never, "t1", { signal: new AbortController().signal })));
+      expect(said.filter((r) => Object.keys(r).length > 0).map((r) => (r as { hookSpecificOutput: { permissionDecision?: string } }).hookSpecificOutput.permissionDecision)).toEqual(name.startsWith("mcp__") ? ["deny"] : []);
+    }
     // A session's finished options, as the driver and the backend hand them over.
     const pre = { hooks: [async () => ({})] };
     const deny = async () => ({ behavior: "deny" as const, message: "no" });

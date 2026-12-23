@@ -4,7 +4,7 @@
 // recording comes from a test source (the build's own would be the generated clip); getUserMedia is never reached.
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { TalkButton } from "../client";
 import { HOLD_MS, TALK_TEXT_MAX, setTalkLimit, setTalkSource, spokenText } from "../client/talk";
 import type { EntryProps, PluginApi } from "@waifucave/moss-plugin-sdk";
@@ -18,7 +18,7 @@ afterEach(() => {
 
 const alpha = { props: { bot: { id: "alpha", name: "Alpha" }, session: "b_alpha" } } as unknown as EntryProps<{ bot: BotRef; session: string }>;
 
-function world(o: { listens?: boolean; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
+function world(o: { listens?: boolean | { why: string }; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
   const calls: { name: string; args: unknown }[] = [];
   const turns: string[] = [];
   const done: string[] = [];
@@ -92,6 +92,20 @@ describe("MOSS Voice's hold-to-talk button", () => {
     await act(() => settle(6));
     expect(screen.queryByRole("button", { name: "Hold to talk" })).toBeNull();
     expect(w.calls[0]).toEqual({ name: "listens", args: { bot: "alpha", session: "b_alpha" } });
+  });
+
+  test("where nobody writes it down for a coding session it stands dimmed; a press says why and the next leads to Settings, Voice; nothing is recorded", async () => {
+    twoChunks();
+    const w = world({ code: "session", listens: { why: "This Mac can't write it down: add your key." } });
+    await act(() => settle(6));
+    const button = screen.getByRole("button", { name: "Dictate (off)" });
+    expect(document.querySelector<HTMLElement>(".cl-voice-talk")!.dataset.voiceTalk).toBe("off");
+    expect(screen.queryByRole("note")).toBeNull();
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 1, button: 0 }); fireEvent.pointerUp(button, { pointerId: 1, button: 0 }); fireEvent.click(button); await settle(6); });
+    expect(screen.getByRole("note").textContent).toBe("This Mac can't write it down: add your key.");
+    expect([w.turns, w.streams]).toEqual([[], []]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open Settings" })); await settle(4); });
+    expect(bridgeCalls("open").map((c) => c.args[0])).toEqual([{ kind: "settings", section: "moss/voice#settings" }]);
   });
 
   test("held: the microphone's turn, the recording streamed to its host half; released: the words sent as the user's message, once", async () => {

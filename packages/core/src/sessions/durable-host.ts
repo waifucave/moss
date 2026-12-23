@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { MOVES_KEPT, type Moved } from "./named-files";
 import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
 export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -271,6 +272,8 @@ export interface SessionMeta {
   /** Which computer keeps a session that was handed over (agents/moves.ts), by the move that brought it there. Its log says where
    *  it began, never who keeps it now, so this decides here whether the session is a copy. `heard`: its agent waits to be told. */
   kept?: { by: string; move: string; heard?: { label: string; text: string } };
+  /** Where it was before and where what went along lies now, oldest first (`named-files.ts`). */
+  moved?: Moved[];
   /** It is being handed to another computer, which hasn't said yet that it has it: nothing runs or is written here meanwhile.
    *  `copy`: the session the person made of it here, not waiting any longer. */
   handing?: SessionHanding;
@@ -278,9 +281,9 @@ export interface SessionMeta {
   arriving?: true;
 }
 
-export interface SessionHanding { to: string; move: string; copy?: string }
+export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -291,7 +294,7 @@ export interface ToldSession {
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
-export type SessionSpecPatch = { computer?: string; attachedComputer?: string; level?: string } & {
+export type SessionSpecPatch = { computer?: string; attachedComputer?: string; level?: string | null } & {
   [K in "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition"]?: string | null;
 };
 
@@ -593,6 +596,8 @@ function earlierNote(computer: string): { from: "note"; by: { kind: "core" }; la
 
 /** How many records a full read of a log takes at a time. */
 const RESTATE_PAGE = 1_000;
+/** A long conversation comes in while the engine answers others: this many records at a time. */
+const ARRIVE_PAGE = 200;
 
 const isEnded = (status: SessionStatus) => status === "stopped" || status === "failed";
 
@@ -959,8 +964,11 @@ function renamed(r: SessionRecord, id: string, as: string): SessionRecord {
   return walk(r) as SessionRecord;
 }
 
+const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMeta, "moved"> => (moved === undefined ? {} : { moved: [...(meta.moved ?? []), moved].slice(-MOVES_KEPT) });
+
 /** Why a session being handed over takes nothing here, with what the person can do. */
 function handingRefusal(h: SessionHanding): ContractError {
+  if (h.quiet === true) return new ContractError("computer_offline", `${h.to} can't be reached now, and this session is there. Try again when it is back.`);
   return new ContractError("refused", h.copy === undefined
     ? `This session is being moved to ${h.to}. It goes on when ${h.to} has answered; you can make a copy here instead.`
     : `This session was moved to ${h.to}. Its copy here goes on.`);
@@ -2424,8 +2432,8 @@ export class DurableSessionHost implements SessionHost {
     // The computer the session acts on, as the computer running it last said (a copy only: where it runs here, its own
     // attach is the truth).
     if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
-    // Its own approval level too, as the computer running it last said.
-    if (s.driver === undefined && view.kind === "coding" && view.level !== undefined && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level });
+    // Its own approval level too, as the computer running it last said: none there is none here.
+    if (s.driver === undefined && view.kind === "coding" && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level ?? null });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
@@ -2516,7 +2524,8 @@ export class DurableSessionHost implements SessionHost {
   /** What goes with it besides its records. */
   handedMeta(id: string): HandedMeta {
     const { meta } = this.#must(id);
-    return Object.fromEntries(HANDED_META.flatMap((k) => (meta[k] === undefined ? [] : [[k, structuredClone(meta[k])]])));
+    const all = { ...meta, ...withMoved(meta, meta.handing?.moved) };
+    return Object.fromEntries(HANDED_META.flatMap((k) => (all[k] === undefined ? [] : [[k, structuredClone(all[k])]])));
   }
 
   /** From now until `handOver`, or `undefined` here again, the stopped session does nothing on this computer. */
@@ -2527,26 +2536,54 @@ export class DurableSessionHost implements SessionHost {
     this.#emitView(s);
   }
 
+  /** A session the person started here from another of their computers: this one keeps it, and that one has its copy. */
+  keepHere(id: string, start: string): void {
+    const s = this.#must(id);
+    if (this.#computer === undefined || s.copy) throw new ContractError("conflict", `session ${id} isn't this environment's`);
+    this.#writeMeta(s, { kept: { by: this.#computer, move: start } });
+    this.#emitView(s);
+  }
+
+  /** The other side of that start: the copy here of a session just begun on `o.by`, which keeps it. */
+  follow(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; by: string; start: string }): void {
+    const was = this.#sessions.get(view.id);
+    if (was !== undefined && !was.copy) throw new ContractError("conflict", `session ${view.id} is there already`);
+    try {
+      // (The other computer may have sent it by itself before its answer came.)
+      if (was === undefined) this.ingest(view, records, { from: o.from, late: false, arriving: true });
+      this.#writeMeta(this.#must(view.id), { ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, kept: { by: o.by, move: o.start }, computer: o.by });
+      this.#emitView(this.#must(view.id));
+    } catch (err) {
+      const s = this.#sessions.get(view.id);
+      if (s?.meta.arriving !== undefined) { this.forget(view.id); this.#removeFiles(s.meta); }
+      throw err;
+    }
+  }
+
   /** The other computer has it: here it is that one's copy from now on. */
   handOver(id: string, root: string): void {
     const s = this.#must(id);
     const { handing } = s.meta;
     if (handing === undefined) throw new ContractError("conflict", `session ${id} isn't being handed over`);
-    this.#writeMeta(s, { handing: undefined, kept: { by: handing.to, move: handing.move }, computer: handing.to, root });
+    this.#writeMeta(s, { ...withMoved(s.meta, handing.moved), handing: undefined, kept: { by: handing.to, move: handing.move }, computer: handing.to, root });
     s.copy = true;
     this.#emitView(s);
   }
 
+  /** A session kept here whose agent moved: where what it had lies now. */
+  addMoved(id: string, moved: Moved): void { const s = this.#must(id); this.#writeMeta(s, withMoved(s.meta, moved)); }
+  movedOf(id: string): readonly Moved[] | undefined { return this.#sessions.get(id)?.meta.moved; }
+
   /** A session handed over to this computer: its records first, as a copy, and only when all are here is it this computer's.
    *  Stopped, as it was let go: what its agent hears, or a message, starts it on its saved conversation. */
-  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard: { label: string; text: string } }): Promise<void> {
+  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard?: { label: string; text: string } }): Promise<void> {
     if (this.#computer === undefined) throw new ContractError("refused", "This environment has no name yet.");
     const was = this.#sessions.get(view.id);
     if (was !== undefined && !was.copy) throw new ContractError("refused", `This session is on ${this.#computer} already.`);
     if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined || view.project !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
     try {
-      for (let at = 0; at < records.length; at += RESTATE_PAGE) {
-        this.ingest(view, records.slice(at, at + RESTATE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
+      for (let at = 0; at < records.length; at += ARRIVE_PAGE) {
+        this.ingest(view, records.slice(at, at + ARRIVE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
         await new Promise<void>((r) => setTimeout(r, 0));
       }
       const s = this.#must(view.id);
@@ -2554,7 +2591,7 @@ export class DurableSessionHost implements SessionHost {
       const at = this.#clock.now();
       this.#writeMeta(s, {
         ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, handing: undefined, earlier: undefined,
-        kept: { by: this.#computer, move: o.move, heard: o.heard }, computer: this.#computer, root: o.root, ended: { status: "stopped", at, reason: "stopped" },
+        kept: { by: this.#computer, move: o.move, ...(o.heard === undefined ? {} : { heard: o.heard }) }, computer: this.#computer, root: o.root, ended: { status: "stopped", at, reason: "stopped" },
       }, "stopped");
       s.copy = false;
       delete s.foreignTurn;

@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -21,6 +21,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
+    setLevel: async (level: unknown) => { host.push(["setLevel", String(level)]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); },
     stop: async () => { host.push(["stop"]); },
@@ -279,6 +280,29 @@ describe("the composer entry", () => {
     expect(core.calls.some((c) => c.method === "computer.setLevel")).toBe(false);
   });
 
+  test("a coding session's level is set through the host; the cross follows the environment again; a bot's level is words", async () => {
+    const coding = await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "accept-edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Read only/ }));
+    await act(() => settle());
+    expect(coding.host).toEqual([["setLevel", "null"], ["setLevel", "read-only"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    await mount();
+    expect(screen.queryByRole("button", { name: /^Approval level/ })).toBeNull();
+  });
+
+  test("a level the engine refuses is said; a no in MOSS's own question is not", async () => {
+    for (const [refuseLevel, said] of [["the engine said: closed", true], ["Fully automatic wasn't confirmed: nothing changed", false]] as const) {
+      cleanup();
+      await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { refuseLevel });
+      fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+      await act(() => settle());
+      expect([refuseLevel, screen.queryByRole("alert") !== null]).toEqual([refuseLevel, said]);
+    }
+  });
+
   test("a card in this session holds the pills", async () => {
     const { approvals } = await mount();
     act(() => approvals.set([card("c1", { session: "s_alpha" })]));
@@ -315,16 +339,20 @@ describe("the composer entry", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([13, 13]);
   });
 
-  test("a voice plugin with nothing that can listen draws no microphone: Send stands there, off", async () => {
+  test("at rest there is no Send, with a microphone or without; it comes with the first word", async () => {
     await mount(session({}), { component: () => null, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
+  test("a plugin's own button that is not a voice button keeps its place, empty box or not", async () => {
     const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });
     expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
   });
 
   test("the model menu lists the signed-in providers' models first; the rest are under More models", async () => {
@@ -343,6 +371,17 @@ describe("the composer entry", () => {
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Grok 5/ }));
     expect(host).toEqual([["setModel", "xai/grok-5", "medium"]]);
+  });
+
+  test("a model whose provider ends it soon says the day in its row", async () => {
+    await mount(session({}), {
+      models: [
+        { id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true, endsOn: "2027-02-18" },
+        { id: "openai/gpt-6-mini", name: "GPT-6 mini", providerName: "OpenAI", signedIn: true },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => /ends (18 \S+|\S+ 18)/.test(e.textContent ?? ""))).toEqual([true, false]);
   });
 
   test("the model menu offers the current model's effort levels; a pick sets it, and a model that lacks the level gets its own default", async () => {
@@ -370,10 +409,10 @@ describe("the composer entry", () => {
 
   test("a session's model is read by its name while the list isn't there, and when no list names it", async () => {
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }), { modelsRead: () => new Promise(() => undefined) });
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     cleanup();
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }));
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     expect(document.body.textContent).not.toContain("anthropic/");
   });
 
@@ -408,6 +447,8 @@ describe("the composer entry", () => {
     expect([screen.queryByRole("dialog"), document.activeElement]).toEqual([null, meter]);
     cleanup();
     await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
+    // Its room is kept from the start, so the row's other buttons stay where they are when it comes.
+    expect(document.querySelector(".cl-composer__under")!.lastElementChild!.className).toBe("cl-composer__meter-room");
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
   });
 

@@ -3,6 +3,7 @@
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
@@ -77,7 +78,7 @@ export interface MossView {
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
-  talk?: { ready: true; speaking?: boolean } | { ready: false; why: string };
+  talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: the system's own page of the microphone can be opened. */ said?: { bot: string; why: string; words?: string; settings?: true; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
@@ -439,6 +440,13 @@ export interface ModelRow {
   /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
    *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
   variantOf?: { model: string; label: string };
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before (`models.list`'s `endsOn`). */
+  endsOn?: string;
+}
+
+/** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
+export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
+  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
@@ -524,8 +532,10 @@ export interface MossBridge {
   onCardHeight(fn: (cardId: string, height: number) => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
-  /** The microphone button: held down and let go (main runs the voice plugin's talk command). */
-  talk(phase: "down" | "up"): void;
+  /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */
+  talk(phase: "down" | "up", bot: string): void;
+  /** Opens the system's own settings where he lets MOSS use the microphone. */
+  openMicrophoneSettings?(): Promise<boolean>;
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */
@@ -694,6 +704,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onCardHeight: "none",
   onCardSaid: "none",
   talk: "none",
+  openMicrophoneSettings: "none",
   plugins: "none",
   setAvailability: "call",
   addPlugin: { hand: "pluginFromFile" }, // a link of an MCP server or an npm name is plugin.install's

@@ -29,6 +29,7 @@
 //   what he says goes to it. The words come back to the button: a dictation puts them into the box, unsent.
 // * A listener that offers `live` gets the recording while it is spoken (`src/live.ts`), and its words so far go to the button (`words`).
 import { LiveTake } from "../src/live";
+import { spokenText } from "../src/plain";
 import { spokenAnswer } from "../src/spoken";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
@@ -93,6 +94,8 @@ export function start(given: HostPluginApi): void {
   holds.clear();
   for (const k of Object.keys(stops)) delete stops[k];
   readiness.clear();
+  botHold = undefined;
+  beginnings.clear();
   playerReady = new Promise<void>((r) => { readied = r; });
 }
 
@@ -221,28 +224,35 @@ export async function listeners(): Promise<Listener[]> {
   return read;
 }
 
-/** Who writes down what is said to `bot`, or to a coding session without one: an entry of the providers' point, or the voice another plugin brings; `note` says
- *  why nobody does. */
+/** Who writes down what is said to `bot`, or to a coding session without one: a bot's own voice where it listens, else the one the person picked for all (without a
+ *  pick, the one that needs no setting up); or the voice another plugin brings. `note` says why nobody does. */
 async function writerFor(bot: string | undefined): Promise<{ mode: PointEntry } | { entry: Provider } | { note: string }> {
   const picked = await activeMode();
   if (picked.other) return typeof picked.mode?.value.hear === "string" ? { mode: picked.mode } : { note: "The voice picked in Settings doesn't listen." };
-  if (bot === undefined) {
-    const used = (await listeners()).find((l) => l.used === true);
-    return used === undefined ? { note: "Nothing can write down what you say here. Settings, Voice says why." } : { entry: used.entry };
-  }
-  if (!(await listensFor(bot))) return { note: "This bot's voice doesn't listen." };
-  return { entry: (await providerOf((await voiceOf(bot))!)).entry! };
+  if (bot !== undefined && (await listensFor(bot))) return { entry: (await providerOf((await voiceOf(bot))!)).entry! };
+  const used = (await listeners()).find((l) => l.used === true);
+  return used === undefined ? { note: "Nothing can write down what you say here. Settings, Voice says why." } : { entry: used.entry };
 }
 
 /** Whether what the person says to `whom` would be written down now. */
 export async function hears(whom: Whom): Promise<boolean> {
-  if ("bot" in whom) return listensFor(whom.bot);
   const picked = await activeMode();
   if (picked.other) return typeof picked.mode?.value.hear === "string";
-  return (await listeners()).some((l) => l.used === true);
+  return ("bot" in whom && (await listensFor(whom.bot))) || (await listeners()).some((l) => l.used === true);
 }
 
-/** Whether push-to-talk for `bot` would be heard now: the voice picked hears (another plugin's mode offers `hear`), or
+/** Why nobody writes down what is said, in one sentence of its own: the one the person picked can't, or this environment's own can't, or he
+ *  hasn't picked any. */
+async function deafWhy(): Promise<string> {
+  if ((await activeMode()).other) return "The voice picked in Settings doesn't listen.";
+  const chosen = await need().settings.get<string>("listener").catch(() => undefined);
+  const all = await listeners();
+  const by = all.find((l) => l.id === chosen) ?? all.find((l) => l.entry.value.fallback === true);
+  if (by === undefined) return all.length > 0 ? "Pick who writes down what you say." : "Nothing here can write down what you say.";
+  return `${by.name} can't write it down: ${by.why ?? "it isn't set up"}.`;
+}
+
+/** Whether the bot's own voice would hear push-to-talk now: the voice picked hears (another plugin's mode offers `hear`), or
  *  MOSS Voice's own: the bot has a voice (not turned off) whose provider listens, and a default's provider is set up. */
 export async function listensFor(bot: string): Promise<boolean> {
   const picked = await activeMode();
@@ -297,6 +307,7 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
     return;
   }
   hold(utterance, true);
+  beginnings.get(utterance)?.();
   // A whole dictation: nothing is recorded here (its phrases are streams of their own), the player only holds until it ends.
   if (meta.dictating === true) {
     void (async () => {
@@ -574,10 +585,12 @@ function stopBot(bot: string): void {
 /** Its command `push-to-talk`, Ctrl+Shift+Space held anywhere in the window (a held key binding, run only from its key:
  *  `{ key: "down" }` on the press, `{ key: "up" }` on the user's release, `{ key: "cancel" }` for a hold that ended with
  *  none): passed on to its talk buttons (`talk-down`, `talk-up`, `talk-cancel`), which hold to talk exactly as when the
- *  button is held, and drop the recording on a cancel as on a lost pointer. */
-export function pushToTalk(args: unknown): { ok: boolean } {
-  const key = (args as { key?: unknown } | null)?.key;
+ *  button is held, and drop the recording on a cancel as on a lost pointer. A hold that names its `bot` (MOSS's own microphone and key) is for that bot
+ *  alone: no button of a coding session ever hears of it, the background part records it (`holdForBot`). */
+export function pushToTalk(args: unknown): { ok: boolean } | Promise<BotHoldAnswer> {
+  const { key, bot } = (args ?? {}) as { key?: unknown; bot?: unknown };
   if (key !== "down" && key !== "up" && key !== "cancel") return { ok: false };
+  if (bot !== undefined) return typeof bot === "string" && bot !== "" ? holdForBot(key, bot) : { ok: false };
   try {
     api?.ui.send(`talk-${key}`, {});
   } catch {
@@ -586,15 +599,108 @@ export function pushToTalk(args: unknown): { ok: boolean } {
   return { ok: true };
 }
 
+/** What a hold for a bot answers: `why` it came to nothing, in a sentence he is shown; on its release the words (`text`), which MOSS sends as his message, or
+ *  `waiting` while they are still being written down, or while the system still asks him for the microphone (`why` says so): MOSS asks again, with the same key.
+ *  `settings`: the system lets MOSS have no microphone, and its settings are where he can change that. */
+export type BotHoldAnswer = { ok: true; text?: string; waiting?: true; why?: string } | { ok: false; why?: string; settings?: "microphone" };
+/** The hold that is on, or whose words are being written down: one at a time. `begun`: why it can't be recorded, once that is known;
+ *  `mic`: the microphone opened (`open`: while he held), or why it didn't; `words`: what it was heard as, once he let go; `over`: thrown away. */
+let botHold: { id: string; bot: string; begun: Promise<string | undefined>; mic: Promise<{ why?: string; denied?: true }>; heardOfMic(m: { why?: string; denied?: true }): void; open?: true; told?: true; words?: Promise<BotHoldAnswer>; over: boolean } | undefined;
+let holdSeq = 0;
+/** Who waits for a hold's recording to begin, by its id. */
+const beginnings = new Map<string, () => void>();
+/** How long the background part has to begin a recording. */
+let beginWithin = 4_000;
+/** Test seam (undefined: the usual 4 s). */
+export function setBeginWithin(ms: number | undefined): void {
+  beginWithin = ms ?? 4_000;
+}
+const tellHold = (key: "down" | "up" | "cancel", hold: { id: string; bot: string }): void => {
+  try {
+    need().ui.send(`bot-${key}`, { id: hold.id, bot: hold.bot });
+  } catch {
+    /* no part to tell */
+  }
+};
+
+/** The words of a hold he let go of, or why there are none. */
+async function wordsOf(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer> {
+  const why = await hold.begun;
+  if (why !== undefined) return { ok: false, why };
+  const held = hold.open === true;
+  tellHold("up", hold);
+  if (!held) return afterAsking(hold);
+  for (;;) {
+    const got = await ui.heard({ utterance: hold.id });
+    if ("waiting" in got) continue;
+    if ("note" in got) return { ok: false, why: got.note };
+    const text = spokenText(got.text);
+    return text === "" ? { ok: false, why: "Nothing was heard. Hold to talk again." } : { ok: true, text };
+  }
+}
+
+/** He let go before the microphone was open, most likely to answer the system's question about it: nothing was recorded, and once it is open he is told to hold
+ *  again. */
+async function afterAsking(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer> {
+  const { why, denied } = await hold.mic;
+  return { ok: false, why: why ?? "The microphone is ready now. Hold to talk.", ...(denied ? { settings: "microphone" as const } : {}) };
+}
+
+/** `answer`, or `late` when it takes longer than a call may. */
+const inTime = (answer: Promise<BotHoldAnswer>, late: BotHoldAnswer, ms = answerWithin): Promise<BotHoldAnswer> => Promise.race([answer, new Promise<BotHoldAnswer>((done) => setTimeout(() => done(late), ms))]);
+/** A microphone that isn't open this long after he let go is one the system asks him about. */
+const ASKED_MS = 500;
+
+async function holdForBot(key: "down" | "up" | "cancel", bot: string): Promise<BotHoldAnswer> {
+  if (key === "down") {
+    if (botHold !== undefined && botHold.words === undefined) { botHold.over = true; tellHold("cancel", botHold); }
+    let heardOfMic!: (m: { why?: string; denied?: true }) => void;
+    const mic = new Promise<{ why?: string; denied?: true }>((r) => { heardOfMic = r; });
+    const mine: NonNullable<typeof botHold> = { id: `hold-${Date.now().toString(36)}-${++holdSeq}`, bot, over: false, begun: Promise.resolve(undefined), mic, heardOfMic };
+    botHold = mine;
+    mine.begun = (async () => {
+      const by = await writerFor(bot);
+      if ("note" in by) return by.note;
+      if (mine.over) return "Stopped. Hold to talk again.";
+      const begins = new Promise<boolean>((done) => { beginnings.set(mine.id, () => done(true)); setTimeout(() => done(false), beginWithin); });
+      tellHold("down", mine);
+      const began = await begins;
+      beginnings.delete(mine.id);
+      if (!began) tellHold("cancel", mine);
+      return began ? undefined : "Nothing can record here right now. Try again in a moment.";
+    })().catch((err: unknown) => `That didn't work: ${reason(err)}`);
+    return inTime(mine.begun.then((why): BotHoldAnswer => (why === undefined ? { ok: true } : { ok: false, why })), { ok: true });
+  }
+  const mine = botHold;
+  if (mine === undefined || mine.bot !== bot || mine.over) return { ok: false };
+  if (key === "cancel" && (mine.open === true || (await inTime(mine.begun.then((why): BotHoldAnswer => ({ ok: why === undefined })), { ok: false })).ok === false)) {
+    if (botHold === mine) botHold = undefined;
+    mine.over = true;
+    tellHold("cancel", mine);
+    talks.delete(mine.id);
+    return { ok: true };
+  }
+  // The window that asks for the microphone takes the focus, which cancels the hold: that isn't his giving up.
+  if (key === "cancel" && mine.words === undefined) tellHold("cancel", mine);
+  mine.words ??= key === "cancel" ? afterAsking(mine) : wordsOf(mine);
+  const answer = mine.open === true ? await inTime(mine.words, { ok: true, waiting: true })
+    : await inTime(mine.words, { ok: true, waiting: true, why: "Allow the microphone, then hold to talk." }, mine.told === true ? undefined : ASKED_MS);
+  mine.told = true;
+  if (!("waiting" in answer) && botHold === mine) botHold = undefined;
+  return answer;
+}
+
 /** The plugin's ui table (`host.call`): the speak button's `speak`, the chip's `stop`, and a bot's voice for its
  *  parts (`voiceOf`, `forget`): a page reads and changes only its plugin's plain settings, a bot's value is the host
  *  half's. */
 export const ui = {
-  /** Whether what is said with the button would be written down now (it shows only then): in a bot's own conversation, in a coding session, or in the new
-   *  session page (neither `bot` nor `session`); not in a side thread or an agent's tab. */
-  async listens(args: unknown): Promise<boolean> {
+  /** Whether what is said with the button would be written down now: in a bot's own conversation, in a coding session, or in the new session page (neither
+   *  `bot` nor `session`). Where nobody does, why: the button stands there dimmed and says it. False: no button (a side thread, an agent's tab). */
+  async listens(args: unknown): Promise<boolean | { why: string }> {
     const whom = await whomOf(args).catch(() => undefined);
-    return whom === undefined ? false : hears(whom).catch(() => false);
+    if (whom === undefined) return false;
+    if (await hears(whom).catch(() => false)) return true;
+    return { why: await deafWhy().catch(() => "Nothing here can write down what you say.") };
   },
   /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used now, why another can't, the languages it lists
    *  and its own sentence about itself. */
@@ -627,6 +733,26 @@ export const ui = {
     if (h === undefined) return { waiting: true };
     talks.delete(utterance as string);
     return h.ok ? { text: h.text } : { note: h.note };
+  },
+  /** The microphone is open for the hold `id`. */
+  botHoldOpened(args: unknown): { ok: true } {
+    const hold = botHold;
+    if (hold !== undefined && hold.id === (args as { id?: unknown } | null)?.id) {
+      if (hold.words === undefined) hold.open = true;
+      hold.heardOfMic({});
+    }
+    return { ok: true };
+  },
+  /** The background part couldn't record the hold `id`: `why`, in place of its words. */
+  botHoldFailed(args: unknown): { ok: true } {
+    const p = args as { id?: unknown; why?: unknown; denied?: unknown } | null;
+    if (typeof p?.id === "string" && p.id === botHold?.id && typeof p.why === "string") {
+      const note = p.why.slice(0, 300);
+      talks.set(p.id, Promise.resolve({ ok: false, note }));
+      botHold.heardOfMic({ why: note, ...(p.denied === true ? { denied: true as const } : {}) });
+    }
+    beginnings.get(String(p?.id))?.();
+    return { ok: true };
   },
   /** A bot's voice, where it comes from, whether the user turned it off for this bot, and why a default can't speak
    *  when its provider isn't set up (or the provider can't be told apart). */

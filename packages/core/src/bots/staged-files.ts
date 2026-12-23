@@ -172,6 +172,8 @@ interface Upload {
   /** Once `ready`: the file, and what names it in the folder tree. */
   dest?: string;
   tree?: string;
+  /** It lies on the computer that keeps the session (`moved`): `tree` names it there, and nothing of it is here. */
+  away?: true;
   /** Once `sent`: the message that named it. */
   sentAs?: string;
   /** It is to be deleted but its folder could not be moved away yet: no message can name it, and every sweep tries again. */
@@ -733,6 +735,24 @@ export class FileStager {
 
   // -- the next message names what was staged ------------------------------------------------------------------------------
 
+  /** A file just staged whole: where it lies here, and its name. */
+  placed(upload: string): { path: string; name: string } | undefined {
+    const u = this.#read().uploads[upload];
+    return u?.state === "ready" && u.dest !== undefined ? { path: u.dest, name: u.name } : undefined;
+  }
+
+  /** It was taken to the computer that keeps the session, where `tree` names it: a message names that place, and the copy here goes. */
+  moved(upload: string, tree: string): void {
+    const l = this.#read();
+    const u = l.uploads[upload];
+    if (u?.dest === undefined) return;
+    this.#discard(dirname(u.dest), u.root);
+    delete u.dest;
+    u.tree = tree;
+    u.away = true;
+    this.#write(l);
+  }
+
   /** Checks that every path a phone's message names is a file this device staged for this session, whole and still a plain file,
    *  and answers a `commit` that marks them sent. Throws `file_reference_invalid` for any that isn't (and nothing is marked). */
   claim(who: { device: string; client: string }, session: string, clientMessageId: string, paths: readonly string[]): { commit(): void } {
@@ -743,11 +763,12 @@ export class FileStager {
     const named: Upload[] = [];
     for (const path of paths) {
       const u = mine.find((x) => x.tree === path);
-      if (u === undefined || u.dest === undefined) throw fileRefused("A file in the message isn't one this phone sent to this conversation.");
+      if (u === undefined || (u.dest === undefined && u.away !== true)) throw fileRefused("A file in the message isn't one this phone sent to this conversation.");
       if (u.state === "sent" && u.sentAs !== clientMessageId) throw fileRefused("A file in the message was already sent in another message; send it again.");
       if (u.state === "open") throw fileRefused("A file in the message hasn't finished arriving.");
       if (named.includes(u)) throw fileRefused("A file is named twice in the message.");
-      try {
+      // (One on the computer that keeps the session was whole when it got there.)
+      if (u.dest !== undefined) try {
         const st = lstatSync(u.dest);
         if (!st.isFile() || st.size !== u.size) throw fileRefused("A file in the message has changed since it arrived.");
       } catch (err) {

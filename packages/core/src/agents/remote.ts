@@ -105,7 +105,8 @@ const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(
  *  (B keeps each agent's last end), or unknown (B no longer has the agent or that turn: it restarted). */
 const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
-const LevelParams = z.object({ id: AgentId, level: Level, ...Fence });
+/** `level: null`: none of its own, it follows this computer's level. */
+const LevelParams = z.object({ id: AgentId, level: Level.nullable(), ...Fence });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
@@ -1494,7 +1495,7 @@ export class RemoteAgentDriver implements SessionDriver {
   }
 
   /** The approval level the person chose: judged where the agent runs, which says when it applies. */
-  async setLevel(level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(level: Level | null): Promise<"now" | "at-turn-end"> {
     const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
     return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
   }
