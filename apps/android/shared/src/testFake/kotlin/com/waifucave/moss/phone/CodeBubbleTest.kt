@@ -113,7 +113,18 @@ class CodeBubbleTest {
         runBlocking { known.load() }
         compose.waitForIdle()
         assertEquals("they don't grow when their state comes", before, heights())
-        for (s in listOf(1.3f, 1.6f, 2f)) { scale = s; compose.waitForIdle(); assertEquals("$s", 1, heights().size) }
+        for (s in listOf(1.3f, 1.6f, 2f)) {
+            scale = s; compose.waitForIdle()
+            assertEquals("$s", 1, heights().size)
+            // Two whole lines of the name are seen: it is given no less room than they take.
+            if (s >= 1.6f) {
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                compose.onAllNodes(androidx.compose.ui.test.hasText("Move the settings page to the new form"), useUnmergedTree = true).fetchSemanticsNodes().single()
+                    .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+                assertEquals("$s", 2, layouts.single().lineCount)
+                assertFalse("$s", layouts.single().didOverflowHeight)
+            }
+        }
     }
 
     @Test fun aHeadingInABubbleIsAsLargeAsTheWordsAndStaysAHeading() {
