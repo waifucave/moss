@@ -188,8 +188,8 @@ body {
 .always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
-/* A command or a file's start stands in a box of its own, on the card's ground, with a rim. */
-.codeblock { padding: 8px 12px; background: transparent; border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
+/* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
+.codeblock { padding: 5px 12px; background: var(--moss-card-code-background, transparent); border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
 .plainblock { font-family: inherit }
 [data-code="keyword"] { color: var(--seal-code-keyword) }
 [data-code="string"] { color: var(--seal-code-string) }
@@ -250,7 +250,8 @@ body:has(.seal-button.glyph) { overflow: hidden }
 /* The own card (the fallback card, the window's strip) may run taller than its window (the window's cap); it scrolls under its
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
-.own .seal-button { box-sizing: border-box; max-width: 100%; white-space: normal }
+/* The same measures as every other question's row of answers (ui/answers/answers.css). */
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 7px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }
@@ -279,7 +280,8 @@ body:has(.seal-button.glyph) .state { display: none }
 .own details.all { border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own details.all > summary { cursor: pointer; color: var(--seal-muted); font-size: 0.92em; margin-bottom: 8px }
 .own-foot { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 16px 12px; background: var(--seal-surface); border-top: 1px solid var(--seal-hairline) }
-.own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
+.own .buttons { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: flex-end }
+.own .buttons > .seal-button[data-kind="approve"]:last-child:not(:first-child) { margin-left: 4px }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
 /* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */

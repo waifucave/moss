@@ -30,6 +30,8 @@ export interface MenuItem {
   shortcut?: string;
   /** It takes something away: its words are in that colour. */
   danger?: boolean;
+  /** What it opens is a menu too, elsewhere in the window: it has a menu's arrow. */
+  opens?: boolean;
   /** An action after which the menu stays. */
   stays?: boolean;
   /** Listed but not to be had now; its detail says why. */
@@ -210,7 +212,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
           {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
         {item.value && <span className="cl-menu__value">{item.value}</span>}
-        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? item.shortcut ?? null}</span>
+        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? item.shortcut ?? null}</span>
       </button>
     );
   };

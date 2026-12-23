@@ -46,6 +46,7 @@ import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
+import { EDIT_LINES_EVENT } from "../diffs/edit-lines";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -800,6 +801,8 @@ export class AgentPeers {
     if (run.closed || run.overflowed) return;
     const size = sizeOf(params);
     const box = this.#box(run.device);
+    // While the other environment is away the lines of edits wait only in the outbox's first half: they never cost the turn its place.
+    if ((params["event"] as { type?: unknown } | undefined)?.type === EDIT_LINES_EVENT && box.bytes + size > (this.#o.outboxBytes ?? OUTBOX_BYTES) / 2) return;
     if (box.bytes + size > (this.#o.outboxBytes ?? OUTBOX_BYTES)) {
       run.overflowed = true;
       this.#notify(run.device, "agent.truncated", { id, turn: run.turn, ...(run.key === undefined ? {} : { run: run.key }) });

@@ -23,7 +23,7 @@ describe("the composer stylesheet", () => {
 
   test("nothing blurs its backdrop and only icons, labels and a menu's soft edges fade", () => {
     expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([]);
-    expect((frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-menu__label", ".cl-composer__waits-text", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name"])).filter((r) => !/^\s*\.cl-slash__scroll::before,/.test(r))).toEqual([]);
+    expect((frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__next-words", ".cl-menu__label", ".cl-composer__waits-text", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name"])).filter((r) => !/^\s*\.cl-slash__scroll::before,/.test(r))).toEqual([]);
   });
 
   test("only an open menu leaves the part; the backdrop and drop hint sit inside the box (review item 1: no menu is open while a card waits, composer.test.tsx)", () => {

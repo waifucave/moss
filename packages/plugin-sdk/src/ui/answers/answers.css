@@ -1,3 +1,5 @@
+/* `button[type="button"]` in front of a name: a plugin's own rule for its buttons (`.cl-conv button`) comes after this sheet and would win over the
+   name alone. */
 /* The row of answers (Answers.tsx), as measured in the look reference (his pictures 153, 155 and 156): 28 high, 12 between the quiet ones, 16 before the
    one that stands out. The app puts this sheet in its layer beside the shared material, so a plugin that draws the row brings no copy of its look; the
    app's sealed buttons wear the same measures by their own sheet (sealed-look.ts). */
@@ -22,7 +24,7 @@
   margin-left: 4px;
 }
 
-button.cl-answer {
+button[type="button"].cl-answer {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -31,7 +33,8 @@ button.cl-answer {
   padding: 0 9px;
   border: none;
   border-radius: var(--cl-button-radius, 7px);
-  background: var(--moss-card-deny-background);
+  /* On a ground that is lifted off the page a box says how grey (`--cl-answer-ground`). */
+  background: var(--cl-answer-ground, var(--moss-card-deny-background));
   color: var(--moss-card-deny-text);
   font: inherit;
   font-size: var(--moss-font-size-control);
@@ -40,39 +43,39 @@ button.cl-answer {
   cursor: pointer;
 }
 
-button.cl-answer[data-plain] {
+button[type="button"].cl-answer[data-plain] {
   background: transparent;
   color: var(--moss-color-text);
 }
 
-button.cl-answer[data-main] {
+button[type="button"].cl-answer[data-main] {
   background: var(--moss-color-accent-fill);
   color: var(--moss-color-accent-contrast);
 }
 
-button.cl-answer:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--moss-card-deny-background) 88%, var(--moss-color-text));
+button[type="button"].cl-answer:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--cl-answer-ground, var(--moss-card-deny-background)) 88%, var(--moss-color-text));
 }
 
-button.cl-answer[data-plain]:hover:not(:disabled) {
+button[type="button"].cl-answer[data-plain]:hover:not(:disabled) {
   background: var(--moss-color-hover);
 }
 
-button.cl-answer[data-main]:hover:not(:disabled) {
+button[type="button"].cl-answer[data-main]:hover:not(:disabled) {
   background: color-mix(in srgb, var(--moss-color-accent-fill) 88%, var(--moss-color-accent-contrast));
 }
 
-button.cl-answer:disabled {
+button[type="button"].cl-answer:disabled {
   background: var(--moss-color-control);
   color: var(--moss-color-text-placeholder);
   cursor: default;
 }
 
-button.cl-answer[data-plain]:disabled {
+button[type="button"].cl-answer[data-plain]:disabled {
   background: transparent;
 }
 
-:is(button.cl-answer, .cl-answer-split__arrow, .cl-answers__choice):focus-visible {
+:is(button[type="button"].cl-answer, .cl-answer-split__arrow, .cl-answers__choice):focus-visible {
   outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
   outline-offset: 2px;
 }
@@ -105,11 +108,11 @@ button.cl-answer[data-plain]:disabled {
   background: var(--moss-color-accent-fill);
 }
 
-.cl-answer-split > button.cl-answer {
+.cl-answer-split > button[type="button"].cl-answer {
   border-radius: var(--cl-button-radius, 7px) 0 0 var(--cl-button-radius, 7px);
 }
 
-button.cl-answer-split__arrow {
+button[type="button"].cl-answer-split__arrow {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -135,8 +138,8 @@ button.cl-answer-split__arrow {
   content: "";
 }
 
-button.cl-answer-split__arrow:hover,
-.cl-answer-split[data-open] > button.cl-answer-split__arrow {
+button[type="button"].cl-answer-split__arrow:hover,
+.cl-answer-split[data-open] > button[type="button"].cl-answer-split__arrow {
   background: color-mix(in srgb, var(--moss-color-accent-fill) 82%, var(--moss-color-accent-contrast));
 }
 
@@ -166,7 +169,7 @@ button.cl-answer-split__arrow:hover,
   box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), transparent);
 }
 
-button.cl-answers__choice {
+button[type="button"].cl-answers__choice {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -182,7 +185,7 @@ button.cl-answers__choice {
   cursor: pointer;
 }
 
-button.cl-answers__choice:hover {
+button[type="button"].cl-answers__choice:hover {
   background: var(--moss-color-hover);
 }
 

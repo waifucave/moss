@@ -1,5 +1,8 @@
 // The shared row of answers (the SDK's ui/answers), as a question's page draws it.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { PAGE_CSS } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Answer, AnswerChoice, Answers, AnswerSplit, FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
 
@@ -15,6 +18,15 @@ function press(from: Element = document.body, trusted = true): void {
   from.dispatchEvent(e);
 }
 const stood = () => new Promise((r) => setTimeout(r, FRESH_MS + 20));
+
+test("the page's row and the app's sealed buttons have the same measures", () => {
+  const css = readFileSync(resolve(import.meta.dir, "../../../../../packages/plugin-sdk/src/ui/answers/answers.css"), "utf8");
+  const button = /button\[type="button"\]\.cl-answer \{([^}]*)\}/.exec(css)![1]!, cap = /\.cl-answer__caps kbd \{([^}]*)\}/.exec(css)![1]!;
+  const of = (rule: string, p: string) => new RegExp(`(?:^|[;{\\s])${p}: ([^;}]+)`).exec(rule)?.[1]?.trim();
+  const sealed = /\.seal-button\.compact \{([^}]*)\}/.exec(PAGE_CSS)![1]!, sealedCap = /\.seal-button kbd \{([^}]*)\}/.exec(PAGE_CSS)![1]!;
+  for (const p of ["height", "padding", "gap", "font-weight"]) expect([p, of(button, p)]).toEqual([p, of(sealed, p)!]);
+  for (const p of ["min-width", "height", "padding", "border-radius", "font-size"]) expect([p, of(cap, p)]).toEqual([p, of(sealedCap, p)!]);
+});
 
 describe("the row of answers", () => {
   test("the main answer says its key and takes it once the question has stood for half a second, from the person alone", async () => {

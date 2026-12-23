@@ -172,8 +172,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
         )}
         {/* The server's address with the token sets its token cookie and sends the person on; the app's frames can't follow that redirect, so it
             is loaded first, out of sight, and the page the frame shows is the one it sends them to, which the cookie lets in. */}
-        {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" title="" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
-        {primed && <iframe key={frameKey} data-vscode="frame" title="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
+        {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
+        {primed && <iframe key={frameKey} data-vscode="frame" aria-label="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
       </div>
     );
   }

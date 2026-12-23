@@ -1,9 +1,9 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
-import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -12,7 +12,7 @@ import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
-import type { BotItem, ConversationItem, ToolCall } from "../client/types";
+import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
@@ -94,6 +94,23 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
   );
 }
 
+/** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
+function ReadBack() {
+  const [all] = useState(() => {
+    // Answers of very different heights, with a table of steps or a piece of code in some: none is as tall as the view takes a row it hasn't drawn to be.
+    const items = longConversation(32).map((item, i) => (item.kind === "bot" ? { ...item, text: item.text + ["", "\n\nThe steps were:\n\n- built\n- tested\n- shipped", "\n\n```ts\nconst step = 1;\nconst next = step + 1;\nrun(next);\n```", "\n\nMore on this one. ".repeat(6)][(i >> 1) % 4] } : item) as ConversationItem);
+    return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
+  });
+  const [from, setFrom] = useState(all.length - 20);
+  const asked = useRef(false);
+  const earlier = () => {
+    if (asked.current) return;
+    asked.current = true;
+    setTimeout(() => { asked.current = false; setFrom((n) => Math.max(0, n - 15)); }, 300);
+  };
+  return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
+}
+
 /** Message parts on their own, in the conversation's column, for states a whole view cannot hold
  *  still (an opened row, a half-made answer). */
 function Parts({ children }: { children: ReactNode }) {
@@ -107,6 +124,28 @@ function Parts({ children }: { children: ReactNode }) {
 }
 
 const CTX: MessageContext = { botId: BOT.id, botName: BOT.name, session: "s_alpha", now: NOW, format: FORMAT, device: DEVICE, turnLive: false, actions: COMMON };
+
+/** A coding session asks: its question can be skipped, and a voice plugin's microphone stands beside the person's own words. */
+const ASKING: MessageContext = {
+  ...CTX, actions: { ...COMMON, onSkipQuestion: () => undefined },
+  mic: () => <span className="cl-voice-talk"><button type="button" className="cl-voice-talk__button" aria-label="Dictate" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, border: 0, background: "none" }}><MossIcon name="microphone" size={18} /></button></span>,
+};
+const QUESTION_OWN: QuestionItem = {
+  ...QUESTION_MULTI,
+  questions: [QUESTION_MULTI.questions[0]!, {
+    question: "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", header: "Time", multiSelect: false,
+    options: [
+      { label: "At two (Recommended)", description: "Both are done by four, and nothing else runs at that hour. The laptop has to be open." },
+      { label: "At four", description: "Done by six, right before the day starts." },
+      { label: "Only at weekends", description: "The longest wait for a copy, and the least traffic during the week." },
+    ],
+  }],
+};
+/** A person's own colour, which the window gives (shell/client/person-colour.ts): the arrow and the chip wear it. */
+const PERSON_PAINT = faceAccentPaint("#EF6B81")!;
+const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink, "--cl-person-line": `light-dark(${PERSON_PAINT.rimLight}, ${PERSON_PAINT.rimDark})` } as CSSProperties;
+/** The same, sent with its first question skipped. */
+const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
 
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
@@ -224,6 +263,12 @@ export const stories: Story[] = [
     render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
   },
   {
+    id: "conversation/question-own",
+    title: "The person's own answer, on several lines",
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
+  },
+  {
     id: "conversation/question-states",
     title: "A half-made answer with a preview, answered, expired",
     render: () => (
@@ -308,6 +353,20 @@ export const stories: Story[] = [
     render: () => <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "hover", target: ".cl-turns__tick:nth-child(16)" })}>
       <View items={longConversation(32)} navigateTurns />
     </div>,
+  },
+  {
+    id: "conversation/earlier-failed",
+    title: "Earlier messages that couldn't be loaded",
+    notes: "Said at the top, with the button that asks again; nothing is asked for by itself after that.",
+    height: 420,
+    render: () => <View items={longConversation()} hasEarlier earlierFailed onLoadEarlier={noop} initialFollow={false} />,
+  },
+  {
+    id: "conversation/read-back",
+    title: "Read back to the first message",
+    notes: "Each page comes by itself near the top, and what is read stays where it is. The gallery's browser reads it back and measures that (the shell's gallery/read-back.mjs).",
+    height: 420,
+    render: () => <ReadBack />,
   },
   {
     id: "conversation/long",

@@ -28,13 +28,18 @@ const Conversation: EntryComponent = ({ props }) => (
   </div>
 );
 const Composer: EntryComponent = ({ props }) => (
-  <div data-composer={props.session} data-off={JSON.stringify([props.sideChatOff, props.forkOff])}>
+  <div data-composer={props.session} data-open-level={props.openLevel} data-off={JSON.stringify([props.sideChatOff, props.forkOff])}>
     {press("btw", props.onSideChat && (() => props.onSideChat("Why oak?")))}
     {press("btw alone", props.onSideChat && (() => props.onSideChat("")))}
     {press("fork", props.onFork)}
   </div>
 );
-const Sidebar: EntryComponent = ({ props }) => <button type="button" onClick={() => props.navigate({ route: "agent", params: { session: "wood" } })}>go wood</button>;
+const Sidebar: EntryComponent = ({ props }) => (
+  <>
+    {press("go wood", () => props.navigate({ route: "agent", params: { session: "wood" } }))}
+    {["branch", "level"].map((wish) => <span key={wish}>{press(`wish ${wish}`, () => props.navigate({ route: "agent", params: { session: "main", wish } }))}</span>)}
+  </>
+);
 const COMPONENTS: Record<string, EntryComponent> = { Shell: Shell as EntryComponent, AgentTab: AgentTab as EntryComponent, Conversation, Composer, Sidebar };
 const entry = (spot: string, component: string, extra: Partial<UiEntry> = {}): UiEntry => ({ pluginId: "moss/shell", id: `${spot}:${component}`, spot, component, source: "bundled", enabledAt: 0, ...extra }) as unknown as UiEntry;
 const ENTRIES = [entry("app.root", "Shell"), entry("main", "AgentTab", { key: "agent" }), entry("sidebar", "Sidebar"), entry("conversation", "Conversation"), entry("composer", "Composer")];
@@ -176,6 +181,19 @@ describe("going on from an answer in a new session", () => {
     await click(/^In the same folder/);
     expect(w.calls).toEqual([["session.branch", { id: "main", place: "folder" }]]);
     expect(document.querySelector("[data-branch-dialog]")?.textContent).toContain("There is no answer to go on from yet.");
+  });
+
+  test("Branch off in the session's menu asks the same, from the last answer; Permission mode opens the level's menu under the box, each press anew", async () => {
+    const w = await mount();
+    await click("wish branch");
+    await click(/^In the same folder/);
+    expect(w.calls).toEqual([["session.branch", { id: "main", place: "folder" }]]);
+    const asked = () => document.querySelector('[data-composer="main"]')?.getAttribute("data-open-level");
+    expect(asked()).toBeUndefined();
+    await click("wish level");
+    const first = asked();
+    await click("wish level");
+    expect([typeof first, asked() === first]).toEqual(["string", false]);
   });
 
   test("with no choice of a folder it goes at once: no repository, or an agent that goes on in the same one only", async () => {

@@ -116,7 +116,7 @@ function CodeLookDemo() {
   const [door] = useState(() => {
     const entry = (id: string, title: string, kind: string, value: unknown, more: object = {}) => ({ id, section: "appearance", title, kind, value, change: "yes", ...more });
     return settingsDoor(async () => ({}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
-      entry("ui.newSessionKey", "Key for a new session", "choice", "N", { help: "Hold Command, Option and Shift and press the letter, wherever you are.", choices: ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k })) }),
+      entry("ui.newSessionKey", "Key for a new session", "choice", "N", { help: "Hold Ctrl, Alt and Shift and press the letter, wherever you are.", choices: ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k })) }),
       entry("ui.newSessionKeyTaken", "Another program has this key", "state", "Pick another letter", { change: "no" }),
       entry("ui.codeTheme", "Colours of code", "choice", "warm", { choices: Object.entries({ theme: "The theme's", warm: "Warm", cool: "Cool", strong: "Strong", plain: "No colours" }).map(([value, title]) => ({ value, title })) }),
       entry("ui.codeFont", "Font of code", "text", "JetBrains Mono", { help: "The name of a font on this environment." }),

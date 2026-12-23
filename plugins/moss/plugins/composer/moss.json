@@ -11,6 +11,15 @@
       "client/styles.css"
     ]
   },
+  "settings": {
+    "nextMessages": {
+      "type": "boolean",
+      "title": "Suggested messages",
+      "description": "Under an agent's answer, up to three short messages you might write next, made by a light model. A click puts one into the box and sends nothing.",
+      "scope": "account",
+      "default": true
+    }
+  },
   "contributes": {
     "ui": [
       {

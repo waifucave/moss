@@ -3,8 +3,8 @@
 // and the same choices, answered once and gone in both. The shell draws it because the shell may place cards; the page only gives the
 // place (`belowRef`), which this is drawn into. A question is answered in its session: its button goes there.
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
-import { Card, CardApprove, CardDeny, CardField, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { Card, CardApprove, CardDeny, CardField, MossIcon, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { S } from "./strings";
 
 /** One session that waits: its requests in the order they came, and its open questions. */
@@ -34,6 +34,17 @@ export function waitingSessions(sessions: readonly { id: string; title?: string;
 const keyOf = (s: WaitingSession): string => s.cards.length > 0 ? s.cards.map((c) => c.id).join(" ") : `${s.id} ${s.questions}`;
 
 const Field = ({ name }: { name: Parameters<typeof CardField>[0]["name"] }) => <div className="cl-waiting__field" data-slot={name}><CardField name={name} /></div>;
+
+/** The card is lifted off the page, as in the look reference: its command stands on the page's own ground, and in the dark its quiet button is a step
+ *  lighter than on the page (a share of the words' own colour, which only a light one of six digits says plainly). */
+export function liftedTokens(tokens: ReturnType<typeof useTokens>): ReturnType<typeof useTokens> {
+  const words = tokens["card.text"], ground = tokens["color.surface"];
+  return {
+    ...Object.fromEntries(Object.entries(tokens).filter(([name]) => name.startsWith("card."))),
+    ...(ground === undefined ? {} : { "card.code.background": ground }),
+    ...(typeof words === "string" && /^#[c-f][0-9a-f]{5}$/i.test(words) ? { "card.deny.background": `${words}29` } : {}),
+  };
+}
 
 /** The request's own choices: a no and the one-time yes; what else can be allowed is on its card in the session. One about an app has them in the
  *  engine's order, the rest behind "More options". */
@@ -68,6 +79,8 @@ export function Waiting({ sessions, open, onOpen, onSession }: {
 }) {
   const [away, setAway] = useState<ReadonlySet<string>>(new Set());
   const root = useRef<HTMLDivElement>(null);
+  const tokens = useTokens();
+  const lifted = useMemo(() => liftedTokens(tokens), [tokens]);
   const lines = sessions.filter((s) => !away.has(keyOf(s))).slice(0, WAITING_LINES);
   const shown = lines.find((s) => s.id === open && opensHere(s.cards[0]));
   // Answered, put away or taken back: nothing stands open any more.
@@ -107,7 +120,7 @@ export function Waiting({ sessions, open, onOpen, onSession }: {
               <button type="button" className="cl-waiting__away" aria-label={S.putAway(s.title)} title={S.putAwayHint} onClick={() => setAway((was) => new Set([...was, keyOf(s)]))}><MossIcon name="close" size={14} /></button>
             </div>
             {isOpen && card !== undefined && (
-              <Card key={card.id} id={card.id} className="cl-waiting__card">
+              <Card key={card.id} id={card.id} tokens={lifted} className="cl-waiting__card">
                 {card.access !== undefined ? <Field name="summary" /> : (
                   <>
                     {card.kind === "tool" || card.kind === "agent-permission" ? <Field name="summary" /> : <><Field name="title" /><Field name="computer" /></>}

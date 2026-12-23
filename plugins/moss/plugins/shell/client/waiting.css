@@ -94,12 +94,13 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: var(--moss-space-s);
+  gap: 12px;
   width: min(100%, 480px);
-  padding: 14px 16px;
+  padding: 16px;
   border: var(--moss-line-width) solid var(--moss-color-hairline);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
+  box-shadow: var(--moss-shadow-raised);
 }
 
 .cl-waiting__field:empty {
@@ -112,7 +113,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .cl-waiting__push {
