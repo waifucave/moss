@@ -461,6 +461,11 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** Work a connector does for the session. It travels as a `command` with this mark, so that a window, a phone or an environment from
+   *  before it shows an ordinary background task. */
+  connector: z.literal(true).optional(),
+  /** What a running task says of itself now, on one line. */
+  note: utf16(300).optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
   server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),

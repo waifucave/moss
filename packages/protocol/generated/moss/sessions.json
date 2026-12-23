@@ -2723,6 +2723,14 @@
                 "output": {
                   "type": "boolean"
                 },
+                "connector": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 300
+                },
                 "server": {
                   "type": "object",
                   "properties": {

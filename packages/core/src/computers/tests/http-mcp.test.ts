@@ -121,7 +121,9 @@ describe("a plugin's http MCP server", () => {
       expect(out.isError ?? false).toBe(false);
       expect((out.content[0] as { text: string }).text).toBe("echo: hello (with the key)");
       // The handshake, then the session and the agreed version on every request after it.
-      expect(r.seen.map((s) => s.method)).toEqual(["initialize", "notifications/initialized", "tools/list", "tools/call"]);
+      // Asked first whether it speaks the current protocol; it doesn't, so it is spoken to as always.
+      expect(r.seen.map((s) => s.method)).toEqual(["server/discover", "initialize", "notifications/initialized", "tools/list", "tools/call"]);
+      r.seen.shift();
       expect(r.seen[0]!.session).toBeNull();
       for (const s of r.seen.slice(1)) expect([s.method, s.session, s.version]).toEqual([s.method, "sess-1", "2025-06-18"]);
       expect(r.seen.every((s) => s.auth === "Bearer key-123")).toBe(true);

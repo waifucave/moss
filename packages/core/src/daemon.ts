@@ -45,6 +45,7 @@ import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
+import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
 import { ConnectorSignIns } from "./agent/mcp/connector-sign-in";
 import type { McpOAuthDoors } from "./agent/mcp/oauth-doors";
@@ -2813,16 +2814,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     broker: () => offlineParts?.broker,
     sessionOf: (id) => { const v = offlineParts?.side()?.host.get(id); return v === undefined ? undefined : v.bot === undefined ? {} : { bot: v.bot }; },
     waiting: (id, name) => { const site = connectorSignIns.siteOf(id, name); return site === undefined || connectorSignIns.waits(id, name) === undefined ? undefined : { name: pluginNameOf(id), site }; },
-    signIn: async (session, id, name) => {
-      const { authorizeUrl } = await connectorSignIns.signIn(id, name);
-      // In the program the person is in: a bot's conversation is MOSS's, a session MOSS Code's; else whichever of the two is open.
-      const own = offlineParts?.side()?.host.get(session)?.bot === undefined ? "code" : "moss";
-      const apps = (mossServer?.connections() ?? []).filter((c) => c.role === "app");
-      const app = apps.find((c) => c.program === own) ?? apps.find((c) => c.program === "moss" || c.program === "code") ?? apps[0];
-      if (mossServer === undefined || app === undefined) throw new Error("MOSS isn't open on this environment, so its page can't open.");
-      await mossServer.ask(app, "app.show", { what: { kind: "url", url: authorizeUrl } }, 15_000).catch(() => { throw new Error("Its page couldn't be opened."); });
-    },
+    signIn: async (session, id, name) => openPage(session, (await connectorSignIns.signIn(id, name)).authorizeUrl),
     log: (line) => console.error(`[plugins] ${line}`),
+  });
+  /** A page in the person's browser, by the program they are in: a bot's conversation is MOSS's, a session MOSS Code's; else whichever of the two is open. */
+  const openPage = async (session: string, url: string): Promise<void> => {
+    const own = offlineParts?.side()?.host.get(session)?.bot === undefined ? "code" : "moss";
+    const apps = (mossServer?.connections() ?? []).filter((c) => c.role === "app");
+    const app = apps.find((c) => c.program === own) ?? apps.find((c) => c.program === "moss" || c.program === "code") ?? apps[0];
+    if (mossServer === undefined || app === undefined) throw new Error("MOSS isn't open on this environment, so its page can't open.");
+    await mossServer.ask(app, "app.show", { what: { kind: "url", url } }, 15_000).catch(() => { throw new Error("Its page couldn't be opened."); });
+  };
+  // Work a connector does after its call was answered: held here, for bots and sessions, over a restart too.
+  const connectorTasks = new ConnectorTasks({
+    file: join(mossHome, "run", "connector-tasks.json"), now: () => Date.now(), host: () => offlineParts?.side()?.host, nameOf: pluginNameOf,
+    ask: (o) => pluginMcp === undefined ? Promise.reject(new ContractError("not_installed", "the plugins aren't running yet")) : pluginMcp.askAbout(o),
+    card: (req, answered) => offlineParts?.broker?.raiseHeld(req, answered), withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
+    openPage, log: (line) => console.error(`[plugins] ${line}`),
   });
   // Per provider account, its renewal: the sessions' credential broker and the model plugins' keys share them.
   const credentialRefreshers: Readonly<Record<string, ProviderRefresher>> = {
@@ -5525,6 +5533,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...(stdioMcp !== undefined ? { stdio: stdioMcp } : {}),
       http: httpMcp,
       signInNeeded: (id, name) => connectorSignIns.waits(id, name),
+      tasks: () => connectorTasks,
       onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") connectorCards.offer(as.sessionId, pluginId, server); },
       // The plugin host's registry (the one it runs the plugins from; the same as `opened.registry` in production), as
       // the model plugins take it.
@@ -5731,6 +5740,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn, ...(waits.some((x) => x.plugin === plugin) ? { canSignIn: true as const } : {}) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
         return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length, items };
       },
+      connectorTasks,
       signInConnector: async (session, plugin) => {
         const servers = connectorSignIns.waitingOf(plugin);
         if (servers.length === 0) throw new ContractError("not_found", "This connector waits for no sign-in now.");
@@ -6148,7 +6158,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
           // Windows (lane WS7) the core's background commands too.
           stopTask: async (ctx: BotSessionContext, id: string) =>
-            (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
+            connectorTasks.stopFor(ctx.sessionId, id) ?? (await waitingCommands?.stopTask(ctx.sessionId, id)) ?? (process.platform === "win32" ? answerWindowsTask(ctx.sessionId, "TaskStop", { task_id: id }) : null),
           stopReaches: process.platform === "win32" ? "background" : "approved",
         });
         // Whether the conversation's shell can already write `folder`: inside its drawn write roots now (at accept edits
@@ -6509,6 +6519,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     botKeys = undefined;
     stopMcpSettings?.();
     stopMcpSettings = undefined;
+    connectorTasks.close();
     pluginMcp?.close();
     pluginMcp = undefined;
     const stdio = stdioMcp;

@@ -44,6 +44,7 @@ import { FileStager, receivedRootOf, stageTargetOf, type StageLimits, type Stage
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
+import { CONNECTOR_CALL_PREFIX } from "../runtime-sdk/turn-loop/connector-tasks";
 import { fromPeer } from "../sessions/exchange-depth";
 import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
 import type { KeptAct } from "../sessions/kept-there";
@@ -88,6 +89,8 @@ export interface SessionsMethodsDeps {
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
+  /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
+  connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
   questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
@@ -580,6 +583,14 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const v = reachable(id);
       // A bot's own question does not wait: it is an open card, and the answer (or the skip) becomes the person's message to the bot. Only the
       // person starts that turn, so a plugin that shows the question may not answer it, and nothing but a user connection (an app or a phone) may.
+      if (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) {
+        requireUser(ctx, "answer a connector's question");
+        const said = deps.connectorQuestion(id, callId, { answers, skipped: skipped === true });
+        if (said !== undefined) {
+          if (!said.ok) throw new ContractError(said.code, said.message);
+          return { ok: true as const };
+        }
+      }
       const card = deps.questions?.openCard(id, callId);
       if (card !== undefined) {
         const user = requireUser(ctx, "answer or skip a bot's question");

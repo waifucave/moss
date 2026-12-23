@@ -18,6 +18,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { connectorSignInCard } from "../../src/approvals/connector-sign-in-card";
+import { linkCard } from "../../src/runtime-sdk/turn-loop/connector-tasks";
 import { noInternetCard } from "../../src/local-model/card";
 import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
@@ -90,6 +91,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
   add("local-model/card.ts", raised(noInternetCard("s_cook", "cook", "LFM3-VL 2B")));
   add("approvals/connector-sign-in-card.ts", raised(connectorSignInCard({ session: "s_cook", bot: "cook", name: "Notes", site: "mcp.notes.example" })));
+  add("runtime-sdk/turn-loop/connector-tasks.ts", raised(linkCard({ id: "s_cook", bot: "cook" }, "Video studio", new URL("https://studio.example/confirm"), "Confirm the size there")));
   add("model-retention.ts", raised(retentionCard("s_cook", "cook", "Claude Opus 5.6", "Claude Opus 5.5")));
   for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });

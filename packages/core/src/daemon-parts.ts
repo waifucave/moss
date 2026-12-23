@@ -201,6 +201,7 @@ export interface DaemonBotsInput {
   signInConnector?: SessionPanelDeps["signInConnector"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
+  connectorTasks?: BotSideOptions["connectorTasks"];
   /** The person's session icons: the one store the settings sync reads too. */
   icons?: BotSideOptions["icons"];
   /** The plugin host that runs `pill.target` entries' handlers (#323's `user.send`). */
@@ -1310,6 +1311,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
     ...(b.titles ? { titles: b.titles } : {}),
+    ...(b.connectorTasks ? { connectorTasks: b.connectorTasks } : {}),
     ...(b.icons ? { icons: b.icons } : {}),
   };
 }
