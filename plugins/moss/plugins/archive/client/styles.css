@@ -65,7 +65,7 @@
 }
 
 .cl-archive__search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--moss-color-hairline-raised);
+  box-shadow: inset 0 0 0 1px var(--cl-field-line, var(--moss-color-hairline-raised));
 }
 
 .cl-archive__search-input {

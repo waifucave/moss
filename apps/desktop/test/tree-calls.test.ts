@@ -479,7 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -582,6 +582,7 @@ const WORST: Record<string, Worst> = {
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
   "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
+  "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
   "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
@@ -908,7 +909,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
@@ -1451,6 +1452,14 @@ describe("Try again on the conversation: main forwards the session to the daemon
     expect(err?.message).not.toContain("/Users");
     expect([...(err?.message ?? "")].length).toBeLessThanOrEqual(300);
     expect(t.sent.map((c) => c.method)).toEqual(["session.resend"]);
+  });
+
+  test("a file a reply listed opens at the person's press; asking whether it is still there needs none", async () => {
+    const call = (action: string, gesture: boolean) => route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method: "session.replyFileOpen", params: { id: "s_code", seq: 1, n: 1, action }, gesture });
+    expect(await routeCall(call("open", true).r)).toBe("app");
+    expect(await routeCall(call("stat", false).r)).toBe("app");
+    await expect(routeCall(call("open", false).r)).rejects.toThrow("only right after the user's own key press or click");
+    await expect(routeCall(call("reveal", false).r)).rejects.toThrow("only right after the user's own key press or click");
   });
 
   test("a call for a session while one is under way is refused; one gesture, one call", async () => {

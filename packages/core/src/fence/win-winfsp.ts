@@ -129,7 +129,14 @@ $keyPath = '${WINFSP_CLASS_PROPERTIES}'
 $classKeyPath = '${WINFSP_CLASS_KEY}'
 $default = '${WINFSP_DEFAULT_DACL}'
 $svcDeny = '${WINFSP_SERVICE_DENY}'
-function Save([string]$path, $o) { if ($nonce -ne '') { $o.nonce = $nonce }; ($o | ConvertTo-Json -Compress -Depth 6) | Set-Content -LiteralPath $path -Encoding UTF8; $null = & "$env:SystemRoot\System32\icacls.exe" $path /grant ('*' + $owner + ':R') }
+# MOSS reads the record every 200 ms while it waits for it, and a save that meets such a read is refused ("used by another process"): tried again, 5 s at most.
+function Put([string]$path, [string]$text) {
+  for ($try = 1; ; $try++) {
+    try { $text | Set-Content -LiteralPath $path -Encoding UTF8; return }
+    catch { if ($try -ge 25 -or $_.Exception -isnot [IO.IOException]) { throw }; Start-Sleep -Milliseconds 200 }
+  }
+}
+function Save([string]$path, $o) { if ($nonce -ne '') { $o.nonce = $nonce }; Put $path ($o | ConvertTo-Json -Compress -Depth 6); $null = & "$env:SystemRoot\System32\icacls.exe" $path /grant ('*' + $owner + ':R') }
 function Status($o) { $o.at = (Get-Date).ToUniversalTime().ToString('o'); Save $statusPath $o }
 function B64($b) { if ($null -eq $b) { $null } else { [Convert]::ToBase64String([byte[]]$b) } }
 function Dacl([byte[]]$b) { ([Security.AccessControl.RawSecurityDescriptor]::new($b, 0)).GetSddlForm('Access') }

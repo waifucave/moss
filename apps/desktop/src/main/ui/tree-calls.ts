@@ -167,6 +167,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.markSeen": press(SESSIONS_READ),
   // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
   "session.outputOpen": press(SESSIONS_WORK),
+  // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
+  "session.replyFileOpen": press(SESSIONS_WORK),
   "session.folderOpen": press(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
@@ -693,7 +695,9 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   // Only listing what is newer is a read; applying one is the user's press.
   // The recent folders as tokens, with no dialog, is a read too: it opens nothing and only offers what the person already picked.
   const recentOnly = r.method === "ui.pick" && obj(r.params).recent === true && obj(r.params).dialog === false;
-  const listing = recentOnly || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
+  // Whether a file a reply listed is still there opens nothing: a read as well.
+  const stillThere = r.method === "session.replyFileOpen" && obj(r.params).action === "stat";
+  const listing = recentOnly || stillThere || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
   // A call refused for what it says spends nobody's press: the shapes that can be checked without the core first.
   if (r.method === "bot.setUserLayer") {
     const why = userLayerWhy(r.params);

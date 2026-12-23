@@ -46,6 +46,9 @@ export const S = {
   diffStatLabel: (files: number, added: number, removed: number) =>
     `${n(files, "1 file", "# files")}, ${added} added, ${removed} removed`,
   createPr: "Create PR",
+  createDraft: "Create draft PR",
+  howToCreate: "Other ways to create it",
+  failing: (n: number) => `${n} failing`,
   creatingPr: "Creating",
   prState: { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" } as const,
   prChecks: { running: "checks running", passed: "checks passed", failed: "checks failed" } as const,

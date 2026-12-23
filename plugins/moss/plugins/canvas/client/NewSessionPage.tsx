@@ -204,6 +204,20 @@ export function NewSessionPage(p: NewSessionPageProps) {
   }, [draft]);
 
   const something = draft.trim() !== "" || pictures.length > 0;
+  // With a microphone that draws its button the empty box has it alone, and the arrow comes with the first word or picture, as in a session's box.
+  const micBox = useRef<HTMLSpanElement>(null);
+  const [micDrawn, setMicDrawn] = useState(false);
+  const withMic = p.mic !== undefined;
+  useLayoutEffect(() => {
+    const at = micBox.current;
+    if (at === null) return setMicDrawn(false);
+    const read = () => setMicDrawn(at.querySelector("button, iframe") !== null);
+    read();
+    if (typeof MutationObserver !== "function") return;
+    const watch = new MutationObserver(read);
+    watch.observe(at, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [withMic]);
   const ready = something && folder !== undefined && agentOk && pick !== undefined && !busy && cloning === undefined && (project === undefined || project.trim() !== "");
   const send = (e: SyntheticEvent) => {
     if (!byPerson(e) || busy) return;
@@ -432,8 +446,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
               {menuAt("add")}
             </span>
             <input ref={files} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
-            {p.mic?.(insert)}
-            <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>
+            {p.mic !== undefined && <span ref={micBox} className="cv-start__mic">{p.mic(insert)}</span>}
+            {(something || !micDrawn) && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>
         </div>
         <div className="cv-start__under">

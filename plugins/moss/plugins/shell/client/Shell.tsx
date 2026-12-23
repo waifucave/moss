@@ -24,7 +24,7 @@ import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { usePersonColour } from "./person-colour";
+import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
@@ -453,6 +453,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
   };
+  // A page's tab closes back to the session last shown here, if its tab is still open, else to the last tab, else to the start page.
+  const lastSession = useRef<string | undefined>(undefined);
+  useEffect(() => { if (shownId !== undefined) lastSession.current = shownId; }, [shownId]);
+  const closePage = () => {
+    const back = openTabs.find((t) => t.id === lastSession.current) ?? openTabs.at(-1);
+    navigate(back !== undefined ? { route: "agent", params: { session: back.id } } : { route: "start", params: {} });
+  };
   // The session shown here went to a window of its own: this window shows its neighbour's tab (the right one, else the left), or the
   // start page. Its tab is already gone from the strip; its panels go with the route.
   const movedAway = shownId !== undefined && elsewhere.has(shownId);
@@ -491,6 +498,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
+      pageRoute={shown?.route}
+      onClosePage={closePage}
       onStart={() => navigate({ route: "start", params: shownId === undefined ? {} : { session: shownId } })}
       onSelect={(id) => navigate({ route: "agent", params: { session: id } })}
       onClose={closeSessionTab}
@@ -506,7 +515,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     navigate(to === "" ? { route: "start", params: {} } : { route: "agent", params: { session: to } });
   };
   // The tab chords follow the row the person is in: with the focus in the panel (or a browser page's own, `where: "panel"`) they act on the panel's
-  // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's tab.
+  // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's or page's tab.
   const tabChord = useRef<(chord: "new" | "close" | "next" | "prev", where?: "panel") => void>(() => undefined);
   const panelKey = useRef<(id: string) => boolean>(() => false);
   tabChord.current = (chord, where) => {
@@ -519,7 +528,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       if ((chord === "next" || chord === "prev") && model.tabs.length > 0) return setModel((m) => T.cycle(m, chord === "next" ? 1 : -1));
     }
     if (chord === "new") navigate({ route: "new", params: {} });
-    else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); }
+    else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); else if (stripPage !== undefined) closePage(); }
     else cycle.current(chord === "next" ? 1 : -1);
   };
   useEffect(() => {
@@ -816,7 +825,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const appsOut: ShellApp[] = appEntries.flatMap((e) => (typeof e.fields?.opens === "string" && fieldText(e.fields?.title) !== undefined ? [{ id: e.fields.opens, title: fieldText(e.fields.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }] : []));
   // The account row's data, as the stock sidebar reads it: who is signed in and which computer this is. Said only when a plugin's frame may read it.
   const core = useCore();
-  const person = usePersonColour();
+  const person = useMemo(() => personColour(design), [design]);
   const [account, setAccount] = useState<{ name: string; detail?: string } | undefined>();
   useEffect(() => {
     if (props.report === undefined) return;

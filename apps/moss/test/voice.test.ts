@@ -39,23 +39,46 @@ describe("which command the microphone runs", () => {
 describe("the talk command", () => {
   test("held: down once, then up; a second down while held is no new hold", async () => {
     const sent: string[] = [];
-    const t = new Talk(async (h) => { sent.push(h); return true; });
-    t.down("button");
-    t.down("key");
+    const t = new Talk(async (h, bot) => { sent.push(`${h} ${bot}`); return true; });
+    t.down("button", "luna");
+    t.down("key", "ada");
     t.up();
     t.up();
     await new Promise((r) => setTimeout(r, 0));
-    expect(sent).toEqual(["down", "up"]);
+    expect(sent).toEqual(["down luna", "up luna"]);
+  });
+
+  test("with no bot's conversation shown there is nobody to talk to: nothing is held", async () => {
+    const sent: string[] = [];
+    const t = new Talk(async (h) => { sent.push(h); return true; });
+    t.down("key", undefined);
+    t.up();
+    await new Promise((r) => setTimeout(r, 0));
+    expect([sent, t.holding]).toEqual([[], false]);
+  });
+
+  test("while what was said is being written down no other hold begins", async () => {
+    const sent: string[] = [];
+    let written!: () => void;
+    const t = new Talk((h, bot) => { sent.push(`${h} ${bot}`); return h === "up" ? new Promise((r) => { written = () => r(true); }) : Promise.resolve(true); });
+    t.down("button", "luna");
+    t.up();
+    t.down("button", "ada");
+    expect(sent).toEqual(["down luna", "up luna"]);
+    written();
+    await new Promise((r) => setTimeout(r, 0));
+    t.down("button", "ada");
+    expect(sent).toEqual(["down luna", "up luna", "down ada"]);
   });
 
   test("the window losing the focus mid-hold cancels it", async () => {
     const sent: string[] = [];
-    const t = new Talk(async (h) => { sent.push(h); return true; });
-    t.down("key");
+    const t = new Talk(async (h, bot) => { sent.push(`${h} ${bot}`); return true; });
+    t.down("key", "luna");
     t.cancel();
     t.up();
     await new Promise((r) => setTimeout(r, 0));
-    expect(sent).toEqual(["down", "cancel"]);
+    expect(sent).toEqual(["down luna", "cancel luna"]);
   });
 
   test("the talk key is Ctrl+Shift+Space only", () => {

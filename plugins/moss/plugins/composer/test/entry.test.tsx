@@ -379,6 +379,15 @@ describe("the composer entry", () => {
     expect(host.at(-1)).toEqual(["setModel", "moonshot/kimi-k3", "low"]);
   });
 
+  test("a session's model is read by its name while the list isn't there, and when no list names it", async () => {
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }), { modelsRead: () => new Promise(() => undefined) });
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    cleanup();
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }));
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(document.body.textContent).not.toContain("anthropic/");
+  });
+
   test("a model with no effort setting shows no Effort section", async () => {
     await mount(session({}), { models: [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true }] });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
