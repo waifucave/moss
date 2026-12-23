@@ -646,7 +646,7 @@ export function Composer(props: ComposerProps) {
     >
       {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
       {slashMenu.node}
-      {slash?.goBack && <GoBack {...slash.goBack} />}
+      {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">

@@ -712,14 +712,20 @@ describe("the composer entry", () => {
       await type("/rewind ");
       expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
-      const asked = () => screen.getByRole("group", { name: /before “Rename it”/ });
+      const asked = () => screen.getByRole("region", { name: /before “Rename it”/ });
       expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again"]);
-      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone.One of them was changed after the agent's turn, perhaps by you.");
+      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone. One of them was changed after the agent's turn, perhaps by you.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
-      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Take back" })); });
+      // Its key is on the button, and leaves it while something is typed in the box.
+      const main = () => screen.getByRole("button", { name: "Take back" });
+      expect(main().getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+Enter$/);
+      fireEvent.change(document.querySelector("textarea")!, { target: { value: "wait" } });
+      expect(main().getAttribute("aria-keyshortcuts")).toBeNull();
+      fireEvent.change(document.querySelector("textarea")!, { target: { value: "" } });
+      await tick(() => { fireEvent.click(main()); });
       expect(did.at(-1)).toEqual(["back", { id: "code-1", point: "p1", now: "abc" }]);
       expect(screen.getByRole("status").textContent).toContain("The files are as they were then");
     });
