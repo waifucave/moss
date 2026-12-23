@@ -690,7 +690,7 @@
   color: var(--moss-composer-text);
 }
 
-.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"], [data-voice-talk="speaking"]) .cl-voice-talk__button {
   background: color-mix(in srgb, var(--cl-person, var(--moss-composer-text)) 18%, transparent);
   color: var(--moss-composer-text);
 }
