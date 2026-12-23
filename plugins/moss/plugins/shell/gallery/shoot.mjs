@@ -907,13 +907,13 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     if (focusEdges.has(id)) {
       try {
-        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
-        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: press Tab (a window marks its focus only once
+        // the person moves with keys), focus the edge, and look again until the edge still holds it.
         const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
         let held = false;
         let who = "";
         for (let i = 0; i < 10 && !held; i++) {
-          await page.keyboard.press("Shift");
+          await page.keyboard.press("Tab");
           // Focused and checked in one step, with no wait after: the shot follows at once.
           const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
           held = r.held;
@@ -1043,6 +1043,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
+    // The windows after this one are drawn as after a press again: no marks of the keyboard's focus.
+    if (focusEdges.has(id) || act?.kind === "tab") await page.evaluate(() => { for (const w of document.querySelectorAll(".cl-window[data-keys]")) w.removeAttribute("data-keys"); });
     if (id === browserDeviceStory) {
       // Keep the normal tabs picture. Also show the controls a person sees after
       // pressing Device, using the active page and the panel's own toggle.
