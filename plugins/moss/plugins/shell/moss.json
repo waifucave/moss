@@ -12,6 +12,7 @@
       "client/close-guard.css",
       "client/panel-tabs.css",
       "client/waiting.css",
+      "client/search.css",
       "client/beside.css"
     ]
   },
@@ -23,6 +24,7 @@
     "activity.read.sessions",
     "account.read",
     "bots.read",
+    "files",
     "sessions.start",
     "sessions.work",
     "sessions.delete",

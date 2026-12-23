@@ -2961,7 +2961,10 @@
               "session.taskOutput",
               "session.stopTask",
               "session.clearTasks",
-              "session.servers"
+              "session.servers",
+              "session.points",
+              "session.pointLook",
+              "session.goBack"
             ]
           },
           "params": {
@@ -3305,6 +3308,10 @@
                     "path"
                   ]
                 }
+              },
+              "wait": {
+                "type": "boolean",
+                "const": true
               },
               "clientMessageId": {
                 "type": "string",

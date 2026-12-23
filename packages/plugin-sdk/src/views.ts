@@ -63,6 +63,7 @@ export type SessionView = {
   attachedComputer?: string;
   level?: string;
   definition?: string;
+  queued?: number;
   needsYou?: {
     cards: number;
     questions: number;

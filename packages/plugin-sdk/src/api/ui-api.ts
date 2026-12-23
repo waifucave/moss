@@ -139,7 +139,7 @@ export type UserSendTarget = { bot: string } | { target: string } | { session: s
 
 /** The user's words, with pictures they made or chose (an annotated screenshot from the browser view's strip, L's
  *  ask) and, to a coding session, files (at most 8, each at most 20 MB). */
-export type UserSendMessage = string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] };
+export type UserSendMessage = string | { text: string; /** To a coding session: it waits for the running turn's end. */ wait?: true; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] };
 
 /** `<Card id>`: an approval card's sealed frames, for a component whose plugin has `approvals` (§5.5). Style tokens
  *  go in; nothing comes out. A filter, opacity below 1 or a transform other than a move or an enlargement on a frame or

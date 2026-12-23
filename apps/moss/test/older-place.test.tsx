@@ -55,7 +55,7 @@ async function open(older: ConversationPage | { waiting: true }) {
   const scroll = (to: number) => act(async () => { el.scrollTop = to; el.dispatchEvent(new Event("scroll")); });
   // The reader leaves the end, then goes up to where the older messages are asked for.
   await scroll(el.scrollHeight); await scroll(1_000); await scroll(400);
-  return { r, el, beat, scroll, come: async () => { await act(async () => { come!(); }); await beat(); } };
+  return { r, el, beat, scroll, come: async (meanwhile?: () => void) => { await act(async () => { come!(); for (let i = 0; i < 20; i++) await Promise.resolve(); meanwhile?.(); }); await beat(); } };
 }
 
 test("the message being read stays where it is while older messages are read, and when they are in", async () => {
@@ -70,6 +70,14 @@ test("the message being read stays where it is while older messages are read, an
   expect(s.el.textContent).toContain("message 5");
   expect(s.el.querySelector("[data-older-loading]")).toBeNull();
   expect(placeOf(s.el, "message 25")).toBe(before + 100);
+  s.r.unmount();
+});
+
+test("a scroll made after the older messages came and before they are drawn isn't undone", async () => {
+  const s = await open({ bot: "juniper", hasMore: true, before: 5, messages: messages(5, 20) } as ConversationPage);
+  await s.come(() => { s.el.scrollTop += 700; });
+  expect(s.el.textContent).toContain("message 5");
+  expect(placeOf(s.el, "message 25")).toBe(5 * MESSAGE - 400 - 700);
   s.r.unmount();
 });
 

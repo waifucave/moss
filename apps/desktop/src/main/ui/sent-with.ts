@@ -23,7 +23,7 @@ export function sentFiles(v: unknown): SentFile[] | { error: string } {
 }
 
 /** Sends the words with what goes along. Nothing is said to the session unless all of it is there. */
-export async function sendWith(ask: Ask, id: string, words: string, pictures: { mediaType: string; data: string }[], files: SentFile[]): Promise<{ seq?: number }> {
+export async function sendWith(ask: Ask, id: string, words: string, pictures: { mediaType: string; data: string }[], files: SentFile[], wait = false): Promise<{ seq?: number }> {
   const images: { n: number; path: unknown }[] = [];
   for (const [i, p] of pictures.entries()) images.push({ n: i + 1, path: obj(await ask("session.stageImage", { id, mediaType: p.mediaType, dataBase64: p.data })).path });
   const put: { n: number; path: unknown }[] = [];
@@ -39,6 +39,6 @@ export async function sendWith(ask: Ask, id: string, words: string, pictures: { 
     put.push({ n: i + 1, path });
   }
   const marks = [...images.map((x) => `[Image #${x.n}]`), ...put.map((x) => `[File #${x.n}]`)].filter((m) => !words.includes(m)).join(" ");
-  const sent = obj(await ask("session.send", { id, message: { text: [words, marks].filter((t) => t !== "").join(" "), clientMessageId: randomUUID(), ...(images.length === 0 ? {} : { images }), ...(put.length === 0 ? {} : { files: put }) } }));
+  const sent = obj(await ask("session.send", { id, message: { text: [words, marks].filter((t) => t !== "").join(" "), clientMessageId: randomUUID(), ...(wait ? { wait: true } : {}), ...(images.length === 0 ? {} : { images }), ...(put.length === 0 ? {} : { files: put }) } }));
   return typeof sent.seq === "number" ? { seq: sent.seq } : {};
 }

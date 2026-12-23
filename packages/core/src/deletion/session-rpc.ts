@@ -128,6 +128,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main ? "Delete this conversation?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
+          yes: "Delete",
           what: why !== undefined ? why : kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
