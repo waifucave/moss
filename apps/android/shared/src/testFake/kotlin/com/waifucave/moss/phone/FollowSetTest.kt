@@ -28,6 +28,19 @@ class FollowSetTest {
         assertEquals(listOf("c", "a", "d"), f.order)
     }
 
+    @Test fun followingGoesOnFromTheNewestPlaceReadOrHeard() {
+        val f = FollowSet()
+        f.follow("a", 5)
+        assertEquals("behind its page", 5L, f.since("a", 5))
+        f.heard("a", 9)
+        assertEquals("heard since", 9L, f.since("a", 5))
+        assertNull("no page to go on from: from now", f.since("a", null))
+        // A page that ends on a record shown as set aside: the computer knows how far back its reader is.
+        val shown = EarlierShown.BASE + 1
+        f.follow("b", shown)
+        assertEquals(shown, f.since("b", shown))
+    }
+
     @Test fun aSessionTheBarKeepsIsNeverLetGoForAnotherNoMatterHowManyAreOpened() {
         val f = FollowSet()
         f.follow("bar", 3)
