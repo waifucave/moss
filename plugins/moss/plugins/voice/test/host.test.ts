@@ -349,7 +349,7 @@ describe("what is said to a coding session", () => {
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
     expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: true, about }, { id: "mac#mac", name: "mac", ready: true, used: true }]);
     f = fake({ providers: [listener("keyed", { about })] });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "Pick who writes down what you say." });
     f = fake({ providers: [listener("keyed", { about }), mac], settings: { listener: "keyed#keyed" } });
     await heard(f, { session: "s_1" });
     expect(f.asked.at(-1)).toMatchObject({ plugin: "keyed" });
@@ -432,10 +432,16 @@ describe("what is said to a coding session", () => {
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
   });
 
-  test("the button stays away where nothing can listen, and Settings is told why", async () => {
+  test("where nobody can listen the button and Settings are told why, in one sentence", async () => {
+    fake({ providers: [listener("keyed")], settings: { listener: "keyed#keyed" }, others: { keyed: { ready: false, why: "add your key" } } });
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "keyed can't write it down: add your key." });
+    expect(await host.ui.listens({})).toEqual({ why: "keyed can't write it down: add your key." });
+    fake({ providers: [mac], others: { mac: { ready: false, why: "its program isn't in this copy of MOSS" } } });
+    expect(await host.ui.listens({})).toEqual({ why: "mac can't write it down: its program isn't in this copy of MOSS." });
+    fake({});
+    expect(await host.ui.listens({})).toEqual({ why: "Nothing here can write down what you say." });
     fake({ providers: [listener("keyed")], others: { keyed: { ready: false, why: "add your key" } } });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
-    expect(await host.ui.listens({})).toBe(false);
+    expect(await host.ui.listens({})).toEqual({ why: "Pick who writes down what you say." });
     expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: false, why: "add your key" }]);
   });
 
@@ -463,7 +469,7 @@ describe("what is said to a coding session", () => {
   test("one that doesn't say whether it is set up listens once the person chose it", async () => {
     const quiet = listener("quiet", { ready: undefined });
     fake({ providers: [quiet] });
-    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listens({ session: "s_1" })).toEqual({ why: "Pick who writes down what you say." });
     expect(await host.ui.listeners()).toEqual([{ id: "quiet#quiet", name: "quiet", ready: false, unsaid: true }]);
     const f = fake({ providers: [quiet, mac], settings: { listener: "quiet#quiet" } });
     expect(await host.ui.listens({ session: "s_1" })).toBe(true);
