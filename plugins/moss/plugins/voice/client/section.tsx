@@ -5,8 +5,7 @@
 // which language, and the voice they answer in. A choice shows only where there is one.
 import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import type { ListedChoice } from "../../settings/client/door";
-import { PickList } from "../../settings/client/pick";
+import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 300);
@@ -102,11 +101,11 @@ function CodingRows() {
   const [listeners, setListeners] = useState<Listener[] | undefined>(undefined);
   const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
   const [language, setLanguage] = useState("");
-  const [languages, setLanguages] = useState<ListedChoice[] | undefined>(undefined);
+  const [languages, setLanguages] = useState<Language[] | undefined>(undefined);
   const load = useCallback(() => {
     void Promise.resolve(api.host.call<Listener[]>("listeners")).then((l) => { if (Array.isArray(l)) setListeners(l); }, () => undefined);
     void Promise.resolve(api.host.call<Speakers>("speakers")).then((s) => { if (Array.isArray(s?.choices)) setSpeakers(s); }, () => undefined);
-    void Promise.resolve(api.host.call<ListedChoice[]>("languageChoices")).then((l) => { if (Array.isArray(l)) setLanguages(l); }, () => undefined);
+    void Promise.resolve(api.host.call<Language[]>("languageChoices")).then((l) => { if (Array.isArray(l)) setLanguages(l); }, () => undefined);
     void api.settings.get<string>("language").then((l) => setLanguage(typeof l === "string" ? l : ""), () => undefined);
   }, [api]);
   useEffect(() => {
@@ -125,14 +124,7 @@ function CodingRows() {
     <>
       <WhoListens listeners={listeners} onPick={(v) => set("listener", v)} onKey={giveKey} />
       {(used !== undefined || language !== "") && (
-        <PickList id="plugin:moss/voice.language" title={S.language} all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }}>
-          {(now, change) => (
-            <div className="cl-settings__row">
-              <div className="cl-settings__text"><span className="cl-settings__label">{S.language}<HelpMark text={S.languageDetail} /></span></div>
-              <div className="cl-settings__control"><span className="cl-settings__value">{now}</span>{change}</div>
-            </div>
-          )}
-        </PickList>
+        <LanguageRow all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }} />
       )}
       {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
     </>
