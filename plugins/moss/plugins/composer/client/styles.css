@@ -397,13 +397,13 @@
   padding: 0 9px;
   border: none;
   border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-composer-text) 7%, transparent);
   color: var(--moss-color-text);
   cursor: pointer;
 }
 
 .cl-composer__context-compact:hover {
-  background: var(--cl-menu-row, var(--moss-color-hover));
+  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
 }
 
 /* The same row inside the box (the theme's `composer.controls.inside`): under the text, send at its end. */

@@ -45,13 +45,19 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
   );
   return (
     <div ref={card} className="cl-composer__context cl-menu-shadow" role="dialog" aria-label={S.context} tabIndex={-1} onKeyDown={(e) => {
+      if (e.key === "Tab") {
+        // Past its last button, or before its first, the card goes; a focus the page moves by itself leaves it.
+        const all = [...(card.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        if (e.shiftKey ? at <= 0 : at === all.length - 1) onClose();
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
       if (choosing) return setChoosing(false);
       onClose();
       opener.current?.focus();
-    }} onBlur={(e) => { if (e.relatedTarget instanceof Node && !card.current?.contains(e.relatedTarget)) onClose(); }}>
+    }}>
       <span>{S.context}</span>
       <span className="cl-composer__context-line"><span>{S.contextUsed(pct)}</span><span>{S.contextOf(amount(tokens), amount(whole))}</span></span>
       <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}>

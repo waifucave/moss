@@ -15,7 +15,8 @@
 .cl-menus {
   display: flex;
   flex-wrap: wrap-reverse;
-  align-items: flex-end;
+  /* The foot, also where the wrap is reversed (`flex-end` is the top there). */
+  align-items: end;
   /* A second menu stands all but at the first one's edge. */
   gap: var(--moss-space-xs) 2px;
   max-width: 100%;
@@ -148,8 +149,13 @@
   font-size: var(--moss-font-size-control);
 }
 
+/* What it is now gives way before the row's own name does. */
 .cl-menu__value {
-  flex: none;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--moss-color-text-muted);
 }
 
@@ -206,6 +212,9 @@
 
 .cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
   flex: none;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 @supports (animation-timeline: scroll()) {
@@ -230,7 +239,7 @@
   height: 16px;
   padding: 2px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-hairline-raised);
+  background: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
 }
 
 .cl-menu__switch[data-on] {
