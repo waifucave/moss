@@ -199,14 +199,17 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* ---- The left strip: the iPhone's (HostRail.swift), number for number ---- */
 .list { display: flex; flex-direction: column; min-height: 0; background: var(--list-bg); -webkit-app-region: drag; }
 .list > *, .list__top > * { -webkit-app-region: no-drag; }
-.list > .list__top { display: grid; justify-items: center; flex: none; -webkit-app-region: drag; }
+.list > .list__top { position: relative; display: grid; justify-items: center; flex: none; -webkit-app-region: drag; }
 /* On a Mac the window's own three buttons stand above the plus. */
 :root[data-os="mac"] .list__top { padding-top: 38px; }
 .rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 .rail-button:not(.person):is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-/* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops), as a mask. */
-.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px;
-  mask-image: linear-gradient(transparent, black 12px, black calc(100% - 48px), rgb(0 0 0 / 80%) calc(100% - 36px), rgb(0 0 0 / 38%) calc(100% - 20px), transparent); }
+/* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops). The ground lies
+   over them: a mask of the list would have the whole of it drawn again for every frame of one face. */
+.list__top::after, .list__bottom::before { content: ""; position: absolute; left: 0; width: var(--list-w); pointer-events: none; }
+.list__top::after { z-index: 1; top: 100%; height: 12px; background: linear-gradient(var(--list-bg), transparent); }
+.list__bottom::before { top: -36px; height: 48px; background: linear-gradient(transparent, color-mix(in srgb, var(--list-bg) 20%, transparent) 12px, color-mix(in srgb, var(--list-bg) 62%, transparent) 28px, var(--list-bg)); }
+.rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px; }
 .rows > li { flex: none; }
 .row { display: grid; place-items: center; width: var(--list-w); height: 56px; padding: 0; border: 0; background: transparent; }
 .row:focus-visible { outline: none; }
@@ -246,6 +249,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   .rail-dot, .rows__pick, .mood--asking::before, .mood--stuck::before { forced-color-adjust: none; }
   .middle, .bot-tabs[data-full] { border-left: 1px solid var(--line); }
   .person__mark { border: 1px solid; }
+  /* Forced colours draw no gradients, so there the fade is a mask. */
+  .list__top::after, .list__bottom::before { display: none; }
+  .rows { mask-image: linear-gradient(transparent, black 12px, black calc(100% - 48px), rgb(0 0 0 / 80%) calc(100% - 36px), rgb(0 0 0 / 38%) calc(100% - 20px), transparent); }
 }
 
 /* What opens beside the strip: a card at its button's height, and the small one beside a face. */

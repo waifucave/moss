@@ -481,9 +481,12 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     }
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     // B is the look the apps ship. A only shows what more colour would do.
-    if (colour[1].slice(0, 3).some((value, i) => value < 3 || value > colour[0][i])) {
-      throw new Error("Colour must come through all three surfaces");
+    // MOSS's strip of bots is one plain ground (the iPhone's grey), so there the colour comes through the title and the input only.
+    const glass = app === "bot" ? 2 : 3;
+    if (colour[1].slice(0, glass).some((value, i) => value < 3 || value > colour[0][i])) {
+      throw new Error("Colour must come through every glass surface");
     }
+    if (app === "bot" && colour.some(levels => levels[2] > 2)) throw new Error("The strip of bots must stand on its plain ground");
     if (app === "code" && colour.some(levels => levels[3] > 2)) throw new Error("The sidebar's rows must stand on its plain ground");
     // The fade under the input carries the rest of its tint (checkRest compares the finished tones).
     if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - .6) > 1 / 255) throw new Error("Expected 85% on the title and 60% on the input");
