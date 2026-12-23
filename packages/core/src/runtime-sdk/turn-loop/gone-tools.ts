@@ -21,6 +21,7 @@ export const GONE_BOT_TOOLS: Readonly<Record<string, string>> = {
   TaskList: NO_TASK_LIST,
   TaskOutput: "TaskOutput is gone: read the output file with Read. Its path is in the answer that started the command and in the notice that it ended.",
   send_file: 'send_file is gone: write the file in your message, in a closed moss-bot block such as {"type":"files","items":["/full/path/report.pdf"]}. It then shows as an attachment.',
+  RequestAccess: "RequestAccess is gone: run the command. When the sandbox stops it at a folder, MOSS asks for that folder itself and tells you.",
   EditBotInstructions: "EditBotInstructions is now EditBot, which changes everything about a bot: its bot and instructions fields are the same. Load it with Glossary and call it.",
 };
 

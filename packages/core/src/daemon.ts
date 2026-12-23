@@ -45,7 +45,8 @@ import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
-import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
+import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
+import { stoppedWrites } from "./approvals/stopped-writes";
 import { SandboxGrants } from "./approvals/sandbox-grants";
 import { outsideFolderVerdict } from "./approvals/outside-folders";
 import { shellGrantWatch } from "./approvals/shell-grant-watch";
@@ -6123,6 +6124,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const writableAlready = (ctx: BotSessionContext, folder: string) => {
           try { return grantsCover(sandboxOf(ctx).filesystem?.allowWrite ?? [], folder, hostOs()); } catch { return false; }
         };
+        /** How a bot's shell commands are let into a folder, whoever asks (the bot's `RequestAccess`, or MOSS for a stopped command). */
+        const accessDeps: RequestAccessDeps | undefined = broker === undefined ? undefined : {
+          broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
+          pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
+        };
         // A bundled tool's result as it came back: a web search's hits are seen addresses; a browser read's elements are noted.
         const observeToolResult = (ctx: BotSessionContext, tool: string, response: unknown, toolInput: unknown) => {
           const kind = bundledTool(ctx, tool);
@@ -6317,14 +6324,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
         settingsGranted: granted,
+        ...(accessDeps === undefined || hostOs() !== "macos" ? {} : { stoppedWrites: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => stoppedWrites(accessDeps, ctx, origin) }),
         coreTools: (ctx, origin, started) => [
           ...baseTools(ctx, origin),
           ...setupTools(ctx, () => origin() ?? "bot", started),
-          ...(broker === undefined ? [] : [requestAccessTool({
-            broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
-            pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
-            heldFolders: () => hostShellHeldFolders(hostOs(), userHome), personRule, record: (line) => console.error(line), granted: (c, f) => shellGrantsWatch.granted(c, f),
-          }, ctx, origin)]),
+          // Where the runtime names the place the sandbox stopped a command at (macOS), MOSS asks for it itself (`stoppedWrites`) and no bot has the tool.
+          ...(accessDeps === undefined || hostOs() === "macos" ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
           ...winShellTools(ctx),
         ],
         registry: registry,

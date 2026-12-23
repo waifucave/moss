@@ -31,7 +31,8 @@
 //   ACCEPTANCE-FETCH-HIT → the same, for the run's search hit's address (a search's hit, which the user never gave)
 //   ACCEPTANCE-SHELL-INSIDE → a `Bash` that writes a file in its own working folder and prints it
 //   ACCEPTANCE-SHELL-OUTSIDE <path> → a `Bash` that writes <path>; after its result, `RequestAccess` for <path>'s
-//                       folder; after that result (the turn going on under the wider sandbox), the same `Bash` again
+//                       folder where the bot has it (on a Mac MOSS asks itself); then (the turn going on under the
+//                       wider sandbox) the same `Bash` again
 //   ACCEPTANCE-SHELL-NETWORK <host> → `RequestAccess` for the network host <host>
 //   ACCEPTANCE-NETCMD <url> → a `Bash` that needs the network (`netCommand(url)`), in the sandbox
 //   ACCEPTANCE-NETCMD-OUTSIDE <url> → the same `Bash` with `dangerouslyDisableSandbox: true` (it asks to leave the sandbox)
@@ -122,7 +123,7 @@ function textOf(content: unknown): string {
  *  each a `tool_use`, then the text `ACCEPTANCE-DONE: <the last result>`. Undefined for a tool the bot wasn't offered. */
 function shellStep(said: string, messages: Message[], lastUser: Message | undefined, record: FakeRequest): Record<string, unknown>[] | undefined {
   const since = lastUser === undefined ? messages : messages.slice(messages.lastIndexOf(lastUser) + 1);
-  const rounds = since.filter((m) => m.role === "assistant" && Array.isArray(m.content) && m.content.some((b) => b.type === "tool_use")).length;
+  const rounds = since.filter((m) => m.role === "assistant" && Array.isArray(m.content) && m.content.some((b) => b.type === "tool_use" && !String((b as { id?: unknown }).id ?? "").startsWith(LOAD_CALL))).length;
   const use = (name: string, input: Record<string, unknown>) => (record.tools.includes(name) ? [{ type: "tool_use", id: `toolu_acceptance_shell_${rounds}_${Date.now()}`, name, input }] : [{ type: "text", text: `ACCEPTANCE-NO-${name.toUpperCase()}-TOOL` }]);
   const done = [{ type: "text", text: `ACCEPTANCE-DONE: ${(record.toolResult?.text ?? "").slice(0, 500)}` }];
   if (said.includes("ACCEPTANCE-SHELL-INSIDE")) {
@@ -132,8 +133,9 @@ function shellStep(said: string, messages: Message[], lastUser: Message | undefi
   if (outside !== null) {
     const path = outside[1]!;
     const write = { command: `printf ACCEPTANCE-SHELL-LANDED > '${path}' && cat '${path}'`, description: "write the user's file" };
-    if (rounds === 0 || rounds === 2) return use("Bash", write);
-    if (rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
+    const asks = record.tools.includes("RequestAccess");
+    if (rounds === 0 || rounds === (asks ? 2 : 1)) return use("Bash", write);
+    if (asks && rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
     return done;
   }
   const network = /ACCEPTANCE-SHELL-NETWORK (\S+)/.exec(said);

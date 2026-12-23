@@ -5,7 +5,7 @@
 // file holding any says so.
 import { coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { createContext, Fragment, useContext, useState } from "react";
+import { createContext, Fragment, useContext, useLayoutEffect, useRef, useState } from "react";
 import { gapsOf, type Gap } from "./gaps";
 import { hasHidden, ShowHidden } from "./hidden";
 import { splitRows } from "./split";
@@ -177,7 +177,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
   const gaps = open && canOpen && readLines ? gapsOf(file) : undefined;
   const unfold = (gap: Gap | undefined) => gap && readLines && <Unfold gap={gap} path={file.path} layout={layout} readLines={readLines} />;
   return (
-    <li className="cl-diff-file" data-status={file.status} data-open={open || undefined} data-seen={file.seen || undefined}>
+    <li className="cl-diff-file" data-path={file.path} data-status={file.status} data-open={open || undefined} data-seen={file.seen || undefined}>
       <div className="cl-diff-file__row">
         <button
           type="button"
@@ -237,7 +237,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
   );
 }
 
-export function DiffPanel({ files, layout, initialOpen, onOpenFile, onSeen, readLines, notice }: DiffPanelProps) {
+export function DiffPanel({ files, layout, initialOpen, inSight, without, onOpenFile, onSeen, readLines, notice }: DiffPanelProps) {
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(initialOpen ?? []));
   const toggle = (path: string) =>
     setOpen((prev) => {
@@ -246,8 +246,15 @@ export function DiffPanel({ files, layout, initialOpen, onOpenFile, onSeen, read
       else next.add(path);
       return next;
     });
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (inSight === undefined) return;
+    const row = [...(list.current?.querySelectorAll<HTMLElement>("[data-path]") ?? [])].find((r) => r.dataset.path === inSight);
+    row?.scrollIntoView?.({ block: "start" });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="cl-diff">
+    <div className="cl-diff" ref={list}>
+      {without && <div className="cl-diff__notice" role="status">{without}</div>}
       {notice && <div className="cl-diff__notice">{notice}</div>}
       {files.length === 0 ? (
         <div className="cl-diff__empty">{S.none}</div>
