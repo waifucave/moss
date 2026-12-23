@@ -34,7 +34,7 @@ const SETTINGS_BY_HAND = [
 /** What a paired phone reads and presses about a coding session's work, beside `session.diff`: the reads as that one, each act the person's own. */
 const SESSION_WORK = [
   "session.diffLines", "session.markSeen", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
-  "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
+  "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
 ];
 
 describe("the remote role's calls", () => {

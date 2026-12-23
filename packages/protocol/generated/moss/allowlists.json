@@ -851,7 +851,6 @@
       "session.read",
       "session.replyFile",
       "session.send",
-      "session.servers",
       "session.setConfig",
       "session.setIcon",
       "session.setLevel",
@@ -944,7 +943,6 @@
       "session.list",
       "session.outputs",
       "session.send",
-      "session.servers",
       "session.taskOutput",
       "session.taskSteps",
       "session.tasks"

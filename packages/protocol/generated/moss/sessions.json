@@ -2952,8 +2952,6 @@
       "roles": [
         "app",
         "cli",
-        "remote",
-        "web",
         "layer"
       ],
       "capability": "conversation.*",
