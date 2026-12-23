@@ -486,6 +486,7 @@ async function checkBarBacking(page, id, keep) {
     return [without, await settled(without)];
   };
   const [without, withLine] = await pair();
+  const lies = await bar.evaluate((e) => { const chain = []; for (let a = e; a; a = a.parentElement) { const s = getComputedStyle(a), b = a.getBoundingClientRect(); if (a === e || s.opacity !== "1" || s.transform !== "none" || s.filter !== "none") chain.push(`${String(a.className).slice(0, 24)} o${s.opacity} ${s.transform} ${s.filter}`); } const b = e.getBoundingClientRect(); return JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height, sy: scrollY, sx: scrollX, vis: visualViewport.pageTop, moving: document.getAnimations().filter((a) => a.playState === "running").length, chain }); });
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const read = (shots) => page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
@@ -523,10 +524,20 @@ async function checkBarBacking(page, id, keep) {
   }, shots.map((shot) => shot.toString("base64")));
   const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await read([without, withLine]);
   const away = () => page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  console.log(`PROBE ${id} step ${step} worst ${worst} ${lies}`);
   if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
   // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
   await page.waitForTimeout(1000);
   const again = await read(await pair());
+  const tries = [];
+  const tryWith = async (name, css, body) => { await page.evaluate(([css, body]) => { const st = document.createElement("style"); st.id = "probe-style"; st.textContent = css; document.head.append(st); if (body) document.body.style.display = "none"; void document.body.offsetHeight; document.body.style.display = ""; }, [css, body]); await page.waitForTimeout(200); const q = await read(await pair()); tries.push(`${name} ${q.step}/${q.worst}`); await page.evaluate(() => document.getElementById("probe-style").remove()); };
+  await tryWith("same", "", false);
+  await tryWith("no will-change", ".cl-window__bar { will-change: auto !important; }", false);
+  await tryWith("same again", "", false);
+  await tryWith("laid out anew", "", true);
+  await tryWith("same at the end", "", false);
+  console.log(`PROBE-TRIES ${id} ${tries.join(" | ")}`);
+  for (const [name, png] of [["without", without], ["with", withLine]]) console.log(`PROBE-PNG ${id} ${name} ${png.toString("base64")}`);
   await away();
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
@@ -805,7 +816,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
     if (icons !== id.startsWith("icons/")) continue;
-    if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
+    if (true) continue; // PROBE: the bar's pass alone
     shotCount++;
     const page = interactive.get(id) ?? (icons ? kit : overview);
     if (foreground !== page) {
@@ -1263,6 +1274,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+for (let i = 0; i < 40; i++) for (const w of ["panel-edge-rest-1440", "polish-panel-open-1440", "panel-edge-focused-1440", "agent-tab-1440"]) for (const t of ["light", "dark"]) if ((i + w.length + t.length) % 2 === 0) bars.push([t, `screen/${w}`]);
 if (bars.length > 0) {
   const graphics = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
   const real = await openGallery(undefined, "windows", graphics);
@@ -1331,7 +1343,7 @@ if (bars.length > 0) {
   console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
   await graphics.close();
 }
-const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+const expected = 0; // PROBE
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
