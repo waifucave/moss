@@ -128,21 +128,27 @@ public final class ConversationModel {
     }
 
     public func load() async {
+        // What is heard while the page is on its way and isn't in it stays after it, as in a page read again.
+        let first = !rereading
+        if first { rereading = true; rereadAgain = false; heardWhileRereading = [] }
         do {
+            defer { if first { heardWhileRereading = []; rereading = false; if rereadAgain { reread() } } }
             let page: MessagePage
             switch source {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: nil, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            messages = AgentReport.named(page.messages)
+            messages = AgentReport.named(withHeard(page.messages))
             hasEarlier = page.hasMore
             errorText = nil
-            if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         } catch {
             // What it already shows stays, with no error under it: it is read again when the link is back.
             if messages.isEmpty { errorText = Self.unreachable } else { readAgain = true }
+            loaded = true
+            return
         }
+        if case .bot(let b) = source { try? await client.markRead(bot: b.id) }
         loaded = true
     }
 
@@ -418,6 +424,16 @@ public final class ConversationModel {
         rereadTask = Task { [weak self] in await self?.rereadPages() }
     }
 
+    /// A page read just now, and after it what was heard while it was on its way.
+    private func withHeard(_ page: [ChatMessage]) -> [ChatMessage] {
+        var fresh = page
+        for m in heardWhileRereading where !fresh.contains(where: { $0.id == m.id }) {
+            if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) { continue }
+            fresh.append(m)
+        }
+        return fresh
+    }
+
     private func rereadPages() async {
         repeat {
             rereadAgain = false
@@ -429,12 +445,7 @@ public final class ConversationModel {
                 case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
                 }
                 sessionID = page.session
-                var fresh = page.messages
-                for m in heardWhileRereading where !fresh.contains(where: { $0.id == m.id }) {
-                    if let seq = EarlierShown.seq(ofMessage: m.id), EarlierShown.isShown(seq) { continue }
-                    fresh.append(m)
-                }
-                messages = AgentReport.named(withComing(fresh))
+                messages = AgentReport.named(withComing(withHeard(page.messages)))
                 hasEarlier = page.hasMore
             } catch {
                 // Kept as it is; the next sign reads it again.

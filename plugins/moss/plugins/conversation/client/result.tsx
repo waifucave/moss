@@ -1,7 +1,7 @@
 import type { AgentLive } from "./context";
 import { useState, type ReactNode } from "react";
 import { clip, hostOf } from "./format";
-import { coloured } from "./highlight";
+import { coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Cut } from "./messages/Cut";
 import { CopyButton } from "./parts";
 import { S } from "./strings";

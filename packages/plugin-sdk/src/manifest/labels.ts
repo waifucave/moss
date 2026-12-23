@@ -20,7 +20,7 @@ const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The stock right panels (the same list as `STOCK_PANEL_KEYS` in the spot catalog; kept here so the labels import nothing). */
-const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "agent"];
+const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
 
 /** The order the labels appear in, so a row reads the same everywhere. */
 export const CONTRIBUTION_LABEL_ORDER = [

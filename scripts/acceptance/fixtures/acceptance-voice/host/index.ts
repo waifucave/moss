@@ -42,3 +42,17 @@ export async function listen(args: { audio?: unknown; format?: unknown }): Promi
   if (args.audio.length % 2 !== 0) throw new Error("a recording ends on a whole 16-bit sample");
   return { text: heard(args.audio.length, String(args.format)) };
 }
+
+/** What the entry `live` writes down: a word more with each 0.12 s it is handed, however the pieces fall. */
+export const LIVE_WORDS = "Run the tests again and tell me which ones fail";
+const takes = new Map<string, number>();
+
+/** The entry `live`'s `live`: the words so far of a recording still being spoken, all of them at its end. */
+export async function live(args: { take: string; audio?: unknown; end?: true; drop?: true }): Promise<{ text: string }> {
+  if (!(args.audio instanceof Uint8Array)) throw new Error("a piece of a recording is bytes");
+  const words = LIVE_WORDS.split(" ");
+  const n = (takes.get(args.take) ?? 0) + args.audio.length;
+  takes.set(args.take, n);
+  if (args.end === true || args.drop === true) takes.delete(args.take);
+  return { text: args.end === true ? `${LIVE_WORDS}.` : words.slice(0, Math.floor(n / 3_840)).join(" ") };
+}

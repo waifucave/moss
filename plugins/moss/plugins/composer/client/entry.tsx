@@ -24,13 +24,13 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerModel, ComposerModelChoice, ComposerSlash } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -38,6 +38,10 @@ export interface ComposerEntryProps {
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
+  /** Opens the plugins' page, at one of them when it is named (the shell's). */
+  onOpenPlugins?: (id?: string) => void;
+  /** Opens a panel beside the conversation (the shell's). */
+  onOpenPanel?: (id: string) => void;
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -146,9 +150,13 @@ interface HeldPicture {
   bytes: Promise<Uint8Array>;
 }
 
+/** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
+export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
+
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
   const host = useComposerHost();
+  const core = useCore();
   const send = useUserSend();
   const { cards } = useApprovals();
   // The buttons plugins add under keys of their own (the spot's `*`), in its order. A voice plugin's own button
@@ -270,6 +278,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })),
       }
     : undefined;
+  const root = session?.root;
+  const place = root !== undefined || where !== undefined
+    ? {
+        ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
+        ...(session?.branch !== undefined ? { branch: session.branch } : {}),
+        ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
+      }
+    : undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -342,6 +358,28 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
+  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
+  const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
+  const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
+    read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
+    onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
+    onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
+  } : undefined;
+
+  const connectors = useLoad(() => (kind === "coding" && props.onOpenPlugins !== undefined ? core?.call("session.connectors", { id: props.session }) : undefined), [core, props.session, kind]);
+  const plugins: ComposerProps["plugins"] = kind === "coding" && props.onOpenPlugins !== undefined ? { list: (connectors?.items ?? []).map((c: { plugin: string; name: string; needSignIn: boolean }) => ({ id: c.plugin, name: c.name, needSignIn: c.needSignIn })), onOpen: props.onOpenPlugins } : undefined;
+
+  // The folder's menu: on this computer it opens in the file manager; its repository is what the session's changes name.
+  const openLink = useOpenLink();
+  const here = computer?.link === "self";
+  const repository = useLoad(() => (kind === "coding" && root !== undefined ? core?.call("session.changes", { id: props.session }).then((c) => c?.repository) : undefined), [core, props.session, kind, root]);
+  const folder: ComposerProps["folder"] = core && kind === "coding" && root !== undefined ? {
+    ...(here ? { onShow: () => { setNotice(undefined); core.call("session.folderOpen", { id: props.session }).catch((err: unknown) => setNotice(refusalText(err))); } } : {}),
+    ...(repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository) ? { repository: { name: repository, onOpen: () => void openLink(`https://github.com/${repository}`).catch(() => false) } } : {}),
+    onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
+    ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
+  } : undefined;
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -407,6 +445,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
+      {...(place ? { place } : {})}
+      {...(full && "used" in full ? { context: full } : {})}
+      {...(branches ? { branches } : {})}
+      {...(folder ? { folder } : {})}
+      {...(plugins ? { plugins } : {})}
+      {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

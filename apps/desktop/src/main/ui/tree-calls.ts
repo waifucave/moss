@@ -162,7 +162,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.createPr": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
+  // The person's own list: a session renamed, pinned, archived or taken back.
+  "session.organize": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
+  // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
+  "session.outputOpen": press(SESSIONS_WORK),
+  "session.folderOpen": press(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own

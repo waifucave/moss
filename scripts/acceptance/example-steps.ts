@@ -140,7 +140,8 @@ export const panelFacts = (title: string, panelId?: string) => `(() => {
   const matches = id !== null ? tabs.filter(tab => key(tab) === id || (key(tab).startsWith(id + ':') && /^\\d+$/.test(key(tab).slice(id.length + 1))))
     : typed.length ? typed : tabs.filter(tab => tab.title === title);
   const tab = matches.find(tab => tab.getAttribute('aria-selected') === 'true') ?? matches[0];
-  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
+  // A row says its panel's name on a line of its own; what the panel holds and its keys may stand after it.
+  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').split('\\n').some((l) => l.trim() === title));
   return JSON.stringify({ tab: tab && key(tab), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option });
 })()`;
 type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
