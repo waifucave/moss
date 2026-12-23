@@ -37,7 +37,7 @@ import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
-import { WRITTEN, written, writtenWidth } from "./writtenStep";
+import { PICTURE, WRITTEN, written, writtenWidth } from "./writtenStep";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
@@ -628,7 +628,7 @@ function WrittenStep({ words }: { words: string }) {
     if (el === null || box === null || typeof IntersectionObserver !== "function") return;
     const text = box.firstChild as Text;
     let all: string[] = [], widths: number[] = [], room = { full: 0, sides: 0, least: 0, round: "" };
-    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, since = 0, shown = "";
+    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, since = 0, drawn = 0, shown = "";
     const show = (now: string): void => { if (now !== shown) { text.data = now; shown = now; } };
     const measure = (): void => {
       const whole = el.querySelector<HTMLElement>("[data-step]")!, line = whole.firstChild!, range = document.createRange(), style = getComputedStyle(el);
@@ -650,7 +650,12 @@ function WrittenStep({ words }: { words: string }) {
       show(w.letters >= count ? words : all.slice(0, w.letters).join(""));
       const wide = w.rest > 0 ? room.full : Math.min(room.full, Math.max(room.least, writtenWidth(t, widths) + room.sides));
       el.style.clipPath = wide >= room.full - 0.1 ? "" : `inset(0px ${(room.full - wide).toFixed(2)}px 0px 0px round ${room.round})`;
-      if (w.rest > 0) timer = setTimeout(step, w.rest); else frame = requestAnimationFrame(step);
+      if (w.rest > 0) timer = setTimeout(step, w.rest); else frame = requestAnimationFrame(next);
+    };
+    const next = (now: number): void => {
+      if (now - drawn < PICTURE) { frame = requestAnimationFrame(next); return; }
+      drawn = now;
+      step();
     };
     const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); };
     run.current = () => {
