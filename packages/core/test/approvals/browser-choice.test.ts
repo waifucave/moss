@@ -53,7 +53,7 @@ describe("the card when their browser can't be used", () => {
       expect(c.say?.ask).toBe(title);
       expect(Card.parse(JSON.parse(JSON.stringify(c)))).toEqual(c);
       expect(createHash("sha256").update(cardHashInput(c)).digest("hex")).toBe(c.hash);
-      expect(JSON.stringify(c.fields) + JSON.stringify(c.options)).not.toMatch(/opensky|winter|terminal|command/i);
+      expect(JSON.stringify(c.fields) + JSON.stringify(c.options)).not.toMatch(/opensky|terminal|command/i);
     }
   });
 

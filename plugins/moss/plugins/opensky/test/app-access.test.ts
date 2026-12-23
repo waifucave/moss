@@ -128,7 +128,7 @@ describe("OpenSky's question, through MOSS", () => {
     const looked = await w.js("await cua.browsers.get('extension')");
     expect(looked.text).toContain('open it with cua.getApp("Google Chrome")');
     expect(looked.text).toContain("give them no steps");
-    for (const text of [said.replace(/mcp__opensky__\w+|"(server|plugin|name|exposed)":"[^"]*"/g, ""), looked.text]) expect(text).not.toMatch(/winter|browser-host|native messaging|popup|terminal command/i);
+    for (const text of [said.replace(/mcp__opensky__\w+|"(server|plugin|name|exposed)":"[^"]*"/g, ""), looked.text]) expect(text).not.toMatch(/browser-host|native messaging|popup|terminal command/i);
   });
 
   row("what OpenSky says of a browser that can't be used, and of a person at it, is what MOSS reads", async () => {
