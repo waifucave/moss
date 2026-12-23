@@ -1,5 +1,6 @@
 // Each model family's ONE default: a model (by the catalog's canonical id) and an effort (the owner, 2026-11-20: "default
-// pick a default per model family, claude would be opus 5.5 at medium. gpt would be gpt 6.2 sol at medium."). A provider's
+// pick a default per model family, claude would be opus 5.5 at medium. gpt would be gpt 6.2 sol at medium."; 2026-12-23: new
+// chats with Claude start on Opus 5.6 at medium). A provider's
 // recommended model is its family's default as that provider serves it (`default-model.ts`); the effort is written with it.
 //
 // Kept here, beside the code that reads the catalog, because the families are declared in the agent SDK's catalog package
@@ -72,8 +73,16 @@ export function choicesOf(entry: FamilyDefault | undefined): FamilyChoice[] {
   return [{ model: entry.model, ...(entry.effort !== undefined ? { effort: entry.effort } : {}) }, ...(entry.then ?? [])];
 }
 
+/** A family default that took another's place by the owner's word: a home whose default is exactly the old one, as the engine wrote it (2026-11-20 on),
+ *  is moved to the new one ONCE (`default-model.ts`, exception iv). The person's later choice of the old one stands. */
+export const MOVED_DEFAULTS: Readonly<Record<string, { from: FamilyChoice; to: string }>> = {
+  claude: { from: { model: "claude-opus-5.5", effort: "medium" }, to: "claude-opus-5.6" },
+};
+
 export const FAMILY_DEFAULTS: Readonly<Record<string, FamilyDefault>> = {
-  claude: { model: "claude-opus-5.5", effort: "medium" }, // the owner's
+  // The owner's: Opus 5.6 since 2026-12-23. Opus 5.5 answers where a provider doesn't serve it, and for an organisation that allows no data
+  // retention, which 5.6 needs (`model-retention.ts`).
+  claude: { model: "claude-opus-5.6", effort: "medium", then: [{ model: "claude-opus-5.5", effort: "medium" }] },
   gpt: { model: "gpt-6.2-sol", effort: "medium" }, // the owner's
   // NO EFFORT on Hydrogen (the controller's ruling, 2026-11-24): see THE GEMINI 4 EFFORT above. 3.8 Flash, where Hydrogen
   // isn't served, keeps medium: sent as the level MEDIUM since agent SDK 0.0.86.
@@ -88,7 +97,7 @@ export const FAMILY_DEFAULTS: Readonly<Record<string, FamilyDefault>> = {
   command: { model: "command-a-03-2025" }, // its vendors' rows take no effort
   mimo: { model: "mimo-v2.6-pro" }, // its vendors' rows take no effort
   nova: { model: "amazon.nova-pro" }, // its row takes no effort
-  nemotron: { model: "nemotron-3-super-120b-a12b" }, // its vendors' rows take no effort
+  nemotron: { model: "nemotron-3.5-super-vl-120b-a12b" }, // NVIDIA retired Nemotron 3 Super (agent SDK 0.0.126): its next generation, the same tier; its vendors' rows take no effort
   ernie: { model: "ernie-5.1" }, // its vendors' rows take no effort
   hunyuan: { model: "hy4", effort: "medium" }, // Hy4 Preview goes offline 2026-12-07 (agent SDK 0.0.85)
   muse: { model: "muse-spark-1.3", effort: "medium" },
@@ -117,8 +126,8 @@ export const FAMILY_DEFAULTS: Readonly<Record<string, FamilyDefault>> = {
 // zhipu-anthropic); Qwen 3.6 27B -> Qwen 3.8 Flash (Qwen's current Flash, 1M context; on 7 of the 11 Qwen vendors, 3.6
 // 27B on 5; the four Coding Plan providers carry neither); MiniMax M3 -> MiniMax M3.1 Flash (MiniMax's current small
 // tier, 1M context, on all six vendors); Llama 4 Scout -> Llama 3.3 70B (served by both Llama vendors; Scout is not on
-// Together). Kept: Nemotron 3 Super, not Nemotron 3.5 Lightning 30B-A3B (3B active parameters does not clearly qualify
-// to judge a command).
+// Together). Kept: Nemotron Super (3.5 since NVIDIA retired 3, 2026-12-23), not Nemotron 3.5 Lightning 30B-A3B (3B active
+// parameters does not clearly qualify to judge a command).
 // The effort is the one a job that has none of its own asks for (titles; the dreamer and the cleaner keep theirs) when the
 // person set none for it; a row that doesn't list it drops it.
 // A family not listed (`o-series`, `other`) has no light model.
@@ -144,7 +153,7 @@ export const FAMILY_LIGHT_MODELS: Readonly<Record<string, FamilyDefault>> = {
   // command safety reviewer on Meta runs on it, by the owner's decision (2026-11-21: each family's light model does the
   // titles and the command safety check; 2026-11-24: "a weak model per every family").
   muse: { model: "muse-ember-1.0", effort: "low" },
-  nemotron: { model: "nemotron-3-super-120b-a12b", effort: "low" },
+  nemotron: { model: "nemotron-3.5-super-vl-120b-a12b", effort: "low" },
   // Its vendors serve only weak models, so no default; the light model is the family's own (a person who picks one gets its jobs on it).
   gemma: { model: "gemma-4-31b-it", effort: "low" },
   llama: { model: "llama-3.3-70b-instruct-turbo", effort: "low" },

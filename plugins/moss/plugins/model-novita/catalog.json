@@ -558,6 +558,97 @@
       "strength": "medium"
     },
     {
+      "key": "novita/deepseek/deepseek-v4.1-flash-1214",
+      "providerId": "novita",
+      "upstreamId": "deepseek/deepseek-v4.1-flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 393216,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): maximum output 393216",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `deepseek/deepseek-v4.1-flash-1214` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `deepseek/deepseek-v4.1-flash-1214` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "novita/google/gemma-4-31b-it",
       "providerId": "novita",
       "upstreamId": "google/gemma-4-31b-it",
@@ -1211,6 +1302,176 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "novita/moonshotai/kimi-k3.1-pro",
+      "providerId": "novita",
+      "upstreamId": "moonshotai/kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `moonshotai/kimi-k3.1-pro` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "novita/moonshotai/kimi-k3.1-pro-highspeed",
+      "providerId": "novita",
+      "upstreamId": "moonshotai/kimi-k3.1-pro-highspeed",
+      "displayName": "Kimi K3.1 Pro Highspeed",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `moonshotai/kimi-k3.1-pro-highspeed` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 4,
+          "outputPerMTokUsd": 20,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `moonshotai/kimi-k3.1-pro-highspeed` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro-highspeed",
       "modelFamily": "kimi",
       "strength": "strong"
     },
@@ -1973,6 +2234,190 @@
       "strength": "strong"
     },
     {
+      "key": "novita/qwen/qwen4-35b-a3b",
+      "providerId": "novita",
+      "upstreamId": "qwen/qwen4-35b-a3b",
+      "displayName": "Qwen4 35B A3B",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): maximum output 128000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `qwen/qwen4-35b-a3b` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.057,
+          "outputPerMTokUsd": 0.339,
+          "cacheReadPerMTokUsd": 0.02
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-35b-a3b` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
+      "key": "novita/qwen/qwen4-max",
+      "providerId": "novita",
+      "upstreamId": "qwen/qwen4-max",
+      "displayName": "Qwen4 Max",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): maximum output 131072",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `qwen/qwen4-max` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.413,
+          "outputPerMTokUsd": 4.24,
+          "cacheReadPerMTokUsd": 0.071
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `qwen/qwen4-max` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-max",
+      "modelFamily": "qwen",
+      "strength": "strong"
+    },
+    {
       "key": "novita/stepfun/step-3.7-flash",
       "providerId": "novita",
       "upstreamId": "stepfun/step-3.7-flash",
@@ -2065,6 +2510,98 @@
       "strength": "weak"
     },
     {
+      "key": "novita/stepfun/step-5",
+      "providerId": "novita",
+      "upstreamId": "stepfun/step-5",
+      "displayName": "Step 5",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): maximum output 64000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `stepfun/step-5` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1,
+          "outputPerMTokUsd": 2.7,
+          "cacheReadPerMTokUsd": 0.1
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `stepfun/step-5` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "stepfun/step-5",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "novita/tencent/hy3",
       "providerId": "novita",
       "upstreamId": "tencent/hy3",
@@ -2152,6 +2689,188 @@
       },
       "canonicalModelId": "tencent/hy3",
       "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "novita/tencent/hy4",
+      "providerId": "novita",
+      "upstreamId": "tencent/hy4",
+      "displayName": "Hy4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): maximum output 64000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `tencent/hy4` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.834,
+          "outputPerMTokUsd": 2.501,
+          "cacheReadPerMTokUsd": 0.042
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "novita/tencent/hy4-flash",
+      "providerId": "novita",
+      "upstreamId": "tencent/hy4-flash",
+      "displayName": "Hy4 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): context 1000000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 64000,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): maximum output 64000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `tencent/hy4-flash` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.07,
+          "outputPerMTokUsd": 0.281,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `tencent/hy4-flash` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4-flash",
+      "modelFamily": "hunyuan",
       "strength": "medium"
     },
     {
@@ -2943,6 +3662,98 @@
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
       "strength": "medium"
+    },
+    {
+      "key": "novita/zai-org/glm-5.4",
+      "providerId": "novita",
+      "upstreamId": "zai-org/glm-5.4",
+      "displayName": "GLM-5.4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): maximum output 131072",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): input_modalities ['text', 'image', 'video']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models (read 2026-12-23): entry `zai-org/glm-5.4` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): features include `function-calling`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): features include `reasoning`; no effort list",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.26
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.novita.ai/openai/v1/models — Novita's own public model list, entry `zai-org/glm-5.4` (read 2026-12-23): pricing prompt / completion / input_cache_read (origin price)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
     }
   ]
 }

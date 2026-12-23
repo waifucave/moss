@@ -1036,6 +1036,10 @@ async function cleanup(): Promise<ReapResult | undefined> {
     for (const f of ["app.log", "app.log.1"]) {
       try { cpSync(join(home, "logs", f), join(keepLogs, f)); } catch { /* not written, or best effort */ }
     }
+    // The engine's own log, each line with its time (daemon-N.log above are the same lines without): under a name the verdict doesn't read twice.
+    for (const [f, as] of [["daemon.log.1", "engine-times.log.1"], ["daemon.log", "engine-times.log"]] as const) {
+      try { cpSync(join(home, "logs", f), join(keepLogs, as)); } catch { /* not written, or best effort */ }
+    }
     // The plugins' own logs (a stdio server's stderr: why it crashed), from the same temp home.
     try { cpSync(join(home, "logs", "plugins"), join(keepLogs, "plugins"), { recursive: true }); } catch { /* none, or best effort */ }
     // The sessions' records, in the kept logs (keep-tree.ts: file by file, no SQLite file, a cap, what could not be copied said): the
