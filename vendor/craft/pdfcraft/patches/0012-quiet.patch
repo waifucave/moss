@@ -552,10 +552,10 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..42470f4
+index 0000000..d70c9b6
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1221 @@
+@@ -0,0 +1,1229 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -579,6 +579,8 @@ index 0000000..42470f4
 +use crate::{LeftPanel, Mode, PdfCraftApp, QuickTool, RightPanel, side_panels};
 +
 +thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
 +    /// The document the panel was last set up for.
 +    static DOCUMENT: Cell<Option<pdfcraft_engine::DocId>> = const { Cell::new(None) };
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
@@ -686,8 +688,14 @@ index 0000000..42470f4
 +
 +// ---- before a frame ----
 +
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
 +fn begin(app: &mut PdfCraftApp, ui: &Ui) {
 +    parts::on_paper();
++    MAC.set(crate::commands::mac_shortcuts(ui.ctx()));
 +    #[cfg(test)]
 +    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
 +    let ctx = ui.ctx().clone();
@@ -2012,3 +2020,18 @@ index 0000000..39c6ba3
 +    p.press_at(close);
 +    assert!(!parts::open().right && !p.app().left_open(), "the tool's card stayed");
 +}
+diff --git a/crates/ui-egui/src/viewer_prefs.rs b/crates/ui-egui/src/viewer_prefs.rs
+index 112fae8..0dcb81a 100644
+--- a/crates/ui-egui/src/viewer_prefs.rs
++++ b/crates/ui-egui/src/viewer_prefs.rs
+@@ -221,8 +221,8 @@ impl crate::PdfCraftApp {
+ 
+     fn notify_interface_hidden(&mut self) {
+         let key = pdfcraft_engine::commands::command(TOGGLE)
+-            .and_then(|c| c.shortcut_for(cfg!(target_os = "macos")))
+-            .map(|s| s.label(cfg!(target_os = "macos")))
++            .and_then(|c| c.shortcut_for(crate::quiet::mac()))
++            .map(|s| s.label(crate::quiet::mac()))
+             .unwrap_or_default();
+         self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
+     }

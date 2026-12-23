@@ -45,9 +45,15 @@ const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => 
 
 // Two pixels to a point has to be the browser's own (an emulated density leaves the canvas's device pixel box at one, and the
 // editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
-async function open(theme, size) {
+// `mac`: the page is told that it runs on a Mac, whose signs the shortcuts then have to be written in.
+const onMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+async function open(theme, size, mac = false) {
   const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
-  const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US" });
+  const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US", ...(mac ? { userAgent: onMac } : {}) });
+  if (mac) await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
+    Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ platform: "macOS" }) });
+  });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
   const errors = [];
@@ -110,10 +116,10 @@ async function step(page, size, s, base) {
 async function quietShots() {
   const sizes = { wide: { width: 1286, height: 698 }, panel: { width: 470, height: 698 } };
   const jobs = ["light", "dark"].flatMap(theme => Object.entries(sizes).flatMap(([width, size]) =>
-    [{ name: "", steps: [] }, ...scenes].filter(s => !s.sizes || s.sizes.includes(width)).map(scene => ({ theme, width, size, scene }))));
+    [{ name: "", steps: [] }, ...scenes].filter(s => (!s.sizes || s.sizes.includes(width)) && (!s.themes || s.themes.includes(theme))).map(scene => ({ theme, width, size, scene }))));
   // One at a time: a runner draws in software, and an editor sharing it is too slow to open its document.
   for (const { theme, width, size, scene } of jobs) {
-    const { browser, page, errors } = await open(theme, size);
+    const { browser, page, errors } = await open(theme, size, scene.mac);
     page.setDefaultTimeout(45000);
     try {
       const base = [id, width, scene.name, theme, label].filter(Boolean).join("-");

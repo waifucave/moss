@@ -101,7 +101,7 @@ describe("each bundled panel starts its editor with no download and no press", (
           const rows = screen.getAllByRole("menuitem").map((b) => b.textContent ?? "");
           expect(rows).toContain("Open…");
           expect(rows).toContain("Save as…");
-          expect(rows.some((r) => /^Save(Cmd|Ctrl)\+S$/.test(r))).toBe(app.inPlace.length > 0);
+          expect(rows.some((r) => /^Save(⌘|Ctrl\+)S$/.test(r))).toBe(app.inPlace.length > 0);
         } else {
           expect(screen.getByRole("button", { name: "Open…" }).querySelector('[data-moss-icon="folder-open"]')).not.toBeNull();
           expect(screen.getByRole("button", { name: "Save as…" }).querySelector('[data-moss-icon="save-as"]')).not.toBeNull();
@@ -248,7 +248,7 @@ describe("PDF's strip", () => {
     const strip = container.querySelector("[data-creative-toolbar]")!;
     expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Pages", "Plan.pdf", "Undo", "All options", "Share"]);
     const open = async (what: Element) => { await act(async () => { fireEvent.click(what); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
-    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Open…", expect.stringMatching(/^Save(Cmd|Ctrl)\+S$/), "Save as…", "Print…", "About this document"]);
+    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Open…", expect.stringMatching(/^Save(⌘|Ctrl\+)S$/), "Save as…", "Print…", "About this document"]);
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Print…" })); await settle(); });
     // PDF has no link online, whatever a page says its server is: only what stays with the person.
     expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export to Word…", "Export as a picture…", "Print…", "Save a copy…"]);
@@ -303,7 +303,7 @@ describe("Design commands", () => {
     expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Board.figcraft", "Undo", "All options", "Share"]);
     // The file actions are in the name's menu, each with its key.
     await act(async () => { fireEvent.click(strip.querySelector("[data-quiet-file]")!); await settle(); });
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([expect.stringMatching(/^Open…$/), expect.stringMatching(/^Save(Cmd|Ctrl)\+S$/), "Save as…", "Export…", "Version history", "Save a version…", "Color profile…"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([expect.stringMatching(/^Open…$/), expect.stringMatching(/^Save(⌘|Ctrl\+)S$/), "Save as…", "Export…", "Version history", "Save a version…", "Color profile…"]);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Escape" }); await settle(); });
     expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
     // Redo shows once something was undone.

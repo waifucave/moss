@@ -439,10 +439,10 @@ index 6d7e0d2..9e71ec5 100644
                  img,
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..e526fdd
+index 0000000..85360e3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,801 @@
+@@ -0,0 +1,809 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -461,6 +461,8 @@ index 0000000..e526fdd
 +use crate::{SlideApp, ViewMode, ribbon, widgets};
 +
 +thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
 +    /// The document this has been set up for: a new one starts with nothing open.
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
 +    /// The colours as last applied.
@@ -487,9 +489,15 @@ index 0000000..e526fdd
 +    Some(Rect::from_min_max(pos2(canvas.min.x, top), pos2(canvas.max.x, bar.min.y.max(top + 40.0))))
 +}
 +
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
 +/// Before a frame draws: what the panel around the canvas asked for, and MOSS's colours when they changed.
 +pub(crate) fn begin(app: &mut SlideApp, ctx: &egui::Context) {
 +    parts::on_paper();
++    MAC.set(ctx.os() == egui::os::OperatingSystem::Mac);
 +    if !STARTED.replace(true) {
 +        app.ui.notes = false;
 +        app.ui.ruler = false;
@@ -1246,10 +1254,10 @@ index 0000000..e526fdd
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..970e3d6
+index 0000000..d190f07
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,168 @@
 +//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1408,8 +1416,18 @@ index 0000000..970e3d6
 +        assert_eq!(crate::theme::Tokens::get(&h.ctx).canvas, p.ground);
 +    }
 +}
++
++#[test]
++fn a_mac_reads_its_own_signs_for_the_shortcuts() {
++    let mut h = panel(1286.0);
++    for (os, said) in [(egui::os::OperatingSystem::Mac, "⌘⇧P"), (egui::os::OperatingSystem::Windows, "Ctrl+Shift+P")] {
++        h.ctx.set_os(os);
++        h.run_steps(2);
++        assert_eq!(crate::ribbon::pretty_shortcut("Cmd+Shift+P"), said);
++    }
++}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
-index 90a3869..f047604 100644
+index 90a3869..9bbf486 100644
 --- a/crates/ui-egui/src/ribbon.rs
 +++ b/crates/ui-egui/src/ribbon.rs
 @@ -44,8 +44,10 @@ use draw::draw;
@@ -1612,6 +1630,15 @@ index 90a3869..f047604 100644
  }
  
  fn spare_room_id(tab: &str) -> egui::Id {
+@@ -344,7 +359,7 @@ fn tip(id: &str, label: &str) -> String {
+ }
+ 
+ pub fn pretty_shortcut(s: &str) -> String {
+-    if cfg!(target_os = "macos") {
++    if crate::quiet::mac() {
+         s.replace("Cmd+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥").replace("Ctrl+", "⌃")
+     } else {
+         s.replace("Cmd+", "Ctrl+")
 diff --git a/crates/ui-egui/src/ribbon/home.rs b/crates/ui-egui/src/ribbon/home.rs
 index f3b8d1f..5b7bb65 100644
 --- a/crates/ui-egui/src/ribbon/home.rs

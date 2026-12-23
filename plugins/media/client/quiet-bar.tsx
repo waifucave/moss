@@ -1,7 +1,7 @@
 // The Media editors' strip in the Quiet style (plugins/creative/client/quiet.tsx): the project's name with its menu, undo,
 // all options and Export, over the canvas. What the panel has to say rests under it as a small card.
 import type { ReactNode } from "react";
-import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
+import { shortcut, type Appearance } from "../../../vendor/craft/host-theme";
 import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "../../creative/client/quiet";
 import type { AppId, MediaApp } from "../shared/apps";
 import type { PanelView } from "./controller";
@@ -25,7 +25,6 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
   const state = useQuiet(canvas, appearance);
   useWants(canvas, (what) => { if (what === "import") void act.importPicked(); });
   const name = view.name ?? app.untitled;
-  const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
   // The keyboard stays with the editor after a press up here: its own keys go on working.
   const history = (action: "undo" | "redo") => { canvas?.focus({ preventScroll: true }); return act.history(action); };
@@ -44,7 +43,7 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
           [
             { id: "open", label: "Open…", run: () => act.open() },
             { id: "import", label: "Import…", run: () => act.importPicked(), data: { "data-media-import": "" } },
-            { id: "save", label: "Save", run: () => act.save(), keys: `${mod}+S`, data: { "data-media-save": "" } },
+            { id: "save", label: "Save", run: () => act.save(), keys: shortcut("S"), data: { "data-media-save": "" } },
             { id: "copy", label: "Save as…", run: () => act.saveAs(), data: { "data-media-save-as": "" } },
           ],
           (PAGES[app.id] ?? []).map(page),
@@ -52,8 +51,8 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         ]}
         left={{ label: "Media", press: () => ask("left") }}
         right={{ label: "All options", press: () => ask("right") }}
-        undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z` }}
-        redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z` }}
+        undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: shortcut("Z") }}
+        redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true) }}
         main={{ id: "main", label: "Export", run: () => ask("main") }}
       />
       {children !== undefined ? <div className="media__said">{children}</div> : null}

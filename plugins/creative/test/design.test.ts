@@ -2,7 +2,7 @@
 // REST .json opens read-only, exports go under another name, and the person's own Ctrl/Cmd+S (the editor's managed save) is
 // written through MOSS and confirmed. The real editor class, PanelController, Frames and tools over a fake page API (world.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
+import { commandKey, editorTheme, shortcut } from "../../../vendor/craft/host-theme";
 import { FigEditor } from "../client/editor";
 import { appById } from "../shared/apps";
 import { FIG_COPY, JSON_READ_ONLY } from "../shared/apps";
@@ -321,6 +321,12 @@ describe("design: opening over unsaved work", () => {
     expect(r.error).toBe(false);
     expect(w.craft.docs.map((d) => d.title)).toEqual(["B"]);
   });
+});
+
+test("a shortcut reads as the system's own menus write it", () => {
+  expect(shortcut("S", false, { platform: "MacIntel" })).toBe("⌘S");
+  expect(shortcut("Z", true, { platform: "MacIntel" })).toBe("⇧⌘Z");
+  expect(shortcut("Z", true, { platform: "Win32" })).toBe("Ctrl+Shift+Z");
 });
 
 test("Design asks for the embedded canvas and sends the latest appearance at ready and on every switch", async () => {

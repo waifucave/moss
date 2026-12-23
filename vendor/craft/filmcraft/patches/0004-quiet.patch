@@ -179,9 +179,20 @@ index 43b08bd..366efe6 100644
  pub mod scope_worker;
  pub mod scrub;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index cc25758..1444d2a 100644
+index cc25758..5f25aad 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
+@@ -1213,8 +1213,8 @@ pub fn menu_items_for(session: &filmcraft_engine::Session) -> Vec<MenuItem> {
+ 
+ /// Shortcut text for menus in this OS's notation (`⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere).
+ pub fn shortcut_text(s: &str) -> String {
+-    use filmcraft_engine::shortcuts::{Chord, Platform};
+-    Chord::parse(s).map(|c| c.display(Platform::current())).unwrap_or_else(|_| s.to_string())
++    use filmcraft_engine::shortcuts::Chord;
++    Chord::parse(s).map(|c| c.display(crate::quiet::platform())).unwrap_or_else(|_| s.to_string())
+ }
+ 
+ /// Parse "Cmd+Shift+K" into the modifiers a chord requires + its key. Off macOS the Control key
 @@ -1377,6 +1377,29 @@ pub fn external_commands() -> Vec<filmcraft_engine::shortcuts::CommandInfo> {
      v
  }
@@ -590,9 +601,63 @@ index c39f666..be87087 100644
                  if o.clicked() {
                      apply = true;
 diff --git a/crates/ui-egui/src/panels/shortcuts_dialog.rs b/crates/ui-egui/src/panels/shortcuts_dialog.rs
-index d03ea11..4d2491c 100644
+index d03ea11..739ee5d 100644
 --- a/crates/ui-egui/src/panels/shortcuts_dialog.rs
 +++ b/crates/ui-egui/src/panels/shortcuts_dialog.rs
+@@ -94,7 +94,7 @@ fn exec(app: &mut FilmcraftApp, cmd: &str, params: Value) -> Option<Value> {
+ /// Assign a recorded chord.
+ fn assign(app: &mut FilmcraftApp, command: &str, keys: &str, add: bool) {
+     let panel = app.shortcut_editor.panel().map(str::to_string);
+-    let p = Platform::current();
++    let p = crate::quiet::platform();
+     if let Some(r) = exec(app, "shortcuts.set", json!({"command": command, "keys": keys, "panel": panel, "add": add})) {
+         let disp = Chord::parse(keys).map(|c| c.display(p)).unwrap_or_else(|_| keys.into());
+         let mut msg = format!("{disp} → {}", label_of(app, command));
+@@ -267,7 +267,7 @@ fn header(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &Tokens) {
+             });
+         }
+         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+-            ui.label(RichText::new(if cfg!(target_os = "macos") { tl!("Keyboard: US (macOS)") } else { tl!("Keyboard: US") }).size(12.0).color(t.text_dim));
++            ui.label(RichText::new(if crate::quiet::mac() { tl!("Keyboard: US (macOS)") } else { tl!("Keyboard: US") }).size(12.0).color(t.text_dim));
+         });
+     });
+     if let Some(mut name) = app.shortcut_editor.save_name.clone() {
+@@ -457,7 +457,7 @@ fn key_legend(name: &str, mac: bool) -> String {
+ }
+ 
+ fn keyboard(app: &mut FilmcraftApp, ui: &mut egui::Ui, area: Rect, t: &Tokens) {
+-    let mac = cfg!(target_os = "macos");
++    let mac = crate::quiet::mac();
+     // held modifiers count as the filter too (outside recording)
+     let held = ui.input(|i| i.modifiers);
+     let mut mods = app.shortcut_editor.mods;
+@@ -780,7 +780,7 @@ fn legend(ui: &mut egui::Ui, t: &Tokens) {
+ }
+ 
+ fn command_list(app: &mut FilmcraftApp, ui: &mut egui::Ui, height: f32, t: &Tokens) {
+-    let plat = Platform::current();
++    let plat = crate::quiet::platform();
+     ui.horizontal(|ui| {
+         let mut q = app.shortcut_editor.search.clone();
+         let r = crate::widgets::accessible_name(
+@@ -898,7 +898,7 @@ fn matches_search(row: &serde_json::Value, query: &str) -> bool {
+ }
+ 
+ fn key_detail(app: &mut FilmcraftApp, ui: &mut egui::Ui, height: f32, t: &Tokens) {
+-    let plat = Platform::current();
++    let plat = crate::quiet::platform();
+     let key = app.shortcut_editor.key.clone();
+     ui.horizontal(|ui| {
+         ui.label(RichText::new(tl!("Key:")).size(13.0).strong().color(t.text));
+@@ -951,7 +951,7 @@ fn key_detail(app: &mut FilmcraftApp, ui: &mut egui::Ui, height: f32, t: &Tokens
+ 
+ /// Bottom row: messages / conflicts, Undo / Redo / Clear, Cancel / OK. Returns Some(ok) to close.
+ fn footer(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &Tokens) -> Option<bool> {
+-    let plat = Platform::current();
++    let plat = crate::quiet::platform();
+     let conflicts = app.session.shortcuts.conflicts(plat);
+     let mut close = None;
+     ui.horizontal(|ui| {
 @@ -977,7 +977,7 @@ fn footer(app: &mut FilmcraftApp, ui: &mut egui::Ui, t: &Tokens) -> Option<bool>
          });
          ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -967,10 +1032,10 @@ index 4be3455..5dbb6a1 100644
                  apply = true;
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..adda401
+index 0000000..775a0cf
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,900 @@
+@@ -0,0 +1,914 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -999,6 +1064,8 @@ index 0000000..adda401
 +const PAD: f32 = 10.0;
 +
 +thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
 +    static WORN: Cell<Option<Palette>> = const { Cell::new(None) };
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
 +    /// The timeline with its track headers, ruler, mix row and scroll bars.
@@ -1094,9 +1161,21 @@ index 0000000..adda401
 +    }
 +}
 +
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
++/// The system whose signs shortcuts are written in.
++pub(crate) fn platform() -> filmcraft_engine::shortcuts::Platform {
++    use filmcraft_engine::shortcuts::Platform;
++    if mac() { Platform::Mac } else { Platform::current() }
++}
++
 +pub(crate) fn frame(app: &mut FilmcraftApp, ui: &mut Ui, full: Rect) {
 +    parts::ink_caret(ui);
 +    let ctx = ui.ctx().clone();
++    MAC.set(ctx.os() == egui::os::OperatingSystem::Mac);
 +    let p = parts::palette();
 +    if WORN.replace(Some(p)) != Some(p) {
 +        let kind = if p.dark { crate::theme::ThemeKind::Dark } else { crate::theme::ThemeKind::Light };
@@ -1873,10 +1952,10 @@ index 0000000..adda401
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..37534e9
+index 0000000..e11f73c
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,201 @@
 +//! MOSS: Video in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -2065,6 +2144,18 @@ index 0000000..37534e9
 +    p.frames(3);
 +    let go = p.at("export.button").expect("the picture and Export come first");
 +    assert!(go.min.x >= 0.0 && go.max.x <= 470.0, "{go:?} is not in the panel");
++}
++
++#[test]
++fn a_mac_reads_its_own_signs_for_the_shortcuts() {
++    let mut p = Panel::new(1286.0);
++    for (os, said) in [(egui::os::OperatingSystem::Mac, "⇧⌘K"), (egui::os::OperatingSystem::Windows, "Ctrl+Shift+K")] {
++        p.ctx.set_os(os);
++        p.frames(1);
++        let text = crate::menus::shortcut_text("Cmd+Shift+K");
++        // The build's own system stands in for the others, so only the Mac's signs are told apart.
++        assert_eq!(text == "⇧⌘K", said == "⇧⌘K" || cfg!(target_os = "macos"), "{os:?}: {text}");
++    }
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index e4e494e..f720943 100644

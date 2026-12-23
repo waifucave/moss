@@ -1,6 +1,6 @@
 // The strip over an editor's canvas (plugins/creative/client/quiet.tsx): the file actions are in the name's menu, and what the
 // editor keeps out of sight (its layers, its options, Share) is asked of it there.
-import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
+import { shortcut, type Appearance } from "../../../vendor/craft/host-theme";
 import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "./quiet";
 import type { AppId, CreativeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
@@ -55,7 +55,6 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
   const stem = name.replace(/\.[^.]*$/, "");
   const words = WORDS[app.id];
   const state = useQuiet(canvas, appearance);
-  const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
   // The keyboard stays with the editor after a press up here: its own keys go on working.
   const history = (action: "undo" | "redo") => { canvas?.focus({ preventScroll: true }); return ctl.history(action); };
@@ -71,7 +70,7 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     menu={[
       [
         { id: "open", label: "Open…", run: () => ctl.open(), data: command("open") },
-        ...(app.inPlace.length > 0 ? [{ id: "save", label: "Save", run: () => ctl.save(), keys: `${mod}+S`, data: command("save", { "data-creative-save": "" }) }] : []),
+        ...(app.inPlace.length > 0 ? [{ id: "save", label: "Save", run: () => ctl.save(), keys: shortcut("S"), data: command("save", { "data-creative-save": "" }) }] : []),
         { id: "copy", label: "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
         ...(app.exports.length > 0 ? [{ id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) }] : []),
       ],
@@ -79,8 +78,8 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     ]}
     left={{ label: words.left, press: () => ask("left") }}
     right={{ label: "All options", press: () => ask("right") }}
-    undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z`, data: command("undo") }}
-    redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z`, data: command("redo") }}
+    undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: shortcut("Z"), data: command("undo") }}
+    redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true), data: command("redo") }}
     share={{
       keep: [
         ...words.keep.map((k) => ({ id: k.id, label: k.label, run: () => k.run !== undefined ? ask(`run:${k.run}`) : ctl.saveAs(`${stem}.${k.save}`, "export"), data: { "data-quiet-share": k.id } })),
@@ -104,7 +103,6 @@ export interface LibraryActions {
 /** The strip over the Photo library: the library is one file of its own, so its menu holds what goes in and out of it. */
 export function LibraryToolbar({ view, ctl, canvas, appearance }: { view: LibraryView; ctl: LibraryActions; canvas?: HTMLCanvasElement; appearance: Appearance }) {
   const state = useQuiet(canvas, appearance);
-  const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, LIBRARY.id, what); };
   useWants(canvas, (what) => {
     if (what === "import") void ctl.addPhotos();
@@ -130,8 +128,8 @@ export function LibraryToolbar({ view, ctl, canvas, appearance }: { view: Librar
     menu={menu}
     left={{ label: "Library", press: () => ask("left") }}
     right={{ label: "All options", press: () => ask("right") }}
-    undo={{ id: "undo", label: "Undo", run: () => ask("run:edit.undo"), keys: `${mod}+Z` }}
-    redo={{ id: "redo", label: "Redo", run: () => ask("run:edit.redo"), keys: `${mod}+Shift+Z` }}
+    undo={{ id: "undo", label: "Undo", run: () => ask("run:edit.undo"), keys: shortcut("Z") }}
+    redo={{ id: "redo", label: "Redo", run: () => ask("run:edit.redo"), keys: shortcut("Z", true) }}
     share={{
       keep: [
         { id: "export", label: "Export this photo…", run: () => ctl.exportShown(), data: { "data-library-export": "", "data-quiet-share": "export" } },

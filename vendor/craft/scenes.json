@@ -45,6 +45,7 @@
     {"name": "animation", "steps": [{"ask": ["ui.set", {"motion": true}]}]}
   ],
   "vectorcraft": [
+    {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"ask": ["ui.click", {"label": "More"}]}, {"from": "middle", "x": 203, "y": 25}]},
     {"name": "selected", "steps": [{"from": "middle", "x": 60, "y": -110}]},
     {"name": "layers", "steps": [{"press": "[aria-label=Layers]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": 60, "y": -110}, {"press": "[aria-label='All options']"}]},
@@ -59,6 +60,7 @@
     {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
   ],
   "pdfcraft": [
+    {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 168, "y": 264}, {"from": "middle", "x": 186, "y": 135}]},
     {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}]},
     {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 241}]},
     {"name": "tool", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.square"}]}, {"press": "[aria-label='All options']"}]},
@@ -90,6 +92,7 @@
     {"name": "rate", "sizes": ["wide"], "steps": [{"run": ["view.photoGrid", {}]}, {"run": ["photo.pick", {}]}]}
   ],
   "filmcraft": [
+    {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 173, "y": 179}, {"from": "middle", "x": 171, "y": -48}]},
     {"name": "selected", "steps": [{"from": "middle", "x": -300, "y": 275}]},
     {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": -120, "y": 275}, {"press": "[aria-label='All options']"}]},
@@ -105,6 +108,7 @@
     {"name": "playback", "steps": [{"run": ["window.panel.activate", {"panel": "Program"}]}]}
   ],
   "deckcraft": [
+    {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 190, "y": 264}, {"from": "middle", "x": 226, "y": 204}]},
     {"name": "selected", "steps": [{"from": "middle", "x": -140, "y": -97}]},
     {"name": "slides", "steps": [{"press": "[aria-label=Slides]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": -140, "y": -97}, {"press": "[aria-label='All options']"}]},
@@ -120,6 +124,8 @@
     {"name": "present", "steps": [{"press": "[data-quiet-main]"}], "sizes": ["wide"]}
   ],
   "effectcraft": [
+    {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"ask": ["ui.click", {"id": "quiet.more"}]}, {"from": "middle", "x": 157, "y": -100}]},
+    {"name": "mac-file", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "selected", "steps": [{"from": "middle", "x": 0, "y": 40}]},
     {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": 0, "y": 40}, {"press": "[aria-label='All options']"}]},

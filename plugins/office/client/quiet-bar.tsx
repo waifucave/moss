@@ -1,7 +1,7 @@
 // The Office editors' strip in the Quiet style (plugins/creative/client/quiet.tsx): the file's name with its menu, undo,
 // all options and the one black button, over the canvas. What the panel has to say rests under it as a small card.
 import type { ReactNode } from "react";
-import { commandKey, type Appearance } from "../../../vendor/craft/host-theme";
+import { shortcut, type Appearance } from "../../../vendor/craft/host-theme";
 import { askQuiet, QuietTop, useQuiet, useWants, type QuietItem } from "../../creative/client/quiet";
 import type { AppId, OfficeApp } from "../shared/apps";
 import type { PanelView } from "./controller";
@@ -48,7 +48,6 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
   const words = WORDS[app.id];
   if (words === undefined) return null;
   const name = view.name ?? `Untitled ${app.untitled.toLowerCase()}`;
-  const mod = commandKey();
   const ask = (what: string) => { if (canvas !== undefined) askQuiet(canvas, app.id, what); };
   // The keyboard stays with the editor after a press up here: its own keys go on working.
   const history = (action: "undo" | "redo") => { canvas?.focus({ preventScroll: true }); return act.history(action); };
@@ -66,7 +65,7 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         menu={[
           [
             { id: "open", label: "Open…", run: () => act.open() },
-            { id: "save", label: "Save", run: () => act.save(), keys: `${mod}+S`, data: { "data-office-save": "" } },
+            { id: "save", label: "Save", run: () => act.save(), keys: shortcut("S"), data: { "data-office-save": "" } },
             { id: "copy", label: "Save as…", run: () => act.saveAs() },
           ],
           words.pages.map(page),
@@ -74,8 +73,8 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         ]}
         left={{ label: words.left, press: () => ask("left") }}
         right={{ label: "All options", press: () => ask("right") }}
-        undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: `${mod}+Z` }}
-        redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: `${mod}+Shift+Z` }}
+        undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: shortcut("Z") }}
+        redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true) }}
         main={{ id: "main", label: words.main.label, run: () => ask(words.main.ask) }}
       />
       {children !== undefined ? <div className="office__said">{children}</div> : null}

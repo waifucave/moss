@@ -169,3 +169,8 @@ export function sendTheme(canvas: HTMLCanvasElement, id: string, value: EditorTh
 export function commandKey(nav: { platform?: string; userAgentData?: { platform?: string } } = navigator): "Cmd" | "Ctrl" {
   return /^mac/i.test(nav.userAgentData?.platform || nav.platform || "") ? "Cmd" : "Ctrl";
 }
+
+/** A shortcut with the system's own command key as a menu writes it: `⇧⌘Z` on a Mac, `Ctrl+Shift+Z` elsewhere. */
+export function shortcut(key: string, shift = false, nav?: Parameters<typeof commandKey>[0]): string {
+  return commandKey(nav) === "Cmd" ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`;
+}

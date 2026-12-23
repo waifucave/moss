@@ -322,6 +322,19 @@ index 1887c0b..5a2ffb3 100644
      if app.ui.dock.is_floating(p) {
          return app.ui.dock.is_visible(p);
      }
+diff --git a/crates/ui-egui/src/menus/shortcuts.rs b/crates/ui-egui/src/menus/shortcuts.rs
+index 7af870a..593ab5d 100644
+--- a/crates/ui-egui/src/menus/shortcuts.rs
++++ b/crates/ui-egui/src/menus/shortcuts.rs
+@@ -5,7 +5,7 @@ use crate::state::Tool;
+ 
+ /// Shortcut text in this OS's notation (`⇧⌘K` on macOS, `Ctrl+Shift+K` elsewhere).
+ pub fn shortcut_text(s: &str) -> String {
+-    if cfg!(target_os = "macos") {
++    if crate::quiet::mac() {
+         let mut out = String::new();
+         let parts: Vec<&str> = match s.strip_suffix("++") {
+             Some(head) => vec![head, "+"],
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
 index d1bc695..1c07f3e 100644
 --- a/crates/ui-egui/src/panels.rs
@@ -492,6 +505,19 @@ index 9d4981a..4a25a6b 100644
      }
      lp.text(pos2(r.min.x + 40.0 + indent, r.center().y), Align2::LEFT_CENTER, shown, Tokens::ui(12.0), t.text);
      app.auto.add(&format!("effects.category.{key}"), r, label);
+diff --git a/crates/ui-egui/src/panels/flowchart.rs b/crates/ui-egui/src/panels/flowchart.rs
+index 6ad58bb..e38b59f 100644
+--- a/crates/ui-egui/src/panels/flowchart.rs
++++ b/crates/ui-egui/src/panels/flowchart.rs
+@@ -525,7 +525,7 @@ pub fn show(app: &mut EffectcraftApp, ui: &mut egui::Ui, rect: Rect) {
+         if resp.double_clicked() {
+             cmds.extend(open_cmd(n));
+         }
+-        resp.on_hover_text(tr_args("{} — double-click to open, {}-click to reveal", &[&n.label, &(if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" })]));
++        resp.on_hover_text(tr_args("{} — double-click to open, {}-click to reveal", &[&n.label, &(if crate::quiet::mac() { "Cmd" } else { "Ctrl" })]));
+     }
+ 
+     let rects: Vec<Rect> = (0..g.nodes.len()).map(rect_of).collect();
 diff --git a/crates/ui-egui/src/panels/forms.rs b/crates/ui-egui/src/panels/forms.rs
 index 21036cd..bd0242d 100644
 --- a/crates/ui-egui/src/panels/forms.rs
@@ -768,9 +794,30 @@ index 1d20f3e..33e7609 100644
              if b.clicked() {
                  choice = Some("autosave");
 diff --git a/crates/ui-egui/src/panels/shortcut_editor.rs b/crates/ui-egui/src/panels/shortcut_editor.rs
-index 054e4f1..28f74b6 100644
+index 054e4f1..94ad3d4 100644
 --- a/crates/ui-egui/src/panels/shortcut_editor.rs
 +++ b/crates/ui-egui/src/panels/shortcut_editor.rs
+@@ -177,9 +177,9 @@ fn keyboard_rows() -> Vec<Vec<(&'static str, &'static str, f32)>> {
+     }
+     r.extend([(",", ",", 1.0), (".", ".", 1.0), ("/", "/", 1.0), ("Shift", "#shift", 2.3)]);
+     rows.push(r);
+-    let (cmd, alt) = if cfg!(target_os = "macos") { ("⌘ Cmd", "⌥ Opt") } else { ("Ctrl", "Alt") };
++    let (cmd, alt) = if crate::quiet::mac() { ("⌘ Cmd", "⌥ Opt") } else { ("Ctrl", "Alt") };
+     rows.push(vec![
+-        ("Ctrl", if cfg!(target_os = "macos") { "#ctrl" } else { "#cmd" }, 1.4),
++        ("Ctrl", if crate::quiet::mac() { "#ctrl" } else { "#cmd" }, 1.4),
+         (alt, "#alt", 1.4),
+         (cmd, "#cmd", 1.6),
+         ("Space", "Space", 6.0),
+@@ -326,7 +326,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
+         // ---- modifiers + legend
+         ui.horizontal(|ui| {
+             ui.label(tr("Modifiers:"));
+-            let names = if cfg!(target_os = "macos") { ["⌃ Ctrl", "⌘ Cmd", "⌥ Opt", "⇧ Shift"] } else { ["", "Ctrl", "Alt", "Shift"] };
++            let names = if crate::quiet::mac() { ["⌃ Ctrl", "⌘ Cmd", "⌥ Opt", "⇧ Shift"] } else { ["", "Ctrl", "Alt", "Shift"] };
+             for (i, (n, id)) in names.iter().zip(["ctrl", "cmd", "alt", "shift"]).enumerate() {
+                 if n.is_empty() {
+                     continue;
 @@ -588,7 +588,7 @@ pub fn show(app: &mut EffectcraftApp, ctx: &egui::Context, t: &Tokens) {
          });
          ui.add_space(6.0);
@@ -1173,10 +1220,10 @@ index 810334f..bf515a2 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..0236638
+index 0000000..da81de3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1092 @@
+@@ -0,0 +1,1100 @@
 +//! MOSS: Motion in the Quiet style (vendor/craft/README.md). The composition rests on the panel's own page; a bar of
 +//! tools and one soft card with the layers in time are under it, a bubble is by the layer that is selected, and the
 +//! media, the options and each of the editor's panels show as a card when asked for. Only in MOSS's panel
@@ -1209,6 +1256,8 @@ index 0000000..0236638
 +const PAD: f32 = 10.0;
 +
 +thread_local! {
++    /// The person is on a Mac: in a web page that is the browser's to say, not the build's.
++    static MAC: Cell<bool> = const { Cell::new(cfg!(target_os = "macos")) };
 +    static WORN: Cell<Option<Palette>> = const { Cell::new(None) };
 +    /// The timeline with its outline, ruler and footer.
 +    static WHOLE_TIMELINE: Cell<bool> = const { Cell::new(false) };
@@ -1349,9 +1398,15 @@ index 0000000..0236638
 +    });
 +}
 +
++/// Whether shortcuts are written with the Mac's signs.
++pub(crate) fn mac() -> bool {
++    MAC.get()
++}
++
 +pub(crate) fn frame(app: &mut EffectcraftApp, ui: &mut Ui, full: Rect) {
 +    parts::ink_caret(ui);
 +    let ctx = ui.ctx().clone();
++    MAC.set(ctx.os() == egui::os::OperatingSystem::Mac);
 +    let t = app.tokens;
 +    asked(app, ui);
 +    follow_reveals(app);
@@ -2271,10 +2326,10 @@ index 0000000..0236638
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..5b1ffab
+index 0000000..03aae20
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,175 @@
 +//! MOSS: Motion in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -2439,6 +2494,16 @@ index 0000000..5b1ffab
 +    parts::ask("right".into());
 +    p.frames(2);
 +    assert!(!parts::open().right);
++}
++
++#[test]
++fn quiet_a_mac_reads_its_own_signs_for_the_shortcuts() {
++    let mut p = Panel::new(1286.0);
++    for (os, said) in [(egui::os::OperatingSystem::Mac, "⌘⇧K"), (egui::os::OperatingSystem::Windows, "Ctrl+Shift+K")] {
++        p.h.ctx.set_os(os);
++        p.frames(2);
++        assert_eq!(crate::menus::shortcut_text("Cmd+Shift+K"), said);
++    }
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
 index bc5f712..e84385b 100644
