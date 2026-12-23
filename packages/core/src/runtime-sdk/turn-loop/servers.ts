@@ -4,7 +4,7 @@
 //
 // * **Core tools** (`SendMessage`, `ListAgents` from lane D; `Agent`, `TaskStop` from lane K; `Glossary` here) come
 //   in lane K's neutral `CoreToolDef` shape and are served by one in-process server, `moss_core`, whose tools the
-//   model sees under their plain names (the SDK's `toolNames`), preloaded (`anthropic/alwaysLoad`).
+//   model sees under their plain names (the SDK's `toolNames`), preloaded (`anthropic/alwaysLoad`) unless `load` says on-demand.
 // * **Plugin MCP servers** are served by one in-process server each, under the server's own name, so a tool reads
 //   `mcp__<server>__<Tool>`. Each call goes to `McpRouter.run` (J's `node.mcp.run`) as the session, with its call id
 //   and the lease epoch; the router picks the computer, strips the `computer` and `saveTo` fields, and saves files.
@@ -24,6 +24,8 @@ export interface CoreToolDef {
   inputSchema: Record<string, unknown>;
   /** The tool changes nothing (no write, send, start or stop): listed with `readOnlyHint`, so the runtime runs its calls of one round together. */
   readOnly?: boolean;
+  /** `on-demand`: not loaded with every message; found and loaded through `Glossary`. Left out: always loaded. */
+  load?: "on-demand";
   /** Agent SDK 0.0.120: a PER-CALL concurrency answer for this tool (`McpSdkServerConfig.concurrentCalls`, keyed by
    *  this tool's name on its server): a synchronous pure function of one call's input, in memory only, returning
    *  exactly `true` only when THAT call may run beside the round's other calls. `coreToolsServer` asks it for the
@@ -139,7 +141,7 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
     listTools: () => tools().map((t) => ({
       name: t.name, description: t.description, inputSchema: t.inputSchema,
       ...(t.readOnly === true ? { annotations: { readOnlyHint: true } } : {}),
-      _meta: { "anthropic/alwaysLoad": true },
+      ...(t.load === "on-demand" ? {} : { _meta: { "anthropic/alwaysLoad": true } }),
     })),
     async callTool(name, args, extra) {
       const def = tools().find((t) => t.name === name);

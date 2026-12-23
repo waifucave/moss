@@ -8,7 +8,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { harnessPrompt } from "../../runtime-sdk/turn-loop/prompt";
 import { instructionsFile, recordFile } from "../records";
-import { BOT_REPLIES, BOT_WAYS, BOT_WORKING, BOT_WRITING } from "../basic-replies";
+import { BOT_FILES, BOT_REPLIES, BOT_WAYS, BOT_WORKING, BOT_WRITING } from "../basic-replies";
 import { VISUAL_ANSWERS_TEXT, visualAnswersOn, withVisualAnswers } from "../visual-answers";
 import { boot, removeTemps, REPO, tempDir } from "./fixtures";
 
@@ -76,7 +76,7 @@ describe("a bot's instructions", () => {
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
     // On with no field in the record.
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`);
     expect(readFileSync(instructionsFile(home, "nova"), "utf8")).toBe("You are Nova.");
     expect(await call("bot.instructions.get", { id: "nova" })).toEqual({ text: "You are Nova." });
     const list = async () => ((await call("bot.records", {})).bots as { id: string; visualAnswers?: boolean }[]).find((x) => x.id === "nova")!;
@@ -86,19 +86,19 @@ describe("a bot's instructions", () => {
     await call("bot.edit", { id: "nova", patch: { visualAnswers: false } });
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBe(false);
     expect((await list()).visualAnswers).toBe(false);
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_FILES}`);
     // Another field's edit leaves the switch where it was.
     await call("bot.edit", { id: "nova", patch: { greeting: "Hello" } });
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_FILES}`);
 
     // On again, by true and by null (which clears the field).
     await call("bot.edit", { id: "nova", patch: { visualAnswers: true } });
     expect((await list()).visualAnswers).toBe(true);
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`);
     await call("bot.edit", { id: "nova", patch: { visualAnswers: false } });
     await call("bot.edit", { id: "nova", patch: { visualAnswers: null } });
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`);
     await b.shutdown();
   });
 
@@ -115,7 +115,7 @@ describe("a bot's instructions", () => {
     const b = await recordsBoot(tempDir());
     await methods(b)("bot.create", { name: "Nova" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
-    expect(ctx.current().instructions).toBe(`${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`);
     expect(withVisualAnswers("", false)).toBe("");
     await b.shutdown();
   });

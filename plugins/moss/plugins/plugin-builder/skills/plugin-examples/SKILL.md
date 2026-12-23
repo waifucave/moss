@@ -43,7 +43,7 @@ File `moss.json`:
       "tools": {
         "type": "host",
         "tools": {
-          "hello": "preload"
+          "hello": "on-demand"
         }
       }
     }

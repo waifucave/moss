@@ -7,12 +7,12 @@
 // * What changes something (a start, a clone, stopping one) takes the person's own press, checked before this runs.
 // * What the engine refuses comes back as `{ refused: { about, why, folder? } }`: about says where on the page it belongs. A
 //   call that isn't what it should be is thrown, as everywhere.
-import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
-import { PUT_FILE_CHUNK_BYTES, PUT_FILE_MAX_BYTES, PUT_FILES_MAX, STAGE_IMAGE_MAX_BYTES, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
+import { STAGE_IMAGE_MAX_BYTES, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
 import { RpcCallError } from "../protocol/client";
 import { sendImages } from "./brokers";
+import { sendWith, sentFiles } from "./sent-with";
 import { engineSentence } from "./engine-send";
 import { homeTreePathOf, neutralised, obj, PickTokens, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
 
@@ -166,42 +166,10 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     r.openSession?.(c.windowId, session);
     if (!attached) return { session };
     try {
-      await firstMessage(session, typeof prompt === "string" ? prompt : "", pictures, files);
+      await sendWith(r.request, session, typeof prompt === "string" ? prompt : "", pictures, files);
       return { session };
     } catch (err) {
       return { session, unsent: sentenceOf(err) ?? "The message didn't go. It is still here to send again." };
     }
   }
-
-  async function firstMessage(id: string, words: string, pictures: { mediaType: string; data: string }[], files: { name: string; data: Uint8Array }[]): Promise<void> {
-    const images: { n: number; path: unknown }[] = [];
-    for (const [i, p] of pictures.entries()) images.push({ n: i + 1, path: obj(await r.request("session.stageImage", { id, mediaType: p.mediaType, dataBase64: p.data })).path });
-    const put: { n: number; path: unknown }[] = [];
-    for (const [i, f] of files.entries()) {
-      let upload: unknown;
-      let path: unknown;
-      for (let from = 0; from === 0 || from < f.data.length; from += PUT_FILE_CHUNK_BYTES) {
-        const dataBase64 = Buffer.from(f.data.subarray(from, from + PUT_FILE_CHUNK_BYTES)).toString("base64");
-        const got = obj(await r.request("session.putFile", { id, ...(upload === undefined ? { name: f.name } : { upload }), dataBase64, last: from + PUT_FILE_CHUNK_BYTES >= f.data.length }));
-        upload = got.upload;
-        path = got.path;
-      }
-      put.push({ n: i + 1, path });
-    }
-    const marks = [...images.map((x) => `[Image #${x.n}]`), ...put.map((x) => `[File #${x.n}]`)].filter((m) => !words.includes(m)).join(" ");
-    await r.request("session.send", { id, message: { text: [words, marks].filter((t) => t !== "").join(" "), clientMessageId: randomUUID(), ...(images.length === 0 ? {} : { images }), ...(put.length === 0 ? {} : { files: put }) } });
-  }
-}
-
-function sentFiles(v: unknown): { name: string; data: Uint8Array }[] | { error: string } {
-  if (v === undefined) return [];
-  if (!Array.isArray(v) || v.length > PUT_FILES_MAX) return { error: `Attach at most ${PUT_FILES_MAX} files.` };
-  const out: { name: string; data: Uint8Array }[] = [];
-  for (const x of v.map(obj)) {
-    if (typeof x.name !== "string" || x.name === "" || x.name.length > 1024 || !(x.data instanceof Uint8Array)) return { error: "One of the files couldn't be read. Attach it again." };
-    if (x.data.length === 0) return { error: `${neutralised(x.name, 80)} is empty.` };
-    if (x.data.length > PUT_FILE_MAX_BYTES) return { error: `A file can be at most ${PUT_FILE_MAX_BYTES / 1024 / 1024} MB.` };
-    out.push({ name: x.name, data: x.data });
-  }
-  return out;
 }

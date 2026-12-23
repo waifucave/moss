@@ -4,6 +4,7 @@
 // An engine refusal is passed on as a `LayerError` whose text starts with `ENGINE_SAID`; the composer (plugins/moss/plugins/composer)
 // shows what follows it and nothing else as the reason. Anything without the mark keeps the composer's own lines.
 import { LayerError } from "./runtime";
+import { sendWith, type SentFile } from "./sent-with";
 import { RpcCallError } from "../protocol/client";
 
 /** The mark in front of an engine sentence; the composer's client reads the same text (it can't import from the app). */
@@ -37,8 +38,22 @@ export async function requestUserSend(
   log: (line: string) => void,
   kind: (err: unknown) => string,
 ): Promise<{ seq?: number }> {
+  return saying(() => client.request<{ seq?: number }>("user.send", params, 30_000), log, kind);
+}
+
+/** The same for the user's words to a coding session with files: they go there a piece at a time, then the words. */
+export async function requestSendWith(
+  client: { request<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T> },
+  session: string, text: string, images: { mediaType: string; data: string }[], files: SentFile[],
+  log: (line: string) => void,
+  kind: (err: unknown) => string,
+): Promise<{ seq?: number }> {
+  return saying(() => sendWith((method, params) => client.request(method, params, 90_000), session, text, images, files), log, kind);
+}
+
+async function saying(send: () => Promise<{ seq?: number }>, log: (line: string) => void, kind: (err: unknown) => string): Promise<{ seq?: number }> {
   try {
-    return await client.request<{ seq?: number }>("user.send", params, 30_000);
+    return await send();
   } catch (err) {
     log(`send: the core refused user.send (${kind(err)})`);
     const said = engineSentence(err);

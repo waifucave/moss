@@ -27,7 +27,7 @@ describe("the plugin Alpha builds", () => {
     const made = templateFiles("tool", { id: WORKSHOP_ID, name: WORKSHOP_NAME });
     if ("error" in made) throw new Error(made.error);
     expect(Object.keys(files)).toEqual(Object.keys(made.files));
-    expect(files["moss.json"]).toContain(`"${WORKSHOP_TOOL}": "preload"`);
+    expect(files["moss.json"]).toContain(`"${WORKSHOP_TOOL}": "on-demand"`);
     expect(files["host/index.ts"]).toContain(`name: "${WORKSHOP_TOOL}"`);
     expect(files["host/index.ts"]).not.toContain('"hello"');
     const root = realpathSync(mkdtempSync(join(tmpdir(), "lane-d-workshop-")));
@@ -62,7 +62,7 @@ describe("the plugin Alpha builds", () => {
 
 test("the plugin Alpha drops in is the tool template's under its own id and tool, valid, and the move names both folders", async () => {
   const files = dropFiles();
-  expect(files["moss.json"]).toContain(`"${DROP_TOOL}": "preload"`);
+  expect(files["moss.json"]).toContain(`"${DROP_TOOL}": "on-demand"`);
   expect(files["host/index.ts"]).toContain(GREETING.first);
   const root = realpathSync(mkdtempSync(join(tmpdir(), "lane-a-drop-")));
   temps.push(root);

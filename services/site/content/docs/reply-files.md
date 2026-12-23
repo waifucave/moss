@@ -7,7 +7,7 @@ description: Open a file from a bot or coding agent, find the original on your d
 
 Ask a bot in MOSS or an agent in MOSS Code to attach its work. Try *“Make a chart of the monthly totals and attach both the picture and the spreadsheet.”*
 
-The `send_file` tool can attach up to ten files at a time, even while the reply is still being written. Pictures with previews appear in the conversation. Other files appear by name. If you only get a path, ask for the file as an attachment.
+A bot can attach several files to a message, even in the middle of a task. Pictures with previews appear in the conversation. Other files appear by name. If you only get a path, ask for the file as an attachment.
 
 ## Open an attachment
 
