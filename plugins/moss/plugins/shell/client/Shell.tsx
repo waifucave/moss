@@ -591,11 +591,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
   // The files a step changed, asked for from the transcript: the changes panel comes forward at them. `n` as above.
-  const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; n: number } | undefined>(undefined);
+  const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; made?: readonly { call: string; path: string }[]; n: number } | undefined>(undefined);
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
-      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -770,9 +770,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
-  const openChanges = (files: readonly string[], file?: string) => {
+  const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
-    setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), n: (a?.n ?? 0) + 1 }));
+    setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
     openPanelTab("diff", { person: true });
   };
   const hidePanel = () => {

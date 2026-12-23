@@ -79,8 +79,7 @@ import { devAppIcon } from "./icons";
 import { CodePanel } from "./code-panel";
 import { AppTray } from "./tray";
 // lane HS: start
-import { spawnSync as xvfbSpawn } from "node:child_process";
-import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
+import { visibleOnXvfb, visibleSurface, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
 import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
@@ -173,15 +172,14 @@ const invisible: "shown" | "hidden" | undefined = headless && args.capture === u
   : undefined;
 const home = hostWhere?.home ?? daemonHome(process.env);
 const guideProgress = setupProgress(home, "code");
-/** CI only (xvfb-visible.ts): the acceptance host's surfaces as real, fully visible windows on a virtual display, when every guard holds. */
+/** CI only (xvfb-visible.ts): the windows an acceptance run drives as real, fully visible windows on a virtual display, when every guard holds: the host's
+ *  island and pill (`visibleXvfb`), and MOSS Code's own windows (`shownOnXvfb`). */
 // The guard is the compile-time expression itself, so a release build (both marks `false`) folds it and carries none of xvfb-visible.ts.
-const visibleXvfb = headless && program === "host" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
-  ? visibleOnXvfb({
-    platform: process.platform,
-    env: process.env,
-    server: () => { try { return xServerOf(xvfbSpawn("ss", ["-xlp"], { encoding: "utf8", timeout: 5000 }).stdout ?? "", process.env.DISPLAY ?? ""); } catch { return undefined; } },
-  })
+const onXvfb = headless && args.capture === undefined && invisible === undefined && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
+  ? visibleOnXvfb({ platform: process.platform, env: process.env, server: () => xServerNow() })
   : { on: false, line: undefined as string | undefined };
+const visibleXvfb = { on: onXvfb.on && program === "host" };
+const shownOnXvfb = onXvfb.on && program !== "host";
 /** No other surface than the one window: a headless run draws nothing, the preview draws only its window. */
 const quiet: boolean = headless || preview;
 /** What the preview's command hands its app: the words the window says it is (its title and one plain line), the file whose changes
@@ -422,6 +420,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("browser-window-created", (_event, win) => {
     win.on("show", () => {
       if (!headless) return;
+      if (shownOnXvfb && win === shownHere) return; // MOSS Code's own window there, shown by showMainWindow
       if (visibleXvfb.on && visibleSurface(true, [...surfaces.values()].find((x) => x.win === win)?.id)) return; // the one exemption: the island and the pill on CI's virtual display (xvfb-visible.ts)
       let opacity = 1;
       try { opacity = win.getOpacity(); } catch { /* a platform without window opacity */ }
@@ -486,7 +485,7 @@ async function microphoneProblem(): Promise<string | undefined> {
 async function ready(): Promise<void> {
   startClock.at("ready");
   // The acceptance run's end-of-run report reads these: the app started muted, and no page made sound unmuted.
-  if (visibleXvfb.line !== undefined) log(visibleXvfb.line);
+  if (onXvfb.line !== undefined) log(onXvfb.line);
   if (silent) log(app.commandLine.hasSwitch("mute-audio") ? "audio: muted (a headless run or a test build)" : "audio: NOT muted in a headless run or a test build");
   if (process.platform === "darwin") {
     app.setActivationPolicy("accessory");
@@ -2924,9 +2923,16 @@ function syncActivation(): void {
  *  an accessory app shows can come up over another app's full-screen space; so the app is made a regular one FIRST, then the
  *  window shows (it takes its own place in a desktop space, and the OS brings that space forward). Only the pill, the island
  *  and the cards float. */
+/** The window `showMainWindow` is showing on CI's virtual display: the one exemption from "shown while headless" there. */
+let shownHere: BrowserWindow | undefined;
 function showMainWindow(win: BrowserWindow): void {
   if (invisible !== undefined) {
     if (invisible === "shown") showInvisible(win);
+    return;
+  }
+  if (shownOnXvfb) {
+    shownHere = win;
+    win.showInactive();
     return;
   }
   if (headless) return;

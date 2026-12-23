@@ -21,6 +21,7 @@ const ENTRIES: ListedSetting[] = [
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
   entry("model.offline", { title: "When there is no internet", kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer" }),
   entry("model.routinesOffline", { title: "Routines with no internet", kind: "choice", choices: [{ value: "wait", title: "Wait" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", apps: ["moss"] }),
+  entry("plugin:moss/composer.nextMessages", { title: "Suggested messages", kind: "toggle", value: true, belongs: "person" }),
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents per bot", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),

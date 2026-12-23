@@ -275,7 +275,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
@@ -306,6 +306,18 @@ describe("the sidebar entry", () => {
     expect(await openMenu("can")).toContain("Branch off");
     fireEvent.keyDown(document.activeElement!, { key: "f" });
     expect(routes).toEqual([{ route: "agent", params: { session: "can", wish: "branch" } }]);
+  });
+
+  test("a row's menu says how much of its work a session shows, and a pick asks the engine for another", async () => {
+    const { core } = await mount(undefined, { list: async () => [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Cart", transcript: "short" })] });
+    await openMenu("code-1");
+    const item = () => screen.getByRole("menuitem", { name: /^Transcript/ });
+    expect(item().querySelector(".cl-menu__value")?.textContent).toBe("Short");
+    fireEvent.click(item());
+    const choices = [...document.querySelectorAll<HTMLElement>("[data-second] [role=menuitemradio]")];
+    expect(choices.map((c) => [c.querySelector(".cl-menu__label")!.textContent, c.getAttribute("aria-checked")])).toEqual([["Short", "true"], ["Standard", "false"], ["Every step", "false"]]);
+    fireEvent.click(choices[2]!);
+    expect(asked(core)).toEqual([["session.organize", { id: "code-1", edit: { transcript: "all" } }]]);
   });
 
   test("a row's menu names the session's own level, else its computer's, and shows its folder here; it lies over the conversation only while nothing waits there", async () => {

@@ -14,6 +14,7 @@ export const S = {
 
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
+  earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
   turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
@@ -125,6 +126,7 @@ export const S = {
   questionAnswered: "You answered",
   questionSkip: "Skip",
   questionSkipped: "You skipped this question",
+  questionSkippedOne: "Skipped",
   questionExpired: (bot: string) => `No answer in time; ${bot} went on without it.`,
   questionWithdrawn: "Withdrawn when the turn ended",
   questionWithdrawnInterrupt: "Withdrawn when you interrupted",

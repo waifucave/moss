@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ConversationActions, ConversationFormat, DeviceRef, MessageAction, SharedTime } from "./types";
 
 /** What every message is drawn with besides its own item: data and the host's callbacks only, as a
@@ -28,10 +29,14 @@ export interface MessageContext {
   device?: DeviceRef;
   /** The bot's main conversation has a turn running. */
   turnLive: boolean;
+  /** Every step stands open at first (the view "all"). */
+  stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */
   branchable?: { before?: number; only?: number };
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`). */
   messageActions?: readonly MessageAction[];
+  /** The microphone (a voice plugin's button), given what puts its words where the cursor is: beside the person's own answer to a question. */
+  mic?: (insert: (words: string) => void) => ReactNode;
   actions: ConversationActions;
 }
 

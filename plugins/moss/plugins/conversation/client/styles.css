@@ -383,6 +383,13 @@
   align-self: center;
 }
 
+.cl-conv__earlier-failed {
+  align-self: center;
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
 .cl-conv__earlier:hover,
 .cl-conv__later:hover,
 .cl-conv-link-button:hover,
@@ -2326,6 +2333,11 @@ button.cl-conv-diff:hover {
   margin: 0;
   color: var(--moss-color-text);
   font-weight: 500;
+}
+
+.cl-conv-question__answer dd[data-skipped] {
+  color: var(--moss-color-text-muted);
+  font-weight: 400;
 }
 
 .cl-conv-question__closed {

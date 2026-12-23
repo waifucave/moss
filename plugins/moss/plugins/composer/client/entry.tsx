@@ -447,6 +447,35 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
   } : undefined;
 
+  // What the person might write next, once the agent has answered (`session.nextMessages`): asked for the conversation on screen alone,
+  // with an empty box, never in a side chat, and never while the switch in Settings is off. A press puts one into the box; it sends nothing.
+  const [suggests, setSuggests] = useState<boolean | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    const read = () => void Promise.resolve(api.settings?.get?.<boolean>("nextMessages")).then((v) => live && setSuggests(v !== false), () => live && setSuggests(false));
+    read();
+    const stop = api.settings?.watch?.("nextMessages", read);
+    return () => { live = false; stop?.(); };
+  }, [api]);
+  const [inSight, setInSight] = useState(() => document.visibilityState !== "hidden");
+  useEffect(() => {
+    const look = () => setInSight(document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
+  const [next, setNext] = useState<{ session: string; messages: string[] } | undefined>(undefined);
+  const rests = kind === "coding" && !beside && session?.status === "idle" && !cardPending;
+  const asks = suggests === true && rests && draft === "" && heldFiles.length === 0;
+  useEffect(() => {
+    if (!rests || suggests !== true) setNext(undefined);
+  }, [rests, suggests, props.session]);
+  useEffect(() => {
+    if (!asks || !inSight || core === undefined) return;
+    let live = true;
+    core.call("session.nextMessages", { id: props.session }).then((r) => { if (live) setNext({ session: props.session, messages: r.messages }); }, () => undefined);
+    return () => { live = false; };
+  }, [asks, inSight, core, props.session, session?.updatedAt]);
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -490,6 +519,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           setNotice(said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
         });
       }}
+      {...(asks && next?.session === props.session && next.messages.length > 0 ? { next: { messages: next.messages, onPick: (text: string) => { setNotice(undefined); setDraft(text); field.current?.focus(); } } } : {})}
       notice={notice}
       running={running}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}

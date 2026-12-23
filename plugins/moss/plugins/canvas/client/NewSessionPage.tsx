@@ -163,6 +163,14 @@ export function NewSessionPage(p: NewSessionPageProps) {
     return () => { live = false; };
   }, [source, environment, here, choose, refuse]);
 
+  // Taken before it was known that files can't go from here: they leave the page with a word, never the message without one.
+  const narrow = source.narrow();
+  useEffect(() => {
+    if (!narrow || attached.length === 0) return;
+    setRefusal({ about: "message", why: S.unread(attached[0]!.name) });
+    setAttached([]);
+  }, [narrow, attached]);
+
   // The chosen folder's token is good for five minutes: a new one before that, for as long as the page is open.
   useEffect(() => {
     if (folder === undefined || !wide || environment === undefined || environment === "") return;
