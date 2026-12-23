@@ -515,7 +515,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       >
         {says ? <MossIcon name="stop" size={12} selected /> : <MossIcon name="microphone" size={18} />}
       </button>
-      {phase !== "idle" && <span className="cl-voice-talk__status" role="status">{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
+      {phase !== "idle" && <span className="cl-voice-talk__status" role="status" data-words={words !== "" ? "" : undefined}>{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
       {phase !== "idle" && words !== "" && <span className="cl-voice-talk__words" aria-hidden="true"><span>{words.slice(-300)}</span></span>}
       {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}
     </span>
