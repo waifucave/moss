@@ -458,12 +458,25 @@ describe("a plugin removed during an unpack", () => {
   }, 60_000);
 });
 
+/** The buffer memory held when nothing is being freed any more: what earlier rows of this process left goes over some turns after a collection, and a
+ *  start read before that hides as much of what is held afterwards (4 MiB of 256 in run 51236174874). */
+async function settledExternal(): Promise<number> {
+  let last = Number.POSITIVE_INFINITY;
+  for (let same = 0, i = 0; same < 3 && i < 200; i++) {
+    Bun.gc(true);
+    await Bun.sleep(10);
+    const now = process.memoryUsage().external;
+    same = now < last ? 0 : same + 1;
+    last = now;
+  }
+  return last;
+}
+
 describe("memory while unpacking", () => {
   /** The most typed-array and Buffer memory held while `work` runs, above where it started: Bun counts it as `external`
    *  (its `arrayBuffers` reads 0), sampled after a full collection, so it is what is held, not garbage waiting. */
   async function peakHeld(work: () => Promise<unknown>): Promise<number> {
-    Bun.gc(true);
-    const start = process.memoryUsage().external;
+    const start = await settledExternal();
     let peak = 0;
     let running = true;
     const sampler = (async () => {
@@ -506,8 +519,7 @@ describe("memory while unpacking", () => {
 });
 
 test("the meter sees a held copy: holding the 256 MiB at once reads as at least that", async () => {
-  Bun.gc(true);
-  const start = process.memoryUsage().external;
+  const start = await settledExternal();
   const held = new Uint8Array(256 * 1024 * 1024);
   // Fault in every page and then wait for the meter itself to read the copy: a fresh typed array's pages are not
   // resident until touched, and the allocator's accounting can lag the allocation, so one read right after the

@@ -1457,7 +1457,8 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
   const editors: { p: PanelSel; app: string; ext: string; bytes: Uint8Array; edit(mark: string): { command: string; params: Record<string, unknown> }; has(bytes: Uint8Array, mark: string): boolean }[] = [
     { p: DOCS, app: "documents", ext: "docx", bytes: docxOf("KEY-BASE"), edit: (mark) => ({ command: "text.insert", params: { text: ` ${mark}` } }), has: (b, mark) => zipFacts(b, mark, "word/document.xml", DOC_PARTS).has },
     { p: SHEETS, app: "sheets", ext: "xlsx", bytes: xlsxOf("KEY-BASE"), edit: (mark) => ({ command: "cell.set", params: { cell: mark === "KEY-ONE" ? "A2" : "A3", input: mark } }), has: (b, mark) => xlsxFacts(b, mark).has },
-    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has },
+    // The press before the save key may land under the thumbnails, where Slides adds a slide: the next shape is on that one.
+    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"]).has },
   ];
   const lines: string[] = [];
   for (const e of editors) {
@@ -1466,7 +1467,16 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
     writeFileSync(file, e.bytes);
     const dirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${e.p.root} [data-office-dirty]')`))?.value === true;
     lines.push(await savedByKey(ctx, {
-      label: e.app, plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
+      label: e.app, fresh: { start: async () => {
+        await editorUp(ctx, e.p);
+        await sleep(5000);
+        // Documents makes its blank document behind its start page: a press in the middle would pick a template there, and the save be of that one.
+        if (e.p === DOCS) await tool(ctx, "OfficeExecute", { app: e.app, command: "ui.backstage", params: { value: false } });
+      },
+        // Documents names a new document after its first words: saved under that very name, it is still written each time.
+        to: join(folder, e.p === DOCS ? "KEY-ONE.docx" : `Key-${e.app}-new.${e.ext}`), one: "marks=KEY-ONE", both: "marks=KEY-ONE+KEY-TWO",
+        // The press before the save key may land beside the text, where Documents selects the line, and the next text would replace it.
+        ...(e.p === DOCS ? { between: async () => void (await tool(ctx, "OfficeExecute", { app: e.app, command: "caret.set", params: { pos: { story: "body", path: [0], off: " KEY-ONE".length } } })) } : {}) }, ...(e.p === SHEETS ? {} : { inside: `window.${e.p.app}.execute("file.save", {})` }), plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
       open: async (name) => {
         await editorUp(ctx, e.p);
         const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: e.app, discard: true });
@@ -1482,6 +1492,27 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
       holds: async (path) => `marks=${marks.filter((mark) => e.has(new Uint8Array(readFileSync(path)), mark)).join("+") || "none"}`,
     }));
   }
+  // A format Sheets opens and never writes: its first Save asks for a place, and from then on it is that workbook.
+  const csv = join(folder, "Key-list.csv");
+  writeFileSync(csv, "KEY-BASE,1\n");
+  await closePanel(ctx, DECKS, { dirty: true });
+  const csvDirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`))?.value === true;
+  lines.push(await savedByKey(ctx, {
+    label: "a .csv in sheets", plugin: PLUGIN_ID, canvas: `${SHEETS.root} canvas`, file: csv, as: join(folder, "Key-list-as.xlsx"), third: join(folder, "Key-list-third.xlsx"), asksFirst: true, out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty: csvDirty,
+    open: async (name) => {
+      await editorUp(ctx, SHEETS);
+      const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: "sheets", discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`OfficeOpen ${name}: ${opened.text.slice(0, 200)}`);
+      await until(`${name} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+    },
+    edit: async (mark) => {
+      await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: `B${["KEY-ONE", "KEY-HOME", "KEY-TWO"].indexOf(mark) + 2}`, input: mark } });
+      await until(`the unsaved dot after ${mark}`, 20_000, async () => ((await csvDirty()) ? true : undefined));
+    },
+    close: () => closePanel(ctx, SHEETS),
+    note: () => noteOf(ctx, SHEETS),
+    holds: async (path) => `marks=${path.endsWith(".csv") ? "none" : ["KEY-ONE", "KEY-HOME", "KEY-TWO"].filter((mark) => xlsxFacts(new Uint8Array(readFileSync(path)), mark).has).join("+") || "none"}`,
+  }));
   return `office ${osName()}: ${lines.join("; ")}`;
 }
 

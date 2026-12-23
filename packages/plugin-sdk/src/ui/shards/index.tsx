@@ -265,11 +265,17 @@ export function SessionShard({ mood = "idle", attention, size = 16, label, title
     [animationId, bot, size, mood, still, svgTitle],
   );
 
+  // A mark's gap is cut out of the shard (4.5 px round the mark's middle), so on a ground one sees through nothing is painted round it.
+  const cut = attention === undefined ? undefined : "radial-gradient(circle at calc(100% - 5px) calc(100% - 5px), transparent 4px, #000 5px)";
   const svgWrapStyle: CSSProperties = {
     display: "inline-flex",
+    boxSizing: "content-box",
+    flex: "none",
     width: size,
     height: size,
     lineHeight: 0,
+    // A moving shard leans past its box: the cut's own box has room for it.
+    ...(cut !== undefined ? { padding: 4, margin: -4, maskImage: cut, WebkitMaskImage: cut } : {}),
     ...(still && mood === "asleep" ? { transform: "rotate(-13deg)", opacity: 0.65 } : {}),
   };
 

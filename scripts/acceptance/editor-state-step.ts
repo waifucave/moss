@@ -15,11 +15,13 @@ import { fail, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 import { chord, EDITOR_FILE, frameSrc, openFile, openFrame, osName, out, PLUGIN_ID, pressInTree, workbench, workbenchFacts } from "./editor-step";
 import { toCodingSession } from "./ui-steps";
+import { foldedAt, NARROW_PANEL_PX } from "../../plugins/vscode/shared/look";
 
 /** The keybinding the person adds: Ctrl+Alt+Shift+J toggles the editor's bottom panel (no default binding has that chord). */
 export const STATE_KEY = { key: "ctrl+alt+shift+j", command: "workbench.action.togglePanel" } as const;
-/** The setting the person adds: no breadcrumbs above the editor (on by default, and not one of the keys MOSS's look writes). */
-export const STATE_SETTING = { key: "breadcrumbs.enabled", value: false } as const;
+/** The setting the person adds: the breadcrumbs above the editor the other way than they stand. They are the editor's default, and MOSS's look leaves
+ *  them out in a narrow panel (`foldedAt`), which a small screen gives (398 px on GitHub's Windows machines): the person's own setting wins over both. */
+export const STATE_SETTING = { key: "breadcrumbs.enabled" } as const;
 /** The rows' own two folders, which no earlier row opened in the editor: the one the person trusts, and one never trusted. */
 export const TRUSTED_FOLDER = "alpha-editor-trusted";
 export const UNTRUSTED_FOLDER = "alpha-editor-untrusted";
@@ -43,7 +45,7 @@ export function trustPageSays(header: string): "restricted" | "trusted" | "unkno
 export const widthKept = (before: number, after: number): boolean => Math.abs(before - after) <= 2;
 
 /** The rows' state, kept between them. */
-const st: { code?: string; untrusted?: string; port?: number; width?: number; widthDefault?: number; panelBefore?: boolean; failed?: string; backup?: string; restarted?: boolean } = {};
+const st: { breadcrumbs?: boolean; code?: string; untrusted?: string; port?: number; width?: number; widthDefault?: number; panelBefore?: boolean; failed?: string; backup?: string; restarted?: boolean } = {};
 
 /** The text typed in an untitled file and never saved before the restart: the editor's hot-exit backup must bring it back. */
 export const BACKUP_MARK = "UNSAVED-ROW-31";
@@ -512,7 +514,9 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
       fail(`the folder wasn't in Restricted Mode before it was trusted (no Restricted Mode in the status bar; the editor's trust page says ${trustPageSays(String(header))}: ${String(header).slice(0, 160)}): the row can't show trust coming back`);
     }
     if (!f0.restrictedBadge) await badgeFollows(ctx, s, "the folder");
-    if (!f0.breadcrumbs) fail("the file showed no breadcrumbs before the setting");
+    const panelWidth = Number(await ctx.cdp.evaluate(s, "window.innerWidth").catch(() => NaN));
+    if (f0.breadcrumbs === foldedAt(panelWidth)) fail(`before the setting the file showed ${f0.breadcrumbs ? "" : "no "}breadcrumbs in a panel of ${panelWidth} px: MOSS's look leaves them out below ${NARROW_PANEL_PX} px only`);
+    st.breadcrumbs = !f0.breadcrumbs;
     await pressStateKey(ctx, s);
     const f0k = await facts(ctx, s);
     out(`state_key_before_binding panel=${f0k.panel} (was ${f0.panel})`);
@@ -562,7 +566,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     await ctx.cdp.click(s, tab.x, tab.y);
     await sleep(500);
     // A setting and a keybinding, in the editor's own files.
-    await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${STATE_SETTING.value}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
+    await writeOwnFile(ctx, s, "Preferences: Open User Settings (JSON)", `{ "${STATE_SETTING.key}": ${st.breadcrumbs}, "editor.minimap.enabled": true }`, join(userDir(ctx), "settings.json"), STATE_SETTING.key);
     await writeOwnFile(ctx, s, "Preferences: Open Keyboard Shortcuts (JSON)", `[{ "key": "${STATE_KEY.key}", "command": "${STATE_KEY.command}" }]`, join(userDir(ctx), "keybindings.json"), STATE_KEY.command);
     // The editors closed but the file, left open; then the side bar widened (still filled: below).
     await palette(ctx, s, "View: Close All Editors");
@@ -579,7 +583,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     out(`state_set tabs=${JSON.stringify(f1.tabs)} breadcrumbs=${f1.breadcrumbs} minimap=${f1.minimap} restricted_badge=${f1.restrictedBadge} sidebar=${w0}->${f1.sidebar}`);
     if (f1.sidebar - w0 < WIDEN_BY / 2) fail(`the side bar didn't widen (${w0} px, then ${f1.sidebar} px)`);
     if (f1.restrictedBadge) fail("the folder still shows Restricted Mode after the Trust button");
-    if (f1.breadcrumbs) fail("the breadcrumbs are still shown after the setting");
+    if (f1.breadcrumbs !== st.breadcrumbs) fail(`the breadcrumbs are ${f1.breadcrumbs ? "still shown" : "still not shown"} after the setting`);
     // The split back, as the person leaves the panel: the widening above was done filled because at the panel's own width the
     // workbench's grid squeezes the side bar back to its minimum (the editor pane keeps its minimum width; windows, run
     // 50458636650: filled 398->758 for the trust, split back, then the drag left it at 170 px).
@@ -603,7 +607,7 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     if (!otherRestricted) fail("the second folder isn't in Restricted Mode though no one trusted it");
     // Back to the first session, as the person leaves it (the session left holds nothing unsaved).
     await toSession(ctx, code, "back_to_trusted");
-    return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${STATE_SETTING.value} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
+    return `editor ${osName()}: the session's folder showed Restricted Mode and was trusted with the trust page's Trust button; ${STATE_SETTING.key}: ${st.breadcrumbs} and the ${STATE_KEY.key} keybinding were typed into the editor's own settings and keybindings files and saved (both in the server's user data); ${EDITOR_FILE} was left open and the side bar widened ${w0}→${f1.sidebar} px; a second folder was opened and left in Restricted Mode (the editor's server on port ${port})`;
   } catch (e) {
     st.failed = "set";
     throw e;
@@ -687,7 +691,7 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   // Evidence only (ruled): the side bar's width is saved squeezed to its minimum before the quit (run 50313906964: 170 stored though
   // left at 250, the workbench 608 px wide), a fit of the editor's grid in the panel, not a value the restart loses.
   out(`state_sidebar_width_kept=${widthKept(st.width!, f.sidebar)} (${f.sidebar} px, left at ${st.width}, default ${st.widthDefault}; evidence only)`);
-  if (f.breadcrumbs) problems.push(`the setting ${STATE_SETTING.key}: ${STATE_SETTING.value} didn't come back (breadcrumbs shown)`);
+  if (f.breadcrumbs !== st.breadcrumbs) problems.push(`the setting ${STATE_SETTING.key}: ${st.breadcrumbs} didn't come back (breadcrumbs ${f.breadcrumbs ? "shown" : "not shown"})`);
   if (f.restrictedBadge || f.restrictedBanner) problems.push("the trusted folder shows Restricted Mode again");
   await pressStateKey(ctx, s);
   const fk = await facts(ctx, s);

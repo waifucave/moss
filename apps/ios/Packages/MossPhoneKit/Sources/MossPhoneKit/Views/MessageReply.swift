@@ -68,14 +68,14 @@ struct MessageActions: ViewModifier {
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)
                 }
                 .contentShape(Rectangle())
-                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, changed: { dx in
-                    offset = max(-80, min(0, dx))
-                    if dx <= -56, !crossed {
+                .gesture(HorizontalPan(leftward: true, enabled: !model.gone, changed: { moved, gone in
+                    offset = max(-80, min(0, moved))
+                    if gone <= -56, !crossed {
                         crossed = true
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     }
-                }, ended: { dx, _ in
-                    if dx <= -56 { reply() }
+                }, ended: { gone, _ in
+                    if gone <= -56 { reply() }
                     crossed = false
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { offset = 0 }
                 }))

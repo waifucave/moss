@@ -1228,7 +1228,7 @@ export class RemoteAgentDriver implements SessionDriver {
     try {
       const { text, images } = await this.#e.promptOf(input);
       // Its pictures go as they are; where they lie here says nothing there.
-      const carried = images?.filter((i) => i.data !== "").map(({ path: _here, ...i }) => i) ?? [];
+      const carried = images?.map(({ path: _here, ...i }) => i) ?? [];
       prompt = { text, ...(carried.length === 0 ? {} : { images: carried }) };
     } catch (err) {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };

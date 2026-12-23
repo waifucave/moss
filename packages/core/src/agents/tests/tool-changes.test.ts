@@ -291,6 +291,30 @@ describe("an agent that can't take a change live", () => {
     expect(t.w.report("session").length).toBe(opened + 1);
   });
 
+  test("next-turn: a list that arrives while the agent is being opened for a turn is in that turn, not in the next one", async () => {
+    const next: AgentQuirks = { ...WELL_BEHAVED_QUIRKS, mcp: { ...WELL_BEHAVED_QUIRKS.mcp, toolListChanges: "next-turn" } };
+    const t = await running({ quirks: next, script: [[{ say: "Ready." }], [{ say: "Again." }], [{ say: "Once more." }]] });
+    const opened = t.w.report("session").length;
+    const ended = (n: number) => waitFor(() => t.w.host.history(t.r.sessionId).filter((r) => r.type === "turn_ended").length >= n, `turn ${n}'s end`, 30_000);
+    // The turn's own read finds plug__a and opens the agent again; the slow plugin lists right after the list for that opening was read.
+    const tools = t.m.source.tools;
+    let reads = 0;
+    t.m.set([def("plug__a")]);
+    t.m.source.tools = async (...a) => {
+      const now = await tools(...a);
+      if (++reads === 2) t.m.set([def("plug__a"), def("plug__late")]);
+      return now;
+    };
+    await again(t.w, t.r.sessionId, "m2");
+    await ended(2);
+    expect(t.w.report("session").length).toBe(opened + 2);
+    expect(await t.list()).toEqual(["SendMessage", "ListSessions", "Glossary", "plug__a", "plug__late"]);
+    // The next turn has nothing left to take.
+    await again(t.w, t.r.sessionId, "m3");
+    await ended(3);
+    expect(t.w.report("session").length).toBe(opened + 2);
+  });
+
   test("next-session: the person is told once per change, not once per turn", async () => {
     const t = await running({ script: [[{ say: "1." }], [{ say: "2." }], [{ say: "3." }], [{ say: "4." }]] });
     const ended = (n: number) => waitFor(() => t.w.host.history(t.r.sessionId).filter((r) => r.type === "turn_ended").length >= n, `turn ${n}'s end`, 30_000);

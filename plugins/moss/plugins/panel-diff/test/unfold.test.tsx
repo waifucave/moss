@@ -1,4 +1,5 @@
 // The lines between the changes, a file marked as seen, another base, and a file opened from its row.
+import { DiffPanel } from "../client/DiffPanel";
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -42,13 +43,14 @@ describe("the changes panel", () => {
 
   test("a press unfolds the lines before a change, and after the last one to the file's end", async () => {
     const { core } = await mount();
-    fireEvent.click(screen.getByRole("button", { name: "Show 7 unchanged lines" }));
+    fireEvent.click(screen.getByRole("button", { name: "7 unchanged lines" }));
     await act(() => settle());
-    expect(screen.getByText("line 1")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show 7 unchanged lines" })).toBeNull();
+    const lines = () => [...document.querySelectorAll(".cl-diff-line__text")].map((e) => e.textContent);
+    expect(lines()).toContain("line 1");
+    expect(screen.queryByRole("button", { name: "7 unchanged lines" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show the rest of the file" }));
     await act(() => settle());
-    expect(screen.getByText("line 40")).toBeTruthy();
+    expect(lines()).toContain("line 40");
     expect(screen.queryByRole("button", { name: "Show the rest of the file" })).toBeNull();
     expect(core.calls.filter((c) => c.method === "session.diffLines").map((c) => c.params)).toEqual([{ id: "code-1", path: "src/a.ts", from: 1, to: 7 }, { id: "code-1", path: "src/a.ts", from: 33, to: 1032 }]);
   });
@@ -63,6 +65,17 @@ describe("the changes panel", () => {
     fireEvent.click(row);
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.markSeen").map((c) => c.params)).toEqual([true, false].map((seen) => ({ id: "code-1", path: "src/a.ts", mark: "m1", seen })));
+  });
+
+  test("a changed line wears its language's colours with its words as they came; one that holds a hidden character shows that instead", async () => {
+    const line = (text: string) => ({ kind: "add" as const, new: 1, text });
+    const file = { path: "src/a.ts", status: "modified" as const, added: 2, removed: 0, hunks: [{ header: "@@ -1 +1 @@", lines: [line('const a = "b"; // why'), line("const b\u200B = 1")] }] };
+    render(<DiffPanel files={[file]} layout="unified" initialOpen={["src/a.ts"]} />);
+    const [one, two] = [...document.querySelectorAll(".cl-diff-line__text")];
+    expect([one!.textContent, [...one!.querySelectorAll("[data-code]")].map((e) => e.getAttribute("data-code"))]).toEqual(['const a = "b"; // why', ["keyword", "string", "comment"]]);
+    expect([two!.querySelector("[data-code]"), two!.querySelector(".cl-diff-hidden") !== null]).toEqual([null, true]);
+    // Nothing taken away is no number.
+    expect([document.querySelector(".cl-diff-file__added")!.textContent, document.querySelector(".cl-diff-file__removed")]).toEqual(["+2", null]);
   });
 
   test("another base is asked for by its name; the changes are read again when the session's row says they moved", async () => {

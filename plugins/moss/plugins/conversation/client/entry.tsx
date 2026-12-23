@@ -41,6 +41,8 @@ export interface ConversationEntryProps {
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
+  /** Opens the panel of background tasks (the shell's, in a coding session). */
+  onOpenTasks?: () => void;
   onOpenFile?: (path: string) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
@@ -87,6 +89,14 @@ function Inner(p: ComponentProps<typeof Spot>) {
 
 /** How many past events a tab reads before following live. */
 const HISTORY_PAGE = 500;
+
+/** Where following goes on from a page of history: its last event of the session's own log (-1: none, so from the log's start). What an
+ *  environment set aside until it is copied back is shown with numbers far past any log's (from 2^50), which are no place in it. */
+export function followedFrom(events: readonly { seq?: unknown }[]): number {
+  let last = -1;
+  for (const { seq } of events) if (typeof seq === "number" && Number.isInteger(seq) && seq < 2 ** 50 && seq > last) last = seq;
+  return last;
+}
 
 /** Each `conversation.message` key drawn through its spot, falling back to the view's own renderer. */
 function spotRenderers(): Partial<MessageRenderers> {
@@ -190,18 +200,6 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         live = false;
       };
     }
-    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE });
-    if (read === undefined) setLoadedFor(props.session);
-    read?.then(
-      (page) => {
-        if (!live) return;
-        setEvents((later) => [...page.events, ...later]);
-        setHasEarlier(page.hasMore);
-      },
-      () => undefined,
-    ).finally(() => {
-      if (live) setLoadedFor(props.session);
-    });
     // What the followed stream brings comes in at most once a frame, however many events (a streamed reply's words) came
     // in it: one projection of the transcript and one draw per frame, not one per word.
     let queued: CoreEvent[] = [];
@@ -215,10 +213,32 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       queued = [];
       setEvents((list) => [...list, ...add]);
     };
-    const stop = conv?.follow?.(props.session, (e) => {
+    // Followed from the last event the page held, once it is here. Asked for beside it, what was written after the read and before the stream was
+    // open came in neither (it is opened again a second later when the page's calls are at their cap): a reply that was done read "thinking" for good.
+    let stop: (() => void) | undefined;
+    const follow = (since?: number) => {
       if (!live) return;
-      queued.push(e);
-      if (frame === undefined) frame = raf(flush);
+      stop = conv?.follow?.(props.session, (e) => {
+        if (!live) return;
+        queued.push(e);
+        if (frame === undefined) frame = raf(flush);
+      }, ...(since === undefined ? [] : [{ since }]));
+    };
+    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE });
+    if (read === undefined) {
+      setLoadedFor(props.session);
+      follow();
+    }
+    read?.then(
+      (page) => {
+        if (!live) return;
+        setEvents(page.events);
+        setHasEarlier(page.hasMore);
+        follow(followedFrom(page.events));
+      },
+      () => follow(),
+    ).finally(() => {
+      if (live) setLoadedFor(props.session);
     });
     return () => {
       live = false;
@@ -362,6 +382,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         renderers={RENDERERS}
         agentStatus={shownStatus}
         background={background}
+        {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}

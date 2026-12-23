@@ -24,6 +24,11 @@
   scrollbar-width: none;
 }
 
+/* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */
+.cl-window__panel .cl-panel-tabs {
+  padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
+}
+
 .cl-panel-tabs::-webkit-scrollbar {
   display: none;
 }
@@ -75,7 +80,7 @@
   padding: 0;
   border: none;
   border-radius: var(--moss-control-tab-radius);
-  background: var(--moss-plugin-moss-bar-tint);
+  background: var(--moss-color-surface);
   color: var(--moss-color-text-secondary);
   cursor: pointer;
 }
@@ -95,34 +100,36 @@
   display: none;
 }
 
-/* The options page: every panel the session can open, one press each. */
+/* The options page: every panel the session can open, one press each, in the middle of the panel: rows of 32 in a column of 256, 8 apart,
+   what is in one now after its name and its keys at the row's end. */
 .cl-panel-options {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  align-items: center;
   gap: var(--moss-space-s);
   min-height: 0;
   padding: var(--moss-space-l);
   overflow-y: auto;
 }
 
-.cl-panel-options__heading {
-  margin: 0;
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-label);
-  font-weight: var(--moss-font-weight-regular);
+.cl-panel-options::before,
+.cl-panel-options::after {
+  flex: 1 1 0;
+  content: "";
 }
 
 .cl-panel-options__none {
   margin: 0;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-body);
 }
 
 .cl-panel-options__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
+  width: min(100%, 300px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -131,13 +138,15 @@
 .cl-panel-options__item {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 6px;
   width: 100%;
-  padding: 7px var(--moss-space-s);
+  min-height: 32px;
+  padding: 0 var(--moss-space-s);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-body);
   cursor: pointer;
   text-align: left;
 }
@@ -152,9 +161,35 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  color: var(--moss-color-text-secondary);
+  width: 18px;
+  height: 18px;
+}
+
+.cl-panel-options__title {
+  flex: none;
+}
+
+.cl-panel-options__note {
+  flex: none;
+  margin-left: 2px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-panel-options__added {
+  color: var(--moss-color-diff-added);
+}
+
+.cl-panel-options__removed {
+  margin-left: 4px;
+  color: var(--moss-color-diff-removed);
+}
+
+.cl-panel-options__keys {
+  flex: none;
+  margin-left: auto;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
 }
 
 /* A panel tab is as wide as its name, between 120 and 220 px, and the tabs give way together when the row is full: a short name

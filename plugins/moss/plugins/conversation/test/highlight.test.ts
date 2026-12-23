@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_COLOURED, pieces } from "../client/highlight";
+import { MAX_COLOURED, pieces } from "@waifucave/moss-plugin-sdk/code-colours";
 
 const kinds = (code: string, language: string) => (pieces(code, language) ?? []).flatMap((p) => (p.is ? [[p.is, p.text]] : []));
 

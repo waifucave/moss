@@ -793,7 +793,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(asks.length).toBe(afterRemade); // remade: not asked again
     dropStandingStamps();
   }, 30_000);
-  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; the synchronous looks use the last verdict while the file is the same one, and read it again once it changed", async () => {
+  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; what only asks uses the last verdict while the file is the same one, and it is read again off the loop once it changed", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
     const cwd = join(m.home, ".moss", "outputs", "c1");
@@ -815,14 +815,55 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(offLoop).toBeGreaterThanOrEqual(1); // the launch's full check (and the start duties')
     expect(s.available).toBe(true);
     expect(inLoop).toBe(0); // the same file: the last full check's verdict
-    // The launcher written since (another file at its path): read again, and its verdict holds for the looks and the next launch.
+    // The launcher written since (another file at its path): read again off the loop, and its verdict holds for the looks and the next launch.
     writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
     problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    await s.look!();
     expect(s.available).toBe(false);
-    expect(inLoop).toBe(1);
+    expect(inLoop).toBe(0);
     const before = offLoop;
     expect(await s.run(coding(cwd))).toMatchObject({ kind: "refused" });
     expect(offLoop).toBeGreaterThan(before); // the launch read it in full again
+    dropStandingStamps();
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("whether a command can run here is answered at once from the last look, however long the disk takes; the launch still checks the launcher itself and refuses one that changed", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let problem: string | null = null;
+    let inLoop = 0;
+    let slow: Promise<void> | undefined;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher,
+      launcherProblem: () => { inLoop++; return problem; },
+      async launcherProblemLater() { const now = problem; await slow; return now; },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        return exec(argv, o);
+      } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    // Looked at once off the loop, as the engine does while it starts: no synchronous read is left for the first question.
+    await s.look!();
+    expect([s.available, inLoop]).toEqual([true, 0]);
+    // Another file at its path, and a disk that doesn't answer: the question is answered from the last look, now.
+    let answer!: () => void;
+    slow = new Promise((r) => { answer = r; });
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
+    problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    for (let i = 0; i < 3; i++) expect([s.available, inLoop]).toEqual([true, 0]);
+    // A command started in that time waits for the launcher's own check, which refuses it.
+    const run = s.run(coding(cwd));
+    answer();
+    expect(await run).toMatchObject({ kind: "refused" });
+    expect([s.available, inLoop]).toEqual([false, 0]);
+    // In order again (the sandbox set up once more): seen by the look the question starts, with no restart.
+    slow = undefined;
+    problem = null;
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# the pinned one\n`);
+    await s.look!();
+    expect([s.available, inLoop]).toEqual([true, 0]);
     dropStandingStamps();
   }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
@@ -1286,6 +1327,35 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       const r = await run;
       expect(r).not.toMatchObject({ kind: "refused" });
       expect([appears, grew]).toEqual([appears, appears ? 1 : 0]);
+    }
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("rule 8c: while the disk doesn't answer, the look at a running command waits beside the engine; once it does, a protected path that appeared meanwhile is seen, and after the command has ended nothing is looked at", async () => {
+    for (const answers of [true, false]) {
+      const m = machine();
+      const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
+      const launcher = join(dir, "sleepy-srt.sh");
+      writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
+      chmodSync(launcher, 0o755);
+      const exec = m.deps.exec;
+      let answer!: () => void;
+      const disk = new Promise<void>((r) => { answer = r; });
+      let waits = 0;
+      const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, diskAnswers: () => { waits++; return disk; },
+        exec: (argv, o) => exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o) };
+      const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      const candidate = profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!;
+      let grew = 0;
+      const run = s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
+      await Bun.sleep(700);
+      mkdirSync(candidate, { recursive: true });
+      await Bun.sleep(300);
+      // One look is waiting, not one more at each tick, and nothing was decided without the disk.
+      expect([waits, grew]).toEqual([1, 0]);
+      if (answers) answer();
+      expect(await run).not.toMatchObject({ kind: "refused" });
+      answer();
+      await Bun.sleep(100);
+      expect([answers, grew]).toEqual([answers, answers ? 1 : 0]);
     }
   }, 30_000);
   test.skipIf(process.platform === "win32")("rule 8c's baseline is the grant in force: a place that appeared before the command but that the grant doesn't hold yet (its refresh failed) ends it", async () => {

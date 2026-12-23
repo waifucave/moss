@@ -311,6 +311,16 @@ describe("sessions' records across environments", () => {
     }
   }, 30_000);
 
+  test("a coding session's records are never from an earlier lease: the lease is the bots'", async () => {
+    const w = await world(["Studio", "Laptop"], { stale: (n, e) => n === "Laptop" && e < 2 });
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    const studio = w.h("Studio");
+    studio.open({ ...view("Studio"), id: "c_chair", kind: "coding", bot: undefined } as SessionView);
+    studio.record("c_chair", { type: "turn_started", origin: "user" }, 1);
+    await waitFor(() => w.h("Laptop").ingested.length === 1);
+    expect(w.h("Laptop").ingested[0]).toMatchObject({ late: false });
+  });
+
   test("only the environment running a session gives its records places", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);
     await w.c.devices.get("Server")!.transport.connect(w.c.devices.get("Laptop")!.id);

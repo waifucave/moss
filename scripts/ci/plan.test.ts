@@ -6,6 +6,7 @@ import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TI
 import { ON_GITHUB } from "./acceptance-units";
 import { allReads, asChange, tracked } from "./test-reads";
 import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
+import { TARGETS } from "./full-run";
 
 const ids = (files: string[] | undefined, event: "workflow_dispatch" | "push" | "pull_request" | "merge_group" = "workflow_dispatch", only = "all"): string[] =>
   planForFiles(files, event, only).jobs.map((j) => j.id);
@@ -89,7 +90,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
     for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
     // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
-    expect(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8")).not.toContain("acceptance-upgrade");
+    expect(JSON.stringify(TARGETS)).not.toContain("acceptance-upgrade");
   });
 
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
@@ -500,8 +501,6 @@ describe("ios.yml", () => {
     expect(wf.jobs["pictures-before"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
-    const nightly = readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8");
-    expect(nightly).toContain('start ios.yml ""');
-    expect(nightly).toContain('start android.yml ""');
+    for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
   });
 });

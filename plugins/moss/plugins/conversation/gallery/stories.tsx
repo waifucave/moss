@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
+import { CodeQuestion } from "../client/messages/CodeQuestion";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
@@ -209,6 +210,12 @@ export const stories: Story[] = [
     title: "Questions waiting for an answer",
     notes: "One choice; several questions with chips and a multi-select; free text with a deadline.",
     render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE]} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
+    id: "conversation/questions-pages",
+    title: "The second of two questions, several choices",
+    notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
+    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
   },
   {
     id: "conversation/question-states",

@@ -13,6 +13,8 @@ export const STAGED_SESSIONS_KEPT = 1_000;
 
 interface Entry {
   paths: string[];
+  /** The ones staged on the computer that keeps the session, by their paths there: only that computer can say whether one is gone. */
+  there?: string[];
   at: number;
 }
 
@@ -34,7 +36,8 @@ export class StagedImages {
 
   /** The paths this key staged that still exist. */
   of(key: string): string[] {
-    return (this.#read()[key]?.paths ?? []).filter((p) => existsSync(p));
+    const e = this.#read()[key];
+    return [...(e?.paths ?? []).filter((p) => existsSync(p)), ...(e?.there ?? [])];
   }
 
   /** Every path still named for a session, by any device (a bot conversation's prune keeps them). */
@@ -42,10 +45,12 @@ export class StagedImages {
     return Object.entries(this.#read()).filter(([k]) => k.startsWith(`${session}\n`)).flatMap(([, e]) => e.paths);
   }
 
-  add(key: string, path: string): void {
+  add(key: string, path: string, elsewhere = false): void {
     const all = this.#read();
-    const paths = [...(all[key]?.paths ?? []).filter((p) => existsSync(p)), path].slice(-STAGED_KEPT_PER_DEVICE);
-    all[key] = { paths, at: this.now() };
+    const last = (list: string[]): string[] => list.slice(-STAGED_KEPT_PER_DEVICE);
+    const paths = last([...(all[key]?.paths ?? []).filter((p) => existsSync(p)), ...(elsewhere ? [] : [path])]);
+    const there = last([...(all[key]?.there ?? []), ...(elsewhere ? [path] : [])]);
+    all[key] = { paths, at: this.now(), ...(there.length === 0 ? {} : { there }) };
     const kept = Object.entries(all).sort((a, b) => a[1].at - b[1].at).slice(-STAGED_SESSIONS_KEPT);
     writeJsonAtomic(this.#file, Object.fromEntries(kept));
   }

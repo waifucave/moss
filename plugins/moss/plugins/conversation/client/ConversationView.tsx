@@ -13,7 +13,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
-import { CodeColours } from "./highlight";
+import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
@@ -22,7 +22,7 @@ import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
-import { QuestionMessage } from "./messages/QuestionMessage";
+import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
@@ -72,7 +72,7 @@ export const DEFAULT_RENDERERS: MessageRenderers = {
   bot: BotMessage,
   tool: ToolRun,
   approval: ApprovalMessage,
-  question: QuestionMessage,
+  question: CodeQuestion,
   "routine-result": RoutineResult,
   "task-notification": TaskNotification,
   "agent-report": AgentReport,
@@ -84,6 +84,8 @@ export interface ConversationViewProps extends ConversationActions {
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
   background?: { agents: number; commands: number };
+  /** Opens the panel that lists them; none: the count is words alone. */
+  onOpenTasks?: () => void;
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
@@ -491,6 +493,12 @@ export function ConversationView(props: ConversationViewProps) {
   const beside = turn?.running === true
     ? (agentsOn + commandsOn > 0 ? S.tasksRunning(agentsOn + commandsOn) : undefined)
     : [agentsOn > 0 ? S.agentsWorking(agentsOn) : undefined, commandsOn > 0 ? S.commandsRunning(commandsOn) : undefined].filter(Boolean).join(", ") || undefined;
+  const besideShown = props.onOpenTasks !== undefined
+    ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
+    : <span className="cl-conv-working__beside">{beside}</span>;
+  // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
+  const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
+  const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
   // The way back to the end: never while a card waits (its place and its buttons come first).
   const jump = showJump && pendingKey === "";
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
@@ -562,7 +570,7 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            )) : isWaitingCard(unit) ? null : (
+            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : (
               renderRow(unit)
             ),
           )}
@@ -571,15 +579,22 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showLater}
             </button>
           )}
-          {status && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
+          {asks && (
+            <div className="cl-conv-working" data-phase="asks">
+              <span className="cl-conv-needs__dot" aria-hidden="true" />
+              <span className="cl-conv-needs">{S.needsInput}</span>
+              {beside !== undefined && besideShown}
+            </div>
+          )}
+          {status && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
-              {beside !== undefined && <span className="cl-conv-working__beside">{beside}</span>}
+              {beside !== undefined && besideShown}
             </div>
           )}
           {turn?.running !== true && beside !== undefined && (
-            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{beside}</span></div>
+            <div className="cl-conv-working" data-phase="background">{besideShown}</div>
           )}
         </div>
       </div>
