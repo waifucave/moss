@@ -190,6 +190,21 @@ pub struct BotSummary {
     pub unread: bool,
 }
 
+/// The person's own order of their bots (`bot.order`, `bot_order_changed`), one for the whole environment. `others` is there from
+/// the first time they moved a bot; before that the others stand by their last message.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotOrder {
+    pub pinned: Vec<String>,
+    pub others: Option<Vec<String>>,
+}
+
+const BOTS_MAX: usize = 1024;
+
+pub fn bot_order(v: &Value) -> Option<BotOrder> {
+    let ids = |k: &str| get(v, k).and_then(Value::as_array).map(|a| a.iter().take(BOTS_MAX).filter_map(Value::as_str).filter(|i| is_bot_id(i)).map(str::to_string).collect::<Vec<_>>());
+    Some(BotOrder { pinned: ids("pinned")?, others: ids("others") })
+}
+
 pub fn summary(v: &Value) -> Option<BotSummary> {
     let id = raw_str(v, "id").filter(|i| is_bot_id(i))?.to_string();
     let last = get(v, "last").and_then(|l| {
@@ -1283,6 +1298,31 @@ pub async fn bot_summaries(c: &impl Caller) -> Result<Vec<BotSummary>, CoreError
     Ok(arr(&r, "summaries").iter().filter_map(summary).collect())
 }
 
+/// `None`: an engine without the method. The phone then keeps the order itself.
+pub async fn read_bot_order(c: &impl Caller) -> Result<Option<BotOrder>, CoreError> {
+    kept_order(c.call_json("bot.order", json!({})).await)
+}
+
+/// Keeps the person's order, whole; what is kept comes back, or `None` as [`read_bot_order`].
+pub async fn set_bot_order(c: &impl Caller, order: BotOrder) -> Result<Option<BotOrder>, CoreError> {
+    let mut kept = json!({ "pinned": order.pinned });
+    if let Some(others) = order.others {
+        kept["others"] = json!(others);
+    }
+    kept_order(c.call_json("bot.setOrder", json!({ "order": kept })).await)
+}
+
+fn kept_order(r: Result<Value, CoreError>) -> Result<Option<BotOrder>, CoreError> {
+    match r {
+        Ok(v) => {
+            answer_of(&v, "bot.order")?;
+            Ok(get(&v, "order").and_then(bot_order))
+        }
+        Err(CoreError::Rpc { code: -32601 | -32010, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n: u32) -> Result<MessagePage, CoreError> {
     need_bot(bot_id)?;
     let mut p = json!({ "id": bot_id, "limit": limit(n) });
@@ -2160,6 +2200,12 @@ impl Bot {
     pub fn size(&self) -> usize {
         let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
         self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
+    }
+}
+
+impl BotOrder {
+    pub fn size(&self) -> usize {
+        self.pinned.iter().chain(self.others.iter().flatten()).map(|i| i.len() + FIELD).sum::<usize>() + FIELD
     }
 }
 

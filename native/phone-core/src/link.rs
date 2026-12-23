@@ -143,6 +143,8 @@ pub enum ConnEvent {
     BotChanged { bot: crate::engine::Bot },
     /// A bot's row changed (`bot_summary_changed`).
     BotSummaryChanged { summary: crate::engine::BotSummary },
+    /// The person moved, pinned or unpinned a bot (`bot_order_changed`).
+    BotOrderChanged { order: crate::engine::BotOrder },
     /// A bot was removed (`bot_removed`).
     BotRemoved { id: String },
     /// A session changed (`session_changed`).
@@ -184,6 +186,7 @@ impl ConnEvent {
             ConnEvent::TamperedCard { computers_id } => computers_id.as_ref().map_or(0, String::len),
             ConnEvent::BotChanged { bot } => bot.size(),
             ConnEvent::BotSummaryChanged { summary } => summary.size(),
+            ConnEvent::BotOrderChanged { order } => order.size(),
             ConnEvent::BotRemoved { id } | ConnEvent::SessionRemoved { id } => id.len(),
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
@@ -1225,6 +1228,7 @@ impl Inner {
         let typed = match kind {
             Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot: self.faces().view(bot) }),
             Some("bot_summary_changed") => params.get("summary").and_then(crate::engine::summary).map(|summary| ConnEvent::BotSummaryChanged { summary }),
+            Some("bot_order_changed") => params.get("order").and_then(crate::engine::bot_order).map(|order| ConnEvent::BotOrderChanged { order }),
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
@@ -1717,6 +1721,14 @@ impl Connection {
     }
     pub async fn bot_summaries(&self) -> Result<Vec<crate::engine::BotSummary>, CoreError> {
         typed!(self, |i| crate::engine::bot_summaries(&*i))
+    }
+    /// `bot.order`: the person's own order of their bots; `None` from an engine without it.
+    pub async fn bot_order(&self) -> Result<Option<crate::engine::BotOrder>, CoreError> {
+        typed!(self, |i| crate::engine::read_bot_order(&*i))
+    }
+    /// `bot.setOrder`: keeps it, whole; what is kept comes back, or `None` as above.
+    pub async fn set_bot_order(&self, order: crate::engine::BotOrder) -> Result<Option<crate::engine::BotOrder>, CoreError> {
+        typed!(self, |i| crate::engine::set_bot_order(&*i, order))
     }
     /// `bot.conversation`: a page of the bot's conversation, oldest first; `before` a `seq`, `limit` 1 to 500.
     pub async fn conversation(&self, bot: String, before: Option<i64>, limit: u32) -> Result<crate::engine::MessagePage, CoreError> {
