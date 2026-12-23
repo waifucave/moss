@@ -1647,10 +1647,10 @@ if (!app.requestSingleInstanceLock()) {
   // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
   let systemEnds = false;
-  const leaveNow = (): void => { gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
+  const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
   app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
-    if (systemEnds) { log("quit: the system ends MOSS (the engine isn't told to quit)"); leaveNow(); return; }
+    if (systemEnds) { leaveNow(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1672,7 +1672,7 @@ if (!app.requestSingleInstanceLock()) {
     // The Mac says it before it asks every app to quit; Linux at a shutdown.
     powerMonitor.on("shutdown", () => { systemEnds = true; });
     // Linux ends every process of the app together at a logout, the one that draws with them: a MOSS that stayed would have Chromium start that one again and crash.
-    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { log("quit: the system ends MOSS (the engine isn't told to quit)"); leaveNow(); app.exit(0); });
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { leaveNow(); app.exit(0); });
     if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
       // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
       const file = process.env.MOSS_TEST_SYSTEM_ENDS;
