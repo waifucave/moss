@@ -68,6 +68,8 @@ export interface FakeEngineOptions {
   updateIdle?: () => boolean;
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
+  /** The setup guide's world (the website's pictures of it): the model plugins the person can choose from, and the provider he added, whose default is chosen. */
+  guide?: { plugins: readonly { id: string; name: string; provider: string; auth: readonly string[] }[]; added: string; model: string; effort: string };
   /** What `models.list` lists instead of the fixture's models. */
   models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
@@ -391,6 +393,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     if (!c.authed) throw new RpcError(-32002, "say hello first");
     // An app ahead of the engine: the release door and nothing else (the real engine's rule, RELEASE_DOOR_METHODS).
+    if (o.guide !== undefined) {
+      const own = o.guide.plugins.find((p) => p.id === params.id);
+      if (method === "setup.state") return { ready: true, missing: [], providers: [o.guide.added], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false };
+      if (method === "point.list") return { points: [{ name: "models", occupants: o.guide.plugins.map((p) => ({ pluginId: p.id })) }] };
+      if (method === "plugin.get" && own !== undefined) return { plugin: { id: own.id, name: own.name, manifest: { contributes: { models: [{ name: own.name, provider: own.provider, auth: own.auth.map(() => ({})) }] } } } };
+      if (method === "plugin.auth.list" && own !== undefined) return { auth: own.auth.map((m, index) => ({ index, method: m, state: own.provider === o.guide!.added ? "signed-in" : "signed-out" })) };
+    }
     if (c.ahead === true && !(RELEASE_DOOR_METHODS as readonly string[]).includes(method)) throw new RpcError(MOSS_ERR.RELEASE_REFUSED, `${method}: an app ahead of the engine has the release door only`);
     if (method === "update.status") {
       const idle = o.updateIdle?.() ?? true;

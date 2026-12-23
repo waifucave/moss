@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 public extension SampleData {
@@ -77,3 +78,4 @@ public extension SampleData {
         ]
     }()
 }
+#endif

@@ -169,6 +169,9 @@ jobs:
 
       - name: Print the pictures (usual size first)
         if: ${{ !cancelled() && !inputs.readme_only }}
+        env:
+          # The website's scenes are kept as drawn.
+          PRINT_AS: ${{ startsWith(inputs.scenes, 'site-') && 'png' || 'jpg' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'

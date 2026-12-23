@@ -34,7 +34,7 @@ const providers = isolated ? [isolated] : Object.values(rows);
 const fresh = ["welcome", "sign", "key"].includes(step);
 const models = [model, { ...model, id: "local/quick", name: "Quick" }, { ...model, id: "studio/large", name: "Large", provider: "studio", providerName: "Studio" }];
 // The site's picture of the second step: Anthropic added, its default chosen.
-const claude = { id: "anthropic/claude-opus-5-6", name: "Claude Opus 5.6", provider: "anthropic", providerName: "Anthropic", defaultEffort: "medium", efforts: ["low", "medium", "high", "xhigh", "max"] };
+const claude = { id: "anthropic/claude-opus-5-6", name: "Claude Opus 5.6", provider: "Anthropic", providerName: "Anthropic", defaultEffort: "medium", efforts: ["low", "medium", "high", "xhigh", "max"] };
 if (step === "claude") models.splice(0, models.length, claude);
 const setup: SetupRow = step === "claude" ? { ready: true, dismissed: false, providers: ["anthropic"], missing: [], default: { model: claude.id, source: "chosen", effort: "medium" } } : fresh ? { ready: false, dismissed: false, providers: [], missing: ["provider","model"] } : {
   ready: true, dismissed: false, providers: ["local"], missing: [], local: { local: 1 },
