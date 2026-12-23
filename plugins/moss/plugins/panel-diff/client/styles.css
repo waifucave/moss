@@ -223,6 +223,12 @@
   padding-top: 4px;
 }
 
+/* The title's own hangs from its left edge. */
+.cl-diff-menu[data-start] {
+  right: auto;
+  left: 0;
+}
+
 /* The unchanged lines a diff leaves out, unfolded by a press. */
 .cl-diff .cl-diff-unfold {
   display: flex;
@@ -257,6 +263,13 @@
   padding: 4px var(--moss-space-m);
   background: var(--moss-color-raised);
   color: var(--moss-color-text-muted);
+}
+
+/* Between two places of a file, where nothing says what lies between them. */
+.cl-diff-part {
+  height: var(--moss-line-width);
+  margin: 6px 0;
+  background: var(--moss-color-hairline);
 }
 
 .cl-diff-line {
@@ -339,6 +352,30 @@
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
+}
+
+/* What the panel shows, once one turn's changes were asked for: a title that opens the choice. */
+.cl-diff-shows {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: var(--moss-space-s);
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-diff-shows > .cl-diff-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-diff-title__push {
+  flex: 1 1 auto;
 }
 
 .cl-diff-title__arrow {

@@ -300,6 +300,7 @@ button.cl-session__row[aria-current="true"] {
   display: inline-flex;
   flex: none;
   gap: 1px;
+  /* Its end stands where the rows' own ends do. */
   margin-right: 8px;
   margin-left: auto;
 }

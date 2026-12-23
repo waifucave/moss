@@ -1,7 +1,7 @@
 // What MOSS's coding agent is told of the person and of each project, and what it noted of it, as Settings and MOSS's tools show and
 // change them: the person's own instructions, each project's instruction file (the one that counts, `instruction-files.ts`) and the
 // notes in its memory folder. The projects are the folders of the coding sessions on this environment; nothing else is reached.
-import { mkdir, open, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { CODING_METHODS, CODING_TEXT_MAX, type CodingProject, type CodingTextOf } from "@waifucave/moss-protocol";
@@ -37,13 +37,16 @@ async function textOf(path: string): Promise<string | undefined> {
   } finally { await file.close(); }
 }
 
-/** Written whole or not at all; a link at the place is followed to the file it names, as an editor does. */
-async function write(path: string, text: string): Promise<void> {
+/** Written whole or not at all; a link at the place is followed to the file it names, as an editor does. A file that is there keeps its
+ *  mode; `first` is a new one's, less what the system takes off every new file. */
+async function write(path: string, text: string, first: number): Promise<void> {
   const real = await realpath(path).catch(() => path);
   await mkdir(dirname(real), { recursive: true });
+  const kept = await stat(real).then((st) => st.mode & 0o777, () => undefined);
   const next = `${real}.${randomUUID()}.tmp`;
   try {
-    await writeFile(next, text, { mode: 0o600 });
+    await writeFile(next, text, { mode: kept ?? first });
+    if (kept !== undefined) await chmod(next, kept);
     await rename(next, real);
   } catch (err) {
     await rm(next, { force: true });
@@ -94,7 +97,8 @@ export class ProjectTexts {
       if (of.note === undefined) throw new ContractError("invalid", "Only a note can be removed.");
       await rm(path, { force: true });
     } else if (of.note !== undefined && await textOf(path) === undefined) throw new ContractError("not_found", "That note is gone.");
-    else await write(path, text);
+    // A project's own file is a file of its repository like any other; what is in the MOSS home is the person's alone.
+    else await write(path, text, of.project !== undefined && of.note === undefined ? 0o666 : 0o600);
     this.o.changed?.();
   }
 }

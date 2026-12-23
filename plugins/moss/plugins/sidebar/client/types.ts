@@ -94,6 +94,8 @@ export interface SidebarSession {
   depth?: number;
   /** No session: the name of a label, with the sessions that have it under it. */
   heading?: true;
+  /** How much of its work its conversation shows; absent: the usual. */
+  transcript?: TranscriptView;
   /** Its approval level, by its name. */
   level?: string;
   /** Its folder is on this computer. */
@@ -190,7 +192,7 @@ export interface SidebarProps {
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { unread: true }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */
@@ -211,3 +213,6 @@ export interface PlanUse {
   usedPercent: number;
   resetsAt?: number;
 }
+
+/** `session.organize`'s: its answers with one line for the work before each, each run of steps on a line that opens, or every step open. */
+export type TranscriptView = "short" | "standard" | "all";

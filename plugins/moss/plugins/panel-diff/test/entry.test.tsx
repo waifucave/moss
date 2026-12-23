@@ -71,6 +71,64 @@ describe("the diff entry", () => {
     }
   });
 
+  const MADE = [
+    { call: "c1", path: "src/a.ts", added: 1, removed: 1 }, { call: "c1", path: "src/b.ts", added: 1, removed: 0, change: "added" as const },
+    { call: "c2", path: "src/a.ts", added: 2, removed: 0 }, { call: "c2", path: "src/lost.ts", added: 3, removed: 3 },
+  ];
+  const line = (kind: "add" | "del" | "context", text: string, n?: number) => ({ kind, text, ...(n === undefined ? {} : { new: n }) });
+  const KEPT = [
+    { call: "c1", path: "src/a.ts", hunks: [{ header: "@@ -4,1 +4,1 @@", lines: [line("del", "first was"), line("add", "first is", 4)] }] },
+    { call: "c1", path: "src/b.ts", hunks: [{ header: "@@ -0,0 +1,1 @@", lines: [line("add", "all new", 1)] }] },
+    { call: "c2", path: "src/a.ts", hunks: [{ header: "", lines: [line("add", "second one")] }] },
+  ];
+
+  test("asked with the edits, it shows that turn alone: each file once with what every edit changed, what isn't kept said; the session's is a press away", async () => {
+    const core = fakeCore({ "session.diff": () => ({ base: "main", target: "working tree", targets: [], files: FILES }), "session.turnChanges": () => ({ edits: KEPT, dropped: true }) });
+    const header = document.createElement("div");
+    document.body.append(header);
+    render(<TestLayer runtime={runtimeWith({ core: () => core })}><DiffEntry props={{ session: "code-1", header, openChanges: { files: MADE.map((m) => m.path), made: MADE, n: 1 } }} /></TestLayer>);
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "session.turnChanges").map((c) => c.params)).toEqual([{ id: "code-1", calls: ["c1", "c2"] }]);
+    // The head's title says what is shown, and nothing of a comparison stands beside it.
+    expect(within(header).getByRole("button", { name: "This turn" })).toBeTruthy();
+    expect(header.querySelector(".cl-diff-title")).toBeNull();
+    const rows = () => [...document.querySelectorAll<HTMLElement>(".cl-diff-file")];
+    expect(rows().map((r) => [r.dataset.path, r.dataset.status, r.dataset.open !== undefined, r.querySelector(".cl-diff-file__note")?.textContent])).toEqual([
+      ["src/a.ts", "modified", true, undefined], ["src/b.ts", "added", true, undefined], ["src/lost.ts", "modified", true, "Lines not kept"],
+    ]);
+    expect(rows()[0]!.querySelector(".cl-diff-file__added")!.textContent).toBe("+3");
+    expect([...rows()[0]!.querySelectorAll(".cl-diff-line__text")].map((e) => e.textContent)).toEqual(["first was", "first is", "second one"]);
+    expect(rows()[0]!.querySelectorAll(".cl-diff-part")).toHaveLength(1);
+    expect(screen.getByText("The oldest changes of this session are no longer kept.")).toBeTruthy();
+    const pick = (from: string, to: string) => {
+      fireEvent.click(within(header).getByRole("button", { name: from }));
+      expect(within(header).getByRole("menuitemradio", { name: from }).getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(within(header).getByRole("menuitemradio", { name: to }));
+    };
+    pick("This turn", "Session");
+    expect(header.querySelector(".cl-diff-title")!.textContent).toContain("main");
+    expect(rows()).toHaveLength(FILES.length);
+    pick("Session", "This turn");
+    expect(rows()).toHaveLength(3);
+    header.remove();
+  });
+
+  test("where nothing of that turn is kept (an older conversation, an older environment) it is the session's changes at those files, as before", async () => {
+    for (const answer of [() => ({ edits: [], dropped: false }), () => { throw new Error("no such method"); }]) {
+      const core = fakeCore({ "session.diff": () => ({ base: "main", target: "working tree", targets: [], files: FILES }), "session.turnChanges": answer });
+      const header = document.createElement("div");
+      document.body.append(header);
+      const file = FILES.find((f) => (f.hunks?.length ?? 0) > 0)!.path;
+      render(<TestLayer runtime={runtimeWith({ core: () => core })}><DiffEntry props={{ session: "code-1", header, openChanges: { files: [file], made: [{ call: "c1", path: file, added: 1, removed: 0 }], n: 1 } }} /></TestLayer>);
+      await act(() => settle());
+      expect(header.querySelector(".cl-diff-title")!.textContent).toContain("main");
+      expect(within(header).queryByRole("button", { name: "This turn" })).toBeNull();
+      expect([...document.querySelectorAll<HTMLElement>(".cl-diff-file[data-open]")].map((e) => e.dataset.path)).toEqual([file]);
+      cleanup();
+      header.remove();
+    }
+  });
+
   test("a refusal shows why; an empty list shows the core's notice and No changes", async () => {
     const refusing = fakeCore({ "session.diff": () => { throw new Error("no session code-1"); } });
     render(

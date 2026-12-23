@@ -74,6 +74,23 @@ export function DiffTitle({ base, bases, onBase, target, targets, onTarget, what
   );
 }
 
+/** The head's title, once one turn's changes were asked for: what the panel shows, and in its menu the other. */
+export function DiffShows({ whole, onChange }: { whole: boolean; onChange: (whole: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <span className="cl-diff-with">
+      <button ref={button} type="button" className="cl-diff-shows" title={whole ? S.whatLong : S.turnLong} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {whole ? S.showSession : S.showTurn}
+        <MossIcon name="chevron-down" className="cl-diff-icon" size={14} />
+      </button>
+      {open && <span className="cl-diff-menu" data-start=""><ChoiceMenu label={S.shows} side="start" place="below" opener={button} onClose={close} sections={[{ items: [true, false].map((w) => (
+        { id: w ? "session" : "turn", label: w ? S.showSession : S.showTurn, checked: whole === w, onPick: () => onChange(w) })) }]} /></span>}
+    </span>
+  );
+}
+
 export function DiffLayoutSwitch({ layout, onChange }: { layout: DiffLayout; onChange: (layout: DiffLayout) => void }) {
   return (
     <MenuButton label={S.layout} title={S.menu} icon={<MoreIcon />} sections={[{ items: (["unified", "split"] as const).map((l) => (
@@ -224,6 +241,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
           )}
           {hidden && <span className="cl-diff-file__warning">{S.hiddenWarning}</span>}
           {file.tooLarge && <span className="cl-diff-file__note">{S.tooLarge}</span>}
+          {file.note && <span className="cl-diff-file__note">{file.note}</span>}
           {file.binary && <span className="cl-diff-file__note">{S.binary}</span>}
           <span className="cl-diff-file__push" />
           {file.added > 0 && <span className="cl-diff-file__added">+{file.added}</span>}
@@ -253,6 +271,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
           {file.hunks!.map((hunk, i) => (
             <Fragment key={i}>
               {unfold(gaps?.[i])}
+              {gaps === undefined && i > 0 && hunk.header === "" && <div className="cl-diff-part" aria-hidden="true" />}
               {layout === "split" ? <Split hunk={hunk} parted={gaps !== undefined} /> : <Unified hunk={hunk} parted={gaps !== undefined} />}
             </Fragment>
           ))}

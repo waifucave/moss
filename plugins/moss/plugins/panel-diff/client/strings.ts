@@ -32,6 +32,13 @@ export const S = {
   target: "Compare with",
   none: "No changes",
   whatLong: "Everything this session changed so far, not one turn alone",
+  turnLong: "What these steps changed, whatever the files are now",
+  shows: "What it shows",
+  showTurn: "This turn",
+  showSession: "Session",
+  notKept: "Lines not kept",
+  partKept: "Some lines not kept",
+  dropped: "The oldest changes of this session are no longer kept.",
   without: (paths: readonly string[]) => paths.length === 1 ? `${paths[0]!.split("/").pop()} isn't among this session's changes` : `${paths.length} of these files aren't among this session's changes`,
   refused: (why: string) => `The changes couldn't be read: ${why.slice(0, 300)}`,
 };
