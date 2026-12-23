@@ -192,6 +192,7 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
         XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.45, "no jump at a letter, and it slows down before it turns")
         XCTAssertLessThan(at.min()!, widths[4])
+        XCTAssertTrue(zip(at, letters).allSatisfy { widths[$1] - $0 < 11 }, "the edge never touches the last letter")
     }
 
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {

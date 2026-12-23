@@ -187,6 +187,7 @@ class ComingAnswerTest {
         assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
         assertTrue("no jump at a letter, and it slows down before it turns", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .45f })
         assertTrue(at.min() < widths[4])
+        assertTrue("the edge never touches the last letter", at.withIndex().all { (i, w) -> widths[WrittenStep.at(i * frame, all).letters] - w < 11 })
         // One letter, whatever it is made of.
         assertEquals(3, WrittenStep.ends("a\u0301bc").size)
     }

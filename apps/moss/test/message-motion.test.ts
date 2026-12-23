@@ -106,6 +106,8 @@ describe("the words of a step while it stands", () => {
       expect(Math.abs(d)).toBeLessThan(fastest * 1.3);
       if (i > 0) expect(Math.abs(d - by[i - 1]!)).toBeLessThan(fastest * 0.45);
     }
+    // The edge never touches the last letter.
+    for (const [i, w] of at.entries()) expect(widths[written(i * (1000 / 60), all).letters]! - w).toBeLessThan(11);
     expect(Math.min(...at)).toBeLessThan(widths[4]!);
     expect(Math.max(...at)).toBeLessThanOrEqual(widths[all]! + 1e-9);
   });
@@ -115,6 +117,6 @@ describe("the words of a step while it stands", () => {
     expect(written(rest + 1, all).rest).toBe(0);
     // Nothing changes meanwhile, the next time round too.
     const cycle = WRITTEN.stand + (all / WRITTEN.erase + all / WRITTEN.write) * 1000;
-    for (const from of [0, cycle + WRITTEN.soft]) for (let t = from; t < cycle * Math.floor(from / cycle) + rest; t += 20) { expect(written(t, all).letters).toBe(all); expect(writtenWidth(t, widths)).toBeCloseTo(widths[all]!, 6); }
+    for (const from of [0, cycle + WRITTEN.soft + WRITTEN.trail]) for (let t = from; t < cycle * Math.floor(from / cycle) + rest; t += 20) { expect(written(t, all).letters).toBe(all); expect(writtenWidth(t, widths)).toBeCloseTo(widths[all]!, 6); }
   });
 });

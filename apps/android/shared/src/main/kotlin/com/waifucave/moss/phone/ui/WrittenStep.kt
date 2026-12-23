@@ -25,7 +25,9 @@ internal data class WrittenStep(val letters: Int, /** How long nothing changes, 
         const val WRITE = 42.0
         const val ERASE = 95.0
         const val STAND = 1_100.0
-        const val SOFT = 90.0
+        const val SOFT = 60.0
+        /** How far the edge is behind the letters (ms), so that it never touches the last one. */
+        const val TRAIL = 15.0
 
         /** How many letters there are, in parts of one. */
         private fun amount(t: Double, all: Double): Double {
@@ -42,19 +44,20 @@ internal data class WrittenStep(val letters: Int, /** How long nothing changes, 
             val cycle = erased + all / WRITE * 1000
             val at = max(0.0, t) % cycle
             val n = amount(t, all)
-            val still = at < STAND - SOFT && (at >= SOFT || t < cycle)
+            val still = at < STAND - SOFT && (at >= SOFT + TRAIL || t < cycle)
             return WrittenStep((if (at < erased) ceil(n) else floor(n)).toInt(), if (still) STAND - SOFT - at else 0.0)
         }
 
         /** The width at [t]: evened out over the letters just before and after. `widths[n]`: how wide the first n letters are. */
         fun width(t: Double, widths: FloatArray): Float {
             val parts = 8
-            var sum = 0f
-            for (i in 0..parts) {
-                val n = amount(t + (i / parts.toDouble() * 2 - 1) * SOFT, widths.size - 1.0)
+            fun at(time: Double): Float {
+                val n = amount(time, widths.size - 1.0)
                 val low = n.toInt()
-                sum += widths[low] + (widths[min(low + 1, widths.size - 1)] - widths[low]) * (n - low).toFloat()
+                return widths[low] + (widths[min(low + 1, widths.size - 1)] - widths[low]) * (n - low).toFloat()
             }
+            var sum = 0f
+            for (i in 0..parts) sum += at(t - TRAIL + (i / parts.toDouble() * 2 - 1) * SOFT)
             return sum / (parts + 1)
         }
 

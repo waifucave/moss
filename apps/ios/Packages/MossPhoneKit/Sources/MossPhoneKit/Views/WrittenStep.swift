@@ -7,8 +7,9 @@ import UIKit
 /// `writtenStep.ts` and Android's `WrittenStep.kt` hold the same rules.
 struct WrittenStep: Equatable {
     /// The pace the owner liked, here only: letters a second, how long the words stand (ms), and the time on either side of a moment
-    /// over which the bubble's width is evened out (ms).
-    enum Pace { static let write = 42.0, erase = 95.0, stand = 1_100.0, soft = 90.0 }
+    /// over which the bubble's width is evened out (ms). `trail`: how far it is behind the letters (ms), so that it never
+    /// touches the last one.
+    enum Pace { static let write = 42.0, erase = 95.0, stand = 1_100.0, soft = 60.0, trail = 15.0 }
 
     let letters: Int
     /// How long nothing changes, words and width; 0 while they move: look again at the next frame.
@@ -26,18 +27,18 @@ struct WrittenStep: Equatable {
     static func at(_ t: Double, letters all: Int) -> WrittenStep {
         let all = Double(all), erased = Pace.stand + all / Pace.erase * 1000, cycle = erased + all / Pace.write * 1000
         let at = max(0, t).truncatingRemainder(dividingBy: cycle), n = amount(t, all)
-        let still = at < Pace.stand - Pace.soft && (at >= Pace.soft || t < cycle)
+        let still = at < Pace.stand - Pace.soft && (at >= Pace.soft + Pace.trail || t < cycle)
         return WrittenStep(letters: Int(at < erased ? n.rounded(.up) : n.rounded(.down)), rest: still ? Pace.stand - Pace.soft - at : 0)
     }
 
     /// The width at `t`: evened out over the letters just before and after. `widths[n]`: how wide the first n letters are.
     static func width(_ t: Double, widths: [CGFloat]) -> CGFloat {
         let all = Double(widths.count - 1), parts = 8
-        var sum: CGFloat = 0
-        for i in 0...parts {
-            let n = amount(t + (Double(i) / Double(parts) * 2 - 1) * Pace.soft, all), low = Int(n)
-            sum += widths[low] + (widths[min(low + 1, widths.count - 1)] - widths[low]) * (n - Double(low))
+        func at(_ time: Double) -> CGFloat {
+            let n = amount(time, all), low = Int(n)
+            return widths[low] + (widths[min(low + 1, widths.count - 1)] - widths[low]) * (n - Double(low))
         }
+        let sum = (0...parts).reduce(CGFloat(0)) { $0 + at(t - Pace.trail + (Double($1) / Double(parts) * 2 - 1) * Pace.soft) }
         return sum / CGFloat(parts + 1)
     }
 }
