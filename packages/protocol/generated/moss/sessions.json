@@ -736,18 +736,7 @@
                 },
                 "chat": {
                   "type": "object",
-                  "properties": {
-                    "folders": {
-                      "maxItems": 32,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 4096,
-                        "pattern": "^(home|bots|disk)(\\/|$)"
-                      }
-                    }
-                  },
+                  "properties": {},
                   "additionalProperties": false
                 },
                 "level": {
@@ -1540,18 +1529,7 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {
-                  "folders": {
-                    "maxItems": 32,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096,
-                      "pattern": "^(home|bots|disk)(\\/|$)"
-                    }
-                  }
-                },
+                "properties": {},
                 "additionalProperties": false
               },
               "level": {
@@ -10083,18 +10061,7 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {
-                  "folders": {
-                    "maxItems": 32,
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 4096,
-                      "pattern": "^(home|bots|disk)(\\/|$)"
-                    }
-                  }
-                }
+                "properties": {}
               },
               "level": {
                 "type": "string",

@@ -1,7 +1,7 @@
 // A chat with MOSS's coding agent (`agents/chat.ts`): its own folder, what it sees, what it runs. The real runtime against a stand-in for
 // Anthropic's address, which makes the tool calls a message names (`CALL Write {…}`).
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { Caller, SessionView } from "@waifucave/moss-protocol";
@@ -221,6 +221,55 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     // It tried, and was refused.
     const tried = w.host.history(id).some((r) => r.type === "driver" && r.event.type.startsWith("agent_tool"));
     expect([tried, existsSync(join(folder, "plan.md"))]).toEqual([true, false]);
+  }, 60_000);
+
+  test("a folder the person adds: its files are read and changed with no card at ask; what is removed goes to the trash, and deleting for good asks once", async () => {
+    const api = anthropic();
+    const trashed: string[] = [];
+    const w = make(spawn, api.url, { trash: async (path) => { trashed.push(path); renameSync(path, join(w.root, `trashed-${trashed.length}`)); } });
+    w.level = "ask";
+    const file = (name: string) => join(w.project, name);
+    for (const name of ["a.txt", "b.txt", "c.txt", "d.txt"]) put(file(name), `first ${name}`);
+    const { id } = await start(w, "hello");
+    await say(w, id, call("Read", { file_path: file("a.txt") }));
+    expect(back(api)).toContain("outside this chat's folder");
+    await w.manager.setFolder(id, "home/Studio/project1", true);
+    await say(w, id, call("Read", { file_path: file("a.txt") }));
+    expect(back(api)).toContain("first a.txt");
+    await say(w, id, call("Edit", { file_path: file("a.txt"), old_string: "first", new_string: "second" }));
+    expect(readFileSync(file("a.txt"), "utf8")).toBe("second a.txt");
+    const remove = api.asked.at(-1)!.tools.find((t) => /delete_file/.test(t))!;
+    await say(w, id, call(remove, { paths: [file("b.txt"), join(w.userHome, "x.txt")] }));
+    expect([trashed, back(api).includes("outside this chat's folders")]).toEqual([[file("b.txt")], true]);
+    expect(w.approvals.cards()).toEqual([]);
+    // For good: asked, and the yes counts for the folder.
+    const before = ends(w, id);
+    await w.host.sendUser(id, { text: call(remove, { paths: [file("c.txt")], for_good: true }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => w.approvals.cards().length === 1, "the card");
+    expect(existsSync(file("c.txt"))).toBe(true);
+    const card = w.approvals.cards()[0]!;
+    const frame = w.approvals.frameChannel(card.id)!;
+    expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    await waitFor(() => ends(w, id) === before + 1, "the turn");
+    expect(existsSync(file("c.txt"))).toBe(false);
+    await say(w, id, call(remove, { paths: [file("d.txt")], for_good: true }));
+    expect([existsSync(file("d.txt")), trashed.length]).toEqual([false, 1]);
+    // Taken back: out of reach again.
+    await w.manager.setFolder(id, "home/Studio/project1", false);
+    await say(w, id, call("Read", { file_path: file("a.txt") }));
+    expect(back(api)).toContain("outside this chat's folder");
+  }, 60_000);
+
+  commandTest("a command reads a folder the person added, and changes nothing there", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    put(join(w.project, "a.txt"), "first a.txt");
+    const { id, folder } = await start(w, "hello");
+    await w.manager.setFolder(id, "home/Studio/project1", true);
+    await say(w, id, call("Bash", { command: `cp '${join(w.project, "a.txt")}' copy.txt; echo x > '${join(w.project, "new.txt")}'; rm '${join(w.project, "a.txt")}'; true` }));
+    expect(readFileSync(join(folder, "copy.txt"), "utf8")).toBe("first a.txt");
+    expect([existsSync(join(w.project, "new.txt")), existsSync(join(w.project, "a.txt"))]).toEqual([false, true]);
   }, 60_000);
 
   commandTest("a command runs in its folder with no card at ask; it reads no other file of the person's, and a program installed in their home runs", async () => {

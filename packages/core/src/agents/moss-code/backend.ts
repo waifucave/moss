@@ -48,7 +48,7 @@ import type { TaskInfo } from "../../sessions/work/tasks";
 import type { Os } from "@waifucave/moss-protocol";
 import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, realPathOf, withMemoryOpen } from "../memory";
 import { fileToolRefusal } from "../file-tool-fence";
-import { chatEnv, chatFileRefusal, chatHasCommands, chatSandbox, type ChatPlaces } from "../chat";
+import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, chatSandbox, type ChatPlaces } from "../chat";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
@@ -662,7 +662,7 @@ export class MossCodeBackend implements AgentBackend {
     // Each file tool's path as it really is: the deny rules match a path as written, so a link from the root into a
     // denied folder (the MOSS home) would pass them. A chat's may lead to its own places alone.
     const refusalOf = (call: { tool_name?: unknown; tool_input?: unknown }): string | undefined => fileToolRefusal(call, fence, spec.root, spec.memory)
-      ?? (chat === undefined ? undefined : chatFileRefusal(call, [chat.folder, ...(chat.sent === undefined ? [] : [chat.sent]), ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
+      ?? (chat === undefined ? undefined : chatFileRefusal(call, [...chatRoots(chat), ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
     const fenceHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {
@@ -753,7 +753,8 @@ export class MossCodeBackend implements AgentBackend {
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
     const shellTools = chat !== undefined ? undefined : deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
     const sendFile = chat === undefined || small ? undefined : deps.chatFiles?.({ sessionId: spec.shellSession, folder: chat.folder });
-    const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile])].filter((t) =>
+    const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
+    const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
       !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
     const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS;
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
@@ -826,7 +827,8 @@ export class MossCodeBackend implements AgentBackend {
         }
         // A call the door answered on another computer (it already ran there, judged by that computer) and the session's own
         // computer tools (nothing of them runs here): let through once, after the pause.
-        if (routing?.answered(opts.toolUseID) === true || routing?.ownTool(name) === true || (sendFile !== undefined && name === sendFile.name)) {
+        // (`delete_file` asks by itself, for what needs it: `agents/chat.ts`.)
+        if (routing?.answered(opts.toolUseID) === true || routing?.ownTool(name) === true || (sendFile !== undefined && name === sendFile.name) || (deleteFile !== undefined && name === deleteFile.name)) {
           if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return { behavior: "allow", updatedInput: given as Record<string, unknown> };
         }

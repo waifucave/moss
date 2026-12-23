@@ -214,7 +214,7 @@ export const SESSION_WORK_BRANCHES_MAX = 10;
 
 /** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
  *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
-export const SessionChat = z.object({ folders: z.array(TreePath).max(32).optional() });
+export const SessionChat = z.object({});
 export type SessionChat = z.infer<typeof SessionChat>;
 
 export const SessionView = z.object({
