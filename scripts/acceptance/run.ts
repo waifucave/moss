@@ -177,6 +177,7 @@ import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
+import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
@@ -7234,6 +7235,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [SESSION_FILES_STEP, () => sessionFilesStep(ctx)],
     // The answers of its permission card: the note, the key and the menu.
     [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
+    // MOSS Code's Settings window: Escape, a press beside it, a text not kept yet, its search, a narrow window.
+    [CODE_SETTINGS_STEP, () => codeSettingsStep(ctx)],
   ] as const;
 }
 
