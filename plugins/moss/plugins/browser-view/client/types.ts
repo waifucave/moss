@@ -118,6 +118,8 @@ export interface PageHost {
   /** The person just opened this tab: the address line takes the focus once, then says so. */
   focus?: boolean;
   onFocused?(): void;
+  /** A tab with no page yet opens this address at once: the person pressed it elsewhere in the window. */
+  address?: string;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens

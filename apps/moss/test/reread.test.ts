@@ -43,6 +43,36 @@ async function start(o: Partial<FakeEngineOptions>): Promise<{ e: FakeEngine; cl
   return { e, client, engine, sealed, lines };
 }
 
+describe("the person's order of the bots", () => {
+  test("a moved bot stays where it was put for every window, and another's change arrives; a new bot stands at the end", async () => {
+    const { e, client, engine } = await start({});
+    await engine.attach(client);
+    const ids = () => engine.view().bots.map((b) => b.id);
+    const before = ids(), last = before.at(-1)!;
+    engine.placeBot(last, { pinned: false, index: 0 });
+    expect(ids()).toEqual([last, ...before.slice(0, -1)]);
+    engine.pinBot(before[1]!, true);
+    const now = [before[1]!, last, before[0]!, ...before.slice(2, -1)];
+    expect(ids()).toEqual(now);
+    expect(engine.view().bots.filter((b) => b.pinned).map((b) => b.id)).toEqual([before[1]!]);
+    await until(() => e.calls().filter((c) => c.method === "bot.setOrder").length === 2);
+    // A second window, or the app after a restart, reads the same.
+    const other = new MossEngine(new SealedFrames("moss"));
+    const line = (await dial(daemonEndpoint(homes.at(-1)!)))!;
+    closers.push(() => line.close());
+    await line.request("protocol.prove", { nonce: "n" });
+    await line.request("protocol.hello", mossHello(e.token, "0.124.0", 1));
+    line.onNotification((m, p) => other.notification(m, p));
+    other.setConnection("connected");
+    await other.attach(line);
+    expect(other.view().bots.map((b) => b.id)).toEqual(now);
+    other.pinBot(before[1]!, false);
+    await until(() => engine.view().bots.every((b) => b.pinned !== true));
+    const made = await engine.createBot("Newcomer");
+    expect(ids().at(-1)).toBe((made as { id: string }).id);
+  });
+});
+
 describe("a list that failed at connect is read again", () => {
   test("bots, summaries and activity that failed once arrive without a reconnect; until then the window is loading, not empty", async () => {
     const { e, client, engine } = await start({ failFirst: { "bot.records": 2, "bot.summaries": 1, "activity.list": 1 } });

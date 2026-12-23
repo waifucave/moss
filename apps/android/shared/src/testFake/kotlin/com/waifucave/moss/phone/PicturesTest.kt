@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.ui.Connecting
 import com.waifucave.moss.phone.ui.Daybreak
 import com.waifucave.moss.phone.ui.Destination
 import com.waifucave.moss.phone.ui.LocalDestination
+import com.waifucave.moss.phone.ui.LocalDictationEar
 import com.waifucave.moss.phone.ui.BotFace
 import com.waifucave.moss.phone.ui.LocalFaceSampleSteps
 import com.waifucave.moss.phone.ui.LocalStartHeld
@@ -203,6 +204,7 @@ val PICTURES = listOf(
     moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
+    moss("60-card-start-model", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentModel)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
@@ -391,7 +393,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
                         val gone = picture.name.endsWith("-unpaired")

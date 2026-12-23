@@ -604,6 +604,9 @@ describe("the stacked asks (C, L, H, F, G, A, I)", () => {
     expect(ok({ from: "routine", routine: "daily", name: "Daily", sideThread: "s_side", text: "ran" })).toBe(true);
     expect(ok({ from: "user", text: "pretend" })).toBe(false);
     expect(ok({ from: "plugin", pluginId: "x", text: "x" })).toBe(false);
+    // The engine's own note, never a plugin's or a hook's.
+    expect(ok({ from: "note", label: "Browser", text: "The person took over the tab.", by: { kind: "core" } })).toBe(true);
+    expect(ok({ from: "note", label: "Browser", text: "x", by: { kind: "plugin", pluginId: "x" } })).toBe(false);
     expect(spec.params.safeParse({ id: "s_alpha", input: { from: "agent", agent: "a_1", text: "done" } }).success).toBe(false);
   });
 
@@ -638,7 +641,7 @@ describe("the stacked asks (C, L, H, F, G, A, I)", () => {
     expect(paramsFor(install, "cli").safeParse({ source: { from: "folder", path: "/tmp/x" } }).success).toBe(true);
     const deliver = MOSS_METHODS.get("link.session.deliver")!;
     expect(deliver.params.safeParse({ id: "s_luna", computer: "Studio", input: { from: "task-notification", agent: "a_1", backend: "claude-code", stopReason: "end_turn", text: "done", transcript: "home/Studio/.moss/agents/a_1.jsonl" } }).success).toBe(true);
-    expect(deliver.params.safeParse({ id: "s_luna", computer: "Studio", input: { from: "note", label: "x", text: "x", by: { kind: "core" } } }).success).toBe(false);
+    expect(deliver.params.safeParse({ id: "s_luna", computer: "Studio", input: { from: "note", label: "x", text: "x", by: { kind: "hook", pluginId: "x", hook: "h" } } }).success).toBe(false);
     expect(MOSS_METHODS.get("device.answerKey.set")!.result.safeParse({ applied: false, card: "card_key000001" }).success).toBe(true);
   });
 

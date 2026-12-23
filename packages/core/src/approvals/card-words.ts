@@ -6,7 +6,7 @@
 //
 // A sentence holds MOSS's own words, the bot's name as the person sees it, an environment's name, and names a builder vouches for
 // (`act`). A path, a command, a web address a model chose or a tool's name from a plugin never becomes a word of it: those are drawn
-// as fields.
+// as fields (one exception: the model a coding agent starts on, by its id where it has no plain name; title-name.ts `idInSentence`).
 import { CARD_FIELD_LABELS, humanLabel, type Card, type CardSay, type SealedValue } from "@waifucave/moss-protocol";
 import type { ActionEffect } from "../contracts/approval-broker";
 import { plainOf, shownCode } from "./strings";

@@ -13,6 +13,7 @@ import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
+import type { PageHost } from "../client/page-host";
 
 afterEach(cleanup);
 // What a part keeps across a reload is the window's session storage: each test starts with none.
@@ -62,6 +63,7 @@ const SidebarStub: EntryComponent = ({ props }) => (
   </nav>
 );
 
+let browserHost: PageHost | undefined;
 const COMPONENTS: Record<string, EntryComponent> = {
   Shell: Shell as EntryComponent,
   AgentTab: AgentTab as EntryComponent,
@@ -77,6 +79,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
     <>
       <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
       <button type="button" onClick={() => (props.onOpenAgent as (id: string) => void)("agent-1")}>open the agent</button>
+      <button type="button" onClick={() => (props.onOpenAddress as (url: string) => void)("http://localhost:5173/")}>open the server</button>
     </>
   ),
   Settings: stub("main:settings"),
@@ -87,6 +90,8 @@ const COMPONENTS: Record<string, EntryComponent> = {
     useEffect(() => pages?.onList?.(["p1", "p2"]), []);
     return <div data-stub="panel:browser-pages" />;
   },
+  // One that keeps what the shell's page host gives the browser panel in front.
+  BrowserHost: ({ props }) => { const pages = props.pages as PageHost | undefined; if (pages?.tab !== undefined) browserHost = pages; return null; },
   Dead: () => <iframe data-moss-entry="juniper#browser" />,
   Status: stub("status"),
   Sheets: stub("panel:sheets"),
@@ -814,6 +819,32 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     fireEvent.click(screen.getByRole("button", { name: "open the agent" }));
     await act(() => settle(20));
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
+  });
+
+  test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    expect([frontView(), browserHost!.focus]).toEqual(["browser", true]);
+    await act(async () => { browserHost!.onFocused(); });
+    await act(() => settle(20));
+    expect(browserHost!.focus).toBe(false);
+  });
+
+  test("the column opens a server's address in a browser tab of its own; the tab already on that server comes forward", async () => {
+    const now = () => ({ tab: browserHost?.tab, page: browserHost?.page, address: browserHost?.address });
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
+      entry("moss/linked", "panel", "LinkedColumn", { key: "session", when: { session: "coding" }, enabledAt: 5, source: "installed" }),
+      entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" }),
+    ]);
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "open the server", hidden: true })); await act(() => settle(20)); };
+    await press();
+    expect([frontView(), now().page, now().address]).toEqual(["browser", undefined, "http://localhost:5173/"]);
+    const tab = now().tab!;
+    await act(async () => { browserHost!.onPage(tab, "p9"); browserHost!.onInfo({ p9: { title: "App", url: "http://localhost:5173/users", loading: false, held: false } }); });
+    await act(() => settle(20));
+    await press();
+    expect(now()).toEqual({ tab, page: "p9", address: undefined });
+    expect(tabRow().length).toBe(1);
   });
 
   test("a panel whose part draws nothing shows the host's placeholder", async () => {

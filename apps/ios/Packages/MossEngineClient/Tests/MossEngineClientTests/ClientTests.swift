@@ -207,6 +207,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
     func markRead(bot: String, at: Int64) async throws {}
+    func botOrder() async throws -> BotOrder? { nil }
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     var noticeList: [EngineNotice] = []
     var noticeCalls: [String] = []
     func notices() async throws -> [EngineNotice] { noticeList }

@@ -13,8 +13,15 @@ struct CodeHome: View {
     @State private var folderPicker = false
     @State private var confirm = false
     @FocusState private var focused: Bool
+    @State private var dictation: Dictation?
+    /// The box holds spoken words: it grows with them, so they can be read with the keyboard down, until it is empty again.
+    @State private var spoken = false
     var browsing = false
     var compact = false
+
+    private var listens: Bool { dictation?.isOn == true }
+    /// The box shows more than its one resting line.
+    private var roomy: Bool { focused || spoken }
 
     private var names: [String] {
         Set([host.name] + environments.map(\.name) + sessions.sessions.map(\.computer)).sorted()
@@ -54,6 +61,8 @@ struct CodeHome: View {
         .onChange(of: sessions.connection) { _, now in
             if now == .connected, model.loadFailed { Task { await model.load() } }
         }
+        .modifier(Dictates(dictation: $dictation, text: model.firstMessage, covered: folderPicker || confirm))
+        .onChange(of: model.firstMessage.isEmpty && !listens) { _, empty in if empty { spoken = false } }
         .sheet(isPresented: $folderPicker) { folders }
         .sheet(isPresented: $confirm) {
             AutomaticConfirmation(onConfirm: { model.permission = .automatic; confirm = false }, onCancel: { confirm = false })
@@ -93,17 +102,24 @@ struct CodeHome: View {
                         MossGlyph(.plus, size: 23).frame(width: 44, height: 44).contentShape(.rect)
                     }.accessibilityLabel("Choose a folder")
                 }
-                let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
+                let hint = DictationButton.hint(dictation, else: compact ? "Work on " + (model.environment ?? host.name) : "Message")
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
                     .focused($focused)
-                    .lineLimit(1...(focused ? 5 : 1))
+                    .lineLimit(1...(roomy ? 5 : 1))
                     .multilineTextAlignment(focused || !model.firstMessage.isEmpty ? .leading : .center)
-                if compact && model.firstMessage.isEmpty {
-                    MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .title3)
-                        .dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44).accessibilityHidden(true)
+                if listens || model.firstMessage.isEmpty || roomy {
+                    DictationButton(dictation: dictation, slot: 44) {
+                        spoken = true
+                        dictation?.start(text: model.firstMessage, cursor: focused ? FieldCursor.range : nil) { text, cursor in
+                            model.firstMessage = text
+                            if focused { FieldCursor.move(to: cursor, in: text) }
+                        }
+                    }
                 }
                 if !model.firstMessage.isEmpty {
                     Button {
+                        dictation?.letGo()
+                        dictation?.end()
                         Task {
                             guard let id = await model.start() else { return }
                             model.pendingID = id
@@ -116,18 +132,21 @@ struct CodeHome: View {
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .padding(.horizontal, compact ? 1 : (model.firstMessage.isEmpty ? 16 : 8))
+            // The microphone's slot at the end, and as much at the start, so the resting hint stays in the middle.
+            .padding(.leading, compact ? 1 : (model.firstMessage.isEmpty && !focused ? 53 : 16))
+            .padding(.trailing, 1)
+            .padding(.vertical, spoken && !focused ? 6 : 0)
             .frame(minHeight: compact || !browsing ? 46 : ComposerView.restingHeight)
             .background {
                 if compact {
                     // A dense material inside the pill keeps refracted text out
                     // while the system scroll edge remains visible around it.
-                    Capsule().fill(.thickMaterial)
+                    RoundedRectangle(cornerRadius: roomy ? ComposerMetrics.spokenRadius : ComposerMetrics.restingRadius, style: .continuous).fill(.thickMaterial)
                 }
             }
             .modifier(ComposerChrome(horizontal: compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side,
                                      bottom: browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap,
-                                     radius: focused ? 24 : ComposerMetrics.restingRadius))
+                                     radius: focused ? 24 : spoken ? ComposerMetrics.spokenRadius : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }
     }
