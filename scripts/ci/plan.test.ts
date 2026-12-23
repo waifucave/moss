@@ -450,54 +450,52 @@ describe("own: the core's Linux job for a diff that only feeds its scans", () =>
   }, 120_000);
 });
 
-describe("ios.yml quick mode", () => {
+describe("ios.yml", () => {
   type InputDef = { type?: string; default?: unknown; description?: string };
   type StepDef = { id?: string; name?: string; if?: string; run?: string; env?: Record<string, string> };
-  type IosWorkflow = {
-    on: { workflow_dispatch: { inputs: Record<string, InputDef> } };
-    jobs: {
-      ios: { "timeout-minutes"?: number | string; steps: StepDef[] };
-      "pictures-before": { if?: string };
-      "pictures-after": { if?: string };
-    };
-  };
+  type JobDef = { if?: string; needs?: string | string[]; strategy?: { matrix: Record<string, unknown[]> }; steps: StepDef[] };
+  type IosWorkflow = { on: { workflow_dispatch: { inputs: Record<string, InputDef> } }; jobs: Record<string, JobDef> };
   const readIos = (): IosWorkflow =>
     Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ios.yml"), "utf8")) as IosWorkflow;
 
-  test("workflow_dispatch declares quick (boolean, default false) and only_tests (string, default empty), and quick gets a shorter timeout", () => {
+  test("workflow_dispatch declares quick (boolean, default false) and only_tests (string, default empty)", () => {
     const wf = readIos();
     expect(wf.on.workflow_dispatch.inputs.quick).toMatchObject({ type: "boolean", default: false });
     expect(wf.on.workflow_dispatch.inputs.only_tests).toMatchObject({ type: "string", default: "" });
-    const limit = wf.jobs.ios["timeout-minutes"];
-    expect(typeof limit).toBe("string");
-    expect(String(limit)).toContain("inputs.quick");
-    expect(String(limit)).toContain("150");
   });
 
-  test("quick runs the builds, release check and only_tests UI classes, skips card gate and audits, and leaves the default run and pictures unchanged", () => {
+  test("a full run gives every UI test of both apps to one of the parts, checks that each has a result, and the verdict waits for every job", () => {
+    const { jobs } = readIos();
+    const ui = jobs.ui!;
+    expect(ui.needs).toBe("build");
+    expect(ui.if).toBe("${{ !inputs.quick && !inputs.tall_card_repeat }}");
+    expect(ui.strategy!.matrix).toEqual({ app: ["MOSS", "MOSSCode"], part: [1, 2, 3, 4, 5, 6] });
+    const run = ui.steps.map((s) => s.run ?? "").join("\n");
+    // The tests are what the built bundle lists, dealt into as many parts as the matrix has; nothing is skipped by name.
+    expect(run).toContain("-enumerate-tests");
+    expect(run).toContain('Scripts/ui-parts.py deal "$RUNNER_TEMP/tests.json" Scripts/ui-test-times.json "$PART" 6');
+    expect(run).toContain('Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"');
+    expect(run).not.toContain("-skip-testing");
+    const gate = jobs.ios!;
+    expect(gate.if).toBe("always()");
+    expect(gate.needs).toEqual(["build", "package", "release", "ui", "quick-ui", "tall-card"]);
+    expect(gate.steps[0]!.env!.WANTED).toBe("build package release ${{ inputs.quick && (inputs.only_tests != '' && 'quick-ui' || 'build') || (inputs.tall_card_repeat && 'tall-card' || 'ui') }}");
+  });
+
+  test("quick runs the builds, the package tests, the Release check and the only_tests UI classes, and no other UI test; the default run and the pictures are unchanged", () => {
     const wf = readIos();
-    const steps = wf.jobs.ios.steps;
-    const byId = (id: string): StepDef | undefined => steps.find((s) => s.id === id);
-    const quickUi = byId("quick_ui");
-    expect(quickUi).toBeDefined();
-    expect(quickUi!.if).toContain("inputs.quick");
-    expect(quickUi!.if).toContain("inputs.only_tests != ''");
-    expect(quickUi!.run).toContain("MOSSUITests/*");
-    expect(quickUi!.run).toContain("MOSSCodeUITests/*");
-    expect(quickUi!.run).toContain("Executed [1-9][0-9]* test");
-    // Card gate and audits skip when quick=true and run unchanged when quick is false or unset.
-    for (const id of ["cardgate", "moss_audit", "code_audit"]) {
-      const st = byId(id);
-      expect(st, id).toBeDefined();
-      expect(st!.if, id).toContain("!inputs.quick");
-    }
-    const cardArtifact = steps.find((s) => (s.name ?? "").startsWith("Keep the cards' test results"));
-    const auditArtifact = steps.find((s) => (s.name ?? "").startsWith("Keep the audits' pictures"));
-    expect(cardArtifact?.if).toContain("!inputs.quick");
-    expect(auditArtifact?.if).toContain("!inputs.quick");
+    const quick = wf.jobs["quick-ui"]!;
+    expect(quick.if).toContain("inputs.quick");
+    expect(quick.if).toContain("inputs.only_tests != ''");
+    const quickUi = quick.steps.find((s) => s.id === "quick_ui")!;
+    expect(quickUi.run).toContain("MOSSUITests/*");
+    expect(quickUi.run).toContain("MOSSCodeUITests/*");
+    expect(quickUi.run).toContain("Executed [1-9][0-9]* test");
+    for (const id of ["build", "package", "release"]) expect(wf.jobs[id]!.if, id).toBeUndefined();
+    for (const id of ["ui", "tall-card"]) expect(wf.jobs[id]!.if, id).toContain("!inputs.quick");
     // Pictures jobs behave as before (independent of quick).
-    expect(wf.jobs["pictures-before"].if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
-    expect(wf.jobs["pictures-after"].if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
+    expect(wf.jobs["pictures-before"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
+    expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
     const nightly = readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8");
     expect(nightly).toContain('start ios.yml ""');
