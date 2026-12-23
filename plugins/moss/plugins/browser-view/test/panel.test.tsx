@@ -752,6 +752,14 @@ describe("a session's empty page and a page's menu", () => {
     expect((await api.tabs()).map((t) => t.url)).toEqual(["http://localhost:5173/"]);
   });
 
+  test("a page the app didn't open in the person's browser is said, not passed over", async () => {
+    render(<TestLayer runtime={layer(fakeBrowser([A]), { menu: "outside" })}><BrowserPanel props={{ app: "browser", bot: "alpha" }} /></TestLayer>);
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect(screen.getByText("The page wasn't opened in your browser. Choose it in the menu again.")).toBeDefined();
+  });
+
   test("the page's menu reloads it without the cache", async () => {
     const api = fakeBrowser([A]);
     const calls: unknown[][] = [];
