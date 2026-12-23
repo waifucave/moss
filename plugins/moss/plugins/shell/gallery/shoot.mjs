@@ -433,6 +433,45 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
+/** Shows one window of the bar's page and puts the others away, with the bar's test line already in it (`colour`), and holds still what moves. */
+async function showWindow(page, id, colour) {
+  await page.evaluate(async ([id, colour]) => {
+    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    document.body.dataset.oneWindow = "";
+    const stories = [...document.querySelectorAll("[data-story]")];
+    for (const e of stories) e.removeAttribute("data-shown");
+    const story = stories.find((e) => e.getAttribute("data-story") === id);
+    const main = story.querySelector(".cl-window__bar").parentElement;
+    let line = main.querySelector("[data-bar-probe]");
+    if (!line) {
+      line = document.createElement("div");
+      line.setAttribute("data-bar-probe", "");
+      main.append(line);
+    }
+    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
+    // A page without any window is drawn first, so nothing of the last showing is kept.
+    await frames();
+    story.setAttribute("data-shown", "");
+  }, [id, colour]);
+  const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
+  // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
+  // In the middle, so the blur has what lies above and below the bar to work with.
+  const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+  await centre();
+  // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
+  // differ by the line alone.
+  await page.waitForTimeout(250);
+  // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
+  await centre();
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (a.timeline !== document.timeline) continue;
+      if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+      else a.finish();
+    }
+  });
+}
+
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
  *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
  *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read.
@@ -442,14 +481,11 @@ async function checkTabRule(page, id) {
 async function checkBarBacking(page, id, keep) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
-  const box = await bar.boundingBox();
-  if (!box) return { has: false };
-  const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once two
-  // pictures in a row are the same (a shard that was just stopped settles). Before each the whole page is drawn anew: laying the line redraws only what
-  // lies round it, and now and then a piece of the bar kept its old, unblurred drawing until something else touched it, long enough for two pictures.
-  // So they differ by the line alone.
-  const settled = async (not) => {
+  // Two photographs that differ by the line alone. For each the window is put away, the line laid in it (the page's own colour, then the text's), and
+  // the window shown: the line is there from the first drawing on, and nothing is added, moved or coloured under a blur that is already drawn. (It
+  // was recoloured in the window on show: in about one reading of 160 the picture had a tenth of the sharp line over a blur that was right.)
+  // Read once two pictures in a row are the same, and the second only once it is another than the first: it is never the window before.
+  const settled = async (clip, not) => {
     let last = await page.screenshot({ clip, caret: "hide" });
     for (let i = 0; i < 20; i++) {
       await page.waitForTimeout(100);
@@ -460,33 +496,23 @@ async function checkBarBacking(page, id, keep) {
     }
     return last;
   };
-  const lay = (colour) => page.evaluate(([id, colour]) => {
-    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    const main = story.querySelector(".cl-window__bar").parentElement;
-    let line = main.querySelector("[data-bar-probe]");
-    if (!line) {
-      line = document.createElement("div");
-      line.setAttribute("data-bar-probe", "");
-      main.append(line);
-    }
-    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
-  }, [id, colour]);
-  const redrawn = () => page.evaluate(async () => {
-    const root = document.documentElement, frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
-    root.style.opacity = "0.999";
-    await frames();
-    root.style.opacity = "";
-    await frames();
-  });
+  let clip;
   const pair = async () => {
-    await lay("var(--moss-color-surface)");
-    await redrawn();
-    const without = await settled();
-    await lay("var(--moss-color-text)");
-    await redrawn();
-    return [without, await settled(without)];
+    const shots = [];
+    for (const colour of ["var(--moss-color-surface)", "var(--moss-color-text)"]) {
+      await showWindow(page, id, colour);
+      const box = await bar.boundingBox();
+      if (!box) return undefined;
+      const place = { x: box.x, y: box.y, width: box.width, height: box.height };
+      if (shots.length > 0 && JSON.stringify(place) !== JSON.stringify(clip)) throw new Error(`the bar stood at ${JSON.stringify(clip)} and then at ${JSON.stringify(place)}`);
+      clip = place;
+      shots.push(await settled(clip, shots[0]));
+    }
+    return shots;
   };
-  const [without, withLine] = await pair();
+  const first = await pair();
+  if (first === undefined) return { has: false };
+  const [without, withLine] = first;
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const read = (shots) => page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
@@ -532,8 +558,8 @@ async function checkBarBacking(page, id, keep) {
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
-  const css = box.width / pxWide;
-  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
+  const css = clip.width / pxWide;
+  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [clip.x + atX * css, clip.y + atY * css]);
   return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
@@ -1266,7 +1292,10 @@ await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
 if (bars.length > 0) {
-  const graphics = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
+  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
+  // every frame is drawn whole.
+  const graphics = await chromium.launch({ args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
   const real = await openGallery(undefined, "windows", graphics);
   await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
   // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
@@ -1282,30 +1311,10 @@ if (bars.length > 0) {
     await real.emulateMedia({ colorScheme: theme });
     await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     for (const [, id] of bars.filter(([t]) => t === theme)) {
-      await real.evaluate((shown) => {
-        document.body.dataset.oneWindow = "";
-        for (const e of document.querySelectorAll("[data-story]")) e.toggleAttribute("data-shown", e.getAttribute("data-story") === shown);
-      }, id);
       const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
       if ((await bar.count()) === 0) continue;
       let backing;
       try {
-        // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
-        // In the middle, so the blur has what lies above and below the bar to work with.
-        const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
-        await centre();
-        // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
-        // differ by the line alone.
-        await real.waitForTimeout(250);
-        // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
-        await centre();
-        await real.evaluate(() => {
-          for (const a of document.getAnimations()) {
-            if (a.timeline !== document.timeline) continue;
-            if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
-            else a.finish();
-          }
-        });
         backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
       } catch (error) {
         problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
