@@ -811,6 +811,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         throw r.refuse(why);
       }
     }
+    if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
   }
   // Who calls is the connection's, never a part's word for it.
@@ -872,6 +873,26 @@ async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true
   }
   r.openLink(page);
   return { opened: true };
+}
+
+/** `plugin.auth.signIn` from a part: a sign-in that goes on in the browser answers the page to open, and main opens it on the press that made
+ *  the call (the call used that press, so the part's own link would find none). A page that isn't opened is said, never passed over; the part
+ *  hears the state alone, not the address. */
+async function pluginSignIn(r: TreeRoute, part: string, params: unknown): Promise<unknown> {
+  const got = await r.request("plugin.auth.signIn", params);
+  const { authorizeUrl, ...rest } = obj(got);
+  if (authorizeUrl === undefined) return got;
+  let page: string | undefined;
+  try {
+    const u = new URL(String(authorizeUrl));
+    page = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u.toString() : undefined;
+  } catch { /* not an address */ }
+  if (page === undefined || r.openLink === undefined) {
+    r.log(`tree: ${part}: plugin.auth.signIn: ${page === undefined ? "the sign-in page isn't a secure web address" : "this app opens no pages"}, not opened`);
+    throw r.refuse(page === undefined ? "The sign-in page wasn't opened, because its address isn't a secure web address." : "This app can't open a sign-in page in your browser.");
+  }
+  r.openLink(page);
+  return rest;
 }
 
 /** The most log lines a part asks for at once. */

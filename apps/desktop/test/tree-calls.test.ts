@@ -1108,6 +1108,41 @@ describe("the account's sign-in and sign-out", () => {
   });
 });
 
+describe("a plugin's sign-in that goes on in the browser", () => {
+  const go = (answer: unknown, over: Partial<Parameters<typeof route>[0]> = {}) => {
+    const opened: string[] = [];
+    let presses = 1;
+    const { r } = route({
+      tree: { windowId: 1, pluginId: "moss/plugin-index" }, method: "plugin.auth.signIn", params: { id: "notes", index: 0 }, gesture: true,
+      request: async () => answer, openLink: (u) => { opened.push(u); }, ...over,
+    });
+    r.takeGesture = () => presses-- > 0;
+    return { run: routeCall(r).then((v) => v, (e: Error) => e.message), opened };
+  };
+
+  test("one press does it all: the engine is asked, the app opens its page, and the part hears the state without the address", async () => {
+    const c = go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize?x=1" });
+    expect(await c.run).toEqual({ state: "refreshing" });
+    expect(c.opened).toEqual(["https://notes.example/authorize?x=1"]);
+    const local = go({ state: "refreshing", authorizeUrl: "http://127.0.0.1:4100/authorize" });
+    expect(await local.run).toEqual({ state: "refreshing" });
+    expect(local.opened).toHaveLength(1);
+  });
+
+  test("a sign-in with no page is answered as it is", async () => {
+    const c = go({ state: "signed-in" });
+    expect([await c.run, c.opened]).toEqual([{ state: "signed-in" }, []]);
+  });
+
+  test("a page that isn't opened is said: an address that isn't secure, or an app that opens none", async () => {
+    for (const url of ["http://notes.example/authorize", "javascript:alert(1)", "not an address"]) {
+      const c = go({ state: "refreshing", authorizeUrl: url });
+      expect([await c.run, c.opened]).toEqual(["The sign-in page wasn't opened, because its address isn't a secure web address.", []]);
+    }
+    expect(await go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize" }, { openLink: undefined }).run).toBe("This app can't open a sign-in page in your browser.");
+  });
+});
+
 describe("a part's own sign-ins", () => {
   const ask = (id: unknown, method = "plugin.auth.list") => {
     const sent: unknown[] = [];

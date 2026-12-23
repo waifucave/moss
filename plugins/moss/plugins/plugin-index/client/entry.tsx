@@ -3,7 +3,7 @@
 // (`plugin.install`, user-only: the `moss` layer's call is the user's, §5.5). An install starts with the plugin's
 // OK, a sealed card the core raises; the page says the plugin waits on it. Opened from a placeholder, `params.spot`
 // and `params.key` say what the user is looking for, and the first search is for the key.
-import { useCore, useKept, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
@@ -371,9 +371,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     };
   }, [core, open, revision]);
 
-  // A browser sign-in: its page opens in the person's own browser, and the engine finishes it there.
-  const openLink = useOpenLink();
-  const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index }).then((r) => { if (r.authorizeUrl !== undefined) void openLink(r.authorizeUrl); return r; });
+  // A browser sign-in: the app opens its page in the person's own browser on this press (or says why not), and the engine finishes it there.
+  const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index });
   // What was added here and asks for a sign-in once its card had the yes: offered on this tab at once.
   const [added, setAdded] = useState<string[]>([]);
   const [addedSignIns, setAddedSignIns] = useState<AddedSignIn[]>([]);
