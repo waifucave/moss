@@ -1,5 +1,11 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onLongClick
+import com.waifucave.moss.phone.vm.BotRow
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -118,6 +124,10 @@ private fun panelColor() = MossTheme.colors.background
 @Composable
 private fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
 
+/** A bot in the person's hand: the list as it stood, the finger, and where the bot would land. Pixels down the panel's list. */
+private data class HeldBot(val id: String, val from: Int, val places: RailPlaces, val ids: List<String>, val grip: Float, val start: Float,
+                           val finger: Float, val landing: RailPlaces.Landing, val moved: Boolean = false, val settling: Boolean = false)
+
 @Composable
 private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
                     onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
@@ -126,6 +136,80 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
     val rail = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val still = LocalStill.current || animationsOff()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    // Read from the model at the moment it is asked, not from the composition that drew the list.
+    fun places() = with(density) { RailPlaces(model.pinned.size + model.others.size, model.pinned.size, 56.dp.toPx(), 8.dp.toPx(), 1.dp.toPx()) }
+    var held by remember { mutableStateOf<HeldBot?>(null) }
+    /** The bot whose menu is open. */
+    var menu by remember { mutableStateOf<String?>(null) }
+    /** Where the bot in the hand is drawn once it is let go. */
+    val settle = remember { Animatable(0f) }
+
+    // While one is held its open place stands where it would land, and nothing else changes.
+    val hand = held
+    val pinnedCount = hand?.let(::pinnedCountOf) ?: model.pinned.size
+    val lined = (hand?.places ?: places()).lined
+    val shown = if (hand == null) rows else hand.ids.filter { it != hand.id }.toMutableList().apply { add(hand.landing.at.coerceAtMost(size), hand.id) }
+        .mapNotNull { id -> rows.firstOrNull { it.id == id } }
+    val lines: List<BotRow?> = if (lined) shown.take(pinnedCount) + null + shown.drop(pinnedCount) else shown
+
+    /** The list's own start, down the panel: it goes up as the list scrolls. */
+    fun listTop(places: RailPlaces, pinned: Int): Float {
+        val info = rail.layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: return 0f
+        val above = first.index - if (places.lined && first.index > pinned) 1 else 0
+        val start = above * (places.row + places.gap) + if (places.lined && first.index > pinned) places.line + places.gap else 0f
+        return first.offset + info.beforeContentPadding - start
+    }
+    fun lift(y: Float): Boolean {
+        val p = places(); val rows = model.pinned + model.others
+        val i = p.run { val at = y - listTop(this, pinned); (0 until count).firstOrNull { at in middle(it) - row / 2..middle(it) + row / 2 } } ?: return false
+        val middle = listTop(p, p.pinned) + p.middle(i)
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        held = HeldBot(rows[i].id, i, p, rows.map { it.id }, middle - y, y, y, p.landing(i, p.middle(i)))
+        return true
+    }
+    fun follow(y: Float) {
+        val now = held?.takeIf { !it.settling } ?: return
+        val moved = now.moved || kotlin.math.abs(y - now.start) > with(density) { 6.dp.toPx() }
+        if (!moved) return
+        val landing = now.places.landing(now.from, y + now.grip - listTop(now.places, pinnedCountOf(now)))
+        if (landing != now.landing) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            // The list stays where it is, not with the row that was first in it.
+            rail.requestScrollToItem(rail.firstVisibleItemIndex, rail.firstVisibleItemScrollOffset)
+        }
+        held = now.copy(finger = y, landing = landing, moved = true)
+    }
+    fun drop(cancelled: Boolean) {
+        val now = held?.takeIf { !it.settling } ?: return
+        if (!now.moved) { held = null; if (!cancelled) menu = now.id; return }
+        val home = now.places.landing(now.from, now.places.middle(now.from))
+        val back = cancelled || now.landing == home
+        val last = now.copy(landing = if (back) home else now.landing, settling = true)
+        scope.launch {
+            settle.snapTo(now.finger + now.grip)
+            held = last
+            if (!still) settle.animateTo(listTop(last.places, pinnedCountOf(last)) + last.places.middle(last.landing.at, pinnedCountOf(last)), tween(160))
+            held = null
+            if (!back) model.place(last.id, last.landing.place)
+        }
+    }
+    LaunchedEffect(held?.id) {
+        val reach = with(density) { 48.dp.toPx() }; val most = with(density) { 540.dp.toPx() }
+        var last = withFrameNanos { it }
+        while (held != null) {
+            val time = withFrameNanos { it }
+            val seconds = ((time - last) / 1e9f).coerceIn(0f, 0.1f)
+            last = time
+            val now = held ?: break
+            if (!now.moved || now.settling) continue
+            val by = RailPlaces.drift(now.finger, rail.layoutInfo.viewportSize.height.toFloat(), reach, most) * seconds
+            if (by != 0f && rail.scrollBy(by) != 0f) follow(held?.finger ?: break)
+        }
+    }
+
     val selectedIndex = rows.indexOfFirst { it.id == current }
     val marker = remember(current, selectedIndex) { Animatable(selectedIndex.toFloat()) }
     var selectedId by remember(current) { mutableStateOf(current) }
@@ -141,6 +225,9 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             pick(bot)
         }
     }
+    val lifting by rememberUpdatedState<(Float) -> Boolean> { lift(it) }
+    val following by rememberUpdatedState<(Float) -> Unit> { follow(it) }
+    val dropping by rememberUpdatedState<(Boolean) -> Unit> { drop(it) }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
         val ground = drawerColor()
         // The faces fade out at both ends instead of being cut off.
@@ -151,15 +238,33 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             if (rail.canScrollForward) drawRect(Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground), size.height - fade, size.height),
                 Offset(0f, size.height - fade), Size(size.width, fade))
         }) {
-            LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+            // Held for a moment a bot is lifted, and from then on the finger is this list's: no tap, no scroll. A finger that moves
+            // sooner scrolls the list or swipes the panel, as ever.
+            LazyColumn(Modifier.fillMaxSize().testTag("bot-rail").pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val hold = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    if (!lifting(hold.position.y)) return@awaitEachGesture
+                    var lifted = false
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            if (!change.pressed) { lifted = true; break }
+                            following(change.position.y)
+                        }
+                    } finally { dropping(!lifted) }
+                }
+            }, state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(rows, key = { it.id }) { row ->
+                items(lines, key = { it?.id ?: " line" }) { row ->
+                    val moves = if (still) Modifier else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                    if (row == null) { Box(moves.size(24.dp, 1.dp).background(c.text.copy(alpha = 0.14f), CircleShape).testTag("rail-line")); return@items }
                     val privateEntry = LocalPrivateRequests.current?.pending?.any { it.bot == row.id } == true
                     val waiting = privateEntry || cards.cards.any { (it.bot == row.id || it.session == row.bot.mainSession) && cards.note(it) == null }
-                    var menu by remember { mutableStateOf(false) }
                     val active = row.id == selectedId
                     val mood = moodOf(row, waiting)
-                    Box(Modifier.size(56.dp).pointerInput(row.id) {
+                    Box(moves.size(56.dp).graphicsLayer { alpha = if (held?.id == row.id) 0f else 1f }.pointerInput(row.id) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, dx ->
@@ -167,33 +272,47 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
                             } ?: return@awaitEachGesture
                             var end = drag.position.x
                             if (horizontalDrag(drag.id) { change -> end = change.position.x; change.consume() }
-                                && down.position.x - end >= 24.dp.toPx()) menu = true
+                                && down.position.x - end >= 24.dp.toPx()) menu = row.id
                         }
                     }.clip(CircleShape)
-                        .combinedClickable(onClick = { select(row.bot) }, onLongClick = { menu = true })
-                        .semantics { contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) ", Private entry requested" else ""; selected = active }
+                        .clickable { select(row.bot) }
+                        .semantics {
+                            contentDescription = row.bot.name + ", " + mood.name + if (privateEntry) ", Private entry requested" else ""; selected = active
+                            onLongClick("Options") { menu = row.id; true }
+                            customActions = listOf("Move up" to -1, "Move down" to 1).filter { model.canStep(row.id, it.second) }
+                                .map { (label, by) -> CustomAccessibilityAction(label) { model.step(row.id, by); true } }
+                        }
                         .testTag("rail-" + row.id), contentAlignment = Alignment.Center) {
                         BotFace(row.bot.name, row.bot.face, mood, 40.dp, onRail = true)
                         if (waiting) WaitingDot(10.dp, Modifier.align(Alignment.TopEnd).padding(7.dp))
                         if (row.unread) UnreadDot(10.dp, Modifier.align(Alignment.BottomEnd).padding(7.dp))
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = false; botSettings(row.bot) })
+                        DropdownMenu(menu == row.id, { menu = null }) {
+                            DropdownMenuItem({ Text("Bot settings") }, onClick = { menu = null; botSettings(row.bot) })
                             DropdownMenuItem({ Text(if (model.isPinned(row.id)) "Unpin" else "Pin") },
-                                onClick = { menu = false; model.togglePin(row.id) })
+                                onClick = { menu = null; model.togglePin(row.id) })
                         }
                     }
                 }
             }
             // The marker is a single sibling of the scrolling faces. It follows their measured position.
-            if (chosen != null) Box(Modifier.offset {
-                val info = rail.layoutInfo
-                val first = info.visibleItemsInfo.firstOrNull()
-                val y = if (first == null) -30.dp.roundToPx() else first.offset + info.beforeContentPadding +
-                    ((marker.value - first.index) * (first.size + 8.dp.roundToPx())).roundToInt() +
-                    (first.size - 30.dp.roundToPx()) / 2
-                IntOffset(0, y)
+            if (chosen != null && held?.id != chosen.id) Box(Modifier.offset {
+                val p = held?.places ?: places()
+                val pinned = held?.let(::pinnedCountOf) ?: p.pinned
+                val at = if (held != null) shown.indexOfFirst { it.id == chosen.id }.toFloat() else marker.value
+                val low = kotlin.math.floor(at).toInt()
+                val middle = p.middle(low, pinned) + (p.middle(low + 1, pinned) - p.middle(low, pinned)) * (at - low)
+                val y = if (rail.layoutInfo.visibleItemsInfo.isEmpty()) -30.dp.toPx() else listTop(p, pinned) + middle - 15.dp.toPx()
+                IntOffset(0, y.roundToInt())
             }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                 .testTag("selected-bot-edge"))
+            held?.let { now -> rows.firstOrNull { it.id == now.id } }?.let { row ->
+                Box(Modifier.align(Alignment.TopCenter).size(56.dp).graphicsLayer {
+                    val now = held ?: return@graphicsLayer
+                    translationY = (if (now.settling) settle.value else now.finger + now.grip) - size.height / 2
+                    val scale = if (now.settling) 1f else 1.16f
+                    scaleX = scale; scaleY = scale
+                }.testTag("bot-in-hand"), contentAlignment = Alignment.Center) { BotFace(row.bot.name, row.bot.face, moodOf(row, false), 40.dp, onRail = true) }
+            }
         }
         IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
             Icon(MossIcon.Plus.vector, "New bot", tint = c.text)
@@ -201,6 +320,9 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
     }
 }
+
+/** How many stand above the line while a bot is held. */
+private fun pinnedCountOf(held: HeldBot) = held.places.pinned - (if (held.from < held.places.pinned) 1 else 0) + (if (held.landing.place.pinned) 1 else 0)
 
 @Composable
 internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,

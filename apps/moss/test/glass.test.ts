@@ -1,4 +1,4 @@
-// MOSS's glass (the owner, 2026-11-22): the list column and the top bars look as MOSS Code's sidebar and bar do. Three things
+// MOSS's glass (the owner, 2026-11-22): the top bars look as MOSS Code's do. The strip of bots is the iPhone's plain ground. Three things
 // are held here: the window asks for a material only where there is one (a real visible macOS window), the page's styles
 // go see-through only when the page was told it has one, and the tint and the blur are MOSS Code's numbers (the base
 // theme's sidebar and the SDK catalog's blur), which MOSS's own token block must never drift from.
@@ -47,15 +47,7 @@ describe("the window's material", () => {
   });
 });
 
-describe("the glass tint and blur are MOSS Code's, one source of numbers", () => {
-  test("both apps shade the material lightly in light mode and more in dark mode", () => {
-    const theme = JSON.parse(readFileSync(join(here, "../../../plugins/moss/plugins/base-theme/theme.json"), "utf8"));
-    for (const scheme of ["light", "dark"] as const) {
-      const tint = token(scheme, "--glass-tint")!;
-      expect(norm(tint)).toBe(norm((scheme === "light" ? theme : theme.dark).tokens["plugin.moss.sidebar.tint"]));
-      expect(norm(tint)).toBe(scheme === "light" ? "#0000000a" : "#00000059");
-    }
-  });
+describe("the glass blur is MOSS Code's, one source of numbers", () => {
   test("the blur is the catalog's title bar blur", () => {
     expect(token("light", "--glass-blur")).toBe(String(tokenInfo("titlebar.blur")!.default));
   });
@@ -80,30 +72,26 @@ describe("the glass tint and blur are MOSS Code's, one source of numbers", () =>
 });
 
 describe("the page goes see-through only where it has a material", () => {
-  test("the list is the glass only under data-translucent; its solid colour stays the rule everywhere else", () => {
-    expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
-    expect(css).toMatch(/:root\[data-translucent\] \.list \{[^}]*--cl-tint: var\(--glass-tint\);[^}]*background: var\(--cl-material-fill\);/);
-    expect(material).toContain("color-mix(in srgb, var(--cl-solid) 94%, var(--cl-tint))");
-    expect(material).toContain("color-mix(in srgb, var(--cl-side-tone) var(--cl-side-cover, 61%), transparent)");
+  test("nothing under the columns paints, and each brings its own solid ground: the strip's and the page's are the iPhone's", () => {
     expect(css).toMatch(/:root\[data-translucent\] body \{ background: transparent; \}/);
-    // Nothing else of the page goes see-through: the middle and the panel keep their own planes.
+    expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
     expect(css).toMatch(/\.middle \{[^}]*background: var\(--bg\)/);
     expect(css).toMatch(/\.panel \{[^}]*background: var\(--panel-bg\)/);
+    const theme = readFileSync(join(here, "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/Theme.swift"), "utf8");
+    const pair = (name: string) => new RegExp(`static let ${name} = .*?\\.dark \\? UIColor\\(white: ([\\d.]+), alpha: ([\\d.]+)\\) : UIColor\\(white: ([\\d.]+), alpha: ([\\d.]+)\\)`).exec(theme)!.slice(1).map(Number);
+    const [dark, , light] = pair("drawer");
+    const grey = (white: number) => `#${Math.round(white * 255).toString(16).padStart(2, "0").repeat(3)}`.toUpperCase();
+    expect([token("light", "--list-bg"), token("dark", "--list-bg")]).toEqual([grey(light!), grey(dark!)]);
+    const rim = pair("drawerRim");
+    expect(token("light", "--page-rim")).toBe(`rgba(0, 0, 0, ${rim[3]!.toFixed(2)})`);
+    expect(token("dark", "--page-rim")).toBe(`rgba(255, 255, 255, ${rim[1]!.toFixed(2)})`);
+    expect([token("light", "--bg"), token("dark", "--bg")]).toEqual(["#FFFFFF", "#000000"]);
   });
-  test("the glass is neutral: the tint and its ring are greys with no hue", () => {
-    for (const scheme of ["light", "dark"] as const) {
-      const tint = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})[0-9a-f]{2}$/i.exec(token(scheme, "--glass-tint") ?? "");
-      expect(tint, `${scheme} tint`).not.toBeNull();
-      expect(tint![1]).toBe(tint![2]);
-      expect(tint![2]).toBe(tint![3]);
-      const ring = /rgba\((\d+), (\d+), (\d+), [\d.]+\)/.exec(token(scheme, "--glass-ring") ?? "");
-      expect(ring, `${scheme} ring`).not.toBeNull();
-      expect(ring![1]).toBe(ring![2]);
-      expect(ring![2]).toBe(ring![3]);
-    }
-  });
-  test("the unread dot's ring is the glass's where the list is, never the solid list colour", () => {
-    expect(css).toMatch(/:root\[data-translucent\] \.row\.is-unread::after \{ border-color: var\(--glass-ring\); \}/);
+  test("the chosen bot's bar wears the card palette's colours, value for value", () => {
+    const palette = readFileSync(join(here, "../../../plugins/moss/plugins/conversation/client/styles.css"), "utf8");
+    const names = [...palette.matchAll(/\.cl-conv-ui\[data-accent="([a-z]+)"\],\n[^{]+\{\n\s*--cl-conv-ui-accent: (light-dark\([^)]+\));/g)];
+    expect(names.length).toBe(11);
+    for (const [, name, value] of names) expect([name, token("light", `--bot-${name}`)]).toEqual([name, value]);
   });
   test("no colour is written outside the token block: the glass rules use tokens only", () => {
     const outside = css.slice(css.indexOf("* { box-sizing")) + pages;

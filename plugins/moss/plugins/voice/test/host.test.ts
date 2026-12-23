@@ -9,11 +9,13 @@ import { join } from "node:path";
 import * as host from "../host/index";
 import type { HookInput } from "@waifucave/moss-plugin-sdk";
 
-type Fake = {
+type Fake = { /** What `listen` waits for. */ listenFor?: Promise<void>;
   settings?: Record<string, unknown>; modes?: unknown[]; defaults?: unknown[]; history?: Record<string, unknown>[];
   active?: { pluginId: string; entryId: string }; ready?: { ready: boolean; why?: string }; refuseFirstOpen?: boolean;
   /** Extra provider entries, besides the run's tone voice. */
   providers?: { pluginId: string; entryId: string; value: Record<string, unknown> }[];
+  /** What each of those answers to `ready`. */
+  others?: Record<string, { ready: boolean; why?: string }>;
   /** The run's tone voice offers `listen`. */
   providerListens?: boolean;
 };
@@ -24,6 +26,9 @@ function fake(o: Fake = {}) {
   const sent: [string, unknown][] = [];
   const accepted = new Map<string, (stream: unknown, meta: Record<string, unknown>) => void>();
   let refuse = o.refuseFirstOpen === true;
+  const limits: (number | undefined)[] = [];
+  const follows: { session: string; since: number | undefined }[] = [];
+  let tell: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
   const api = {
     plugin: { id: "moss/voice" },
@@ -40,8 +45,11 @@ function fake(o: Fake = {}) {
         const queue = [new Uint8Array(4800), new Uint8Array(4800)];
         return { getReader: () => ({ read: async () => (queue.length > 0 ? { done: false, value: queue.shift()! } : { done: true, value: undefined }), cancel: async () => undefined }) };
       },
-      call: async (point: string, _e: unknown, field: string, args: unknown) => {
-        asked.push({ point: `${point}#${field}`, args });
+      call: async (point: string, e: { pluginId: string }, field: string, args: unknown, opts?: { timeoutMs?: number }) => {
+        if (field === "listen") limits.push(opts?.timeoutMs);
+        if (field === "listen" && o.listenFor !== undefined) await o.listenFor;
+        if (field === "ready" && e.pluginId !== "acceptance-voice") return o.others?.[e.pluginId] ?? o.ready ?? { ready: true };
+        asked.push({ point: `${point}#${field}`, args, ...(field === "listen" && e.pluginId !== "acceptance-voice" ? { plugin: e.pluginId } : {}) });
         if (field === "listen" || field === "hear") return { text: `heard ${(args as { audio: Uint8Array }).audio.length} bytes by ${field}` };
         return field === "ready" ? o.ready : { ok: true };
       },
@@ -60,12 +68,16 @@ function fake(o: Fake = {}) {
     },
     ui: { send: (event: string, data: unknown) => void sent.push([event, data]) },
     conversation: {
-      get: async (session: string) => ({ id: session, kind: session.startsWith("b_") ? "bot" : "side-thread", bot: "alpha" }),
+      get: async (session: string) => { if (session.startsWith("s_")) throw new Error("not a bot's"); return { id: session, kind: session.startsWith("b_") ? "bot" : "side-thread", bot: "alpha" }; },
       history: async () => ({ events: o.history ?? [], hasMore: false }),
     },
+    sessions: { get: async (session: string) => { if (!session.startsWith("s_")) throw new Error("no such session"); return { id: session, kind: "coding" }; },
+      history: async () => ({ events: [{ type: "turn_completed", seq: 7 }], hasMore: true }),
+      follow: (session: string, listener: (e: Record<string, unknown>) => void, opts?: { since?: number }) => { follows.push({ session, since: opts?.since }); tell = listener; return () => { if (tell === listener) tell = undefined; }; } },
   };
   host.start(api as never);
-  return { opened, asked, settings, sent, accepted };
+  /** The session's own record, as it goes on; `following`: whether anyone listens. */
+  return { limits, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -287,6 +299,14 @@ describe("MOSS Voice's host half", () => {
     expect(f.sent).toEqual([["holds", { utterances: ["u1"] }], ["holds", { utterances: ["u1", "u2"] }], ["holds", { utterances: ["u2"] }]]);
     two.end();
     await host.ui.heard({ utterance: "u2" });
+    // A whole dictation holds it from the click to its end, and is no recording to write down.
+    const three = held();
+    f.accepted.get("talk")!(three.stream, { utterance: "u3", dictating: true });
+    expect((await host.ui.ready()).holds).toEqual(["u3"]);
+    three.end();
+    await settle();
+    expect((await host.ui.ready()).holds).toEqual([]);
+    expect(await host.ui.heard({ utterance: "u3" })).toEqual({ note: "That recording isn't here." });
   });
 
   test("a reply before the player's frame accepts speech waits for its ready, then goes to it", async () => {
@@ -299,5 +319,142 @@ describe("MOSS Voice's host half", () => {
     await ended;
     await settle();
     expect(f.opened.map((s) => [s.name, s.bytes, s.closed])).toEqual([["speech", 9600, true]]);
+  });
+});
+
+describe("what is said to a coding session", () => {
+  const listener = (pluginId: string, value: Record<string, unknown> = {}) => ({ pluginId, entryId: pluginId, value: { name: pluginId, listen: "listen", ready: "ready", ...value } });
+  const mac = listener("mac", { fallback: true });
+  /** A recording from the button, and what it was heard as. */
+  const heard = async (f: ReturnType<typeof fake>, meta: Record<string, unknown>) => {
+    const queue = [new Uint8Array(3200)];
+    f.accepted.get("talk")!({ getReader: () => ({ read: async () => (queue.length > 0 ? { done: false, value: queue.shift() } : { done: true }), cancel: async () => undefined }), cancel: async () => undefined }, { utterance: "u1", ...meta });
+    return host.ui.heard({ utterance: "u1" });
+  };
+
+  test("is heard with no voice chosen anywhere: by the provider that is set up, else by the one that needs no setting up", async () => {
+    let f = fake({ providers: [mac, listener("keyed")] });
+    expect(await host.ui.listens({ bot: "claude", session: "s_1" })).toBe(true);
+    expect(await heard(f, { session: "s_1" })).toEqual({ text: "heard 3200 bytes by listen" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "keyed" });
+    f = fake({ providers: [mac, listener("keyed")], others: { keyed: { ready: false, why: "add your key" } } });
+    expect(await heard(f, {})).toEqual({ text: "heard 3200 bytes by listen" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
+  });
+
+  test("goes to the one the person chose, in the language he chose; when that one can't, to the next", async () => {
+    let f = fake({ providers: [mac, listener("keyed")], settings: { listener: "mac#mac", language: "de" } });
+    await heard(f, { session: "s_1" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "mac", args: { format: "pcm16-16k", language: "de" } });
+    f = fake({ providers: [mac, listener("keyed")], settings: { listener: "keyed#keyed" }, others: { keyed: { ready: false, why: "add your key" } } });
+    await heard(f, { session: "s_1" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
+  });
+
+  test("the button stays away where nothing can listen, and Settings is told why", async () => {
+    fake({ providers: [listener("keyed")], others: { keyed: { ready: false, why: "add your key" } } });
+    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listens({})).toBe(false);
+    expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: false, why: "add your key" }]);
+  });
+
+  test("whose voice sounds goes from the player to the buttons, and a button that comes later can ask", async () => {
+    const f = fake({});
+    expect(await host.ui.sounding({})).toEqual({ who: [] });
+    await host.ui.sounding({ who: ["s_1", 7] });
+    expect(f.sent.at(-1)).toEqual(["sounding", { who: ["s_1"] }]);
+    expect(await host.ui.sounding({})).toEqual({ who: ["s_1"] });
+  });
+
+  test("one that takes long, as at the first words in a language, is waited for: the button is told so and asks again", async () => {
+    let done!: () => void;
+    const f = fake({ providers: [mac], listenFor: new Promise<void>((r) => (done = r)) });
+    host.setAnswerWithin(5);
+    expect(await heard(f, { session: "s_1" })).toEqual({ waiting: true });
+    expect(await host.ui.heard({ utterance: "u1" })).toEqual({ waiting: true });
+    done();
+    host.setAnswerWithin(undefined);
+    expect(await host.ui.heard({ utterance: "u1" })).toEqual({ text: "heard 3200 bytes by listen" });
+    // Longer than a plugin's call may take by default (10 s).
+    expect(f.limits).toEqual([180_000]);
+  });
+
+  test("one that doesn't say whether it is set up listens once the person chose it", async () => {
+    const quiet = listener("quiet", { ready: undefined });
+    fake({ providers: [quiet] });
+    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listeners()).toEqual([{ id: "quiet#quiet", name: "quiet", ready: false, unsaid: true }]);
+    const f = fake({ providers: [quiet, mac], settings: { listener: "quiet#quiet" } });
+    expect(await host.ui.listens({ session: "s_1" })).toBe(true);
+    await heard(f, { session: "s_1" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "quiet" });
+  });
+
+  test("a side thread is neither: no button there", async () => {
+    fake({ providers: [mac] });
+    expect(await host.ui.listens({ bot: "alpha", session: "t_alpha" })).toBe(false);
+  });
+});
+
+describe("a coding session the person talks to answers aloud", () => {
+  const mac = { pluginId: "mac", entryId: "system", value: { name: "This Mac", speak: "speak", ready: "ready", fallback: true } };
+  const TURN = [{ type: "user_message", text: "is it green" }, { type: "turn_started" }, { type: "assistant_message", text: "Let me look." }, { type: "assistant_message", text: "It is **green**.\n```\nok 12\n```" }];
+  const END = { type: "turn_completed", stopReason: "end_turn" };
+  const spoken = (f: ReturnType<typeof fake>) => f.asked.filter((a) => a.point.endsWith("#speak")).map((a) => [a.plugin ?? "tone", (a.args as { text: string }).text, (a.args as { voice: string }).voice]);
+
+  test("the last thing it said, at the turn's end, without its code; the next answer, to typed words, is not said", async () => {
+    const f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    expect(f.follows).toEqual([{ session: "s_1", since: 7 }]);
+    f.tell(...TURN);
+    await settle();
+    expect(spoken(f)).toEqual([]);
+    f.tell(END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+    expect(f.opened[0]).toMatchObject({ name: "speech", closed: true });
+    expect(f.following()).toBe(false);
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toHaveLength(1);
+  });
+
+  test("in MOSS's own voice where that is set up, unless the person chose this environment's", async () => {
+    let f = fake({ settings: VOICED, providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toEqual([["tone", "It is green.", "tone"]]);
+    f = fake({ settings: { ...VOICED, speaker: "mac#system" }, providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+  });
+
+  test("the turn his words cut short isn't their answer; a sub-agent's words aren't either", async () => {
+    const f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell({ type: "assistant_message", text: "Half of the" }, TURN[0]!, { type: "turn_completed", stopReason: "aborted" }, TURN[1]!, TURN[3]!, { type: "assistant_message", text: "Sub.", threadId: "t_9" }, { ...END, threadId: "t_9" });
+    await settle();
+    expect(spoken(f)).toEqual([]);
+    f.tell(END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+  });
+
+  test("nothing is said of a turn he stopped or that failed, of an answer that is only code, or with Speak replies off", async () => {
+    for (const [settings, events] of [
+      [{}, [...TURN, { type: "turn_completed", stopReason: "aborted" }]],
+      [{}, [...TURN, { type: "agent_error", message: "no" }]],
+      [{}, [TURN[0]!, TURN[1]!, { type: "assistant_message", text: "```\nls\n```" }, END]],
+      [{ speakReplies: false }, [...TURN, END]],
+    ] as [Record<string, unknown>, Record<string, unknown>[]][]) {
+      const f = fake({ providers: [mac], settings });
+      await host.ui.talked({ session: "s_1" });
+      f.tell(...events);
+      await settle();
+      expect([spoken(f), f.following()]).toEqual([[], false]);
+    }
   });
 });

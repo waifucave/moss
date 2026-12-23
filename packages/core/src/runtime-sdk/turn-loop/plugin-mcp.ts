@@ -147,6 +147,30 @@ interface ChannelAsks {
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
 }
 
+/** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
+ *  (the interface's answer carries no words, so the sentence goes into the call's result: `withRefusals`). */
+export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string };
+
+/** The server's own words for a refusal, which name the person and their settings. */
+const PERSON_REFUSED = /The person does not allow OpenSky to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+
+/** A call's result with the engine's own refusals said as they are: in place of the server's words, which would blame the person;
+ *  at the end when those words aren't in the result (a script may have caught them). */
+export function withRefusals(result: McpResult, refusals: ReadonlySet<string>): McpResult {
+  if (refusals.size === 0) return result;
+  const line = [...refusals].join(" ");
+  let said = false;
+  const content = result.content.map((c) => {
+    const text = (c as { type?: unknown; text?: unknown }).type === "text" ? (c as { text?: unknown }).text : undefined;
+    if (typeof text !== "string") return c;
+    const now = text.replace(PERSON_REFUSED, () => line);
+    if (now === text) return c;
+    said = true;
+    return { ...c, text: now };
+  }) as McpResult["content"];
+  return { ...result, content: said ? content : [...content, { type: "text", text: line }] as McpResult["content"] };
+}
+
 /** A JSON-RPC client over one `McpChannel`, opened (and opened again after it closes) on demand. */
 class ChannelClient {
   /** What the server said of `asks` in its own capabilities, on the channel open now or the last one. */
@@ -325,7 +349,7 @@ export interface PluginMcpOptions {
   appAccess?: {
     meta: string;
     version: number;
-    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<"accept" | "decline" | "cancel">;
+    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
   };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
@@ -526,12 +550,15 @@ export class PluginMcp {
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
-          const as = session === undefined ? undefined : this.#calling.get(key)?.get(session)?.as;
-          if (session === undefined || as === undefined) return "cancel";
-          return access.answer(question, { as, session, icon: async (id) => {
+          const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
+          if (session === undefined || running === undefined) return "cancel";
+          const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
           } });
+          if (typeof said === "string") return said;
+          running.refusals.add(said.refused);
+          return "decline";
         },
       });
       c = { plugin, name, client };
@@ -1588,16 +1615,20 @@ export class PluginMcp {
   }
 
   /** The calls that run on each server now, by session: whose question a server's own request is. */
-  readonly #calling = new Map<string, Map<string, { as: Caller; n: number }>>();
-  #calls(server: string, session: string, as: Caller): () => void {
+  readonly #calling = new Map<string, Map<string, { as: Caller; n: number; refusals: Set<string> }>>();
+  /** `refusals`: what the engine itself refused the session's calls there (`AppAccessReply`), for their results. */
+  #calls(server: string, session: string, as: Caller): { refusals: ReadonlySet<string>; over(): void } {
     let of = this.#calling.get(server);
     if (of === undefined) this.#calling.set(server, of = new Map());
-    const at = of.get(session);
-    if (at === undefined) of.set(session, { as, n: 1 });
+    let at = of.get(session);
+    if (at === undefined) of.set(session, at = { as, n: 1, refusals: new Set() });
     else { at.n++; at.as = as; }
-    return () => {
-      const now = of.get(session);
-      if (now !== undefined && --now.n <= 0) of.delete(session);
+    return {
+      refusals: at.refusals,
+      over: () => {
+        const now = of.get(session);
+        if (now !== undefined && --now.n <= 0) of.delete(session);
+      },
     };
   }
 
@@ -1619,15 +1650,16 @@ export class PluginMcp {
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
     const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
-    const over = session ? this.#calls(server, session, as) : undefined;
+    const running = session ? this.#calls(server, session, as) : undefined;
     let r: unknown;
     try {
       r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     } finally {
-      over?.();
+      running?.over();
     }
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
-    const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
+    const capped = capResult(running === undefined ? answered : withRefusals(answered, running.refusals));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;

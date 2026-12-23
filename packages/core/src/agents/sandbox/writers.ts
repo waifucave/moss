@@ -32,18 +32,19 @@ import "../../fence/nuget-config"; // registers the "nuget-credentials" conditio
 
 const hostOs = () => (process.platform === "darwin" ? "macos" as const : process.platform === "win32" ? "windows" as const : "linux" as const);
 import type { ModeFloor } from "../acp/session";
-import { agentPolicyOf, fileToolDenials, realPathOf } from "../memory";
+import { agentPolicyOf, deniesAround, fileToolDenials, realPathOf } from "../memory";
 import type { SandboxContext, SandboxWriter } from "./admission";
 import { heldDenies, personHeldFolders } from "../../approvals/held-folders";
 
 /** The Codex permissions profile MOSS's writer names. */
 export const CODEX_PROFILE = "moss";
 
-/** A policy's denials with every pattern item written as a literal folder (see above). */
+/** A policy's denials with every pattern item written as a literal folder (see above), written out around the agent's root when that is
+ *  its bot's own work folder (`ownScratch`): a vendor's denial can't have a hole in it. */
 export function literalDenials(policy: SandboxPolicy): { denyRead: string[]; denyWrite: string[] } {
-  const denyRead = literalOf(policy.denyRead, []);
+  const denyRead = literalOf(deniesAround(policy.denyRead, policy.ownScratch), []);
   // A read-and-write denial holds a write denial's pattern too.
-  const denyWrite = literalOf(policy.denyWrite, denyRead);
+  const denyWrite = literalOf(deniesAround(policy.denyWrite, policy.ownScratch), denyRead);
   return { denyRead, denyWrite };
 }
 

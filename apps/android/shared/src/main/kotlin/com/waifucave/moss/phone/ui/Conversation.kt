@@ -8,7 +8,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
@@ -62,6 +65,7 @@ import com.waifucave.moss.phone.ui.openui.VisualBlock
 import com.waifucave.moss.phone.ui.openui.VisualWidth
 import com.waifucave.moss.phone.ui.openui.VisualLibrary
 import com.waifucave.moss.phone.vm.TabWatchModel
+import com.waifucave.moss.phone.vm.Uptime
 import kotlinx.coroutines.launch
 
 /** For pictures: what the composer starts with (real runs pass none). */
@@ -205,6 +209,11 @@ fun ConversationScreen(
         if (writing) add(Item.Status)
         privatePrompts.forEach { add(Item.Private(it)) }
     }
+    // How many bubbles stand between each row and the end.
+    val below = remember(rows) {
+        var n = 0
+        HashMap<Item, Int>().apply { for (i in rows.indices.reversed()) { put(rows[i], n); n += (rows[i] as? Item.Msg)?.takeIf { n <= MessageMotion.REACH }?.let { bubblesOf(it.m) } ?: 1 } }
+    }
     // Place an already-pending card above the composer in the very first layout, before it
     // starts accepting taps. A saved reading position, search target or explicit top still wins.
     val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
@@ -224,6 +233,22 @@ fun ConversationScreen(
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
     var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
     var jumping by remember(model) { mutableStateOf(false) }
+    // A bot's conversation moves: what comes takes its place, and the bubbles above make room (`MessageMotion`).
+    val still = LocalStill.current || animationsOff()
+    val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
+    if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
+    // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
+    // finger, not by `following`, which any scrolling away from the end turns off.
+    var readsUp by remember(model) { mutableStateOf(!following) }
+    val watched = bot != null && !readsUp && inFront()
+    DisposableEffect(model, watched) { model.watched = watched; onDispose { model.watched = false } }
+    if (room != null) {
+        LaunchedEffect(room) { room.run() }
+        var made by remember(model) { mutableLongStateOf(model.movedRevision) }
+        // Only what changes in this very frame makes room, and only while the end is followed: scrolling never does.
+        if (made != model.movedRevision) room.makes = positioned && following && !list.isScrollInProgress
+        LaunchedEffect(model.movedRevision) { withFrameNanos { }; made = model.movedRevision; room.makes = false }
+    }
     val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
     fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
@@ -244,6 +269,7 @@ fun ConversationScreen(
                 if (remaining > 0) list.scrollBy(remaining.toFloat())
             }
             following = true
+            readsUp = false
             seenAnswer = model.answerRevision
         } finally { jumping = false }
     }
@@ -260,7 +286,8 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, writing, model.sentRevision, cardPlaces) {
+    // An answer that gains a bubble is followed like a new message.
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -302,7 +329,7 @@ fun ConversationScreen(
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
-            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) { following = false; readsUp = true }
         }
     }
     LaunchedEffect(list) {
@@ -311,6 +338,7 @@ fun ConversationScreen(
                 if (moving && more) following = false
                 if (!more && !moving) {
                     following = true
+                    readsUp = false
                     seenAnswer = model.answerRevision
                 }
             }
@@ -392,17 +420,18 @@ fun ConversationScreen(
                         )
                     }
                     items(rows, key = {
-                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.id; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
+                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.rowId; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
                     }) { item ->
+                        val after = below[item] ?: 0
                         when (item) {
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
+                                modifier = Modifier.moves(room, after + 1).fillMaxWidth().padding(vertical = 6.dp).semantics { heading() })
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), replied = replies[item.m.id], accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -418,7 +447,7 @@ fun ConversationScreen(
                             }
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
-                                if (bot != null) StepBubble(model.stepLine ?: "Thinking", botAccent, afterUser)
+                                if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
                                 else TurnBubble(model.turnLine ?: "Session is ${mood.name}", afterUser)
                             }
                         }
@@ -453,7 +482,7 @@ fun ConversationScreen(
                         QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
-                        Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it })
+                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it }) }
                     }
                 }
             },
@@ -652,6 +681,9 @@ internal fun MessageRow(
     style: ReplyStyle,
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    /** The open conversation's motion, and how many bubbles stand after this row; none where nothing moves. */
+    room: ChatRoom? = null,
+    after: Int = 0,
     /** What the person said next: the option of a choice they took. */
     replied: String? = null,
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
@@ -662,9 +694,12 @@ internal fun MessageRow(
     val shape = RoundedCornerShape(20.dp)
     val (quote, body) = remember(message.text) { MessageQuote.split(message.text) }
     val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
+    // It came while the person is here: what is new of it moves in. A row drawn again later stands.
+    val comes = room != null && message.cameAt != null && Uptime.now() - message.cameAt < MessageMotion.FRESH
+    val own = remember { Moves() }
     when (message.role) {
         MessageRole.user -> Column(
-            modifier.fillMaxWidth().layout { measurable, bounds ->
+            modifier.moves(room, after, comes, message.sent, end = true, moves = own).fillMaxWidth().layout { measurable, bounds ->
                 val width = minOf(bounds.maxWidth, ((bounds.maxWidth + 44.dp.roundToPx()) * .71f).toInt())
                 val child = measurable.measure(bounds.copy(minWidth = width, maxWidth = width))
                 layout(bounds.maxWidth, child.height) { child.placeRelative(bounds.maxWidth - width, 0) }
@@ -685,7 +720,7 @@ internal fun MessageRow(
             }
             if (quote != null) QuoteStrip(quote)
             val ink = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark)
-            val bubble = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+            val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, shape).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
             if (several == null) Text(body, style = MossType.body, color = ink, modifier = bubble)
             else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -706,21 +741,25 @@ internal fun MessageRow(
             val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
             // A bot's words stand in bubbles and its components between them, on the conversation's own ground. One message still:
             // one speaker's small gap between the pieces, read in the order it was written.
-            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot) replyPieces(segments) else null }
+            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                if (pieces == null) ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles)
+                if (pieces == null) Box(Modifier.moves(room, after, comes)) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) }
                 else {
                     val first = pieces.indexOfFirst { it !is ReplyPiece.Part }
                     pieces.forEachIndexed { n, piece ->
-                        when (piece) {
-                            is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }) {
-                                MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null)
+                        val moves = remember { Moves() }
+                        // The first new one is the thinking bubble, where there was one.
+                        val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
+                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { when (piece) {
+                            is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
+                                MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = true)
                             }
-                            is ReplyPiece.Table -> TableBubble(piece.table)
+                            is ReplyPiece.Table -> TableBubble(piece.table, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
+                            is ReplyPiece.Code -> CodeBubble(piece.code, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                             is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
-                            is ReplyPiece.Part -> BasicReply(piece.part, message, reply!!, onOpenReplyFile, replied)
-                        }
+                            is ReplyPiece.Part -> if (reply != null) BasicReply(piece.part, message, reply, onOpenReplyFile, replied, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
+                        } }
                     }
                 }
                 message.file?.let { FileCard(it) }
@@ -767,14 +806,17 @@ internal fun MessageRow(
 
 /** One bubble of a reply, as wide as its words need. An agent's report names the agent and how it ended ("Codex finished") above them. */
 @Composable
-private fun WordsBubble(style: ReplyStyle, wide: Boolean, title: String?, words: @Composable () -> Unit) {
+private fun WordsBubble(style: ReplyStyle, wide: Boolean, title: String?, room: ChatRoom? = null, from: Becoming? = null, moves: Moves? = null, words: @Composable () -> Unit) {
     val c = MossTheme.colors
     val bubble = if (style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
         val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
         val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
         layout(child.width, child.height) { child.placeRelative(0, 0) }
     }
-    Column(if (style == ReplyStyle.FullWidth) bubble.padding(vertical = 4.dp) else bubble.background(c.botBubble, RoundedCornerShape(20.dp)).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical),
+    val grows = room != null && from != null && moves != null
+    val ground = if (grows) Modifier.becomes(room!!, from!!, moves!!, c.botBubble, c.secondary) else Modifier.background(c.botBubble, RoundedCornerShape(20.dp))
+    Column(if (style == ReplyStyle.FullWidth) bubble.padding(vertical = 4.dp) else bubble.then(ground).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+        .then(if (grows) Modifier.comesIn(room!!, moves!!) else Modifier),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // TalkBack reads the title once, with the words.
         title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
@@ -796,7 +838,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
             when (segment) {
                 is MarkdownParser.Segment.Words -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     message.title.takeIf { n == titled }?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
-                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker)
+                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker, bubble = style == ReplyStyle.Bubbles)
                 }
                 is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                     val title = message.title.takeIf { n == titled }
@@ -804,7 +846,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
                     if (grouped) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
                         said()
-                    } else WordsBubble(style, remember(segment.text) { wideWords(MarkdownParser.parse(segment.text)) }, title, said)
+                    } else WordsBubble(style, remember(segment.text) { wideWords(MarkdownParser.parse(segment.text)) }, title, words = said)
                 }
                 // A component stands on its own (`replyPieces`): here it is one that can't be drawn, as its words.
                 is MarkdownParser.Segment.Visual -> if (segment.botPart || reply == null) MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))

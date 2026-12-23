@@ -52,6 +52,7 @@ import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
+import { CODE_VOICE_STEP } from "./code-voice-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { ADDONS_STEP } from "./addons-step";
@@ -140,7 +141,7 @@ const OTHERS: readonly Unit[] = [
   { id: "builder-examples", rows: [BUILDER_EXAMPLES_STEP], phase: "parallel", estimate: 150 },
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
-  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP], phase: "parallel", estimate: 520 },
+  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP, CODE_VOICE_STEP], phase: "parallel", estimate: 560 },
   { id: "browser", rows: [BROWSER_STEP, APP_ACCESS_STEP, DEVICE_STEP], phase: "parallel", estimate: 150 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.

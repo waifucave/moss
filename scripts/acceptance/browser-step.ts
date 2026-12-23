@@ -6,7 +6,7 @@
 // resolves to a public-kind address and is dialled to this server, so the network filter judges it as any web address.
 // Loopback itself stays refused to a bot's tab, and a row below holds that.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cpus, loadavg } from "node:os";
 import { callTurn, pluginsListing, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
@@ -340,6 +340,18 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     gitIn("commit", "-q", "-m", "the first commit");
     writeFileSync(join(work, "notes.txt"), "first line\nSECOND LINE, changed\n");
     writeFileSync(join(work, "fresh.txt"), "a new file\n");
+    // Where a session starts: the folder as the start page asks for it, and a session in a worktree of its own, whose row says so
+    // while the folder's own work stays where it is. Before the folder's own session, which later rows take as the newest.
+    const place = await ctx.rpc.request<{ git?: { branch?: string } }>("agent.folders", { computer: computerName, root: `home/${computerName}/diff-work` });
+    if (place.git?.branch !== "main") fail(`agent.folders gave ${JSON.stringify(place).slice(0, 300)} for the diff folder`);
+    const own = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work`, worktree: {} }, 60_000)).session;
+    const ownRow = async () => (await ctx.rpc.request<{ session: { root?: string; branch?: string; worktree?: boolean } }>("session.get", { id: own })).session;
+    let placed = await ownRow();
+    for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
+    if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
+    if (readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8") !== "first line\nsecond line\n") fail("the worktree isn't the last commit's files");
+    await ctx.rpc.request("session.stop", { id: own });
+    lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     const coding = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work` }, 60_000)).session;
     const diffLayer = await openLayer("moss/panel-diff");
     try {

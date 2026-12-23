@@ -231,6 +231,18 @@ extension Markdown {
         case .paragraph, .rule: return .paragraph
         }
     }
+    /// The code these blocks are, when they are one block of it and nothing else.
+    static func codeAlone(_ blocks: [MarkdownBlock]) -> (text: AttributedString, language: String?)? {
+        guard blocks.count == 1, ownCode(blocks[0]), case .code(let language) = blocks[0].style else { return nil }
+        return (blocks[0].text, language)
+    }
+    /// Code that stands in a bubble of its own: in the answer itself or in a list's item, below the item's words. An interactive block and
+    /// a component that can't be read aren't it.
+    private static func ownCode(_ b: MarkdownBlock) -> Bool {
+        guard case .code(let language) = b.style, b.quoteDepth == 0 else { return false }
+        return language != VisualLibrary.fenceTag && language != "moss-bot" && (b.listDepth == 0 || b.listDepth == 1 && b.marker == nil)
+    }
+
     /// Whether a block stands in the bubble of the block before it.
     private static func joins(_ before: Kind, _ kind: Kind) -> Bool {
         if before == .heading { return true }
@@ -242,15 +254,16 @@ extension Markdown {
     }
 
     /// The reply's pieces in the order it was written: it reads like someone texting. Every paragraph is a piece of its own; a
-    /// heading stays with what follows it, a list or code with the paragraph that introduces it, and a quote whole; a table stands
-    /// on its own, below the words that lead to it. A
+    /// heading stays with what follows it, a list with the paragraph that introduces it, and a quote whole; a table and code stand
+    /// on their own, below the words that lead to them, code in a list's item too: the list goes on in the next bubble. A
     /// rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and
     /// Android's hold the same rules.
     static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
         var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
         var before: Kind?
         func flush() { if !run.isEmpty { out.append(.words(run)) }; run = []; before = nil }
-        for b in blocks {
+        for each in blocks {
+            var b = each
             let top = b.quoteDepth == 0 && b.listDepth == 0
             if top, b.style == .rule { flush(); continue }
             if top, b.style == .code(language: "moss-bot"), let part = BasicPart.parse(String(b.text.characters)) {
@@ -260,6 +273,13 @@ extension Markdown {
                 if row.header || before != .table { flush() }
                 run.append(b); before = .table; continue
             }
+            if ownCode(b) {
+                flush()
+                b.listDepth = 0
+                out.append(.words([b])); continue
+            }
+            // An item's own words after its code: they lead the next bubble, without the room for a number.
+            if run.isEmpty, b.listDepth == 1, b.quoteDepth == 0, b.marker == nil, b.style == .paragraph { b.listDepth = 0 }
             let kind = kind(b)
             if let before, joins(before, kind) {} else { flush() }
             run.append(b)

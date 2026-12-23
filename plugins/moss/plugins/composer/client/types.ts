@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
 
 // The composer's props contract: plain data and callbacks the host routes back (spec §5.5). The
@@ -155,12 +155,14 @@ export interface ComposerProps {
   maxAttachments?: number;
   placeholder?: string;
   autoFocus?: boolean;
+  /** The text box, for its host: where the cursor is. */
+  fieldRef?: RefObject<HTMLTextAreaElement | null>;
   /** The `composer.action` spot: draw one button another way, or not at all (null). */
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
-  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands where Send
-   *  stands while there is nothing to send, and Send takes the place back once there is — the swap MOSS's composer makes. */
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before
+   *  Stop and Send whatever is in the box, and Send comes once there is something to send. */
   mic?: ReactNode;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;

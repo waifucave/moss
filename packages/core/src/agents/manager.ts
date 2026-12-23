@@ -32,6 +32,9 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
+import { receivedRootOf } from "../bots/staged-files";
+import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
@@ -44,11 +47,11 @@ import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import { botSandbox, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -71,14 +74,16 @@ import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type A
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
-import { adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
+import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./memory";
+import { agentPolicyOf, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
+import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
+import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
@@ -89,7 +94,7 @@ import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
-import { sessionScratchDir } from "../bots/paths";
+import { homeTreePath, sessionScratchDir } from "../bots/paths";
 import type { BotSessionContext } from "../bots/service";
 import { hereJudgeForHarness, type HereJudgeOp } from "../tree/here-judge";
 import { agentCheckContext } from "./plugin-reach";
@@ -99,6 +104,7 @@ import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backen
 import { titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
 
+const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
 
@@ -111,6 +117,8 @@ export interface AgentManagerOptions {
   home: string;
   /** Reads a daemon record file (`readAgentRecordFully`); a test gives one that fails as the disk may. Default: the file. */
   readRecord?: (path: string) => string;
+  /** What an agent here offers to start with (`agent.options`): a bot on another environment asks for it over the link. */
+  startOptions?: (backend: string) => Promise<AgentBackendOptions>;
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each request (`HookSource`): an agent's permission
    *  requests meet `tool.before` before the broker; refused while the hooks are expected and not up; straight to the
    *  broker when there are none to wait for. */
@@ -240,6 +248,10 @@ export type AgentCaller =
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
   | { kind: "user"; device: string; sentAt?: number; clientMessageId: string };
 
+/** Whether a bot's new agent came up. `theirs`: it didn't by the person's own act (stopped, a download they declined). */
+export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boolean };
+export interface StartedAgent { sessionId: string; transcript: string; /** A bot's start only. */ up?: Promise<AgentCameUp> }
+
 export interface AgentRequest {
   caller: AgentCaller;
   projectName?: string;
@@ -363,7 +375,7 @@ export interface RemoteAgentEntry {
   record: AgentRecordFile;
   daemon: DaemonAgentRecord;
   driver: SessionDriver & { open(): Promise<void>; detach(): void };
-  promptOf(input: TurnInput): Promise<{ text: string; images?: { mimeType: string; data: string }[] }>;
+  promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
   started(agentSessionId: string): void;
   /** The plugin whose backend runs it there, as that computer said at its first open. */
@@ -553,40 +565,112 @@ export class AgentManager {
    *  (every link followed) and used everywhere after: the backend's working folder, the folders its sandbox's denies are
    *  drawn under, the bot's root checks and whether the bot holds it (the review's blocker on cb5bac9a6: the tree's
    *  join is lexical, and a link inside a granted folder would otherwise stand for a folder outside it). A root whose
-   *  real path can't be read isn't started. */
-  #rootPath(root: string): string {
+   *  real path can't be read isn't started. `bot`: the bot the agent works for, whose own work folder it may be given. */
+  #rootPath(root: string, bot?: string): string {
     const asked = this.#rootAsAsked(root);
-    const verdict = this.#o.fence.checkAgentRoot(asked);
-    if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})`, { path: verdict.path });
-    let real: string;
-    try {
-      real = realpathSync.native(asked);
-    } catch {
-      throw new ContractError("not_found", `the agent's root folder ${root.slice(0, 200)} isn't there`);
-    }
-    if (real !== asked) {
-      const where = this.#o.fence.checkAgentRoot(real);
-      if (!where.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${where.reason})`, { path: where.path });
-    }
-    return real;
+    const real = realOf(() => realpathSync.native(asked));
+    if (real !== undefined && this.#ownRoot(real, bot) !== undefined) return real;
+    return this.#outsideHome(root, asked, real, bot);
   }
 
   /** Async version of `#rootPath` for `start()`, avoiding synchronous `realpathSync` on the main loop. */
-  async #rootPathAsync(root: string): Promise<string> {
+  async #rootPathAsync(root: string, bot?: string): Promise<string> {
     const asked = this.#rootAsAsked(root);
-    const verdict = this.#o.fence.checkAgentRoot(asked);
-    if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})`, { path: verdict.path });
-    let real: string;
-    try {
-      real = await realpath(asked);
-    } catch {
-      throw new ContractError("not_found", `the agent's root folder ${root.slice(0, 200)} isn't there`);
+    const real = await realpath(asked).catch(() => undefined);
+    if (real !== undefined && this.#ownRoot(real, bot) !== undefined) return real;
+    return this.#outsideHome(root, asked, real, bot);
+  }
+
+  /** `real` when it is the bot's own work folder or a folder in it (`work-folder.ts`), the one part of the MOSS home an agent of
+   *  that bot may have as its root; else undefined. */
+  #ownRoot(real: string, bot: string | undefined): string | undefined {
+    if (bot === undefined) return undefined;
+    const home = realOf(() => realpathSync.native(this.#o.home));
+    return home !== undefined && inWorkFolder(real, home, bot, hostOsOf()) ? real : undefined;
+  }
+
+  /** A bot is told what it can do instead; the person's own session, or a look at one from another environment, only what is wrong. */
+  #outsideHome(root: string, asked: string, real: string | undefined, bot: string | undefined): string {
+    for (const path of new Set([asked, real ?? asked])) {
+      const verdict = this.#o.fence.checkAgentRoot(path);
+      if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})${bot === undefined ? "" : "; leave root out for a bot's own work folder, or name another folder"}`, { path: verdict.path });
     }
-    if (real !== asked) {
-      const where = this.#o.fence.checkAgentRoot(real);
-      if (!where.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${where.reason})`, { path: where.path });
-    }
+    if (real === undefined && bot === undefined) throw new ContractError("not_found", `the agent's root folder ${root.slice(0, 200)} isn't there`);
+    if (real === undefined) throw new ContractError("not_found", `there is no folder ${root.slice(0, 200)}. Leave root out for your own work folder on ${this.#o.computer}, or name one that exists as home/${this.#o.computer}/<its path under the home folder>`);
     return real;
+  }
+
+  /** Refuses a root a bot (or a project's main agent) named that no agent of its may have (`botRootRefusal`): the folder as named
+   *  against the home as written, and where it really is against the home as it really is. */
+  async #checkNamedRoot(root: string, rootPath: string, caller: "bot" | "project", bot: string | undefined): Promise<void> {
+    if (this.#ownRoot(rootPath, bot) !== undefined) return;
+    const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
+    if (why !== undefined) throw new ContractError("refused", `${caller === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${root.slice(0, 200)} ${why}`);
+  }
+
+  /** What an agent may reach, from this computer's fence: the MOSS home (but its root, when that is its bot's own work folder),
+   *  the user's secret places and the person's read rules denied; a bot's agent's commands write no more than its bot's. */
+  #fenceOf(e: { bot?: string; rootPath: string }): SandboxPolicy {
+    const base = agentPolicyOf(this.#o.fence.policy());
+    return withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+  }
+
+  /** Everything this environment knows of a bot's start before it is asked for (`start-check.ts`): the agent is here and
+   *  installed, and its folder is one it may work in, the bot's own work folder when none is named. Starts nothing. */
+  async #lookHere(q: StartLook): Promise<StartPlace> {
+    const here = this.#o.computer;
+    const backend = this.#o.backends().find((b) => b.id === q.backend);
+    if (backend === undefined) throw new ContractError("not_installed", `${here} has no agent ${q.backend}; use one of ${this.#o.backends().map((b) => b.id).join(", ") || "another environment's"}`);
+    if (backend.quirks.placement !== "local") throw new ContractError("refused", `${q.backend} runs in its vendor's cloud, which MOSS doesn't start yet; use another agent`);
+    const d = await backend.detect().catch(() => undefined);
+    // An adapter MOSS provides is fetched at the start, behind its own card.
+    if (d !== undefined && !d.installed && !isAdapterBackend(backend)) throw new ContractError("not_installed", `${q.backend} isn't installed on ${here}; use another agent, or ask the person to install it there`);
+    if (d?.installed === true && !d.identityOk) throw new ContractError("refused", d.reason ?? `${q.backend}'s program on ${here} isn't its publisher's; use another agent`);
+    const userHome = this.#o.userHome ?? homedir();
+    const work = workFolderOf(this.#o.home, q.bot);
+    const workTree = homeTreePath({ userHome, computer: here, dir: work });
+    let root = q.root ?? workTree;
+    if (root === undefined) throw new ContractError("not_found", `your work folder on ${here} isn't inside its home folder; name one in root, as home/${here}/<its path under the home folder>`);
+    if (q.root !== undefined && !(await this.#isFolder(root))) root = treeRootOf(root, { computer: here, userHome });
+    // The bot's own work folder is there from its first use on.
+    if (root === workTree) ownedFolderChain(this.#o.home, work);
+    const rootPath = await this.#rootPathAsync(root, q.bot);
+    await this.#checkNamedRoot(root, rootPath, "bot", q.bot);
+    if (!(await stat(rootPath)).isDirectory()) throw new ContractError("invalid", `${root.slice(0, 200)} is a file; name the folder it is in`);
+    return { computer: here, root, ...(this.#ownRoot(rootPath, q.bot) !== undefined && rootPath === realOf(() => realpathSync.native(work)) ? { own: true as const } : {}) };
+  }
+
+  async #isFolder(root: string): Promise<boolean> {
+    try { return (await stat(this.#rootAsAsked(root))).isDirectory(); } catch { return false; }
+  }
+
+  /** The environment a bot's start means and the folder it gets there, checked where it will run (`#lookHere`, over the link for
+   *  another environment). Throws with what the bot can do instead. */
+  async lookAtStart(q: StartLook & { computer?: string }): Promise<StartPlace> {
+    const named = /^home\/([^/]+)(?:\/|$)/.exec(q.root?.trim() ?? "")?.[1];
+    const computer = q.computer ?? named ?? this.#o.computer;
+    if (named !== undefined && named !== computer) throw new ContractError("invalid", `the folder ${q.root!.slice(0, 200)} is on ${named}, not on ${computer}; leave computer out, or name a folder of ${computer}`);
+    const { computer: _computer, ...look } = q;
+    if (computer === this.#o.computer) return this.#lookHere(look);
+    const peers = this.#peers;
+    if (peers === undefined) throw new ContractError("refused", `${this.#o.computer} has no link to ${computer}; start the agent on ${this.#o.computer}`);
+    const place = await peers.lookAtStart(computer, look);
+    if (place !== undefined) return place;
+    // An environment on an earlier version can't be asked: what is known here is checked, and its own start checks the rest.
+    if (q.root === undefined) throw new ContractError("invalid", `${computer} runs an earlier version of MOSS; name a folder of it in root, as home/${computer}/<its path under the home folder>`);
+    return { computer, root: q.root };
+  }
+
+  /** `agent.look` from another environment: `lookAtStart` for a bot of its, here. */
+  lookForPeer(q: StartLook): Promise<StartPlace> {
+    return this.#lookHere(q);
+  }
+
+  /** What an agent offers to start with on `computer` (this one, or another over the link); undefined: it can't be told. */
+  async startOptions(backend: string, computer: string = this.#o.computer): Promise<AgentBackendOptions | undefined> {
+    if (computer === this.#o.computer) return this.#o.startOptions?.(backend);
+    if (this.#peers === undefined) throw new ContractError("refused", `${this.#o.computer} has no link to ${computer}`);
+    return this.#peers.startOptions(computer, backend);
   }
 
   /** The root's folder as the tree names it (a lexical join, links not followed): looked at again at each command, so
@@ -611,6 +695,13 @@ export class AgentManager {
     } catch {
       return path;
     }
+  }
+
+  /** A prompt another computer sent for its session run here: a file it names by this computer's own tree path is named by
+   *  where it is, as for a session of this computer's. */
+  #peerPrompt(input: TurnInput): ReturnType<typeof peerPromptOf> {
+    const p = peerPromptOf(input);
+    return p === undefined ? undefined : { ...p, text: p.text.replace(/^(\[File #\d+: )(home\/[^\n]+)\]$/gm, (_all, mark: string, path: string) => `${mark}${this.#hostPathOf(path)}]`) };
   }
 
   /** The hooks an ACP backend takes for a session: its transcript, and the token's binding to the agent's pid. */
@@ -728,12 +819,25 @@ export class AgentManager {
     try { return await opening; } finally { this.#adopting.delete(key); }
   }
 
-  async start(req: AgentRequest): Promise<{ sessionId: string; transcript: string }> {
+  async start(req: AgentRequest): Promise<StartedAgent> {
     return this.#start(req);
   }
 
-  async #start(req: AgentRequest, outside?: ListedSession): Promise<{ sessionId: string; transcript: string }> {
-    const folder = req.caller.kind === "project" ? this.#o.tree.resolve(req.root) : undefined;
+  /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. Watched from before that turn. */
+  #cameUp(id: string): Promise<AgentCameUp> {
+    return new Promise((resolve) => {
+      const off = this.#o.host.subscribe(id, (r) => {
+        const e = r as { type: string; event?: { type?: string }; end?: { reason?: string; text?: string } };
+        if (e.type === "driver" && e.event?.type === "agent_started") done({ up: true });
+        else if (e.type === "turn_ended") done({ up: false, why: e.end?.text ?? "it stopped before it began", theirs: e.end?.reason !== "failed" || e.end.text?.includes(ADAPTER_DECLINED) === true });
+      });
+      const done = (r: AgentCameUp): void => { queueMicrotask(off); resolve(r); };
+    });
+  }
+
+  async #start(req: AgentRequest, outside?: ListedSession): Promise<StartedAgent> {
+    // The environment that holds the folder, unless the caller names one (a person's start always does, or means this one).
+    const folder = req.caller.kind === "user" ? undefined : this.#o.tree.resolve(req.root);
     const computer = req.computer ?? (folder?.area === "home" ? folder.computer : this.#o.computer);
     if (req.projectName !== undefined && computer !== this.#o.computer) {
       throw new ContractError("refused", "Start a project on the environment that holds its folder.");
@@ -751,17 +855,12 @@ export class AgentManager {
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.projectName !== undefined && (req.caller.kind !== "user" || !canOrchestrate(backend))) throw new ContractError("refused", "Choose an agent that accepts project tools.");
     if (req.caller.kind === "project" && (!projectLead(lead) || backend.userStartable === false || lead.computer !== computer)) throw new ContractError("refused", "Choose a coding agent on the project environment.");
-    const rootPath = await this.#rootPathAsync(req.root);
+    const rootPath = await this.#rootPathAsync(req.root, req.caller.kind === "bot" ? req.caller.bot : undefined);
     if (outside && (rootPath !== outside.cwd || backend.pluginId !== outside.pluginId || backend.userStartable === false)) {
       throw new ContractError("refused", "The agent or its folder changed.");
     }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind !== "user") {
-      // The folder as the bot named it against the home as written, and where it really is against the home as it
-      // really is (`rootPath`, the real path, is that same folder's).
-      const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(req.root), this.#o.userHome, hostOsOf());
-      if (why !== undefined) throw new ContractError("refused", `${req.caller.kind === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
-    }
+    if (req.caller.kind !== "user") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
     const id = `agent_${randomBytes(9).toString("base64url")}`;
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
@@ -822,6 +921,7 @@ export class AgentManager {
         throw err;
       }
     } else this.#o.host.open(spec, entry.driver);
+    const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
@@ -836,12 +936,12 @@ export class AgentManager {
       await this.#o.host.stop(id, "failed to start").catch(() => {});
       throw err;
     }
-    return { sessionId: id, transcript: transcript.treeWirePath };
+    return { sessionId: id, transcript: transcript.treeWirePath, ...(up === undefined ? {} : { up }) };
   }
 
   /** `Agent` on another computer (remote.ts): that computer opens the agent first, checking its backend and root, so a
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
-  async #startRemote(req: AgentRequest, computer: string): Promise<{ sessionId: string; transcript: string }> {
+  async #startRemote(req: AgentRequest, computer: string): Promise<StartedAgent> {
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
       throw new ContractError("refused", "Start members from this project's main session.");
@@ -898,6 +998,7 @@ export class AgentManager {
         throw err;
       }
     } else this.#o.host.open(spec, r.driver);
+    const up = bot === undefined ? undefined : this.#cameUp(id);
     try {
       if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
@@ -906,7 +1007,7 @@ export class AgentManager {
       await this.#o.host.stop(id, "failed to start").catch(() => {});
       throw err;
     }
-    return { sessionId: id, transcript: r.transcript.treeWirePath };
+    return { sessionId: id, transcript: r.transcript.treeWirePath, ...(up === undefined ? {} : { up }) };
   }
 
   #remoteEntry(peers: AgentPeers, daemon: DaemonAgentRecord, record: AgentRecordFile, preparing = false): RemoteAgentEntry {
@@ -970,7 +1071,7 @@ export class AgentManager {
       throw new ContractError("refused", `this agent's plugin changed on ${this.#o.computer} (from ${o.pluginId} to ${backend.pluginId}), so it can't go on; start a new session`);
     }
     if (backend.quirks.placement !== "local") throw new ContractError("refused", `${o.backend} runs in its vendor's cloud, which doesn't start yet`);
-    const rootPath = this.#rootPath(o.root);
+    const rootPath = this.#rootPath(o.root, o.bot);
     const peers = this.#peers;
     if (!peers) throw new ContractError("refused", "this environment serves no other environment's agents yet");
     const transcript = new AgentTranscript(this.#o.home, o.id, o.bot, undefined, { sink: (file, text) => peers.sendTranscript(entry.peer!.device, o.id, file, text) });
@@ -993,6 +1094,11 @@ export class AgentManager {
    *  (`openForPeer`). Throws. */
   async checkPeerRoot(root: string): Promise<void> {
     await this.#rootPathAsync(root);
+  }
+
+  /** A folder of this computer's a session could start in, as the start itself takes it: its real path. Throws. */
+  async startRoot(root: string): Promise<string> {
+    return this.#rootPathAsync(root);
   }
 
   /** B: whether this computer runs any agent for `device`. */
@@ -1171,7 +1277,7 @@ export class AgentManager {
     }
     let rootPath: string;
     try {
-      rootPath = this.#rootPath(view.root);
+      rootPath = this.#rootPath(view.root, view.bot);
     } catch (err) {
       // A root that isn't there may only not be yet (a drive not mounted at the start): tried again later, not stopped.
       if (isContractError(err, "not_found")) {
@@ -1346,7 +1452,7 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => peerPromptOf(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
+      promptOf: async (input) => picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
@@ -1816,7 +1922,7 @@ export class AgentManager {
       // The user's secret places too (`SECRET_READ_PLACES`), so an agent's own commands and file tools read none.
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
-      fence: withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
+      fence: this.#fenceOf(e),
       ...(reattach ? { reattach } : {}),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
@@ -1953,7 +2059,10 @@ export class AgentManager {
     }
     // Anything in the MOSS home (a bot's memory, its conversations, the runtime's state), as written or through a link:
     // refused without a card, at every level (the owner's decision, #208's check 2).
-    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside")) {
+    // But for its root, when that is its bot's own work folder: `resolved.paths` holds each path as written and as it really is, and
+    // both must be in it.
+    const work = this.#ownRoot(e.rootPath, e.bot);
+    if (resolved.paths.some((p) => homeReach(this.#o.home, p, e.rootPath) === "inside" && !(work !== undefined && reachesInside(p, work) && this.#ownRoot(p, e.bot) !== undefined))) {
       e.transcript.call({ ts: this.#o.clock.now(), type: "permission", toolCallId: raw.toolCallId, toolKind: raw.toolKind, allowed: false, by: "moss-home" });
       const reject = raw.options.find((o) => o.kind === "reject_once");
       return reject ? { outcome: "selected", optionId: reject.optionId } : { outcome: "cancelled" };
@@ -2136,7 +2245,7 @@ export class AgentManager {
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
-      const fence = withPersonLiterals(withSecretsDenied(withHomeDenied(botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules);
+      const fence = this.#fenceOf(e);
       return this.#o.childRunsLater({ bot: e.bot, rootPath: e.rootPath, level: this.#levelOf(e), fence }, path);
     } catch {
       return true;
@@ -2155,9 +2264,9 @@ export class AgentManager {
     return d !== undefined && d.installed && d.identityOk && d.versionOk && d.sandboxed;
   }
 
-  /** How many of `bot`'s agents run now: started and not yet finished, stopped or failed (a finished one waits idle). */
-  running(bot: string): number {
-    return this.#o.host.list({ kind: "agent", bot }).filter((v) => v.status !== "idle" && v.status !== "stopped" && v.status !== "failed").length;
+  /** The titles of `bot`'s agents that run now: started and not yet finished, stopped or failed (a finished one waits idle). */
+  running(bot: string): string[] {
+    return this.#o.host.list({ kind: "agent", bot }).filter((v) => v.status !== "idle" && v.status !== "stopped" && v.status !== "failed").map((v) => v.title ?? v.backend ?? v.id);
   }
 
   /** The background agents, as lane D's `ListAgents` lists them (in place of the host's own `agent` rows). The user's
@@ -2475,7 +2584,7 @@ export class AgentManager {
   execSandboxOf(sessionId: string): SandboxSettingsConfig | undefined {
     const e = this.#entries.get(sessionId);
     if (e === undefined || e.peer !== undefined) return undefined;
-    const fence = withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules);
+    const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
       return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
     }
@@ -2695,18 +2804,31 @@ function cardFields(e: Entry, ask: AgentPermissionAsk): ApprovalRequest["fields"
   return fields as ApprovalRequest["fields"];
 }
 
+/** A prompt another computer sent for an agent it keeps here: its pictures are put where this session's lie, so an agent that
+ *  takes none in its prompt can open them. */
+function picturesHere(home: string, id: string, prompt: { text: string; images?: PromptPicture[] } | undefined): { text: string; images?: PromptPicture[] } | undefined {
+  if (prompt?.images === undefined) return prompt;
+  return { ...prompt, images: prompt.images.map((i) => {
+    try {
+      return { ...i, path: stageSessionImage({ sessionId: id, mediaType: i.mimeType as StageImageMediaType, dataBase64: i.data }, { folder: join(receivedRootOf(home), id) }) };
+    } catch { return i; }
+  }) };
+}
+
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
-export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: { mimeType: string; data: string }[] }> {
+export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {
       const images = (input.images ?? []).flatMap((img) => {
         const mimeType = IMAGE_TYPES[extname(img.path).toLowerCase()];
-        if (!mimeType) return [];
+        const at = { n: img.n, path: img.path };
+        // One no prompt carries (HEIC, say) is named only: the agent opens it itself.
+        if (!mimeType) return [{ mimeType: "application/octet-stream", data: "", ...at }];
         try {
-          return [{ mimeType, data: readFileSync(img.path).toString("base64") }];
+          return [{ mimeType, data: readFileSync(img.path).toString("base64"), ...at }];
         } catch {
           return [];
         }

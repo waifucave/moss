@@ -134,8 +134,9 @@ export interface AdapterBackend {
 
 /** The plain lines for an adapter that wasn't downloaded: `detect`'s reason, and what a start that was refused by a
  *  combined card's no or failure says. One place, so the two never differ. */
+export const ADAPTER_DECLINED = "because you said no";
 export const adapterDeclinedLine = (label: string): string =>
-  `${label}'s adapter wasn't downloaded, because you said no; MOSS asks again the next time you start ${label}`;
+  `${label}'s adapter wasn't downloaded, ${ADAPTER_DECLINED}; MOSS asks again the next time you start ${label}`;
 export const adapterFailedLine = (label: string, why: string): string => `${label}'s adapter couldn't be downloaded: ${why}`;
 
 export const isAdapterBackend = (b: unknown): b is AdapterBackend =>

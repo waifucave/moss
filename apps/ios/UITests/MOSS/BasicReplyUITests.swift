@@ -39,7 +39,7 @@ final class BasicReplyUITests: XCTestCase {
     }
     func testOneTapOpensThePairedSessionInAChat() {
         let app = launch("session")
-        let session = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Open session")).firstMatch
+        let session = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Move the settings page")).firstMatch
         XCTAssertTrue(session.waitForExistence(timeout: 20))
         session.tap()
         XCTAssertTrue(app.staticTexts["Move the settings page to the new form"].waitForExistence(timeout: 15))

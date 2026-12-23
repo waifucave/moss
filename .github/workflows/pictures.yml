@@ -25,8 +25,17 @@ on:
         description: "Only MOSS's own scenes whose name starts with this (for example settings-screen), light and dark, both sizes drawn and the usual size printed: the other jobs and the README's pictures are left out"
         type: string
         default: ""
+      systems:
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit"
+        type: choice
+        options: [mac, others, real-mac]
+        default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
+        type: string
+        default: ""
+      trial_css:
+        description: "With systems real-mac and app_from: rules added to the end of this head's window.css in a third copy, measured in turn with the other two (to find what a cost comes from)"
         type: string
         default: ""
       galleries_only:
@@ -63,7 +72,7 @@ env:
       i=$((i+1))
       src="$dir/$f"
       if [ "${PRINT_AS:-jpg}" != png ] && command -v sips >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "$src" --out "$work/$i.jpg" >/dev/null 2>&1; then out="$work/$i.jpg"; ext=jpg; else out="$src"; ext=png; fi
-      sum="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+      sum="$({ sha256sum 2>/dev/null || shasum -a 256; } < "$out" | cut -d' ' -f1)"
       bytes="$(wc -c < "$out" | tr -d ' ')"
       name="$(printf '%s' "${f%.png}" | tr '/ ' '__').$ext"
       echo "@@BEGIN $label $name $bytes $sum"
@@ -76,7 +85,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.galleries_only }}
+    if: ${{ !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -205,6 +214,112 @@ jobs:
           [ "$RENDER" != failure ] || { echo "::error::the step 'Render MOSS (every scene, light and dark, usual and narrow)' failed"; bad=1; }
           [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
           exit "$bad"
+
+  # The same scenes on Linux and Windows (`systems: others`): their fonts, their scroll bars, and a page under a title bar of the system's own
+  # (which an offscreen window doesn't draw).
+  moss-others:
+    name: pictures · moss on ${{ matrix.runner }}
+    if: ${{ inputs.scenes != '' && inputs.systems == 'others' }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, windows-latest]
+    timeout-minutes: 30
+    env:
+      MOSS_PINNED_BUN: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: A display, and Chromium's sandbox (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends xvfb xauth
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Electron for MOSS
+        working-directory: apps/moss
+        run: |
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\", "/"))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: Render the scenes
+        working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: ${{ inputs.scenes }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+      - name: Print the pictures (usual size)
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '-usual\.png$'
+
+  # MOSS's real window on a Mac's screen (`systems: real-mac`): the system's own window buttons over the page, light and dark. With `app_from`, first what
+  # the window costs with ten bots at rest, this head and that commit in turns on this one machine, three times each (ui.test.ts's own measure).
+  moss-real-mac:
+    name: pictures · moss in a real Mac window
+    if: ${{ inputs.scenes != '' && inputs.systems == 'real-mac' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MOSS_PINNED_BUN: "0"
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies, and Electron for MOSS
+        run: |
+          bun install --frozen-lockfile
+          cd apps/moss
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: What it costs at rest, now and at the earlier commit, in turns
+        if: ${{ inputs.app_from != '' }}
+        env:
+          APP_FROM: ${{ inputs.app_from }}
+          TRIAL_CSS: ${{ inputs.trial_css }}
+          CI: "true"
+          MOSS_UI_TESTS: "1"
+        run: |
+          [[ "$APP_FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "app_from takes a whole commit id"; exit 1; }
+          before="$RUNNER_TEMP/before"
+          git fetch --depth 1 origin "$APP_FROM"
+          git worktree add --detach "$before" "$APP_FROM"
+          cp apps/moss/test/ui.test.ts "$before/apps/moss/test/ui.test.ts"
+          (cd "$before" && bun install --frozen-lockfile && cd apps/moss && pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')" && { [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"; })
+          sides="before now"
+          if [ -n "$TRIAL_CSS" ]; then
+            sides="before now trial"
+            git worktree add --detach "$RUNNER_TEMP/trial" HEAD
+            printf '\n%s\n' "$TRIAL_CSS" >> "$RUNNER_TEMP/trial/apps/moss/src/window/window.css"
+            (cd "$RUNNER_TEMP/trial" && bun install --frozen-lockfile && cd apps/moss && pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')" && { [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"; })
+          fi
+          for n in 1 2 3; do
+            for which in $sides; do
+              dir="$PWD"; [ "$which" = now ] || dir="$RUNNER_TEMP/$which"
+              (cd "$dir/apps/moss" && bun test test/ui.test.ts -t "the list rests" 2>&1) > "$RUNNER_TEMP/cost.log" || { echo "the measure failed ($which $n)"; tail -40 "$RUNNER_TEMP/cost.log"; }
+              grep -E '^(IDLE|THINKING)-MEASURE' "$RUNNER_TEMP/cost.log" | sed "s/^/COST $which $n /" || true
+            done
+          done
+      - name: The window on the screen
+        working-directory: apps/moss
+        run: bun run scripts/real-window.ts "$RUNNER_TEMP/pictures/real"
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/real" moss-real
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
