@@ -4,9 +4,9 @@
 // level, its bridge is in-process, and the pause holds its tool calls, read-only ones too.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { forkSession, query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
@@ -20,6 +20,7 @@ import { agentPluginTools } from "../plugin-reach";
 import { InvocationTable } from "../../plugin-host/invocations";
 import { startBackground } from "../../plugin-host/background";
 import { agentMemoryDirs, keysOf, memoryOf, memoryPlace } from "../agent-memory";
+import { mossSessions } from "../../runtime-sdk/sessions";
 import { embeddedSessionOptions } from "../../runtime-sdk/turn-loop/embedded-session";
 import { readAgentRecord } from "../records";
 import type { DurableSessionHost } from "../../sessions/durable-host";
@@ -190,7 +191,10 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const sid = w.manager.movable(sessionId)!.agentSession!;
     await host.stop(sessionId, "stopped");
     // As the engine does it (`SessionMoves.copy`), on this suite's store.
-    const { sessionId: own } = await forkSession(sid, { winterHome: w.mossHome, brand: buildCoreBrand(undefined, w.mossHome) });
+    const installed = join(w.root, "installed");
+    cpSync(join(w.mossHome, "projects"), join(installed, "sdk", "projects"), { recursive: true });
+    const { sessionId: own } = await mossSessions(installed).forkSession(sid);
+    cpSync(join(installed, "sdk", "projects"), join(w.mossHome, "projects"), { recursive: true });
     const as = w.manager.newSessionId();
     w.manager.copyRecord(sessionId, as, own);
     host.duplicate(sessionId, as, "The copy");
