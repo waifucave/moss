@@ -51,7 +51,7 @@ function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = 
   render(<Page />);
   return { started, sent };
 }
-const box = () => screen.getByRole("textbox", { name: /^(Describe a task or ask a question|How can I help you today\?)$/ });
+const box = () => screen.getByRole("textbox", { name: /^(Describe a task or ask a question|Ask or tell me anything)$/ });
 const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
 const send = () => screen.getByRole("button", { name: /^Start the (session|chat)$/ }) as HTMLButtonElement;
 const noSend = () => expect(screen.queryByRole("button", { name: /^Start the (session|chat)$/ })).toBeNull();
@@ -141,7 +141,7 @@ describe("the new session page", () => {
     act(() => turn(true));
     await pill(/^Chat$/);
     expect(screen.getByRole("heading").textContent).toBe("Good morning, Sam");
-    expect(box().getAttribute("placeholder")).toBe("How can I help you today?");
+    expect(box().getAttribute("placeholder")).toBe("Ask or tell me anything");
     act(() => turn(false));
     await pill(/^Folder: web-app/);
     expect((await pill(/^Agent:/)).getAttribute("aria-label")).toBe(agent);

@@ -28,7 +28,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -62,6 +62,8 @@ export interface ComposerEntryProps {
   onOpenUsage?: () => void;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Words to begin with, in a box that is empty: a new number is a new ask. */
+  fill?: { text: string; n: number };
   /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
   openLevel?: number;
   /** To the page that starts a session, on this environment and in the folder of this name (the shell's). */
@@ -287,6 +289,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // The draft is the user's: it outlives a reload of the window's document (installing or turning on a plugin with
   // its own layer loads it again), per conversation.
   const [draft, setDraft] = useKept<string>(`composer.draft:${props.session}`, "");
+  useFill(props.fill, setDraft);
   const [notice, setNotice] = useState<string | undefined>(undefined);
   // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
   const field = useRef<HTMLTextAreaElement>(null);

@@ -50,6 +50,8 @@ export interface ConversationEntryProps {
   onSideChat?: (about: string) => void;
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
+  /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
+  onEditMessage?: (at: { text: string; after?: number }) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -534,6 +536,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
+        {...(archived || !isChat || props.onEditMessage === undefined || send === undefined || core === undefined ? {} : {
+          onEditMessage: props.onEditMessage,
+          onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
+        })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),

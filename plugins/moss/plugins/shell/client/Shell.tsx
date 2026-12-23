@@ -336,7 +336,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
-  const [branching, setBranching] = useState<{ of: string; seq?: number; going?: BranchPlace; note?: string } | undefined>(undefined);
+  const [branching, setBranching] = useState<{ of: string; seq?: number; text?: string; going?: BranchPlace; note?: string } | undefined>(undefined);
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
@@ -819,10 +819,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // A new session from an answer: the folder is the person's to choose where there is a choice.
   const branchPlaces: BranchPlace[] = session?.branch !== undefined && besideAgent?.branches === "answer" ? ["folder", "worktree"] : ["folder"];
-  const goOnFrom = (at: { of: string; seq?: number }, place: BranchPlace) => {
+  // Words put into a box the person hasn't written in: of the session they go to, or of the page that starts one.
+  const [fill, setFill] = useState<{ of: string; text: string; n: number } | undefined>(undefined);
+  const fillFor = (of: string) => (fill?.of === of ? { fill: { text: fill.text, n: fill.n } } : {});
+  const putInBox = (of: string, text: string) => setFill((was) => ({ of, text, n: Math.max(Date.now(), (was?.n ?? 0) + 1) }));
+  const goOnFrom = (at: { of: string; seq?: number; text?: string }, place: BranchPlace) => {
     setBranching({ ...at, going: place });
     core?.call("session.branch", { id: at.of, place, ...(at.seq === undefined ? {} : { seq: at.seq }) }).then(
-      (r: { id: string }) => { setBranching(undefined); navigate({ route: "agent", params: { session: r.id } }); },
+      (r: { id: string }) => { setBranching(undefined); if (at.text !== undefined) putInBox(r.id, at.text); navigate({ route: "agent", params: { session: r.id } }); },
       (err: unknown) => setBranching({ ...at, note: reasonOf(err) }),
     );
   };
@@ -832,9 +836,16 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (branchPlaces.length > 1) setBranching(at);
     else goOnFrom(at, "folder");
   };
+  // Back to before a message of a chat: a chat of its own up to the answer before it, or a new one for the first message.
+  const editMessage = ({ text, after }: { text: string; after?: number }) => {
+    if (session === undefined) return;
+    if (after !== undefined) return goOnFrom({ of: session.id, seq: after, text }, "folder");
+    putInBox("new", text);
+    navigate(newRoute("chat"));
+  };
   const beside = session?.kind !== "coding" || besideAgent === undefined ? {} : {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
-    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches } : { forkOff: S.forkOff(besideAgent.name) }),
+    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
   };
   // Branching off from the session's menu: the same as from its last answer, once the session and its agent are known.
   const wishes = wish !== undefined && wish.of === session?.id ? wish : undefined;
@@ -972,13 +983,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...fillFor("new"), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
       fallback={ownPage} stopped={ownPage}
     />
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

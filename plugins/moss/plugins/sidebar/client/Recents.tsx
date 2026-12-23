@@ -1,5 +1,5 @@
-// The chats' side of the sidebar: the switch between chats and coding at its top, and the chats under "Recents", the newest first, the rest
-// behind "View all".
+// The chats' side of the sidebar: the switch between chats and coding at its top, and the chats under "Recent", the newest first, the rest
+// behind "Show all".
 import { useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { useId, type ReactNode } from "react";
 import { IconChat, IconChevronDown, IconChevronRight, IconCode } from "./icons";
@@ -7,7 +7,7 @@ import { S } from "./strings";
 import { needsYouCount, type SidebarRoute, type SidebarSession } from "./types";
 
 export type Side = "chat" | "code";
-/** How many chats "Recents" shows before "View all". */
+/** How many chats "Recent" shows before "Show all". */
 export const RECENTS = 8;
 
 export function SideSwitch({ side, waits, onSide }: { side: Side; waits?: Side | undefined; onSide: (side: Side) => void }) {

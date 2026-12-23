@@ -48,7 +48,7 @@ export const S = {
     const to = name === undefined ? "" : `, ${name}`;
     return hour < 5 || hour >= 23 ? `Still awake${to}?` : `${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${to}`;
   },
-  chatTask: "How can I help you today?",
+  chatTask: "Ask or tell me anything",
   startChat: "Start the chat",
   task: "Describe a task or ask a question",
   startSession: "Start the session",

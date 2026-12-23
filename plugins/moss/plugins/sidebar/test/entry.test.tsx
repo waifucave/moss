@@ -424,14 +424,14 @@ describe("the sidebar entry", () => {
     const rows = () => [...document.querySelectorAll("[data-session] .cl-sidebar__names > .cl-sidebar__title")].map((e) => e.textContent);
     const on = (side: "chat" | "code", session = "code-1", more: Parameters<typeof mount>[1] = {}) => { const to: string[] = []; return mount({ route: "agent", params: { session } }, { list, ...more, props: { side, onSide: (x) => to.push(x) } }).then((m) => ({ ...m, to })); };
 
-    test("on the chats' side: the pinned, then Recents, the newest first, the rest behind View all; no coding session in between", async () => {
+    test("on the chats' side: the pinned, then Recent, the newest first, the rest behind Show all; no coding session in between", async () => {
       const { to, routes } = await on("chat", "c1");
       // (The one that is open stays in view, however old.)
       expect(rows()).toEqual(["Kept", "From there", "Chat 11", "Chat 10", "Chat 9", "Chat 8", "Chat 7", "Chat 6", "Chat 5", "Chat 1"]);
       expect(screen.getByLabelText("On Laptop")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "View all" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
       expect(rows()).toHaveLength(13);
-      fireEvent.click(screen.getByRole("button", { name: "View fewer" }));
+      fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
       expect(rows()).toHaveLength(10);
       fireEvent.click(screen.getByRole("button", { name: "New chat" }));
       expect(routes).toEqual([{ route: "new", params: { chat: "1" } }]);
@@ -443,7 +443,7 @@ describe("the sidebar entry", () => {
       const { routes, to } = await on("code");
       expect(rows()).toEqual(expect.arrayContaining(["The panels", "The docs", "Spreads", "Fix the dates"]));
       expect(rows()).toHaveLength(4);
-      expect(screen.queryByText("Recents")).toBeNull();
+      expect(screen.queryByText("Recent")).toBeNull();
       expect(screen.getByRole("button", { name: "Code" }).getAttribute("aria-pressed")).toBe("true");
       fireEvent.click(screen.getByRole("button", { name: "Chats" }));
       expect(to).toEqual(["chat"]);
@@ -458,7 +458,7 @@ describe("the sidebar entry", () => {
       expect(screen.getByRole("button", { name: "Chats: something waits for you" })).toBeTruthy();
     });
 
-    test("with no chats yet, Recents says so", async () => {
+    test("with no chats yet, Recent says so", async () => {
       await on("chat", "none", { list: async () => SESSIONS });
       expect(screen.getByText("No chats yet")).toBeTruthy();
       expect(rows()).toEqual([]);

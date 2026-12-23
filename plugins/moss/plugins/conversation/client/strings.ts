@@ -182,6 +182,7 @@ export const S = {
   noteHookFrom: "Hook from",
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
+  editMessage: "Edit in a new chat",
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
 
