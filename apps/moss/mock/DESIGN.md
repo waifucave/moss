@@ -21,3 +21,46 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 States: light and dark, the small window (760 x 600) and the right sidebar open were looked at. Full screen (where the system hides its buttons) was not.
 
 Where it is: the end of `src/window/window.css`, and `trafficLightPosition` in `src/main/index.ts`.
+
+## Question cards (approved 2026-12-23)
+
+Both show one question at a time and say nothing about who asks (a screen reader still hears it). A card wears the rim a coding session's block has: 1 pt, 16 % of the text's colour over the ground.
+
+### A bot's question, in MOSS (Mac, iPad, iPhone alike)
+
+It stands in the conversation, after the bot's words, up to 560 wide.
+
+| What | Value |
+|---|---|
+| Ground, corner | the bot's bubble; 22 |
+| Top line | the question's short name, small and muted, at the left; at the right, only with several questions, an arrow back, `1/2`, an arrow on. An arrow with nowhere to go is faint |
+| The question | semibold, under it |
+| Options | plain rows of at least 44 with a line between them; the chosen one has a check at its end |
+| Own answer | the last row, "Something else", with no box round it |
+| Foot | Skip at the left; at the right a black pill: "Next" while another question has no answer (it goes to that one), "Submit" once only this one is left. Grey until this question has an answer |
+| Height | the tallest question's, so the arrows and the foot stay where they are |
+| Motion | the questions fade over 0.16 s; none with reduced motion on the Mac |
+
+Where it is: `QuestionMessage` with `paged` and the end of `.question` in `src/window/parts.css` on the Mac; `QuestionComposerView` on the iPad and the iPhone.
+
+### A coding agent's question, in MOSS Code (iPad, iPhone)
+
+It stands in the message box's place, as wide as the box: the agent waits for it. The desktop's own is `CodeQuestion.tsx`.
+
+| What | Value |
+|---|---|
+| Ground, corner | the page's in light, one step lighter than the page in dark; 28; the message box's shadow |
+| Options | rows of at least 46, corner 18: a letter in a tile of 30 (corner 9), the name, a line under it in the footnote size; "(Recommended)" at a name's end shows as a small grey tag |
+| Several may be chosen | a box of 20 to tick in the letter's place, "2 selected" in the foot where it fits, and a black "Next", "Send" or "Send all" |
+| Own answer | the last row: chosen while it is written in; the microphone (a picture for now) and a round send button stand in it, with the Return sign when a keyboard is attached |
+| Foot | `‹ 1 of 2 ›` at the left, only with several questions; Skip at the right |
+| Pressing an option | answers that question and goes on to the next one without an answer; the last one sends them all |
+| Attached keyboard | A, B, C choose; Return sends the own answer |
+
+Skipping a coding agent's question: the engine takes it as an empty answer and does not tell the agent it was skipped (`session.answer` in `packages/core/src/bots/rpc.ts` drops `skipped` for a question that isn't a bot's).
+
+Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
+
+## Links (the owner's word, 2026-12-23)
+
+A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.
