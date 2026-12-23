@@ -258,6 +258,12 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(rules.filter((r) => r.declarations.some((d) => d.property === "visibility" && d.value === "visible") && r.prelude.includes("cl-tab__close")).flatMap((r) => r.prelude.split(",").map((x) => x.trim())).sort()).toEqual([".cl-tab-float[data-on] .cl-tab__close", ".cl-tab[data-active] .cl-tab__close", ".cl-tab[data-selected] .cl-tab__close"]);
   });
 
+  test("while nobody moves with keys nothing is drawn round what has the focus: no ring, no line in a field, and a box keeps its own edge", () => {
+    const rest = (name: string) => rules.filter((r) => r.prelude === ".cl-window").flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
+    expect([rest("--moss-focus-ring-width"), rest("--cl-ring-width"), rest("--cl-field-line"), rest("--cl-field-edge")]).toEqual(["0px", "0px", "transparent", "initial"]);
+    expect([decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-width"), decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-color")]).toEqual(["1.5px", "var(--cl-person-line, var(--moss-color-focus))"]);
+  });
+
   test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {
     expect(decl(rules, ".cl-divider", "-webkit-app-region")).toBe("no-drag");
     expect(decl(rules, ".cl-divider", "cursor")).toBe("col-resize");

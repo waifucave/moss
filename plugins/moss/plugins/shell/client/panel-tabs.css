@@ -15,9 +15,9 @@
   align-items: center;
   gap: 2px;
   height: var(--moss-plugin-moss-bar-height);
-  /* The panel's row and the window's bar read as one line: the same height, the same 2px lift of the content row (styles.css,
+  /* The panel's row and the window's bar read as one line: the same height, the same 1px lift of the content row (styles.css,
      .cl-window__bar) and the same ground. */
-  padding: 0 var(--moss-space-s) 2px;
+  padding: 0 var(--moss-space-s) 1px;
   overflow-x: auto;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-bar-tint);

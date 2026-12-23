@@ -1,6 +1,6 @@
-// The list's and the side panel's edges in MOSS's window (the owner's points 3, 4, 7 and 8): each edge is MOSS Code's handle, a drag or
-// an arrow key resizes and is kept, a double click puts the default back; the list starts at 300 px; every dividing line is the one
-// line token; a cut name fades, never "…".
+// The strip's width and the side panel's edge in MOSS's window (the owner's points 3, 4 and 7): the strip is as wide as the iPhone's;
+// the panel's edge is MOSS Code's handle, a drag or an arrow key resizes and is kept, a double click puts the default back; every
+// dividing line is the one line token; a cut name fades, never "…".
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,49 +24,41 @@ function Host({ panel }: { panel: boolean }) {
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe("MOSS's edges", () => {
-  test("the list starts at 300 px (wider than the shell's 264 already) and the panel at 340 px, the same numbers as the CSS", () => {
-    expect(E.LIST_DEFAULT).toBe(300);
+  test("the strip is the iPhone's 76 points wide and the panel starts at 340 px, the same numbers as the CSS", () => {
+    const rail = readFileSync(join(import.meta.dir, "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/HostRail.swift"), "utf8");
+    expect(rail).toContain(`static let width: CGFloat = ${E.LIST_WIDTH}`);
     expect(E.PANEL_DEFAULT).toBe(340);
-    expect(css).toContain("--list-w: 300px;");
+    expect(css).toContain(`--list-w: ${E.LIST_WIDTH}px;`);
     expect(css).toContain("--panel-w: 340px;");
     expect(css).toContain("grid-template-columns: var(--list-w) minmax(0, 1fr) var(--panel-w)");
-    const r = render(h(Host, { panel: false }));
-    expect((r.getByTestId("win") as HTMLElement).style.getPropertyValue("--list-w")).toBe("300px");
   });
 
-  test("the list's edge has a handle, the panel's one only while the panel is open", () => {
+  test("only the open panel's edge has a handle: the strip has one width", () => {
     const r = render(h(Host, { panel: false }));
-    expect(document.querySelectorAll("[data-divider=sidebar]")).toHaveLength(1);
-    expect(document.querySelectorAll("[data-divider=panel]")).toHaveLength(0);
+    expect(document.querySelectorAll("[data-divider]")).toHaveLength(0);
     r.rerender(h(Host, { panel: true }));
-    expect(document.querySelectorAll("[data-divider=panel]")).toHaveLength(1);
-  });
-
-  test("an arrow key on the list's handle widens it and the width is kept; a double click puts the default back", async () => {
-    const r = render(h(Host, { panel: false }));
-    const handle = document.querySelector("[data-divider=sidebar]") as HTMLElement;
-    await act(async () => { fireEvent.keyDown(handle, { key: "ArrowRight" }); fireEvent.keyUp(handle, { key: "ArrowRight" }); });
-    expect((r.getByTestId("win") as HTMLElement).style.getPropertyValue("--list-w")).toBe("316px");
-    expect(localStorage.getItem(E.LIST_KEY)).toBe("316");
-    await act(async () => { fireEvent.doubleClick(handle); });
-    expect((r.getByTestId("win") as HTMLElement).style.getPropertyValue("--list-w")).toBe("300px");
-    expect(localStorage.getItem(E.LIST_KEY)).toBeNull();
+    expect([...document.querySelectorAll("[data-divider]")].map((e) => e.getAttribute("data-divider"))).toEqual(["panel"]);
   });
 
   test("the panel's handle grows the panel leftwards", async () => {
     const r = render(h(Host, { panel: true }));
     const handle = document.querySelector("[data-divider=panel]") as HTMLElement;
     await act(async () => { fireEvent.keyDown(handle, { key: "ArrowLeft" }); fireEvent.keyUp(handle, { key: "ArrowLeft" }); });
-    expect((r.getByTestId("win") as HTMLElement).style.getPropertyValue("--panel-w")).toBe("356px");
+    const width = () => (r.getByTestId("win") as HTMLElement).style.getPropertyValue("--panel-w");
+    expect(width()).toBe("356px");
+    expect(localStorage.getItem(E.PANEL_KEY)).toBe("356");
+    await act(async () => { fireEvent.doubleClick(handle); });
+    expect(width()).toBe("340px");
+    expect(localStorage.getItem(E.PANEL_KEY)).toBeNull();
   });
 
   test("the conversation keeps its least room: a column is never wider than the window leaves it", () => {
-    expect(E.edgeLimits(1280, 340, E.LIST_MIN, E.LIST_MAX)).toEqual({ min: E.LIST_MIN, max: E.LIST_MAX });
-    expect(E.edgeLimits(1000, 340, E.LIST_MIN, E.LIST_MAX).max).toBe(1000 - 340 - E.CONVERSATION_MIN);
-    expect(E.edgeLimits(700, 340, E.LIST_MIN, E.LIST_MAX).max).toBe(E.LIST_MIN);
+    expect(E.edgeLimits(1280, E.LIST_WIDTH, E.PANEL_MIN, E.PANEL_MAX)).toEqual({ min: E.PANEL_MIN, max: E.PANEL_MAX });
+    expect(E.edgeLimits(1000, E.LIST_WIDTH, E.PANEL_MIN, E.PANEL_MAX).max).toBe(1000 - E.LIST_WIDTH - E.CONVERSATION_MIN);
+    expect(E.edgeLimits(640, E.LIST_WIDTH, E.PANEL_MIN, E.PANEL_MAX).max).toBe(E.PANEL_MIN);
   });
 
-  test("the handles are not drawn where the list folds to faces", () => {
+  test("the handle is not drawn where the panel lies over the conversation", () => {
     const narrow = css.slice(css.indexOf("@media (max-width: 900px)"));
     expect(narrow).toContain(".cl-divider { display: none; }");
   });

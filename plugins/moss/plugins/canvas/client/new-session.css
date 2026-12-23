@@ -55,7 +55,7 @@
 }
 
 .cv-start__box:focus-within {
-  border-color: var(--cl-field-edge, var(--moss-color-hairline-raised));
+  border-color: var(--cl-field-edge, var(--moss-composer-rim));
 }
 
 .cv-start__field {

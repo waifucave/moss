@@ -1524,7 +1524,7 @@
   textarea.cl-conv-ui__input { resize: vertical; }
   select.cl-conv-ui__input:has(option:checked:not(:disabled)) { border-color: var(--cl-conv-ui-edge); }
   select.cl-conv-ui__input option:checked { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
-  .cl-conv-ui__input:focus { --cl-conv-ui-focus: var(--cl-field-edge, var(--cl-conv-ui-tone)); border-color: var(--cl-conv-ui-focus); }
+  .cl-conv-ui__input:focus { --cl-conv-ui-focus: var(--cl-form-edge, var(--cl-conv-ui-tone)); border-color: var(--cl-conv-ui-focus); }
   .cl-conv-ui__choices { gap: var(--moss-space-s); }
   .cl-conv-ui__choice { gap: var(--moss-space-s); border: var(--moss-line-width) solid var(--moss-color-hairline); }
   .cl-conv-ui__choice input { margin: 0; accent-color: var(--cl-conv-ui-accent); }
