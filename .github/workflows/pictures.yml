@@ -26,9 +26,9 @@ on:
         type: string
         default: ""
       systems:
-        description: "With scenes: the runners that draw them. mac (the default), or others: a Linux and a Windows runner in place of the Mac, for how the page looks there"
+        description: "With scenes: the runners that draw them. mac (the default), others: a Linux and a Windows runner in its place, for how the page looks there; or real-mac: MOSS's own window on a Mac's screen with the system's window buttons and, with app_from, what the window costs at rest now and at that commit"
         type: choice
-        options: [mac, others]
+        options: [mac, others, real-mac]
         default: mac
       app_from:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
@@ -81,7 +81,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.galleries_only && inputs.systems != 'others' }}
+    if: ${{ !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -179,6 +179,31 @@ jobs:
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-wide '-wide\.png$'
 
+      # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
+      - name: The README's pictures are clean
+        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
+        run: |
+          dir="$RUNNER_TEMP/pictures/readme"
+          bad=0
+          for n in readme-conversation readme-bot-settings readme-plugins readme-approval; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
+          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
+          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
+          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
+          [ "${{ steps.readme.outcome }}" = success ] || { echo "the README render failed (${{ steps.readme.outcome }})"; bad=1; }
+          exit "$bad"
+
+      # The two renders above carry continue-on-error so the pictures are still printed after one fails; this last step then fails the job and names each one.
+      - name: Fail the job when a render step failed
+        if: ${{ always() }}
+        env:
+          RENDER: ${{ steps.render.outcome }}
+          README: ${{ steps.readme.outcome }}
+        run: |
+          bad=0
+          [ "$RENDER" != failure ] || { echo "::error::the step 'Render MOSS (every scene, light and dark, usual and narrow)' failed"; bad=1; }
+          [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
+          exit "$bad"
+
   # The same scenes on Linux and Windows (`systems: others`): their fonts, their scroll bars, and a page under a title bar of the system's own
   # (which an offscreen window doesn't draw).
   moss-others:
@@ -224,30 +249,58 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-${{ runner.os }} '-usual\.png$'
 
-      # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
-      - name: The README's pictures are clean
-        if: ${{ !cancelled() && inputs.scenes == '' && startsWith(matrix.part, '1/') }}
-        run: |
-          dir="$RUNNER_TEMP/pictures/readme"
-          bad=0
-          for n in readme-conversation readme-bot-settings readme-plugins readme-approval; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
-          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
-          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
-          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
-          [ "${{ steps.readme.outcome }}" = success ] || { echo "the README render failed (${{ steps.readme.outcome }})"; bad=1; }
-          exit "$bad"
-
-      # The two renders above carry continue-on-error so the pictures are still printed after one fails; this last step then fails the job and names each one.
-      - name: Fail the job when a render step failed
-        if: ${{ always() }}
+  # MOSS's real window on a Mac's screen (`systems: real-mac`): the system's own window buttons over the page, light and dark. With `app_from`, first what
+  # the window costs with ten bots at rest, this head and that commit in turns on this one machine, three times each (ui.test.ts's own measure).
+  moss-real-mac:
+    name: pictures · moss in a real Mac window
+    if: ${{ inputs.scenes != '' && inputs.systems == 'real-mac' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MOSS_PINNED_BUN: "0"
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
         env:
-          RENDER: ${{ steps.render.outcome }}
-          README: ${{ steps.readme.outcome }}
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies, and Electron for MOSS
         run: |
-          bad=0
-          [ "$RENDER" != failure ] || { echo "::error::the step 'Render MOSS (every scene, light and dark, usual and narrow)' failed"; bad=1; }
-          [ "$README" != failure ] || { echo "::error::the step 'Render the README's pictures (light, 1280x820)' failed"; bad=1; }
-          exit "$bad"
+          bun install --frozen-lockfile
+          cd apps/moss
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+      - name: What it costs at rest, now and at the earlier commit, in turns
+        if: ${{ inputs.app_from != '' }}
+        env:
+          APP_FROM: ${{ inputs.app_from }}
+          CI: "true"
+          MOSS_UI_TESTS: "1"
+        run: |
+          [[ "$APP_FROM" =~ ^[0-9a-f]{40}$ ]] || { echo "app_from takes a whole commit id"; exit 1; }
+          before="$RUNNER_TEMP/before"
+          git fetch --depth 1 origin "$APP_FROM"
+          git worktree add --detach "$before" "$APP_FROM"
+          cp apps/moss/test/ui.test.ts "$before/apps/moss/test/ui.test.ts"
+          (cd "$before" && bun install --frozen-lockfile && cd apps/moss && pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')" && { [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"; })
+          for n in 1 2 3; do
+            for which in before now; do
+              dir="$PWD"; [ "$which" = now ] || dir="$before"
+              (cd "$dir/apps/moss" && bun test test/ui.test.ts -t "the list rests" 2>&1) > "$RUNNER_TEMP/cost.log" || { echo "the measure failed ($which $n)"; tail -40 "$RUNNER_TEMP/cost.log"; }
+              grep -E '^(IDLE|THINKING)-MEASURE' "$RUNNER_TEMP/cost.log" | sed "s/^/COST $which $n /" || true
+            done
+          done
+      - name: The window on the screen
+        working-directory: apps/moss
+        run: bun run scripts/real-window.ts "$RUNNER_TEMP/pictures/real"
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/real" moss-real
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
