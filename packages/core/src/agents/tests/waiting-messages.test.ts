@@ -3,7 +3,7 @@
 // says it takes after a `/`.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { flush } from "../../contracts/fakes/clock";
-import { INPUTS_DROPPED_EVENT } from "../../sessions/durable-host";
+import { INPUTS_DROPPED_EVENT, type DurableSessionHost } from "../../sessions/durable-host";
 import { readCommands } from "../acp/session";
 import { waitFor, World, type WorldOptions } from "./world";
 
@@ -19,13 +19,14 @@ const TWO_TURNS: WorldOptions["script"] = [[{ say: "Working." }, { wait: true },
 
 async function working(o: WorldOptions) {
   const w = (world = new World({ durableHost: true, script: TWO_TURNS, ...o }));
+  const host = w.host as unknown as DurableSessionHost;
   const { sessionId: id } = await w.delegate();
   await waitFor(() => (w.report("blocked").length > 0 ? true : undefined), "the turn to be running");
-  const say = (text: string, wait?: true) => w.host.sendUser(id, { text, device: "dev-desk", sentAt: w.clock.now(), clientMessageId: `c-${text}`, ...(wait ? { wait } : {}) });
+  const say = (text: string, wait?: true) => host.sendUser(id, { text, device: "dev-desk", sentAt: w.clock.now(), clientMessageId: `c-${text}`, ...(wait ? { wait } : {}) });
   const wake = () => process.kill(Number(w.report("started")[0]!["pid"]), "SIGUSR2");
-  const idle = () => waitFor(() => (w.host.get(id)?.status === "idle" && w.host.waitingMessages(id).length === 0 ? true : undefined), "idle");
+  const idle = () => waitFor(() => (host.get(id)?.status === "idle" && host.waitingMessages(id).length === 0 ? true : undefined), "idle");
   const prompts = (text: string) => w.report("prompt").filter((p) => String(p["text"]).includes(text)).length;
-  return { w, id, say, wake, idle, prompts };
+  return { w, host, id, say, wake, idle, prompts };
 }
 
 test("an agent that says it takes a message mid-turn gets it in the running turn", async () => {
@@ -38,10 +39,10 @@ test("an agent that says it takes a message mid-turn gets it in the running turn
 });
 
 test("a message told to wait goes as the next turn, though the agent would take it now", async () => {
-  const { w, id, say, wake, idle, prompts } = await working({ says: { steering: true } });
+  const { w, host, id, say, wake, idle, prompts } = await working({ says: { steering: true } });
   const { disposition, seq } = await say("then the changelog", true);
   expect(disposition).toBe("queued");
-  expect(w.host.waitingMessages(id)).toEqual([{ seq, text: "then the changelog", images: 0, files: 0 }]);
+  expect(host.waitingMessages(id)).toEqual([{ seq, text: "then the changelog", images: 0, files: 0 }]);
   wake();
   await waitFor(() => (prompts("changelog") === 1 ? true : undefined), "the next turn's prompt");
   await idle();
@@ -49,23 +50,23 @@ test("a message told to wait goes as the next turn, though the agent would take 
 });
 
 test("a waiting message taken back never runs, and its words come back", async () => {
-  const { w, id, say, wake, idle, prompts } = await working({});
+  const { w, host, id, say, wake, idle, prompts } = await working({});
   const { seq } = await say("delete the old branch", true);
-  expect(w.host.takeBack(id, seq)).toEqual({ text: "delete the old branch" });
-  expect(w.host.waitingMessages(id)).toEqual([]);
-  expect(() => w.host.takeBack(id, seq)).toThrow("isn't waiting any more");
+  expect(host.takeBack(id, seq)).toEqual({ text: "delete the old branch" });
+  expect(host.waitingMessages(id)).toEqual([]);
+  expect(() => host.takeBack(id, seq)).toThrow("isn't waiting any more");
   wake();
   await idle();
   await flush();
   expect(prompts("old branch")).toBe(0);
-  const dropped = w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === INPUTS_DROPPED_EVENT ? [r.event] : []));
+  const dropped = host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === INPUTS_DROPPED_EVENT ? [r.event] : []));
   expect(dropped).toMatchObject([{ orders: [seq], takenBack: true }]);
 });
 
 test("a waiting message sent now joins the running turn where the agent takes it", async () => {
-  const { w, id, say, wake, idle, prompts } = await working({ says: { steering: true } });
+  const { w, host, id, say, wake, idle, prompts } = await working({ says: { steering: true } });
   const { seq } = await say("use the new key", true);
-  await w.host.sendWaiting(id, seq);
+  await host.sendWaiting(id, seq);
   expect(await waitFor(() => w.report("steer")[0], "the steer")).toMatchObject({ text: "use the new key" });
   wake();
   await idle();
@@ -73,10 +74,10 @@ test("a waiting message sent now joins the running turn where the agent takes it
 });
 
 test("sent now to an agent that takes none mid-turn, it stops the step and is the next turn, before what else waits", async () => {
-  const { w, id, say, idle, prompts } = await working({ script: [[{ say: "Working." }, { wait: true }], [{ say: "One." }], [{ say: "Two." }]] });
+  const { w, host, id, say, idle, prompts } = await working({ script: [[{ say: "Working." }, { wait: true }], [{ say: "One." }], [{ say: "Two." }]] });
   await say("later", true);
   const { seq } = await say("first", true);
-  await w.host.sendWaiting(id, seq);
+  await host.sendWaiting(id, seq);
   await waitFor(() => (prompts("later") === 1 ? true : undefined), "both turns");
   await idle();
   const order = w.report("prompt").map((p) => String(p["text"])).filter((t) => t === "later" || t === "first");
