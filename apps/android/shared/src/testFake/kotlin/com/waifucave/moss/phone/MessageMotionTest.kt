@@ -166,22 +166,27 @@ class ComingAnswerTest {
         assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
-    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment. */
+    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
+     *  The bubble goes with them in one soft movement. */
     @Test fun theWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
         val all = WrittenStep.ends("Comparing two recipes").size
         assertEquals(21, all)
         assertEquals(all, WrittenStep.at(WrittenStep.STAND - 1, all).letters)
-        val seen = ArrayList<Pair<Double, Int>>()
-        var t = 0.0
-        while (t < 12_000) { val w = WrittenStep.at(t, all); assertTrue(w.next > 0 && w.cursor > 0); seen.add(t to w.letters); t += w.next }
-        val steps = seen.zipWithNext { a, b -> b.second - a.second }
-        assertTrue(steps.all { it in -2..1 })
-        assertTrue(seen.zipWithNext().filter { it.first.second == 0 }.all { (a, b) -> b.first - a.first < 60 })
-        assertTrue(seen.zipWithNext().count { (a, b) -> a.second == all - 1 && b.second == all } > 3)
-        var looks = 0
-        t = 0.0
-        while (t < WrittenStep.STAND) { t += WrittenStep.at(t, all).next; looks++ }
-        assertTrue("almost nothing is due while they stand", looks < 30)
+        val frame = 1000.0 / 60
+        val pairs = (0 until 720).map { WrittenStep.at(it * frame, all).letters }.zipWithNext()
+        assertTrue(pairs.all { (a, b) -> b - a in -2..1 })
+        assertTrue(pairs.count { (a, b) -> a == all - 1 && b == all } > 3)
+        assertTrue("never gone for more than a moment", pairs.windowed(3).none { w -> w.all { it.first == 0 && it.second == 0 } })
+        assertEquals("nothing is due while they stand", WrittenStep.STAND - WrittenStep.SOFT, WrittenStep.at(0.0, all).rest, 1e-9)
+
+        val widths = FloatArray(all + 1) { it * 7f + it % 3 }
+        val at = (0 until 720).map { WrittenStep.width(it * frame, widths) }
+        val by = at.zipWithNext { a, b -> b - a }
+        val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
+        assertEquals(widths[all], at[0], .001f)
+        assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
+        assertTrue("no jump at a letter, and it slows down before it turns", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .45f })
+        assertTrue(at.min() < widths[4])
         // One letter, whatever it is made of.
         assertEquals(3, WrittenStep.ends("a\u0301bc").size)
     }

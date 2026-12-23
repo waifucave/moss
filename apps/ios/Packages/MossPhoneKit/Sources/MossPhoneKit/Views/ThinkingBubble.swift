@@ -30,34 +30,42 @@ struct ThinkingLine: Equatable {
 }
 
 /// A bot's bubble while its turn runs: the step it is at, on one line. When the step changes, the same bubble goes softly to its
-/// new width while the old words fade in it and the new ones come in. While it stands its words are deleted and written again, and
-/// the bubble keeps its size.
+/// new width while the old words fade in it and the new ones come in. While it stands its words are deleted and written again, and the
+/// bubble grows and shrinks with them (`Writing`); it is never narrower than it is high.
 struct ThinkingBubble: View {
     let step: String
     var room: ChatRoom?
-    var accent: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var width: CGFloat?
-    /// The words that stand and the ones before them: read as they change, in the very frame they do.
-    private final class Said { var step: String?; var before: String?; var letters = "" }
+    @Environment(\.scenePhase) private var scene
+    @State private var writing = Writing()
+    @State private var seen = true
+    /// The words before the ones that stand: read as they change, in the very frame they do.
+    private final class Said { var step: String?; var before: String? }
     @State private var said = Said()
     private var still: Bool { reduceMotion || Motion.stillForTests }
+    private var writes: Bool { seen && scene != .background && !still }
 
     var body: some View {
         let before = previous()
-        Words(text: step, accent: accent, comes: before != nil) { said.letters = $0; room?.thinkingWords = $0 }.id(step)
+        Words(text: step, writing: writing, comes: before != nil).id(step)
             .overlay(alignment: .leading) {
                 if let before { Words(text: before, goes: true).id("before " + step).fixedSize().accessibilityHidden(true) }
             }
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
-                if width == nil || still { width = new } else { withAnimation(MessageMotion.changes) { width = new } }
-            }
-            .modifier(Ground(width: width, room: room))
+            .onGeometryChange(for: LaidOut.self) { [step] in LaidOut(step: step, width: $0.size.width) } action: { writing.laidOut($0.width, for: $0.step, moves: !still) }
+            .modifier(Ground(writing: writing, room: room))
+            .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
+            .onChange(of: writes) { _, on in writing.may(on) }
+            .onAppear { writing.may(writes) }
+            .onDisappear { writing.may(false) }
     }
+    private struct LaidOut: Equatable { let step: String; let width: CGFloat }
 
     private func previous() -> String? {
-        if said.step != step { said.before = said.step == nil ? nil : said.letters; said.step = step; said.letters = step }
+        if said.step != step {
+            writing.room = room; room?.thinkingWriting = writing
+            said.before = writing.says(step); said.step = step
+        }
         return still ? nil : said.before
     }
 
@@ -66,13 +74,12 @@ struct ThinkingBubble: View {
         let text: String
         @State private var here: Bool
         private let goes: Bool
-        private let accent: String?
-        private let tell: (String) -> Void
-        init(text: String, accent: String? = nil, comes: Bool = false, goes: Bool = false, tell: @escaping (String) -> Void = { _ in }) {
-            self.text = text; self.accent = accent; self.goes = goes; self.tell = tell; _here = State(initialValue: goes || !comes)
+        private let writing: Writing?
+        init(text: String, writing: Writing? = nil, comes: Bool = false, goes: Bool = false) {
+            self.text = text; self.writing = writing; self.goes = goes; _here = State(initialValue: goes || !comes)
         }
         @ViewBuilder private var words: some View {
-            if goes { Text(text).fadesWhenLong(alwaysFade: true) } else { WrittenWords(words: text, accent: accent, tell: tell) }
+            if let writing { WrittenWords(words: text, writing: writing) } else { Text(text).fadesWhenLong(alwaysFade: true) }
         }
         var body: some View {
             words.font(.body).foregroundStyle(Theme.subtle)
@@ -81,22 +88,22 @@ struct ThinkingBubble: View {
         }
     }
 
-    /// The ground on its way to the words' width; the words are only ever seen inside it.
-    private struct Ground: ViewModifier, @preconcurrency Animatable {
-        var width: CGFloat?
+    /// The ground as wide as it is now; the words are only ever seen inside it.
+    private struct Ground: ViewModifier {
+        let writing: Writing
         let room: ChatRoom?
-        var animatableData: CGFloat { get { width ?? 0 } set { if width != nil { width = newValue } } }
         func body(content: Content) -> some View {
+            let strip = Strip(width: writing.width)
             content
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.thinkingSize.height = $0 }
-                .clipShape(Strip(width: width)).background(Theme.botBubble, in: Strip(width: width))
-                .onChange(of: width, initial: true) { _, now in if let now { room?.thinkingSize.width = now } }
+                .clipShape(strip).background(Theme.botBubble, in: strip)
         }
     }
     private struct Strip: Shape {
         let width: CGFloat?
         func path(in rect: CGRect) -> Path {
-            RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).path(in: CGRect(x: rect.minX, y: rect.minY, width: width ?? rect.width, height: rect.height))
+            RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
+                .path(in: CGRect(x: rect.minX, y: rect.minY, width: min(rect.width, max(width ?? rect.width, rect.height)), height: rect.height))
         }
     }
 }

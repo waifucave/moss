@@ -165,24 +165,23 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
-    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
+    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a
+    /// moment. The bubble goes with them in one soft movement.
     func testTheWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
-        let all = "Comparing two recipes".count
+        let all = "Comparing two recipes".count, frame = 1000.0 / 60
         XCTAssertEqual(WrittenStep.at(WrittenStep.Pace.stand - 1, letters: all).letters, all)
-        var seen: [(at: Double, letters: Int)] = [], t = 0.0
-        while t < 12_000 {
-            let look = WrittenStep.at(t, letters: all)
-            XCTAssertGreaterThan(look.next, 0); XCTAssertGreaterThan(look.cursor, 0)
-            seen.append((t, look.letters)); t += look.next
-        }
-        let pairs = zip(seen, seen.dropFirst())
-        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1.letters - $0.letters) })
-        XCTAssertTrue(pairs.filter { $0.0.letters == 0 }.allSatisfy { $1.at - $0.at < 60 })
-        XCTAssertGreaterThan(pairs.filter { $0.0.letters == all - 1 && $0.1.letters == all }.count, 3)
-        var looks = 0
-        t = 0
-        while t < WrittenStep.Pace.stand { t += WrittenStep.at(t, letters: all).next; looks += 1 }
-        XCTAssertLessThan(looks, 30, "almost nothing is due while they stand")
+        let letters = (0..<720).map { WrittenStep.at(Double($0) * frame, letters: all).letters }, pairs = Array(zip(letters, letters.dropFirst()))
+        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1 - $0) })
+        XCTAssertGreaterThan(pairs.filter { $0 == all - 1 && $1 == all }.count, 3)
+        XCTAssertLessThan(letters.split { $0 != 0 }.map(\.count).max() ?? 0, 4)
+        XCTAssertEqual(WrittenStep.at(0, letters: all).rest, WrittenStep.Pace.stand - WrittenStep.Pace.soft, "nothing is due while they stand")
+
+        let widths = (0...all).map { CGFloat($0 * 7 + $0 % 3) }, at = (0..<720).map { WrittenStep.width(Double($0) * frame, widths: widths) }
+        let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.Pace.erase / 60 * 7)
+        XCTAssertEqual(at[0], widths[all], accuracy: 0.001)
+        XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
+        XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.45, "no jump at a letter, and it slows down before it turns")
+        XCTAssertLessThan(at.min()!, widths[4])
     }
 
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {

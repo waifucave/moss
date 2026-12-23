@@ -187,9 +187,10 @@ internal fun Modifier.moves(room: ChatRoom?, after: Int, comes: Boolean = false,
     }
 }
 
-/** The bubble's ground and words on their way from the bubble there was: it stays where it stands, at the bottom of its leading edge. */
+/** The bubble's ground and words on their way from the bubble there was: it stays where it stands, at the bottom of its leading edge.
+ *  [wide]: how wide it is drawn once it is there; none: as it is laid out. */
 @Composable
-internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, ground: Color, soft: Color): Modifier {
+internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, ground: Color, soft: Color, wide: (() -> Float)? = null): Modifier {
     val measurer = rememberTextMeasurer()
     val old = remember(from) { measurer.measure(from.words, MossType.body.copy(color = soft), maxLines = 1, softWrap = false) }
     val path = remember { Path() }
@@ -197,7 +198,7 @@ internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, grou
     return drawWithContent {
         val t = moves.since(moves.becomes, room.now)
         val grown = if (t >= MessageMotion.CHANGE) 1f else MessageMotion.CHANGES.transform((t / MessageMotion.CHANGE).toFloat())
-        val w = from.size.width + (size.width - from.size.width) * grown
+        val w = if (wide != null) wide() else from.size.width + (size.width - from.size.width) * grown
         val h = from.size.height + (size.height - from.size.height) * grown
         path.reset()
         path.addRoundRect(RoundRect(Rect(0f, size.height - h, w, size.height), CornerRadius(20.dp.toPx())))

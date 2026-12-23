@@ -91,9 +91,9 @@ const fromTop = (el: HTMLElement): number => { let y = 0; for (let e: HTMLElemen
 /** Where an element stands on the screen, whatever it is drawn as on its way there. */
 const topOf = (el: HTMLElement, scroller: HTMLElement): number => fromTop(el) - fromTop(scroller) - scroller.scrollTop;
 
-/** How large a bubble is drawn: mid-way when its size is changing. */
+/** How large a bubble is drawn: mid-way when its size is changing, or as wide as the letters written in it. */
 function sizeOf(el: HTMLElement): Size {
-  const [top, right] = el.hasAttribute("data-becomes") ? (/inset\(([^)]*?)(?: round|\))/.exec(getComputedStyle(el).clipPath)?.[1] ?? "0px 0px").split(/\s+/).map(parseFloat) : [0, 0];
+  const [top, right] = el.hasAttribute("data-becomes") || el.hasAttribute("data-written") ? (/inset\(([^)]*?)(?: round|\))/.exec(getComputedStyle(el).clipPath)?.[1] ?? "0px 0px").split(/\s+/).map(parseFloat) : [0, 0];
   return { w: el.offsetWidth - (right ?? top ?? 0), h: el.offsetHeight - (top ?? 0) };
 }
 

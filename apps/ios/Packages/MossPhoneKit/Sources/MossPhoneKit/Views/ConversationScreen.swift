@@ -167,8 +167,8 @@ public struct ConversationScreen: View {
                     }
                     if writing {
                         HStack {
-                            if let topBot {
-                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room, accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                            if topBot != nil {
+                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room)
                                     .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
                                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
                                     .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
