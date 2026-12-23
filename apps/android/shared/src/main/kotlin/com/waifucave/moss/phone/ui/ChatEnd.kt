@@ -59,14 +59,19 @@ internal fun TurnBubble(label: String, afterUser: Boolean = false) {
 }
 
 @Composable
-internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, jump: () -> Unit) {
+internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session's new answers below: the control says how many. */ replies: Int = 0, jump: () -> Unit) {
     val c = MossTheme.colors
+    val words = if (replies == 1) "1 new reply" else "$replies new replies"
     ElevatedButton(onClick = jump, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .testTag("jump-to-end").semantics { contentDescription = kind.label },
+        .testTag("jump-to-end").semantics { contentDescription = if (replies > 0) words else kind.label; if (replies > 0) liveRegion = LiveRegionMode.Polite },
         colors = ButtonDefaults.elevatedButtonColors(containerColor = c.card, contentColor = c.text),
-        contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow) 12.dp else 18.dp),
+        contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow && replies == 0) 12.dp else 18.dp),
         shape = CircleShape) {
-        if (kind == JumpKind.Thinking) ThinkingDots(small = true)
+        if (replies > 0) {
+            if (kind == JumpKind.Thinking) ThinkingDots(small = true) else Icon(MossIcon.ArrowDown.vector, null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(words, style = MossType.name)
+        } else if (kind == JumpKind.Thinking) ThinkingDots(small = true)
         else {
             if (kind == JumpKind.Answer) {
                 Text("Answer", style = MossType.name)

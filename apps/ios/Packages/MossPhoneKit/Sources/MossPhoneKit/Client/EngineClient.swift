@@ -39,6 +39,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
+    /// The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more.
+    func markSeen(session: String, upTo: Int64) async throws
     /// `bot.order` and `bot.setOrder`: the person's own order of their bots; `nil` from an environment that keeps none.
     func botOrder() async throws -> BotOrder?
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
@@ -246,6 +248,7 @@ public extension EngineClient {
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
     }
     func joinSharedEnvironments() async {}
+    func markSeen(session: String, upTo: Int64) async throws {}
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}

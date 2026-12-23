@@ -105,6 +105,8 @@ private sealed class Item {
     data class CardItem(val card: Card) : Item()
     data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
+    /** Before the first thing that came since the person last saw the session's end. */
+    data object New : Item()
 }
 
 /** What a row is called in the list: the same from one drawing to the next. */
@@ -114,6 +116,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.CardItem -> "c-" + item.card.id
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
+    Item.New -> "new-line"
 }
 
 /** Where a message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). The second one on the screen: the first
@@ -220,10 +223,13 @@ fun ConversationScreen(
     // A bot's answer, a card or a question stands instead of its line.
     val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
+    val fresh = model.fresh
+    val firstNew = fresh?.shown?.line
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
             if (prev == null || m.at - prev.at > 30 * 60_000) add(Item.Divider("d-" + m.id, TimeText.divider(m.at, now)))
+            if (m.rowId == firstNew) add(Item.New)
             val gap = when {
                 prev == null -> 0.dp
                 prev.role == MessageRole.note || m.role == MessageRole.note -> 4.dp
@@ -376,6 +382,21 @@ fun ConversationScreen(
             }
         }
     }
+    if (fresh != null) {
+        val atEnd = positioned && following
+        val here = positioned && inFront()
+        // What they saw is told once the work is done, or as they leave.
+        LaunchedEffect(fresh, visible, model.hasEarlier, model.isRunning, atEnd, here) {
+            fresh.look(visible, model.hasEarlier, here, atEnd)
+            if (!model.isRunning || !here) fresh.say()
+        }
+        LaunchedEffect(fresh) {
+            try { kotlinx.coroutines.awaitCancellation() } finally {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { fresh.say() }
+                fresh.leaves()
+            }
+        }
+    }
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
     // What the person said after each of the bot's messages: the option of a choice they took stays marked.
@@ -484,6 +505,7 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
+                            Item.New -> NewLine()
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
@@ -531,15 +553,31 @@ fun ConversationScreen(
                     val last = layout.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
                     last.index < layout.totalItemsCount - 1 || last.offset + last.size > layout.viewportEndOffset - with(density) { composerH.roundToPx() }
                 } }
+                // A row that came into view over the composer is read.
+                if (fresh != null) LaunchedEffect(fresh, list, composerH, density) {
+                    snapshotFlow {
+                        val layout = list.layoutInfo
+                        val foot = layout.viewportEndOffset - with(density) { (composerH + 20.dp).roundToPx() }
+                        layout.visibleItemsInfo.lastOrNull { it.offset < foot && (it.key as? String)?.startsWith("m-") == true }?.key as? String
+                    }.collect { key ->
+                        val m = key?.let { k -> model.messages.lastOrNull { "m-" + it.rowId == k } }
+                        com.waifucave.moss.phone.model.EarlierShown.seqOfMessage(m?.id ?: "")?.takeUnless(com.waifucave.moss.phone.model.EarlierShown::isShown)?.let(fresh::sees)
+                    }
+                }
                 if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
                         writing -> JumpKind.Thinking
-                        model.answerRevision > seenAnswer -> JumpKind.Answer
+                        // A coding session counts what came instead.
+                        fresh == null && model.answerRevision > seenAnswer -> JumpKind.Answer
                         else -> JumpKind.Arrow
                     }
                     Box(Modifier.fillMaxSize()) {
-                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp)) {
-                            scope.launch { scrollToEnd() }
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp), replies = fresh?.shown?.count ?: 0) {
+                            // To the first new thing, with the line over it when it stands there: from there on they read down.
+                            val new = fresh?.shown?.takeIf { it.count > 0 }
+                            val at = new?.next?.let { next -> rows.indexOfFirst { it is Item.Msg && it.m.rowId == next } } ?: -1
+                            if (at < 0) scope.launch { scrollToEnd() }
+                            else scope.launch { list.animateScrollToItem((if (rows.getOrNull(at - 1) == Item.New) at - 1 else at) + if (model.hasEarlier) 1 else 0) }
                         }
                     }
                 }

@@ -24,6 +24,8 @@ class FakeEngineClient(
         idle, projects,
         /** Paired; the coding session c1 has two side chats, one with a question for the person. */
         sideChats,
+        /** Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done. */
+        newReplies, newRepliesDone,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
@@ -204,6 +206,15 @@ class FakeEngineClient(
                     ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
+            Scenario.newReplies, Scenario.newRepliesDone -> {
+                val works = scenario == Scenario.newReplies
+                cardList = mutableListOf()
+                sessionList.replaceAll { it.copy(needsYou = null) }
+                val i = sessionList.indexOfFirst { it.id == "c1" }
+                sessionList[i] = sessionList[i].copy(title = "Settings as forms", seen = SampleNewReplies.SEEN, status = if (works) SessionStatus.prompting else SessionStatus.idle)
+                conversations["c1"] = SampleNewReplies.messages.toMutableList()
+                if (works) statusLines["c1"] = "Working"
             }
             Scenario.sideChats -> {
                 cardList = mutableListOf()
@@ -575,6 +586,21 @@ class FakeEngineClient(
         if (keptOrder == null) return null
         orderElsewhere(order)
         return order
+    }
+    /** How far the person has seen each coding session, as it was told; an older environment ([keepsSeen] off) keeps nothing of it. */
+    val markedSeen = mutableListOf<Pair<String, Long>>()
+    var keepsSeen = true
+    override suspend fun markSeen(session: String, upTo: Long) {
+        maybeFail()
+        markedSeen.add(session to upTo)
+        if (keepsSeen) seeElsewhere(session, upTo)
+    }
+    /** The person saw a session up to here on another device. */
+    fun seeElsewhere(session: String, upTo: Long) {
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0 || upTo <= (sessionList[i].seen ?: -1)) return
+        sessionList[i] = sessionList[i].copy(seen = upTo)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
     }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)

@@ -1043,6 +1043,7 @@ class CoreEngineClient(
     override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
     override suspend fun setBotOrder(order: BotOrder): BotOrder? = io { c().setBotOrder(com.waifucave.moss.phonecore.BotOrder(order.pinned, order.others))?.let(Typed::order) }
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+    override suspend fun markSeen(session: String, upTo: Long): Unit = io { c().sessionSeen(session, upTo) }
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }

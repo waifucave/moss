@@ -227,12 +227,14 @@ struct ConversationRows: View, Equatable {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured("day/" + m.rowID, $0) } }
                         .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                 }
+                if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
                 MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                            mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                            answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
                     .equatable()
                     .modifier(MessageActions(message: m, model: model))
                     .modifier(BubbleColumn(outgoing: m.role == .user))
+                    .modifier(ComesIntoView(fresh: model.fresh, seq: EarlierShown.seq(ofMessage: m.id)))
                     .id(m.rowID)
                     #if DEBUG
                     .background {

@@ -103,6 +103,8 @@ public actor FakeEngineClient: EngineClient {
         case projects
         /// Paired; the coding session c1 has two side chats, one with a question for the person.
         case sideChats
+        /// Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done.
+        case newReplies, newRepliesDone
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -448,6 +450,17 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
             for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
+        case .newReplies, .newRepliesDone:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { row in
+                var r = row
+                r.needsYou = nil
+                if r.id == "c1" { r.title = "Settings as forms"; r.seen = SampleData.newRepliesSeen; r.status = scenario == .newReplies ? .prompting : .idle }
+                return r
+            }
+            conversations["c1"] = SampleData.newReplies
+            if scenario == .newReplies { statusLines["c1"] = "Working" }
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -767,6 +780,22 @@ public actor FakeEngineClient: EngineClient {
             summaryList[i].unread = false
             emit(.botSummaryChanged(summaryList[i]))
         }
+    }
+
+    /// How far the person has seen each coding session, as it was told; an older environment keeps nothing of it.
+    public private(set) var markedSeen: [(session: String, upTo: Int64)] = []
+    public var keepsSeen = true
+    public func keepNoSeen() { keepsSeen = false }
+    public func markSeen(session: String, upTo: Int64) async throws {
+        try await maybeFail()
+        markedSeen.append((session, upTo))
+        if keepsSeen { seeElsewhere(session: session, upTo: upTo) }
+    }
+    /// The person saw a session up to here on another device.
+    public func seeElsewhere(session: String, upTo: Int64) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session }), upTo > sessionList[i].seen ?? -1 else { return }
+        sessionList[i].seen = upTo
+        emit(.sessionChanged(sessionList[i]))
     }
 
     /// What this environment keeps of the person's order; `nil`, an older one that keeps none.

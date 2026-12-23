@@ -109,7 +109,17 @@ public struct ConversationScreen: View {
         }
         return out
     }
-    private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer ? .answer : .arrow }
+    /// A coding session counts what came instead (`newReplies`).
+    private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer && model.fresh == nil ? .answer : .arrow }
+    /// The answers of a coding session the person hasn't read yet.
+    private var newReplies: Int { model.fresh?.shown.count ?? 0 }
+    /// What the marks of what is new go by (`SessionFresh`).
+    private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
+    private var freshLook: FreshLook {
+        FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
+                  here: scene == .active && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
+                  atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
+    }
 
     private var botMood: BotFaceView.Mood {
         (topBot?.state ?? .idle).mood(
@@ -270,6 +280,10 @@ public struct ConversationScreen: View {
             // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
             .onChange(of: topBot != nil && atEnd && scene == .active, initial: true) { _, now in model.watched = now }
             .onDisappear { model.watched = false }
+            .onChange(of: freshLook, initial: true) { _, now in
+                model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
+            }
+            .onDisappear { model.fresh?.leaves() }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }
@@ -367,8 +381,13 @@ public struct ConversationScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     if !atEnd, !endVisible, model.loaded, cards.loaded {
-                        JumpToEnd(kind: jumpKind) {
+                        JumpToEnd(kind: jumpKind, replies: newReplies) {
                             leftInitialPosition = true
+                            if newReplies > 0, let shown = model.fresh?.shown, let next = shown.next {
+                                // To the first new thing, with the line over it when it stands there: from there on they read down.
+                                withAnimation(movement) { proxy.scrollTo(shown.line == next ? NewLine.id : next, anchor: .top) }
+                                return
+                            }
                             atEnd = true; unseenAnswer = false
                             withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                         }
@@ -543,11 +562,20 @@ struct JumpToEnd: View {
     enum Kind { case arrow, thinking, answer }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let kind: Kind
+    /// A coding session's new answers below: the control says how many.
+    var replies = 0
     let action: () -> Void
+    private var words: String { replies == 1 ? "1 new reply" : "\(replies) new replies" }
     var body: some View {
         Button(action: action) {
             Group {
-                switch kind {
+                if replies > 0 {
+                    HStack(spacing: 9) {
+                        if kind == .thinking { ThinkingDots(size: 5.5, rise: 0.25) } else { MossGlyph(.arrowDown, size: 21) }
+                        Text(words).contentTransition(.numericText())
+                    }
+                    .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
+                } else { switch kind {
                 case .arrow:
                     MossGlyph(.arrowDown, size: 21).frame(width: 44, height: 44)
                 case .thinking:
@@ -556,14 +584,15 @@ struct JumpToEnd: View {
                 case .answer:
                     HStack(spacing: 6) { Text("Answer"); MossGlyph(.arrowDown, size: 21) }
                         .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(height: 44)
-                }
+                } }
             }
             .foregroundStyle(.primary)
             .glassEffect(.regular.interactive(), in: .capsule)
         }
         .buttonStyle(.plain)
         .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2), value: kind)
-        .accessibilityLabel(kind == .answer ? "Answer ready, go to the end" : kind == .thinking ? "Thinking, go to the end" : "Go to the end")
+        .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.26), value: replies)
+        .accessibilityLabel(replies > 0 ? words : kind == .answer ? "Answer ready, go to the end" : kind == .thinking ? "Thinking, go to the end" : "Go to the end")
         .accessibilityIdentifier("jump-to-end")
     }
 }

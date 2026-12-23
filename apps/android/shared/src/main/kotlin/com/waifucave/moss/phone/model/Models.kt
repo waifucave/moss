@@ -324,6 +324,8 @@ data class SessionRow(
     val codingProject: CodingProject? = null,
     /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
     val sideOf: String? = null,
+    /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
+    val seen: Long? = null,
 ) {
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)

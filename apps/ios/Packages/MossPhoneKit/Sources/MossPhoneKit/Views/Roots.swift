@@ -72,6 +72,8 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "newReplies": l.scenario = .newReplies
+            case "newRepliesDone": l.scenario = .newRepliesDone
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "newModels": l.scenario = .newModels

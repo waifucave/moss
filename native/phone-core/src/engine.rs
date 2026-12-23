@@ -303,6 +303,10 @@ pub struct SessionRow {
     /// `SIDE_CHATS_FEATURE`.
     #[uniffi(default = None)]
     pub side_of: Option<String>,
+    /// The last of its events (`seq`) the person has seen, on whichever device (`SessionView.seen`): what came after it is new.
+    /// `None`: they never opened it, or an older engine, which doesn't keep it.
+    #[uniffi(default = None)]
+    pub seen: Option<i64>,
 }
 
 /// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
@@ -344,6 +348,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        seen: int(v, "seen").filter(|n| *n >= 0),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -1402,6 +1407,14 @@ pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n:
 pub async fn mark_read(c: &impl Caller, bot_id: &str, at: i64) -> Result<(), CoreError> {
     need_bot(bot_id)?;
     c.call_json("bot.markRead", json!({ "id": bot_id, "at": at })).await.map(|_| ())
+}
+
+/// The person has seen this coding session up to the event `up_to` (`session.read`): it is no longer unread on any device, and its
+/// `seen` moves there, never back. An older engine takes only that it was read.
+pub async fn session_seen(c: &impl Caller, session: &str, up_to: i64) -> Result<(), CoreError> {
+    need_session(session)?;
+    if up_to < 0 { return Err(CoreError::invalid("not a place in a log")); }
+    c.call_json("session.read", json!({ "id": session, "upTo": up_to })).await.map(|_| ())
 }
 
 pub async fn sessions(c: &impl Caller) -> Result<Vec<SessionRow>, CoreError> {

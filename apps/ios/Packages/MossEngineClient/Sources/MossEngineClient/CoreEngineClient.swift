@@ -1187,6 +1187,7 @@ public actor CoreEngineClient: EngineClient {
     public func botOrder() async throws -> BotOrder? { try await link().botOrder() }
     public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { try await link().setBotOrder(order) }
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+    public func markSeen(session: String, upTo: Int64) async throws { try await link().markSeen(session: session, upTo: upTo) }
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
