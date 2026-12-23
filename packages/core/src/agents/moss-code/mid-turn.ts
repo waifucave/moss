@@ -127,7 +127,7 @@ export class MidTurn {
       await q.compact();
       return { compacted: true };
     } catch (err) {
-      if (err instanceof Error && /nothing to compact/i.test(err.message)) return { compacted: false, nothing: true };
+      if ((err as { code?: unknown } | null)?.code === "nothing_to_compact") return { compacted: false, nothing: true };
       throw err;
     } finally {
       signal.removeEventListener("abort", stop);

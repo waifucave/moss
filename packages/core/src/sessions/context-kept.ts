@@ -22,7 +22,7 @@ export function fillOf(u: ContextUsage, home = homedir()): SessionContextFill {
     [...items].sort((a, b) => b.tokens - a.tokens).slice(0, ITEMS_MAX).map((i) => ({ name: (i.name.startsWith(home + sep) ? `~${i.name.slice(home.length)}` : i.name).slice(0, NAME_MAX), tokens: i.tokens, ...(i.server === undefined ? {} : { server: i.server.slice(0, NAME_MAX) }) }));
   const { mcpTools, deferredMcpTools, memoryFiles, agents, skills } = u.items;
   return {
-    window: u.window, tokens: u.tokens, measured: u.measured, parts: { ...u.parts }, deferred: { ...u.deferred },
+    window: u.window, tokens: u.tokens, measured: u.counted > 0, parts: { ...u.parts }, deferred: { ...u.deferred },
     items: { mcpTools: list(mcpTools), deferredMcpTools: list(deferredMcpTools), memoryFiles: list(memoryFiles), agents: list(agents), skills: list(skills) },
   };
 }

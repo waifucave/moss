@@ -31,7 +31,7 @@ interface Loaded {
   computers: ComputerView[];
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
-  context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
+  context?: { used: number; tokens?: number; window?: number; place?: { limit: number } } | { reported: false } | null;
   connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: boolean }[] };
 }
 
@@ -90,7 +90,8 @@ const contextOf = (c: Loaded["context"]): SessionViewProps["context"] =>
   !c ? undefined
     // The agent reports none: said as such, with no meter.
     : "reported" in c ? { notReported: true }
-    : { used: c.used, ...(c.tokens && c.window ? { detail: `${c.tokens.toLocaleString("en-US")} of ${c.window.toLocaleString("en-US")} tokens. Older turns are summarized near the limit.` } : {}) };
+    // Against the size it may reach before it is made short, as the box counts it.
+    : { used: c.place && c.tokens !== undefined ? Math.min(1, c.tokens / c.place.limit) : c.used, ...(c.tokens && c.window ? { detail: `${c.tokens.toLocaleString("en-US")} of ${(c.place?.limit ?? c.window).toLocaleString("en-US")} tokens. Older turns are summarized near the limit.` } : {}) };
 
 export interface ColumnProps {
   session?: string;

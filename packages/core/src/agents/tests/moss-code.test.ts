@@ -186,7 +186,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(keptContext(s.w.mossHome, s.sessionId)?.fill).toMatchObject({ tokens: 6_000, measured: false });
     expect(s.w.host.history(s.sessionId).some((r) => r.type === "driver" && r.event.type === CONTEXT_EVENT)).toBe(false);
     // Nothing to make short yet: said as such, and what is kept stays.
-    compact = async () => { throw new Error("there is nothing to compact: the whole conversation fits"); };
+    compact = async () => { throw Object.assign(new Error("the whole conversation fits"), { code: "nothing_to_compact" }); };
     expect(await s.w.host.compact(s.sessionId, "user")).toBe("nothing");
     expect(keptContext(s.w.mossHome, s.sessionId)?.fill.tokens).toBe(6_000);
   });

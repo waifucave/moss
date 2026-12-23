@@ -116,16 +116,40 @@ export interface ComposerSlash {
   folders?: ComposerFolders;
 }
 
+/** What fills the context, part by part, as the agent last said it, and the names behind it (`session.context`). */
+export interface ContextFill {
+  parts: { messages: number; systemPrompt: number; systemTools: number; mcpTools: number; memoryFiles: number; skills: number; mcpInstructions: number; agents: number };
+  /** Loaded only when needed. */
+  deferred: { systemTools: number; mcpTools: number };
+  items: Record<"mcpTools" | "deferredMcpTools" | "memoryFiles" | "agents" | "skills", { name: string; tokens: number; server?: string }[]>;
+}
+
 export interface ComposerContext {
+  /** `tokens` of `limit`. */
   used: number;
   tokens: number;
-  window: number;
-  /** What fills it, in tokens, about; read when the card opens. */
-  kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
-  /** Where in the window its agent makes the conversation short by itself, where the person can say so; null: its own place. */
-  compactAt?: { now: number; usual: number; onChange: (at: number | null) => void };
-  /** Makes it short now. */
+  /** What counts as full: the size chosen, or the model's whole window. */
+  limit: number;
+  /** Kept free under it: the conversation is made short at `limit - room`; absent where its agent decides that itself. */
+  room?: number;
+  /** False: nobody counted it yet, it is about that much. */
+  measured?: boolean;
+  /** When that was read. */
+  at?: number;
+  /** The agent works: the numbers are those of before. */
+  running?: boolean;
+  /** Read when the card opens. */
+  fill?: ContextFill;
+  /** The size the person lets it reach, where they can say so: the one chosen (null: the agent's own place) and those there are. */
+  compactAt?: { size: number | null; sizes: { limit: number; room: number }[]; /** It was chosen while a turn runs, which goes on as it began. */ later?: boolean; onChange: (size: number | null) => void };
+  /** Makes it short now, or as the running turn ends. */
   onCompact?: () => void;
+  /** It is being made short, or will be as the turn ends. */
+  compacting?: "now" | "waits";
+  /** When it was, while no turn has run since. */
+  compactedAt?: number;
+  /** Where the person changes a part. */
+  leads?: Partial<Record<keyof ContextFill["parts"], () => void>>;
 }
 
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */

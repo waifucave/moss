@@ -515,7 +515,8 @@ const ContextItems = z.array(SessionContextItem).max(1_000);
 /** What fills a coding session's context, part by part, as its agent said it. The parts together are `tokens`. */
 export const SessionContextFill = z.object({
   window: z.number().int().positive(), tokens: Tokens,
-  /** The model's own count; false: about, as after the conversation was made short and until its next turn. */
+  /** Counted by the model's provider, but for what came after its last count; false: all of it about, as after the conversation was made short
+   *  and until its next turn. */
   measured: z.boolean(),
   parts: z.object({ messages: Tokens, systemPrompt: Tokens, systemTools: Tokens, mcpTools: Tokens, memoryFiles: Tokens, skills: Tokens, mcpInstructions: Tokens, agents: Tokens }),
   /** Tools loaded only when they are needed: not in `tokens`. */
@@ -904,7 +905,7 @@ export const SESSIONS_METHODS = {
         used: z.number().min(0).max(1), tokens: z.number().int().nonnegative(), window: z.number().int().positive(),
         /** Where the conversation is made short, when it isn't the window's end. */
         place: SessionCompactPlace.optional(),
-        /** When this was read, and whether it is the model's own count (absent: it is). */
+        /** When this was read, and whether the model's provider counted it (`SessionContextFill.measured`; absent: it did). */
         at: Timestamp.optional(), measured: z.boolean().optional(),
         fill: SessionContextFill.pick({ parts: true, deferred: true, items: true }).optional(),
         /** It is being made short now, or will be as the running turn ends. */

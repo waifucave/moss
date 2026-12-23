@@ -49,7 +49,8 @@
   cursor: pointer;
 }
 
-.cl-composer__next-words {
+.cl-composer__next-words,
+.cl-composer__context-name {
   display: block;
   overflow: hidden;
   text-overflow: clip;
@@ -302,23 +303,40 @@
   background: var(--moss-color-attention-text);
 }
 
+/* The card keeps to the window: what is in it scrolls, its foot stays. */
 .cl-composer__context {
   box-sizing: border-box;
   display: flex;
+  position: relative;
   flex-direction: column;
   align-self: flex-end;
-  gap: 8px;
-  width: 359px;
+  width: 380px;
   max-width: 100%;
-  max-height: min(70vh, 640px);
-  overflow-y: auto;
-  padding: 14px 15px 15px;
+  max-height: var(--cl-context-height, min(100vh - 170px, 760px));
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
   background: var(--moss-composer-background);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
+}
+
+.cl-composer__context-scroll {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 16px 6px;
+}
+
+.cl-composer__context-scroll > * {
+  flex: none;
+}
+
+.cl-composer__context-title {
+  margin-bottom: 6px;
 }
 
 .cl-composer__context-line,
@@ -329,8 +347,14 @@
   justify-content: space-between;
 }
 
+.cl-composer__context-line > [data-full] {
+  color: var(--moss-color-danger);
+}
+
 .cl-composer__context-foot {
-  margin-top: 6px;
+  flex: none;
+  min-height: 28px;
+  padding: 8px 16px 14px;
 }
 
 .cl-composer__context-line > :last-child,
@@ -341,21 +365,19 @@
 .cl-composer__context-bar {
   display: flex;
   gap: 1px;
-  flex: none;
   height: 4px;
   overflow: hidden;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--moss-composer-text) 16%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
 }
 
 .cl-composer__context-bar > span {
   display: block;
   flex: none;
   height: 100%;
-  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
 }
 
-.cl-composer__context-kinds {
+.cl-composer__context-parts {
   display: flex;
   flex-direction: column;
   margin: 0;
@@ -363,21 +385,25 @@
   list-style: none;
 }
 
-/* A square of its colour in the bar, its name, about how much, and its part of the whole. */
-.cl-composer__context-kind {
-  display: grid;
-  grid-template-columns: 11px 1fr auto 48px;
-  gap: 0 13px;
-  align-items: center;
-  min-height: 24px;
+.cl-composer__context-parts[data-apart] {
+  margin-top: 20px;
 }
 
-.cl-composer__context-kind > :nth-child(n + 3) {
+/* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
+.cl-composer__context-part {
+  display: grid;
+  grid-template-columns: 11px 1fr auto 48px;
+  gap: 0 14px;
+  align-items: center;
+  min-height: 25px;
+}
+
+.cl-composer__context-part > :nth-child(n + 3) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.cl-composer__context-kind > :nth-child(-n + 3) {
+.cl-composer__context-part > :nth-child(-n + 3) {
   color: var(--moss-color-text-muted);
 }
 
@@ -385,61 +411,153 @@
   width: 11px;
   height: 11px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--moss-composer-text) 16%, transparent);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="messages"] {
-  background: var(--moss-color-attention);
+/* The four largest kinds have a colour of their own, the person's first; the others are grey, and what isn't used is fainter. */
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part] {
+  background: color-mix(in srgb, var(--moss-composer-text) 52%, transparent);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="answers"] {
-  background: var(--moss-color-success);
+:is(.cl-composer__context-square, .cl-composer__context-bar > span):is([data-part="messages"], [data-part="used"]) {
+  background: var(--cl-person-line, color-mix(in srgb, var(--moss-composer-text) 80%, transparent));
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="tools"] {
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="mcpTools"] {
   background: var(--moss-color-branch);
 }
 
-:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-kind="rest"] {
-  background: color-mix(in srgb, var(--moss-composer-text) 60%, transparent);
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="systemTools"] {
+  background: var(--moss-color-success);
 }
 
-.cl-composer__context-at {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 0;
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="memoryFiles"] {
+  background: var(--moss-color-attention);
+}
+
+:is(.cl-composer__context-square, .cl-composer__context-bar > span):is([data-part="room"], [data-part="deferredMcpTools"], [data-part="deferredSystemTools"]) {
+  background: color-mix(in srgb, var(--moss-composer-text) 24%, transparent);
+}
+
+.cl-composer__context-square[data-part="free"] {
+  background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
+}
+
+/* Its name leads to where the person changes it. */
+.cl-composer__context-leads {
   padding: 0;
   border: none;
   background: transparent;
   color: inherit;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
   cursor: pointer;
 }
 
-.cl-composer__context-at > :first-child {
-  flex: 1 1 auto;
-  text-align: left;
+.cl-composer__context-leads:hover,
+.cl-composer__context-list:hover {
+  color: var(--moss-color-text);
 }
 
-.cl-composer__context-places {
+.cl-composer__context-at {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cl-composer__context-value {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  height: 25px;
+  margin-right: 2px;
+  padding: 0 7px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-composer__context-value:hover,
+.cl-composer__context-value[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
+}
+
+.cl-composer__context-sizes {
+  position: absolute;
+  z-index: 1;
+  right: 16px;
+  width: 219px;
+}
+
+.cl-composer__context-sizes > .cl-menu__item {
+  min-height: 30px;
+}
+
+.cl-composer__context-sizes > .cl-menu__item[aria-checked="true"] {
+  background: var(--cl-menu-row);
+}
+
+.cl-composer__context-lists,
+.cl-composer__context-lists > div {
   display: flex;
   flex-direction: column;
-  margin: 0 -10px;
+}
+
+.cl-composer__context-list {
+  display: grid;
+  grid-template-columns: 14px 1fr auto;
+  gap: 0 11px;
+  align-items: center;
+  min-height: 25px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-composer__context-names {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 0 4px 25px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  list-style: none;
+}
+
+.cl-composer__context-names > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 22px;
 }
 
 .cl-composer__context-compact {
   flex: none;
-  height: 28px;
-  padding: 0 9px;
+  height: 25px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  background: color-mix(in srgb, var(--moss-composer-text) 7%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
   color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
 
 .cl-composer__context-compact:hover {
-  background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
+  background: color-mix(in srgb, var(--moss-composer-text) 19%, transparent);
+}
+
+.cl-composer__context-compact[aria-disabled] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
 }
 
 /* The same row inside the box (the theme's `composer.controls.inside`): under the text, send at its end. */
