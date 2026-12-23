@@ -58,7 +58,7 @@ export const MEDIA = {
 export const APPS: readonly OfficeApp[] = [
   {
     id: "wordcraft", panel: "documents", title: "Documents", editor: "WordCraft", kind: "a word processor",
-    source: "github.com/waifucave/moss-craft", version: "0.21.0", size: 44439297,
+    source: "github.com/waifucave/moss-craft", version: "0.21.0", size: 44477221,
     glue: "wordcraft-web-818e82b9be05e2a.js", wasm: "wordcraft-web-818e82b9be05e2a_bg.wasm",
     native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
     copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
@@ -75,7 +75,7 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
-    source: "github.com/waifucave/moss-craft", version: "0.20.0", size: 14384685,
+    source: "github.com/waifucave/moss-craft", version: "0.20.0", size: 19216626,
     glue: "deckcraft-web-cd9996648839384e.js", wasm: "deckcraft-web-cd9996648839384e_bg.wasm",
     native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
     copies: ["pptx"],
