@@ -28,9 +28,7 @@ const LEAVES = [
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce",
-  // The split button's thin line, and its menu: over the message box under the last card, never over a card (CardAnswers.tsx).
-  ".cl-conv-approval__arrow::before", '.cl-conv-approval__menu[data-place="over"]'];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {
@@ -121,8 +119,7 @@ describe("the conversation stylesheet", () => {
   test("positions nothing out of the flow but its listed leaves, and nothing reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    // The card's menu stands over the window under the LAST card alone, where only the message box is; with another card there it opens inside its own.
-    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual(['.cl-conv-approval__menu[data-place="over"]']);
+    expect(positioned.filter((p) => p.escapes)).toEqual([]);
   });
 
   test("the overlap guard catches a menu that leaves its part", () => {

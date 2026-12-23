@@ -64,14 +64,14 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
 
     // 1. A note, then the key: the step runs, and the agent has the note as the person's message.
     const first = await ask("first.txt", "Create the first file");
-    await press("Add note", ".cl-conv-approval__add-note");
+    await press("Add note", ".cl-conv-approval__answers > .cl-answer");
     const doc = await until("the note's line", 10_000, () => find(".cl-conv-approval__note"));
     await cdp.click(doc.doc, doc.x, doc.y);
     await cdp.send("Input.insertText", { text: "Name the next one after it" }, doc.doc);
     // The card is in sight for a moment first, as it is when a person has written something.
     await sleep(1_500);
     await cdp.evaluate(doc.doc, `(() => { window.__heard = []; window.addEventListener("keydown", (e) => window.__heard.push([e.key, e.ctrlKey, e.metaKey, e.defaultPrevented].join(" ")), true); })()`);
-    heard = () => cdp.evaluate(doc.doc, `JSON.stringify({ heard: window.__heard, at: document.activeElement?.className ?? "", keyed: document.querySelectorAll("[data-card-key]").length, note: document.querySelector(".cl-conv-approval__note")?.value })`).then(String);
+    heard = () => cdp.evaluate(doc.doc, `JSON.stringify({ heard: window.__heard, at: document.activeElement?.className ?? "", keyed: document.querySelectorAll("[data-answer-key]").length, note: document.querySelector(".cl-conv-approval__note")?.value })`).then(String);
 // One press of a person's reaches the app's own input and the page that has the focus. The harness's (`sendInputEvent`) stops at the window's outer
     // page, so its other half, the key in the focused note, is dispatched there once the app has seen the first.
     const mac = process.platform === "darwin";
@@ -86,7 +86,7 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
 
     // 2. The menu: the row that allows this step and raises the level by one.
     const second = await ask("second.txt", "Create the second file");
-    await press("the arrow", ".cl-conv-approval__arrow");
+    await press("the arrow", ".cl-answer-split__arrow");
     const row = await until("the menu's row for the next level", 20_000, () => sealed(second, ".seal-button.row-look .label", "Allow and switch to Ask if risky"), async () => lines());
     await sleep(1_500);
     await cdp.click(row.doc, row.x, row.y);

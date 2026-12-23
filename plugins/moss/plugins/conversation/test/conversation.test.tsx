@@ -1,3 +1,4 @@
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
 import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -753,12 +754,12 @@ describe("approvals", () => {
     // Nothing is cut, so "Show everything" isn't beside the buttons; the menu has it, under the other ways to say yes, each a sealed row.
     expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
-    const menu = document.querySelector(".cl-conv-approval__menu")!;
+    const menu = document.querySelector(".cl-answers__menu")!;
     expect([...menu.querySelectorAll("iframe[data-moss-sealed]")].map((f) => sealedTextOf(f))).toEqual(["Always allow", "Allow and switch to Edits allowed"]);
     expect(decodeURIComponent(menu.querySelector("iframe")!.getAttribute("src")!)).toContain("Always: Alpha may run exactly this command on Studio, in any folder");
-    expect(menu.querySelector(".cl-conv-approval__rest")!.textContent).toBe("Show everything");
+    expect(menu.querySelector(".cl-answers__choice")!.textContent).toBe("Show everything");
     await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); await settle(2); });
-    expect(document.querySelector(".cl-conv-approval__menu")).toBeNull();
+    expect(document.querySelector(".cl-answers__menu")).toBeNull();
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds still goes on: the card says what it waits for.
@@ -825,9 +826,18 @@ describe("approvals", () => {
   test("the key asks the app to press the first card's button, never while words or files stand in the message box; a note goes to the app as it is written", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
-    expect(card.querySelector("[data-card-key]")).not.toBeNull();
+    expect(card.querySelector("[data-answer-key]")).not.toBeNull();
     const mac = /mac/i.test(navigator.platform);
-    const press = (from: Element = document.body) => fireEvent.keyDown(from, { key: "Enter", ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+    // The person's own press: the hook takes no event a page made.
+    const press = (from: Element = document.body) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+      Object.defineProperty(e, "isTrusted", { value: true });
+      from.dispatchEvent(e);
+    };
+    card.querySelector<HTMLElement>("[data-answer-key]")!.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    press();
+    expect(bridgeCalls("cardKey")).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, FRESH_MS + 20));
     press();
     expect(bridgeCalls("cardKey").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD]]);
     fireEvent.keyDown(document.body, { key: "Enter" });

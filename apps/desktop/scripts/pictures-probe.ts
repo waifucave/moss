@@ -1237,11 +1237,11 @@ export async function run(ctx: Ctx): Promise<void> {
     await until("the card's buttons in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)) ? true : undefined).catch(() => say("08: no sealed button of the card was found"));
     await sleep(2_000);
     await shoot(cdp, "08", "look-card", undefined, ...LOOK);
-    await press(cdp, "the arrow", ".cl-conv-approval__arrow", undefined, 10_000);
+    await press(cdp, "the arrow", ".cl-answer-split__arrow", undefined, 10_000);
     await sleep(1_500);
     await shoot(cdp, "08", "look-card-menu", undefined, ...LOOK);
-    await press(cdp, "the arrow again", ".cl-conv-approval__arrow", undefined, 10_000);
-    await press(cdp, "Add note", ".cl-conv-approval__add-note", undefined, 10_000);
+    await press(cdp, "the arrow again", ".cl-answer-split__arrow", undefined, 10_000);
+    await press(cdp, "Add note", ".cl-conv-approval__answers > .cl-answer", undefined, 10_000);
     const at = await until("the note's line", 10_000, () => docWith(cdp, ".cl-conv-approval__note"));
     await cdp.send("Input.insertText", { text: "Put it in Documents instead" }, at.session);
     await sleep(600);

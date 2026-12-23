@@ -1,0 +1,192 @@
+/* The row of answers (Answers.tsx), as measured in the look reference (his pictures 153, 155 and 156): 28 high, 12 between the quiet ones, 16 before the
+   one that stands out. The app puts this sheet in its layer beside the shared material, so a plugin that draws the row brings no copy of its look; the
+   app's sealed buttons wear the same measures by their own sheet (sealed-look.ts). */
+.cl-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.cl-answers__row {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  margin-left: auto;
+}
+
+.cl-answers__row > :is(.cl-answer[data-main], .cl-answer-split):not(:first-child) {
+  margin-left: 4px;
+}
+
+button.cl-answer {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--cl-button-radius, 7px);
+  background: var(--moss-card-deny-background);
+  color: var(--moss-card-deny-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+button.cl-answer[data-plain] {
+  background: transparent;
+  color: var(--moss-color-text);
+}
+
+button.cl-answer[data-main] {
+  background: var(--moss-color-accent-fill);
+  color: var(--moss-color-accent-contrast);
+}
+
+button.cl-answer:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--moss-card-deny-background) 88%, var(--moss-color-text));
+}
+
+button.cl-answer[data-plain]:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+button.cl-answer[data-main]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--moss-color-accent-fill) 88%, var(--moss-color-accent-contrast));
+}
+
+button.cl-answer:disabled {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+button.cl-answer[data-plain]:disabled {
+  background: transparent;
+}
+
+:is(button.cl-answer, .cl-answer-split__arrow, .cl-answers__choice):focus-visible {
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: 2px;
+}
+
+.cl-answer__caps {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cl-answer__caps kbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+}
+
+/* Two halves on one ground, so nothing shows between them where the first ends on part of a point. */
+.cl-answer-split {
+  display: inline-flex;
+  flex: none;
+  border-radius: var(--cl-button-radius, 7px);
+  background: var(--moss-color-accent-fill);
+}
+
+.cl-answer-split > button.cl-answer {
+  border-radius: var(--cl-button-radius, 7px) 0 0 var(--cl-button-radius, 7px);
+}
+
+button.cl-answer-split__arrow {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 0 var(--cl-button-radius, 7px) var(--cl-button-radius, 7px) 0;
+  background: var(--moss-color-accent-fill);
+  color: var(--moss-color-accent-contrast);
+  cursor: pointer;
+}
+
+/* The thin line between the halves, shorter than the button. */
+.cl-answer-split__arrow::before {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+  content: "";
+}
+
+button.cl-answer-split__arrow:hover,
+.cl-answer-split[data-open] > button.cl-answer-split__arrow {
+  background: color-mix(in srgb, var(--moss-color-accent-fill) 82%, var(--moss-color-accent-contrast));
+}
+
+.cl-answer-split[data-open] > .cl-answer-split__arrow::before {
+  content: none;
+}
+
+/* The other ways: over the window under the row, or in the question itself where that would lie over something it may not (Answers.tsx). */
+.cl-answers__menu {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 0 100%;
+  flex-direction: column;
+  width: 255px;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, 14px);
+  background: var(--moss-composer-background);
+}
+
+.cl-answers__menu[data-place="over"] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  color: var(--moss-color-text);
+  box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), transparent);
+}
+
+button.cl-answers__choice {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 28px;
+  padding: 4px 11px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  text-align: left;
+  cursor: pointer;
+}
+
+button.cl-answers__choice:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-answers__says {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}

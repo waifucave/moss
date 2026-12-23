@@ -7,8 +7,6 @@
 export const CATALOG_TOKENS = [
   "bubble.radius",
   "bubble.user.background",
-  "card.deny.background",
-  "card.deny.text",
   "color.accent",
   "color.accent.contrast",
   "color.accent.fill",
