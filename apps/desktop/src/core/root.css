@@ -64,9 +64,9 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
 
 /* Start in normal flow. Main opts into floating only while no sealed card
-   waits. Even a corner overlay can otherwise invalidate the whole shell frame. */
+   waits. Even a corner overlay can otherwise invalidate the whole shell frame. MOSS's own shell draws the bell itself then. */
 #moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding: 5px 8px; -webkit-app-region: no-drag; }
-#moss-notices[hidden] { display: none; }
+#moss-notices[hidden], #moss-notices[data-in-shell] { display: none; }
 /* The bell's place: the shell's first row (`--moss-stage-top`: under a banner), after the window's own controls, the sidebar's button and the two
    to the place before and after (which a session's own window hasn't); the shell leaves it that room. Over the drag strip, so it takes its press with one of the core's pages open too. */
 #moss-notices[data-floating] { position: fixed; top: calc(var(--moss-stage-top, 0px) + 8.5px); left: calc(var(--moss-frame-window-controls, 80px) + 98px); z-index: 21; flex-direction: column-reverse; align-items: flex-start; padding: 0; pointer-events: none; }
@@ -91,18 +91,24 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 }
 /* The sidebar's button beside it, once more: its size, grey and hover. What is new is a dot at the bell's edge in the person's own colour; the bell
    is cut out round it, so whatever the ground is (glass too) shows as the dot's rim. */
-.moss-notices__pill { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: var(--moss-color-text-muted, GrayText); cursor: pointer; }
-.moss-notices__pill:hover, .moss-notices__pill[aria-expanded="true"] { background: var(--moss-color-hover, color-mix(in srgb, CanvasText 8%, transparent)); color: var(--moss-color-text, CanvasText); }
-.moss-notices__pill[data-new] svg { mask-image: radial-gradient(circle at 15.5px 3px, transparent 4.25px, CanvasText 4.75px); }
-.moss-notices__pill[data-new]::after { content: ""; position: absolute; left: 17.5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--moss-notices-new, var(--moss-color-accent, CanvasText)); }
+.moss-notices__pill { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: var(--moss-color-text, CanvasText); cursor: pointer; }
+.moss-notices__pill:hover, .moss-notices__pill[aria-expanded="true"] { background: var(--moss-color-hover, color-mix(in srgb, CanvasText 8%, transparent)); }
+.moss-notices__pill[data-new] svg { mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, CanvasText 4.75px); }
+.moss-notices__pill[data-new]::after { content: ""; position: absolute; left: 18px; top: 4.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--moss-notices-new, var(--moss-color-accent, CanvasText)); }
+/* While a session waits for the person it has the colour of everything that does. */
+.moss-notices__pill[data-waits]::after { background: var(--moss-color-attention, CanvasText); }
 .moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 14px; }
-.moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
+.moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .moss-notices__many { color: var(--moss-color-text-muted, GrayText); font-weight: 400; }
 .moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
 .moss-notices__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .moss-notices__item { position: relative; padding: 7px 28px 7px 8px; border-radius: 8px; }
 .moss-notices__item:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
+.moss-notices__go { display: block; width: 100%; box-sizing: border-box; padding: 7px 8px; border: none; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.moss-notices__go:hover { background: color-mix(in srgb, CanvasText 5%, transparent); }
+.moss-notices__go > span { display: block; }
+.moss-notices__waiting + .moss-notices__head { padding-top: 12px; }
 .moss-notices__text { margin: 0; overflow-wrap: anywhere; }
 .moss-notices__meta { margin: 2px 0 0; color: var(--moss-color-text-muted, GrayText); font-size: 12px; overflow-wrap: anywhere; }
 .moss-notices__x { display: grid; place-items: center; position: absolute; top: 5px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--moss-color-text-muted, GrayText); font: inherit; line-height: 1; cursor: default; }

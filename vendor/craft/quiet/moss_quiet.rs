@@ -152,6 +152,8 @@ thread_local! {
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// The page behind the parts is dark: a shadow for a dark page is a smudge on a light one.
     static DARK_PAGE: Cell<bool> = const { Cell::new(false) };
+    /// The work under the parts is light paper on that page ([`on_paper`]).
+    static PAPER: Cell<bool> = const { Cell::new(false) };
     /// The parts were drawn since the panel last heard ([`told`]).
     static DRAWN: Cell<bool> = const { Cell::new(false) };
     static WANTED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
@@ -417,10 +419,27 @@ pub fn lay_bar(places: &Places, keep: &[u8]) -> (Rect, Vec<Option<Rect>>) {
 /// A divider's place in [`lay_bar`]'s list.
 pub const GAP_ITEM: u8 = u8::MAX;
 
+/// The caret of a field is written in ink; the toolkit's own is blue.
+pub fn ink_caret(ui: &mut Ui) {
+    let ink = palette().text;
+    if ui.visuals().text_cursor.stroke.color != ink {
+        ui.visuals_mut().text_cursor.stroke.color = ink;
+    }
+    let ctx = ui.ctx().clone();
+    if ctx.global_style().visuals.text_cursor.stroke.color != ink {
+        ctx.global_style_mut(|s| s.visuals.text_cursor.stroke.color = ink);
+    }
+}
+
+/// Pages, cells and slides stay light in the dark: what rests on them casts the shadow it has on light.
+pub fn on_paper() {
+    PAPER.set(true);
+}
+
 /// The soft surface every part rests on: two shadows, the fill, and a rim that only shows on a like ground.
 pub fn surface(p: &Painter, rect: Rect, radius: u8, look: &Look) {
     let r = CornerRadius::same(radius);
-    let (far, near) = if look.dark && DARK_PAGE.get() { (136, 102) } else { (30, 20) };
+    let (far, near) = if look.dark && DARK_PAGE.get() && !PAPER.get() { (136, 102) } else { (30, 20) };
     for (y, blur, a) in [(10, 30, far), (2, 8, near)] {
         p.add(Shadow { offset: [0, y], blur, spread: 0, color: Color32::from_rgba_unmultiplied(0x0E, 0x0E, 0x11, a) }.as_shape(rect, r));
     }
@@ -566,7 +585,7 @@ pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), sh
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
     let cy = r.center().y;
     ui.painter().text(pos2(r.min.x, cy), egui::Align2::LEFT_CENTER, word, font.clone(), p.muted);
-    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 40.0).max(r.min.x + 104.0), cy + 4.0));
+    let track = Rect::from_min_max(pos2(r.min.x + 84.0, cy - 4.0), pos2((r.max.x - 46.0).max(r.min.x + 104.0), cy + 4.0));
     let resp = ui.interact(track.expand2(vec2(7.0, 10.0)), id, Sense::click_and_drag());
     let (low, high) = range;
     let span = (high - low).max(f64::EPSILON);
@@ -588,7 +607,7 @@ pub fn slider(ui: &mut Ui, id: Id, word: &str, value: f64, range: (f64, f64), sh
     ui.painter().rect(track, CornerRadius::same(4), p.field, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
     ui.painter().rect_filled(Rect::from_min_max(track.min, pos2(knob.x.max(track.min.x + 4.0), track.max.y)), CornerRadius::same(4), p.strong);
     ui.painter().circle_filled(knob, 7.5, p.strong);
-    ui.painter().text(pos2(track.max.x + 8.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
+    ui.painter().text(pos2(track.max.x + 14.0, cy), egui::Align2::LEFT_CENTER, shown, font.clone(), p.muted);
     (out, resp)
 }
 

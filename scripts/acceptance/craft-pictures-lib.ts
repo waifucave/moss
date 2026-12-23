@@ -315,21 +315,27 @@ export function appearanceProblem(picture: string, asked: Scheme, lightness: num
   return seen === asked ? undefined : `${picture}: MOSS's window is ${seen === "unclear" ? "neither light nor dark" : seen} (lightness ${lightness.toFixed(3)}), not ${asked}`;
 }
 
-/** One line of dark text found in a strip of a picture (CSS pixels): where it is, how much ink it holds (the summed darkness of its
+/** One line of text found in a strip of a picture (CSS pixels): where it is, how much ink it holds (the summed darkness of its
  *  pixels, in CSS px²) and how far its upper half sits right of its lower half (italic leans right; upright text barely moves). */
 /** One line of text: its top and bottom (CSS px), its ink (summed darkness per CSS px²) and its slant (horizontal shift per
  *  its edges' mean tilt: near 0 upright, clearly above 0 for an italic face). */
 export interface InkLine { top: number; bottom: number; ink: number; lean: number }
 
-/** The lines of dark text in `rect` (a cell column on the white grid), top to bottom. A pixel row belongs to a line when any pixel in it
- *  is darker than half; rows up to `gap` device pixels apart join one line (an i's dot). Gridlines and fills are lighter and add nothing. */
+/** The lines of text in `rect` (a cell column), top to bottom: dark words on the light grid, light ones on the dark grid. A pixel row
+ *  belongs to a line when any pixel in it is more than half ink; rows up to `gap` device pixels apart join one line (an i's dot).
+ *  Gridlines and fills are closer to the ground and add nothing. */
 export function inkLines(png: Uint8Array, rect: Rect, scale: number, gap = 2): InkLine[] {
   const { width, height, bpp, rows } = readPng(Buffer.from(png.buffer, png.byteOffset, png.byteLength));
   const x0 = Math.max(0, Math.floor(rect.x * scale)), y0 = Math.max(0, Math.floor(rect.y * scale));
   const x1 = Math.min(width, Math.ceil((rect.x + rect.width) * scale)), y1 = Math.min(height, Math.ceil((rect.y + rect.height) * scale));
   const lumAt = (line: Uint8Array, x: number) => { const o = x * bpp; return (0.2126 * line[o]! + 0.7152 * line[o + 1]! + 0.0722 * line[o + 2]!) / 255; };
+  // The ground is most of the strip: its mean says which way the ink goes.
+  let sum = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += lumAt(rows[y]!, x);
+  const darkGround = sum / Math.max(1, (y1 - y0) * (x1 - x0)) < 0.5;
+  const inkAt = (line: Uint8Array, x: number) => (darkGround ? lumAt(line, x) : 1 - lumAt(line, x));
   const dark: boolean[] = [];
-  for (let y = y0; y < y1; y++) { let any = false; const line = rows[y]!; for (let x = x0; x < x1 && !any; x++) any = lumAt(line, x) < 0.5; dark.push(any); }
+  for (let y = y0; y < y1; y++) { let any = false; const line = rows[y]!; for (let x = x0; x < x1 && !any; x++) any = inkAt(line, x) > 0.5; dark.push(any); }
   const spans: [number, number][] = [];
   for (let i = 0; i < dark.length; i++) {
     if (!dark[i]) continue;
@@ -342,7 +348,7 @@ export function inkLines(png: Uint8Array, rect: Rect, scale: number, gap = 2): I
     for (let i = a; i <= b; i++) {
       const line = rows[y0 + i]!;
       for (let x = x0; x < x1; x++) {
-        const d = 1 - lumAt(line, x);
+        const d = inkAt(line, x);
         if (d < 0.25) continue;
         ink += d;
       }

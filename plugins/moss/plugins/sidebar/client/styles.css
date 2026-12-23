@@ -19,7 +19,8 @@
   line-height: var(--moss-font-line-tight);
 }
 
-.cl-sidebar button {
+/* No specificity, so a button's own class says its size and weight (a folder's heading is 12 medium). */
+:where(.cl-sidebar) button {
   font: inherit;
   -webkit-app-region: no-drag;
 }
@@ -151,6 +152,12 @@
 
 .cl-sidebar__icon-button:hover {
   background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+/* The buttons beside the window's own are as bright as the words. */
+.cl-sidebar__top > .cl-sidebar__icon-button,
+.cl-sidebar__places > .cl-sidebar__icon-button {
   color: var(--moss-color-text);
 }
 
@@ -356,9 +363,90 @@
   min-width: 0;
 }
 
-/* A session started by the one above it. */
-.cl-sidebar__agent[data-child] > .cl-sidebar__row {
-  padding-left: 30px;
+/* A session another one started stands under it, 20 further in for each step. */
+.cl-sidebar__agent[data-depth] > .cl-sidebar__row {
+  padding-left: calc(10px + 20px * var(--cl-steps));
+}
+
+/* A label among a folder's sessions: its arrow right after its name. */
+.cl-sidebar__label {
+  gap: 6px;
+}
+
+.cl-sidebar__label > .cl-sidebar__title {
+  flex: 0 1 auto;
+}
+
+.cl-sidebar__label > .cl-sidebar-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__label > .cl-sidebar__end {
+  margin-left: auto;
+}
+
+/* A row's end, from its edge in: the room its buttons take (--cl-row-end), then its one mark. */
+.cl-sidebar__agent {
+  --cl-row-end: 9px;
+}
+
+.cl-sidebar__agent > .cl-sidebar__row {
+  padding-right: var(--cl-row-end);
+}
+
+.cl-sidebar__end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+}
+
+.cl-sidebar__end[data-empty] {
+  display: none;
+}
+
+/* The arrow stands right after the name; the button over it hangs on this place, so it is no button inside the row's own. */
+.cl-sidebar__agent:has(> .cl-sidebar__fold) {
+  position: relative;
+  anchor-scope: --cl-fold;
+}
+
+.cl-sidebar__agent:has(> .cl-sidebar__fold) .cl-sidebar__names {
+  flex: 0 1 auto;
+}
+
+.cl-sidebar__fold-room {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  anchor-name: --cl-fold;
+}
+
+.cl-sidebar__fold-room + * {
+  margin-left: auto;
+}
+
+.cl-sidebar__fold {
+  position: absolute;
+  top: calc(anchor(--cl-fold center) - 12px);
+  left: calc(anchor(--cl-fold center) - 11px);
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-sidebar__fold:hover {
+  color: var(--moss-color-text);
 }
 
 .cl-sidebar__agent > .cl-sidebar__close {
@@ -370,10 +458,11 @@
 .cl-sidebar__agent > .cl-sidebar__close:nth-last-child(1) { grid-column: 3; }
 .cl-sidebar__agent > .cl-sidebar__close:nth-last-child(2) { grid-column: 2; margin-right: 0; }
 
-/* At rest a row's end holds its state; with the pointer on it, and on the selected row, the menu's three dots take that place. */
-.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) > .cl-sidebar__row { padding-right: 34px; }
-.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) > .cl-sidebar__row { padding-right: 58px; }
-.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__state:not([data-status]) { display: none; }
+/* At rest a row's end holds its mark; with the pointer on it, and on the selected row, the menu's three dots take that place. What asks for the
+   person stays beside them. */
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-end: 32px; }
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) { --cl-row-end: 58px; }
+.cl-sidebar__agent:not([data-attention]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
@@ -403,11 +492,8 @@
 .cl-sidebar__offline {
   display: inline-flex;
   flex: none;
-  margin-right: -2px;
   color: var(--moss-color-text-muted);
 }
-
-.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__offline { display: none; }
 
 /* The state: nothing at rest; a dot while it works, the attention colour when it waits on the person, a hollow
    danger ring when it stalled or failed. */
@@ -546,6 +632,15 @@
   max-height: min(420px, calc(100vh - 16px));
 }
 
+/* The person's stands over their row, as wide as it; a value ends where the row ends. */
+.cl-sidebar__menu[data-row] .cl-menu__section + .cl-menu__section {
+  border-top-color: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
+}
+
+.cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
+  display: none;
+}
+
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */
 .cl-sidebar__menu[data-over] .cl-menus {
   flex-wrap: nowrap;
@@ -601,9 +696,13 @@
 }
 
 .cl-sidebar__project-head:is(:hover, :focus-within) > .cl-sidebar__icon-button,
-.cl-sidebar__agent:is(:hover, :focus-within, [data-menu]) > .cl-sidebar__close,
-.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close {
+.cl-sidebar__agent:is(:hover, :focus-within, [data-menu]) > .cl-sidebar__close {
   color: var(--moss-color-text-muted);
+}
+
+/* The selected row's are as bright as its name. */
+.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close {
+  color: var(--moss-color-text);
 }
 
 .cl-sidebar__project-head > .cl-sidebar__icon-button:hover,
@@ -611,7 +710,8 @@
   color: var(--moss-color-text);
 }
 
-.cl-sidebar__project-toggle {
+/* (Said with the sidebar, so the window's own rule for buttons, `.cl-window button`, doesn't give it the rows' size.) */
+.cl-sidebar .cl-sidebar__project-toggle {
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
@@ -753,8 +853,8 @@
   width: 20px;
   height: 20px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-secondary);
+  background: var(--cl-person, var(--moss-color-control));
+  color: var(--cl-person-ink, var(--moss-color-text-secondary));
   font-size: var(--moss-font-size-tiny);
 }
 
@@ -789,7 +889,7 @@
 /* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
 .cl-sidebar__plan circle {
   fill: none;
-  stroke: var(--moss-color-control);
+  stroke: color-mix(in srgb, var(--moss-color-text) 22%, transparent);
   stroke-width: 2.5;
 }
 
