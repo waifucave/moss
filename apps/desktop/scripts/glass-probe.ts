@@ -241,7 +241,13 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   await rpc.request("session.send", { id, message: { text: "ACCEPTANCE-SLOW Take your time", clientMessageId: crypto.randomUUID() } }, 30_000);
   await until("the turn running", 30_000, async () => ((await page<boolean>("!!document.querySelector('.cl-conv-dots')")) ? true : undefined));
   await page("(() => { document.querySelectorAll('[data-filler]').forEach((e) => e.remove()); const v = document.querySelector('.cl-conv__viewport'); v.scrollTop = v.scrollHeight; return true; })()");
+  // The number counts only while what moves is on the screen, before and after it is read.
+  const moving = () => page<{ inView: number; running: number }>(`(() => { const v = document.querySelector('.cl-conv__viewport').getBoundingClientRect(); const dots = [...document.querySelectorAll('.cl-conv-dots')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= v.top && r.bottom <= v.bottom; }); return { inView: dots.length, running: dots.flatMap((e) => e.getAnimations({ subtree: true })).filter((a) => a.playState === 'running').length }; })()`);
+  const before = await moving();
   await idle("a turn running", 25);
+  const after = await moving();
+  say(`the running dots in view: ${before.inView} before, ${after.inView} after; animations running ${before.running}, ${after.running}`);
+  if ([before, after].some((m) => m.inView === 0 || m.running === 0)) problems.push(`the running turn's cost was read with nothing moving in view (${JSON.stringify({ before, after })})`);
   await rpc.request("ui.set", { patch: { appearance: "system" } }).catch(() => undefined);
   if (problems.length > 0) throw new Error(problems.join("; "));
 }

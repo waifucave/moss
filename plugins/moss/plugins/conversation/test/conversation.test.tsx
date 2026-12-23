@@ -162,6 +162,17 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
   });
 
+  test("under a question that waits a line says it needs the person, with what still runs; the step that asked it has no row of its own", async () => {
+    const asked = { id: "q-ask", kind: "question" as const, at: at(0, 1, 2), callId: "ask", state: "pending" as const, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] };
+    const items = [user(at(0, 1, 0), "Ask me"), tool(at(0, 1, 1), { callId: "ask", name: "AskUserQuestion", status: "running" }), asked];
+    const { container } = await renderSettled({ items, waitingStatus: true, turn: { running: true, phase: "waiting" }, background: { agents: 1, commands: 2 }, onAnswerQuestion: () => undefined });
+    expect(container.querySelector(".cl-conv-needs")?.textContent).toBe("Needs your input");
+    expect(container.querySelector(".cl-conv-working__beside")?.textContent).toBe("3 tasks running");
+    expect(container.querySelector(".cl-conv-tools")).toBeNull();
+    // One choice of one question: a press answers, so the card has no empty row under it.
+    expect(container.querySelector(".cl-conv-ask__foot")).toBeNull();
+  });
+
   test("Show earlier calls the host", () => {
     const onLoadEarlier = mock(() => undefined);
     renderView({ items: [user(at(0, 1, 0), "x")], hasEarlier: true, onLoadEarlier });

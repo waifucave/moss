@@ -319,6 +319,25 @@
   margin-right: 6px;
 }
 
+/* The line under a question that waits: a ringed dot and a tag in the colour of what asks for the person. */
+.cl-conv-needs__dot {
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--moss-color-attention-text);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--moss-color-attention-text) 0 4px, transparent 4.5px);
+}
+
+.cl-conv-needs {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--moss-color-attention-text) 14%, transparent);
+  color: var(--moss-color-attention-text);
+  font-size: var(--moss-font-size-control);
+}
+
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
 .cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
   gap: 0;

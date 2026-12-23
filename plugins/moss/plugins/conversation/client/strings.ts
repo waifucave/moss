@@ -28,6 +28,7 @@ export const S = {
   turnWaiting: (bot: string) => `${bot} is waiting for you`,
   turnCompacting: "Compacting the conversation",
   /** What goes on beside a turn: its agents and commands in the background. */
+  needsInput: "Needs your input",
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),

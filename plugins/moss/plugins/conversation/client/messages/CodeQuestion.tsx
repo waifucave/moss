@@ -121,7 +121,7 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
           <pre dir="auto">{preview}</pre>
         </figure>
       )}
-      <div className="cl-conv-ask__foot">
+      {(all > 1 || many || minutes !== undefined || ctx.actions.onSkipQuestion !== undefined) && <div className="cl-conv-ask__foot">
         {all > 1 && (
           <span className="cl-conv-ask__pages">
             <button type="button" className="cl-conv-ask__page" aria-label={S.questionBefore} disabled={at === 0} onClick={() => turnTo(at - 1)}><IconChevronLeft /></button>
@@ -134,7 +134,7 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
         <span className="cl-conv-ask__push" />
         {ctx.actions.onSkipQuestion !== undefined && <button type="button" className="cl-conv-ask__skip" data-question-skip="" disabled={sent} onClick={() => after(ctx.actions.onSkipQuestion?.(item.callId))}>{S.questionSkip}</button>}
         {many && <button type="button" className="cl-conv-question__send cl-conv-ask__send" disabled={!can || count === 0} onClick={() => goOn(drafts)}>{!others ? S.questionGoOn : all > 1 ? S.questionSendAll : S.questionSend}</button>}
-      </div>
+      </div>}
       {failed && <div className="cl-conv-question__failed" role="alert">{S.questionSendFailed}</div>}
     </section>
   );
