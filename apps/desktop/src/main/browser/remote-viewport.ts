@@ -2,7 +2,7 @@
 // app-owned view over the panel's frame, drawing the engine's pictures of a tab the background host runs. Its partition
 // is the viewport's own (no network, its page only), so lane E's guards leave it to this module as they do a local one.
 import { BrowserWindow, ipcMain, nativeImage, WebContentsView, type IpcMainEvent } from "electron";
-import { pictureOffset } from "./picture-offset";
+import { pictureFit, pictureOffset } from "./picture-offset";
 import { RealInput } from "./remote-input";
 import type { RemoteTarget, RemoteViewport } from "./remote-view";
 import { BROWSER_WEBRTC_POLICY, prepareViewportSession, VIEWPORT_PARTITION } from "./session";
@@ -31,6 +31,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
   let parent: BrowserWindow | undefined;
   let seq = 0;
   let picture: { width: number; height: number } | undefined;
+  let whole: { w: number; h: number } | undefined;
   let listener: ((ev: ViewportInput, focused: boolean) => void) | undefined;
   const ready = wc.loadFile(assets.html).then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:control`, true); }, () => undefined);
   const onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === wc) listener?.(ev, wc.isFocused()); };
@@ -54,23 +55,35 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
         const image = nativeImage.createFromBuffer(Buffer.from(frame.data, "base64"));
         if (image.isEmpty()) return;
         picture = image.getSize();
+        whole = frame.whole === true ? { w: frame.width, h: frame.height } : undefined;
         const { width, height } = picture;
         if (seq === 0) o.log?.(`browser: the panel drew the host's tab (${width}x${height})`);
-        wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height, ...(frame.whole === true ? { page: { w: frame.width, h: frame.height } } : {}) }, image.toBitmap());
+        wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height, ...(whole !== undefined ? { page: whole } : {}) }, image.toBitmap());
       });
     },
     setLoading(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:loading`, on); }); },
     onInput(fn) { listener = fn; },
     ...(o.testPress === true ? {
-      press(x: number, y: number) {
+      press(x: number, y: number, typed?: string) {
         if (wc.isDestroyed() || picture === undefined) return;
         // The fixture supplies page coordinates. The actual click lands in the containing view.
         const bounds = view.getBounds();
-        x += pictureOffset(bounds.width, picture.width);
-        y += pictureOffset(bounds.height, picture.height);
+        if (whole !== undefined) {
+          const at = pictureFit({ w: bounds.width, h: bounds.height }, whole);
+          x = at.left + (x * at.w) / whole.w;
+          y = at.top + (y * at.h) / whole.h;
+        } else {
+          x += pictureOffset(bounds.width, picture.width);
+          y += pictureOffset(bounds.height, picture.height);
+        }
         wc.focus();
         wc.sendInputEvent({ type: "mouseDown", x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1 });
         wc.sendInputEvent({ type: "mouseUp", x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1 });
+        for (const keyCode of typed ?? "") {
+          wc.sendInputEvent({ type: "keyDown", keyCode });
+          wc.sendInputEvent({ type: "char", keyCode });
+          wc.sendInputEvent({ type: "keyUp", keyCode });
+        }
       },
     } : {}),
     destroy() {
