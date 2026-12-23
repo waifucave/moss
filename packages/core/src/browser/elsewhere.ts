@@ -54,6 +54,9 @@ interface Away {
   view: TabView;
   watch?: Watch;
   taking?: Promise<LinkStream>;
+  /** That computer has said the tab is the person's since they took it here: only then does its "nobody's" end what was taken (one
+   *  sent before the press can arrive after it). */
+  heldThere?: boolean;
 }
 
 const Meta = z.object({ stream: z.string().min(1).max(128) });
@@ -164,11 +167,10 @@ export class TabsElsewhere {
 
   async giveBack(id: string): Promise<void> {
     const a = this.#get(id);
-    const taking = a.taking;
-    a.taking = undefined;
+    const taking = this.#letGo(a);
     this.#patch(a, { heldByUser: false });
     if (taking === undefined) return;
-    await taking.then((s) => s.end(), () => undefined);
+    await taking.catch(() => undefined);
     await this.#call(a.computer, "browser.giveBack", { id: a.there }).catch((e: unknown) => this.o.log?.(`a tab on ${a.computer} wasn't given back: ${said(e)}`));
   }
 
@@ -228,9 +230,19 @@ export class TabsElsewhere {
   #heard(a: Away, tab: TabView): void {
     const { icon: _icon, ...rest } = a.view;
     a.view = { ...rest, url: tab.url, title: tab.title, loading: tab.loading, viewport: tab.viewport, ...(tab.icon !== undefined ? { icon: tab.icon } : {}) };
+    if (tab.heldByUser) { if (a.taking !== undefined) a.heldThere = true; }
     // Given back there (its own person took it, its page went): what was taken from here is over.
-    if (!tab.heldByUser && a.view.heldByUser) { a.taking = undefined; a.view.heldByUser = false; }
+    else if (a.heldThere === true) this.#letGo(a);
     this.emit({ type: "tab_changed", tab: { ...a.view } });
+  }
+  /** What was taken from here is over: its input ends, and the next press takes the tab anew. */
+  #letGo(a: Away): Promise<LinkStream> | undefined {
+    const { taking } = a;
+    a.taking = undefined;
+    a.heldThere = undefined;
+    a.view.heldByUser = false;
+    void taking?.then((s) => s.end(), () => undefined);
+    return taking;
   }
   #patch(a: Away, patch: { heldByUser?: boolean; loading?: boolean; place?: TabView["place"]; view?: string | undefined }): void {
     const { view, ...rest } = { ...a.view, ...patch };
@@ -281,8 +293,9 @@ export class TabsElsewhere {
 
   /** The picture stops: nobody shows it (`tell`: that computer hears so), or its link went. */
   #unwatch(a: Away, tell: boolean): void {
-    const w = a.watch;
-    a.taking = undefined;
+    const w = a.watch, held = a.view.heldByUser;
+    this.#letGo(a);
+    if (held) this.#patch(a, { heldByUser: false });
     if (w === undefined) return;
     w.ended = true;
     w.link = undefined;
@@ -298,8 +311,11 @@ export class TabsElsewhere {
     await this.#call(a.computer, "browser.take", { id: a.there, stream });
     const link = await this.o.transport.connect(a.device);
     const input = link.openStream(BROWSER_INPUT_LABEL, "control", { stream });
-    this.#patch(a, { heldByUser: true });
-    input.onEnd(() => { if (a.taking !== undefined) { a.taking = undefined; this.#patch(a, { heldByUser: false }); } });
+    // (Given back while it was being taken: the stream ends as it opens.)
+    if (a.taking !== undefined) this.#patch(a, { heldByUser: true });
+    // (One that ends after another was opened says nothing of that one.)
+    const mine = a.taking;
+    input.onEnd(() => { if (a.taking !== undefined && a.taking === mine) { this.#letGo(a); this.#patch(a, { heldByUser: false }); } });
     return input;
   }
 
