@@ -127,6 +127,8 @@ export interface ConversationViewProps extends ConversationActions {
   extraInline?: boolean;
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`): drawn here, no frame. */
   messageActions?: readonly MessageAction[];
+  /** The microphone beside the person's own answer to a question (`MessageContext.mic`). */
+  mic?: MessageContext["mic"];
   /** Start at the bottom, following new output (the default), or at the top. */
   initialFollow?: boolean;
   /** Tool items whose runs start open, by item id. */
@@ -308,6 +310,7 @@ export function ConversationView(props: ConversationViewProps) {
     renderMessageExtra,
     extraInline = false,
     messageActions,
+    mic,
     initialFollow = true,
     initialExpanded,
     onAnswerQuestion,
@@ -368,8 +371,8 @@ export function ConversationView(props: ConversationViewProps) {
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, keyCard, branchable],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, mic, keyCard, branchable],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a

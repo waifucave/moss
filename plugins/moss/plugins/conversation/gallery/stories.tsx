@@ -1,6 +1,6 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
-import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactNode } from "react";
@@ -107,6 +107,23 @@ function Parts({ children }: { children: ReactNode }) {
 }
 
 const CTX: MessageContext = { botId: BOT.id, botName: BOT.name, session: "s_alpha", now: NOW, format: FORMAT, device: DEVICE, turnLive: false, actions: COMMON };
+
+/** A coding session asks: its question can be skipped, and a voice plugin's microphone stands beside the person's own words. */
+const ASKING: MessageContext = {
+  ...CTX, actions: { ...COMMON, onSkipQuestion: () => undefined },
+  mic: () => <span className="cl-voice-talk"><button type="button" className="cl-voice-talk__button" aria-label="Dictate" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, border: 0, background: "none" }}><MossIcon name="microphone" size={18} /></button></span>,
+};
+const QUESTION_OWN: QuestionItem = {
+  ...QUESTION_MULTI,
+  questions: [QUESTION_MULTI.questions[0]!, {
+    question: "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", header: "Time", multiSelect: false,
+    options: [
+      { label: "At two (Recommended)", description: "Both are done by four, and nothing else runs at that hour. The laptop has to be open." },
+      { label: "At four", description: "Done by six, right before the day starts." },
+      { label: "Only at weekends", description: "The longest wait for a copy, and the least traffic during the week." },
+    ],
+  }],
+};
 
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
@@ -222,6 +239,12 @@ export const stories: Story[] = [
     title: "The second of two questions, several choices",
     notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
     render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+  },
+  {
+    id: "conversation/question-own",
+    title: "The person's own answer, on several lines",
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right.",
+    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /></div></Parts>,
   },
   {
     id: "conversation/question-states",
