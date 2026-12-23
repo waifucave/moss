@@ -562,7 +562,7 @@ index 7fbd67b..9b73444 100644
  use std::collections::HashMap;
  use std::sync::mpsc::Receiver;
 diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
-index 5968291..b892d99 100644
+index 5968291..d7ca2e9 100644
 --- a/crates/ui-egui/src/moss.rs
 +++ b/crates/ui-egui/src/moss.rs
 @@ -36,7 +36,80 @@ pub fn dark() -> Option<bool> {
@@ -609,7 +609,7 @@ index 5968291..b892d99 100644
 +            pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);
 +            pins.colors.insert(craft::theme::ColorToken::AccentOnSoft, text);
 +        }
-+        if let Some(panel) = panel {
++        if let Some(panel) = if hosted { solid } else { panel } {
 +            pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
 +        }
 +    }
@@ -720,10 +720,10 @@ index ecd2d7a..8049294 100644
  
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..5df89cc
+index 0000000..09f115f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,712 @@
+@@ -0,0 +1,716 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -781,6 +781,8 @@ index 0000000..5df89cc
 +    let p = Palette::of(dark, hex);
 +    let written = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
 +    let ground = written(p.ground);
++    // Every panel is in a card here, and has the card's colour.
++    pins.insert("surface.panel".into(), written(p.card).into());
 +    // A main button is the panel's: near black, near white in the dark, with what is written on it.
 +    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
 +        pins.insert(name.into(), written(p.strong).into());
@@ -1216,8 +1218,10 @@ index 0000000..5df89cc
 +    match colour {
 +        Some(c) if ring => {
 +            painter.circle_stroke(at, radius - 2.0, Stroke::new(4.0, c));
-+            painter.circle_stroke(at, radius, rim);
-+            painter.circle_stroke(at, radius - 4.0, rim);
++            // On either side of the line, so a black one shows on the dark bar.
++            let rim = if p.dark { Stroke::new(1.25, Color32::from_gray(0x8A)) } else { rim };
++            painter.circle_stroke(at, radius + 0.75, rim);
++            painter.circle_stroke(at, radius - 4.75, rim);
 +        }
 +        Some(c) => {
 +            painter.circle_filled(at, radius, c);
