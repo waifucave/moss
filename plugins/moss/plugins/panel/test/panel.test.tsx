@@ -15,7 +15,7 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(onChange).toHaveBeenCalledTimes(1);
     // Every device already sees every bot (spec §6.4): nothing here switches one on.
-    expect(screen.queryByRole("switch")).toBeNull();
+    expect(screen.getAllByRole("switch").map((x) => x.getAttribute("aria-label")).filter((l) => !l!.endsWith(" in this session"))).toEqual(["Keep awake"]);
   });
 
   test("a level change asked for shows as asked, the old level standing until its card is answered", () => {

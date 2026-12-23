@@ -1,10 +1,12 @@
 // The one settings list's methods (G1) on the person's connections, and its two link methods. The server has already
 // applied the role's list (app, cli, remote) and `userOnly`; each handler finds the settings caller again (who.ts) and
 // refuses anything that isn't one of the person's own places.
+import { access } from "node:fs/promises";
 import { LINK_FEATURE_SETTINGS, MOSS_ERR, SETTINGS_LIST_METHODS } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
-import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
+import { osOpen } from "../sessions/reply-file-door";
 import type { SettingsList } from "./service";
 import { settingsCallerOf, type SettingsCaller } from "./who";
 
@@ -14,7 +16,7 @@ function callerOf(ctx: MethodContext): SettingsCaller {
   return c;
 }
 
-export function settingsListMethods(list: () => SettingsList | undefined): Record<string, MethodHandler> {
+export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; open?(path: string, reveal: boolean): Promise<void> }, keyTaken?: (taken: boolean) => void): Record<string, MethodHandler> {
   const M = SETTINGS_LIST_METHODS;
   const must = (): SettingsList => {
     const l = list();
@@ -30,6 +32,17 @@ export function settingsListMethods(list: () => SettingsList | undefined): Recor
     [M.settingsIcon.name]: handler(M.settingsIcon, async (p, ctx) => {
       callerOf(ctx);
       return { png: await must().icon(p) };
+    }),
+    [M.uiKeyTaken.name]: handler(M.uiKeyTaken, async ({ taken }, ctx) => {
+      requireUser(ctx, "say who has a key");
+      keyTaken?.(taken);
+      return { ok: true as const };
+    }),
+    [M.settingsOpenFile.name]: handler(M.settingsOpenFile, async (_p, ctx) => {
+      requireUser(ctx, "open the settings file");
+      if (file === undefined || !(await access(file.path).then(() => true, () => false))) throw new ContractError("not_found", "Nothing is set on this environment yet, so there is no file.");
+      try { await (file.open ?? osOpen)(file.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open the settings file here."); }
+      return { ok: true as const };
     }),
     [M.settingsSet.name]: handler(M.settingsSet, async (p, ctx) => must().set(callerOf(ctx), p)),
   };
