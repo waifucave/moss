@@ -100,7 +100,7 @@ import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
-import { EngineToolSettings } from "./approvals/tool-settings";
+import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
 import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
@@ -4408,6 +4408,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     listing: () => pluginMcp?.toolListing() ?? [],
     emit: (event) => void mossServer?.coreEvent({ ...event }),
   });
+  const loadsForgotten = new LoadsForgotten();
+  toolSettings.watch((row) => loadsForgotten.set(row));
   // The retired Browser tool's permission carries onto OpenSky's js tool, shown there from now on.
   const migratedBrowserPermission = migrateBrowserPermission(loadSettings(dirs.settingsPath));
   if (migratedBrowserPermission !== undefined) {
@@ -6062,6 +6064,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           servers: (kind, backend, bot, opts) => mcp.servers(kind, backend, bot, opts),
           settled: (ms) => mcp.settled(ms),
           stillStarting: () => mcp.stillStarting(),
+          loads: loadsForgotten,
           runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }),
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
           registry,
@@ -6271,7 +6274,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.

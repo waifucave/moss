@@ -62,6 +62,8 @@ export interface GlossaryDeps {
   others?(): readonly { name: string; description: string; body: string; searchText: string }[];
   /** The plugin texts the conversation has had (`plugin-texts.ts`), kept by the session: `change` runs on it and says what it answers. */
   told?<T>(change: (told: Set<string>) => T): T;
+  /** The tools a load made callable, by the names they were asked for with. */
+  loaded?(tools: readonly string[]): void;
   /** The plugins of this session whose tools aren't listed yet, after waiting a moment for them (`stillAfterWait`): named in the answer, never taken for
    *  nothing found. */
   starting?(): Promise<readonly { id: string; name: string }[]>;
@@ -463,6 +465,7 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
       }
       const starting = startingLine(still);
       if (starting !== undefined) out.push(starting);
+      deps.loaded?.(asked.toolNames);
       const loading = new Set(asked.toolNames);
       const model = deps.modelName ?? ((name: string) => name);
       const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
