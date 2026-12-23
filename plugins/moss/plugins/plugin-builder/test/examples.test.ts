@@ -370,7 +370,15 @@ describe.skipIf(process.platform === "win32")("the examples' host halves run in 
   test("ex-listener: it says which languages it writes down and that a key is missing, and refuses in a sentence", async () => {
     const call = (handler: string, args: unknown) => ph.host.invoke({ pluginId: "ex-listener", handler, args, caller: { kind: "core" } });
     expect(await call("ready", { language: "sv" })).toEqual({ ready: false, why: "it doesn't write down this language", languages: ["de", "en", "fr", "ja"] });
-    expect(await call("ready", { language: "de-CH" })).toMatchObject({ ready: false, why: "add your key in its settings" });
+    // The daemon composes the keyed fetch, not this bare host: it stands in for one with no key saved.
+    const asked: unknown[] = [];
+    const off = ph.addApiHandlers({ "net.fetch": async (_ctx, args) => { asked.push([args[0], args[2]]); throw Object.assign(new Error("no key is saved"), { code: "no_credential" }); } });
+    try {
+      expect(await call("ready", { language: "de-CH" })).toMatchObject({ ready: false, why: "add your key in its settings" });
+    } finally {
+      off();
+    }
+    expect(asked).toEqual([["https://api.example.com/v1/me", { auth: "ex-listener-key" }]]);
     expect(await call("listen", { audio: new Uint8Array(10), format: "pcm16-16k" })).toEqual({ note: "That was too short to write down." });
   }, 60_000);
 
