@@ -47,6 +47,8 @@ fun FadingText(
     maxLines: Int = 1,
     softWrap: Boolean = maxLines > 1,
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
+    /** The room it keeps, however short it is. */
+    minLines: Int = 1,
 ) {
     var overflows by remember(text, maxLines) { mutableStateOf(false) }
     Text(
@@ -54,6 +56,7 @@ fun FadingText(
         style = style,
         color = color,
         maxLines = maxLines,
+        minLines = minLines,
         softWrap = softWrap,
         textAlign = textAlign,
         overflow = TextOverflow.Clip,

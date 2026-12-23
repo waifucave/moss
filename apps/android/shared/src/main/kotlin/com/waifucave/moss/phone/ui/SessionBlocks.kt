@@ -1,17 +1,14 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -36,8 +33,6 @@ internal val LocalLinkedSessions = staticCompositionLocalOf<SessionsListModel?> 
 internal val SessionRow.word: String?
     get() = badge.text.ifEmpty { if (badge == SessionBadge.none && status == SessionStatus.idle) "Done" else "" }.ifEmpty { null }
 
-/** How much of the text's colour a session's rim takes: a step darker than the block on light, lighter on dark. */
-internal const val SESSION_RIM = .16f
 /** The quiet words of a block that stands on the bubble's ground. */
 internal const val SESSION_LINE = .68f
 
@@ -50,7 +45,7 @@ internal fun KeepSessions(messages: List<ChatMessage>, known: SessionsListModel?
     LaunchedEffect(known, known.connection) { if (known.loadFailed && known.connection == ConnectionState.Connected) known.load() }
 }
 
-/** The coding sessions a bot points to: each a block of its own, one under the other as bubbles are and all of one width. */
+/** The coding sessions a bot points to: each a block of its own, one under the other as bubbles are, all of one width and one height. */
 @Composable
 internal fun SessionBlocks(items: List<BasicItem>) {
     val known = LocalLinkedSessions.current
@@ -58,7 +53,7 @@ internal fun SessionBlocks(items: List<BasicItem>) {
 }
 
 /** One session: the bubble's grey and corners with a thin rim, the agent's mark, its name, and where it runs and what it is doing as far
- *  as that is known. The whole block opens it; its id is never shown. */
+ *  as that is known. Both are one line, so every block is as high as the next; at the largest text sizes each has the room of two. The whole block opens it; its id is never shown. */
 @Composable
 private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     val c = MossTheme.colors
@@ -69,14 +64,15 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     val row = known?.sessions?.firstOrNull { it.id == item.session && it.kind == "coding" }
     val missing = known != null && known.loaded && row == null
     val line = when {
-        missing -> if (known?.loadFailed == true) "Can’t be reached right now." else "This session can’t be found."
-        failed -> "Couldn’t open it. Try again."
+        missing -> if (known?.loadFailed == true) "Can’t be reached." else "Can’t be found."
+        failed -> "Couldn’t open it."
         row != null -> listOfNotNull(row.computer.ifEmpty { null }, row.word).joinToString(" · ")
         else -> ""
     }
     val quiet = c.text.copy(alpha = SESSION_LINE)
-    val shape = RoundedCornerShape(20.dp)
-    Row(Modifier.fillMaxWidth(SESSION_WIDTH).testTag("session-block").clip(shape).background(c.botBubble).border(1.dp, c.text.copy(alpha = SESSION_RIM).compositeOver(c.botBubble), shape)
+    val large = largeText()
+    val word = row?.word.takeIf { !failed && !large }
+    Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("session-block").clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
         .clickable(enabled = !opening, role = Role.Button) {
             opening = true
             scope.launch {
@@ -87,14 +83,14 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
         if (row != null) AgentMark(row.backend, 26.dp)
         else Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { if (missing) Icon(MossIcon.Terminal.vector, null, Modifier.size(22.dp), tint = quiet) }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(row?.title ?: item.title, style = MossType.body, fontWeight = FontWeight.Medium, color = if (missing) quiet else c.text)
-            // Its place is kept while nothing is known yet, so the block doesn't grow.
-            Text(line.ifEmpty { " " }, Modifier.then(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
-                style = MossType.footnote, color = quiet)
+            val lines = if (large) 2 else 1
+            FadingText(row?.title ?: item.title, MossType.body.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text, maxLines = lines, minLines = lines)
+            // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
+            Row(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
+                FadingText(if (word != null) row!!.computer else line.ifEmpty { " " }, MossType.footnote, quiet, Modifier.weight(1f, fill = false), maxLines = lines, minLines = lines)
+                if (word != null) Text((if (row!!.computer.isEmpty()) "" else " · ") + word, style = MossType.footnote, color = quiet, maxLines = 1, softWrap = false)
+            }
         }
         if (!missing) Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)
     }
 }
-
-/** A block is as wide as a bubble of a bot's words may be. */
-private const val SESSION_WIDTH = .76f
