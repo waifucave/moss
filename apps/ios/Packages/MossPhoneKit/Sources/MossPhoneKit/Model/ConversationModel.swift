@@ -162,7 +162,8 @@ public final class ConversationModel {
         return url
     }
 
-    public func loadEarlier() async {
+    /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.
+    public func loadEarlier(arriving: () -> Void = {}) async {
         guard let first = messages.first, hasEarlier else { return }
         do {
             let page: MessagePage
@@ -170,6 +171,7 @@ public final class ConversationModel {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
+            arriving()
             messages = AgentReport.named(page.messages + messages)
             hasEarlier = page.hasMore
         } catch { errorText = Self.unreachable }

@@ -68,6 +68,8 @@ export interface AgentSessionFacts {
   computer: string;
   /** The agent's working folder, its real path. */
   root: string;
+  /** The plugins the person turned off for this session. */
+  off?: readonly string[];
   /** How this agent is given an on-demand tool (`agents/exposure.ts`); absent: up front, as every tool was. */
   exposure?: import("../exposure").AgentExposure;
   /** The bridge names of the on-demand tools this session has loaded (`exposure: "list"`): the manager's own set, so a load

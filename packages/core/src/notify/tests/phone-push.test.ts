@@ -38,6 +38,9 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
     await send();
     delete prefs[key];
   }
+  prefs.approvals = false;
+  await alerts.notify({ kind: "card", bot: "alpha", session: "b_alpha" });
+  delete prefs.approvals;
   desktop = true;
   expect(standing()).toBe("front");
   await send();

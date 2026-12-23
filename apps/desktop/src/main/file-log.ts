@@ -63,8 +63,8 @@ export const KEEP: RegExp[] = [
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
   kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
-  kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the host's surfaces are real visible windows`),
-  kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the host's surfaces stay offscreen`),
+  kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the windows are real visible ones`),
+  kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them`),
   kp(String.raw`window ${N} (?:stayed unresponsive: restarting in safe mode|went unresponsive; not answering: (?:none|${REF}(?:, ${REF})*))`),
   kp(String.raw`window ${N}: every document answers; it has ${N} s to come back`),
   kp(String.raw`audio: (?:muted \(a headless run or a test build\)|NOT muted in a headless run or a test build|all plugin sound (?:muted|unmuted) from the tray)`),
@@ -226,6 +226,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^keys: \S+ (down|up|repeat) failed\b.*/, "keys: a command's key ($1) failed"],
   [/^keys: reading the commands' keys failed\b.*/, "keys: reading the commands' keys failed"],
   [/^keys: \S+ failed\b.*/, "keys: a command failed"],
+  [/^keys: a new session didn't open\b.*/, "keys: a new session didn't open"],
+  [/^keys: the engine wasn't told about the key\b.*/, "keys: the engine wasn't told about the key"],
   [/^overlap: no window list\b.*/, "overlap: no window list; the in-page check stands alone"],
   [/^overlap: the OS window list couldn't be read for a press\b.*/, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [/^prefs: not saved\b.*/, "prefs: not saved"],

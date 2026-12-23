@@ -59,6 +59,8 @@ public final class SessionsListModel {
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage {
         try await client.files(session: session, path: path, offset: offset)
     }
+    func options(session: String) async throws -> SessionOptions { try await client.options(session: session) }
+    func setOption(session: String, _ change: SessionOption) async throws { try await client.setOption(session: session, change) }
     public func organize(_ id: String, _ edit: SessionEdit) async throws {
         try await client.organize(session: id, edit: edit)
     }

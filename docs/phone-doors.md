@@ -70,6 +70,8 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
+- Say a coding session is read (`session.read {id}`), as opening it on a computer does.
+- Keep a coding session's environment awake for it (`session.keepAwake {id, on}`), and turn a plugin off for one coding session or on again (`session.setPlugin {id, plugin, on}`): the person's own calls, done on the environment that keeps the session.
 - Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`), or `level: null` to follow its environment's again: the person's own call; a bot, its side threads and its agents keep
   their computer's level from Settings and are refused. `automatic` needs `confirmed: true`, and so does following an environment that is at `automatic`. Lowering applies at once, raising when the running turn ends (the
   answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level, and a later change of that reaches it.
@@ -144,6 +146,7 @@ does too, always on the environment it is linked to (none of these names another
   on the engine's card; `notify.mutes` and `notify.setMuted`.
 - One tool at a time: `tool.permissions`, `tool.setPermission`, `tool.setAvailability`, `tool.takeBackRule`.
 - Private files: `reads.list`, `reads.deny`, `reads.remove`.
+- What MOSS's coding agent is told and noted: `coding.list`, `coding.get`, `coding.set`.
 - Saved secrets: `secret.saved` (names, purposes and last use), `secret.save`, `secret.remove`. No answer holds a value.
 - A provider's first key: `plugin.auth.list` and `plugin.auth.signIn`, from a phone with a key only. A browser sign-in ends on the
   environment itself, so it starts there.

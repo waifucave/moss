@@ -221,7 +221,7 @@ export class PhoneAlerts {
   private wanted(notice: Notice) {
     const prefs = this.o.preferences?.() ?? {};
     const kind = notice.kind === "card" || notice.kind === "question" ? "attention" : notice.kind;
-    return !(prefs.enabled === false || prefs[kind] === false || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false));
+    return !(prefs.enabled === false || prefs[kind] === false || (notice.kind === "card" && prefs.approvals === false) || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false));
   }
 
   /** Whether `notice` would reach a phone now, by the same rules `notify` sends by. */
