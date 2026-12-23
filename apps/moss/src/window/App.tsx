@@ -272,7 +272,7 @@ export function App() {
           </UltraThinMaterial>
           <HostSlot host={environmentHost.current} />
         </aside>
-      ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+      ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses + (view.routinesRev ?? 0)} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (

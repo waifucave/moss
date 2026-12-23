@@ -307,7 +307,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     let live = true;
     void (core.call as (m: string, p: unknown) => Promise<RelayChoice>)("device.relay.get", {}).then((r) => live && setRelay(r), () => undefined);
     return () => { live = false; };
-  }, [section, core]);
+  }, [section, core, revision]);
   // How agents reach other environments (`computers.mode`): the one settings list's entry for this environment, as it
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
   // or when the app signals a change or reconnect.
@@ -609,6 +609,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(sandboxCall ? { sandboxCall } : {})}
       {...(terminalCall ? { terminalCall } : {})}
       {...(versionCall ? { versionCall } : {})}
+      changes={revision}
       keys={keys}
       keysListed={core !== undefined}
       {...(core && keysReachable

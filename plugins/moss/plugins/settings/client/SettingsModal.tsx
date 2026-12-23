@@ -674,7 +674,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             </Row>
           ) : null}
           <SandboxRow call={props.sandboxCall} />
-          <TerminalRow call={props.terminalCall} />
+          <TerminalRow call={props.terminalCall} changes={props.changes} />
           {props.onDeleteAccount ? (
             <Row label={S.deleteAccount} help={`${S.deleteAccountDetail} ${S.deleteAccountHelp}`}>
               <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>

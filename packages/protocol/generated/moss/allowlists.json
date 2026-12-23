@@ -303,6 +303,7 @@
       "app.window.capture",
       "app.window.open",
       "app.window.render",
+      "app.windowSettings",
       "host.adopt",
       "host.front",
       "host.safeMode",

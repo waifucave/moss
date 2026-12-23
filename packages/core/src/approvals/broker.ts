@@ -11,6 +11,7 @@
 //   * resolved cards are kept for `card.get` for a day, at most 2,000 of them, then dropped oldest first;
 //   * its levels, its fence, the safety reviewer and the device-answer verifier are the daemon's (injected).
 // It runs B's conformance suite (`test/approvals/broker.test.ts`).
+import { withWish } from "./wanted-by";
 import { createHash, randomBytes } from "node:crypto";
 
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
@@ -216,7 +217,8 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   #closed = false;
 
-  async request(req: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
+  async request(asked: ApprovalRequest, opts: { signal?: AbortSignal; onCard?: (cardId: string) => void } = {}): Promise<ApprovalDecision> {
+    const req = withWish(asked);
     if (opts.signal?.aborted || this.#closed) return { allowed: false, by: "cancelled" };
     const auto = await this.#decide(req);
     if (auto) return auto;

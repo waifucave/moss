@@ -1090,16 +1090,11 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("granting one bot settings and saved secret use edits only that bot", async () => {
-    const { e, engine } = await setup();
+  test("no bot but MOSS changes settings: a bot's page has no switch that would let it", async () => {
+    const { engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
     await botTab(r, "instructions");
-    const toggle = r.getByRole("switch", { name: "Manage settings and use saved secrets" }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    await act(async () => { fireEvent.click(toggle); });
-    await until(() => toggle.checked);
-    expect(callsOf(e, "bot.edit")).toEqual([{ id: "juniper", patch: { manageSettings: true } }]);
-    expect(e.bots.get("kite")?.manageSettings).toBeUndefined();
+    expect(r.queryByRole("switch", { name: /settings|secret/i })).toBeNull();
     r.unmount();
   });
 

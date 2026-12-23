@@ -44,6 +44,17 @@ describe("the terminal row", () => {
     expect(c.r.container.querySelector("[data-terminal]")?.getAttribute("data-terminal")).toBe("on");
   });
 
+  test("turned on from elsewhere while the page is open (MOSS asked in a chat): the switch is read again and shows it", async () => {
+    let now = OFF;
+    const call = async (): Promise<unknown> => now;
+    const r = render(<TerminalRow call={call} changes={1} />);
+    await settle();
+    now = ON;
+    r.rerender(<TerminalRow call={call} changes={2} />);
+    await settle();
+    expect(r.container.querySelector("[data-terminal-switch]")?.getAttribute("aria-checked")).toBe("true");
+  });
+
   test("a press the engine answered without making the change shows the engine's line under the title", async () => {
     const stuck: Row = { available: true, on: false, say: "Your Path couldn't be changed. Try again in a moment." };
     const c = await row(OFF, stuck);

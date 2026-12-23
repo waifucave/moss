@@ -166,7 +166,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   };
   // The app icon: main keeps the choice (automatic, or one face) and wears it; a failed save puts the pick back.
   const [appIcon, setAppIcon] = useState<string>("auto");
-  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, []);
+  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, [props.settingsRev]);
   const pickAppIcon = (next: string): void => {
     const was = appIcon;
     setAppIcon(next);
@@ -202,7 +202,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
-  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
+  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: "Voice", render: () => <Voice listed={listed} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
@@ -266,6 +266,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}
       versionCall={versionCall}
+      changes={props.settingsRev ?? 0}
       keys={keys}
       onKeySave={async (id, key) => {
         const r = byId(id);

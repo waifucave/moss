@@ -197,6 +197,8 @@ export interface SettingsModalProps {
   terminalCall?: (method: string, params: unknown) => Promise<unknown>;
   /** The host's way to `release.status`, for the version line; absent, the line is not drawn. */
   versionCall?: () => Promise<unknown>;
+  /** Moves when a setting changed anywhere: a row that reads its own state reads it again. */
+  changes?: number;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */

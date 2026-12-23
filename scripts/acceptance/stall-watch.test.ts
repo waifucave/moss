@@ -32,6 +32,7 @@ test("an app whose target list never comes back is reported once, with a report 
 
 test("the machine's state and a process tree read without throwing", () => {
   expect(runnerState()).toContain("loadavg");
+  if (process.platform === "linux") expect(runnerState()).toMatch(/memory MemTotal: \d+ kB, MemAvailable: \d+ kB/);
   expect(typeof processTree(process.pid)).toBe("string");
 });
 
