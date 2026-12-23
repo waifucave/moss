@@ -800,6 +800,7 @@
 
 .cl-settings__keys-add > .cl-settings__search {
   max-width: 20rem;
+  margin-bottom: var(--moss-space-s);
 }
 
 /* A choice of long labels, one a line (each computer's level): it never wraps mid-choice at any width. */
@@ -1082,6 +1083,18 @@ li:first-child > .cl-settings__group {
   min-height: 53px;
 }
 
+/* A longer choice stands beside its label where it fits, and under it where it doesn't; its track ends with its last part. */
+[data-code-settings] .cl-settings__row--stacked:has(.cl-settings__segmented) {
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+[data-code-settings] .cl-settings__row--stacked:has(.cl-settings__segmented) .cl-settings__control,
+[data-code-settings] .cl-settings__row--stacked .cl-settings__segmented {
+  flex: 0 1 auto;
+}
+
 [data-code-settings] .cl-settings__app {
   width: 28px;
   height: 28px;
@@ -1146,8 +1159,9 @@ li:first-child > .cl-settings__group {
   right: var(--moss-space-l);
   z-index: 1;
   box-sizing: border-box;
-  width: 300px;
-  max-width: calc(100% - 2 * var(--moss-space-l));
+  width: max-content;
+  min-width: 300px;
+  max-width: min(440px, calc(100% - 2 * var(--moss-space-l)));
   max-height: 420px;
   margin-top: calc(-1 * var(--moss-space-s));
   padding: 6px;
