@@ -133,6 +133,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
+  // No internet: the model MOSS runs itself answered, or the message waits.
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -371,6 +373,7 @@ export function routineEditOf(v: unknown): RoutineEdit | undefined {
   const effort = text(p.effort, 128);
   if (effort !== undefined) out.effort = effort;
   else if (p.effort === null) out.effort = null;
+  if (p.offline === null || p.offline === "wait" || p.offline === "local" || p.offline === "skip") out.offline = p.offline;
   return Object.keys(out).length === 0 ? undefined : out;
 }
 
@@ -385,6 +388,8 @@ export function routineRowOf(x: RoutineView): RoutineRow {
     ...(x.pausedWhy !== undefined ? { pausedWhy: x.pausedWhy } : {}),
     ...(x.model !== undefined ? { model: x.model } : {}),
     ...(x.effort !== undefined ? { effort: x.effort } : {}),
+    ...(x.offline !== undefined ? { offline: x.offline } : {}),
+    ...(x.waitsForInternet === true ? { waitsForInternet: true as const } : {}),
     ...(spec !== undefined ? { scheduleSpec: spec } : {}),
     ...(x.nextRunAt !== undefined ? { nextRunAt: x.nextRunAt } : {}),
   };
@@ -550,7 +555,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && c.change === "local-model" ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.

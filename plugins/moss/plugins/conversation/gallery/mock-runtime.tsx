@@ -16,6 +16,8 @@ const LABELS: Record<string, string> = {
   approve: "Approve",
   open_link: "Open link",
   decline: "Decline",
+  wait: "Wait",
+  allow: "Allow",
   always: "Always allow",
   session: "Allow until MOSS restarts",
   once: "Allow once",
@@ -23,7 +25,7 @@ const LABELS: Record<string, string> = {
 };
 
 /** An option's kind, by its id (the mock core's options). */
-const KIND: Record<string, "approve" | "deny"> = { allow_once: "approve", allow_always: "approve", approve: "approve", open_link: "approve", deny: "deny", decline: "deny" };
+const KIND: Record<string, "approve" | "deny"> = { allow_once: "approve", allow_always: "approve", approve: "approve", open_link: "approve", deny: "deny", decline: "deny", allow: "approve", wait: "deny" };
 
 export interface MockRuntimeOptions {
   /** What each card's sealed fields say, by card id: each is pending. */

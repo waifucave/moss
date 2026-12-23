@@ -42,6 +42,7 @@ let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
 let showTo: ((w: import("../src/shared/view").ShowWhat) => void)[] = [];
 let saidTo: ((cardId: string, words: string) => void)[] = [];
+let frameOf: ((id: string) => string) | undefined;
 let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
@@ -51,7 +52,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
+    cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
     addPlugin: async () => ({ ok: false, why: "no" }), settings: async () => ({ account: "waiting", signIns: "waiting", computers: "waiting", devices: "waiting" }),
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, appearance: async () => ({ theme: "system" as const }), setAppearance: async () => false, appIcon: async () => "auto", setAppIcon: async () => true, notifications: async () => ({ waiting: true as const }), setNotification: async () => ({ ok: false as const, why: "no" }), relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), submitSecret: async () => false, pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "no" }), accountSignOut: async () => ({ ok: false, why: "no" }),
@@ -518,6 +519,18 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("the no-internet card starts small and takes the height its page says; any other card starts at the usual one", async () => {
+    frameOf = (id) => `about:blank#${id}`;
+    try {
+      const r = await draw(view({ cards: [{ id: "card_net", bot: "juniper", kind: "change", short: true, place: "conversation" }, { id: "card_tool", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });
+      const height = (id: string) => (r.container.querySelector(`[data-card-frame=${id}]`) as HTMLElement).style.height;
+      expect([height("card_net"), height("card_tool")]).toEqual(["120px", "220px"]);
+      await act(async () => { for (const f of heightTo) f("card_net", 146); });
+      expect(height("card_net")).toBe("146px");
+      r.unmount();
+    } finally { frameOf = undefined; }
+  });
+
   test("the cards go where the router placed them", async () => {
     const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
     expect(r.container.querySelector(".messages [data-card=card_a1b2c3]")).not.toBeNull();
@@ -868,6 +881,21 @@ describe("the setup guide (2026-11-20)", () => {
     const prompt = r.container.querySelector(".messages [data-setup-recovery]")!;
     expect(prompt.textContent).toContain("I need a model to reply");
     fireEvent.click(prompt.querySelector("button")!);
+    expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
+    r.unmount();
+  });
+
+  test("with the local model here the guide says one can start without a provider, and the conversation says what answers until then", async () => {
+    const local = { ...NOT_SET, localModel: { model: "local/small", name: "Small" } };
+    const guide = await withGuide(view({ setup: local }), { setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", auth: [{ index: 0, method: "api-key", state: "signed-out" }] }] });
+    expect(guide.container.querySelector("[data-setup-ready]")!.textContent).toContain("Small on this environment answers");
+    expect(guide.container.ownerDocument.querySelector("[data-setup=skip]")!.textContent).toBe("Start without one");
+    guide.unmount();
+    const r = await withGuide(view({ setup: { ...local, dismissed: true } }), {});
+    expect(r.container.querySelector("[data-setup-recovery]")).toBeNull();
+    const note = r.container.querySelector(".messages [data-setup-local]")!;
+    expect(note.textContent).toContain("Small on this environment answers until you choose a provider");
+    fireEvent.click(note.querySelector("button")!);
     expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
     r.unmount();
   });

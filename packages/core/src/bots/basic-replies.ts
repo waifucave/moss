@@ -16,3 +16,8 @@ export const BOT_REPLIES = [
 export function withBotReplies(instructions: string): string {
   return [instructions.trim(), BOT_REPLIES].filter(Boolean).join("\n\n");
 }
+
+/** A bot's own words again, for the local model: it is too small for the forms and would put every answer in one. */
+export function withoutBotReplies(instructions: string): string {
+  return instructions.endsWith(BOT_REPLIES) ? instructions.slice(0, -BOT_REPLIES.length).trimEnd() : instructions;
+}

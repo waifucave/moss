@@ -5,6 +5,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { noInternetCard } from "../../../../packages/core/src/local-model/card";
+import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
 export interface FixtureBot {
@@ -78,6 +80,12 @@ export const MEMORY: Readonly<Record<string, Readonly<Record<string, string>>>> 
 
 export function sealedCard(c: Omit<Card, "hash">): Card {
   return { ...c, hash: createHash("sha256").update(cardHashInput(c)).digest("hex") } as Card;
+}
+
+/** The one card with no internet, as the engine makes it, in Juniper's conversation. */
+export function noInternetCardAt(now: number): Card {
+  const { kind, change, fields, options } = noInternetCard("bot:juniper", "juniper", MOSS_LOCAL_MODEL.displayName);
+  return sealedCard({ id: "card_no_internet", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
 }
 
 /** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */

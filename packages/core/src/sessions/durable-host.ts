@@ -2818,6 +2818,7 @@ export class DurableSessionHost implements SessionHost {
    *  sender told it was not delivered). */
   #untaken(s: Hosted, running: Running, end: TurnEnd, o: { start?: boolean } = {}): QueueItem[] {
     const held = running.folds.unclaimed();
+    if (end.held === true) return [running.start, ...running.folds.handed(), ...held].filter((i): i is QueueItem => i !== undefined);
     if (!running.acks) return held;
     // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
     const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) ? running.start : undefined;
@@ -2882,7 +2883,7 @@ export class DurableSessionHost implements SessionHost {
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
-    if (reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
+    if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.

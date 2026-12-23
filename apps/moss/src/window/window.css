@@ -429,7 +429,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .routine__why, .routine__said { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .routine__form { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
 .routine__form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
-.routine__form input, .routine__form textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; resize: vertical; }
+.routine__form input, .routine__form select, .routine__form textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; resize: vertical; }
+/* A list's own text sits 4px in from its padding: level with the fields' words. */
+.routine__form select { padding-left: 4px; }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; margin-left: 8px; }
 .chip--on { background: var(--chip-on); color: var(--chip-on-text); }
 .chip--paused { background: var(--chip-off); color: var(--muted); }

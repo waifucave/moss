@@ -294,6 +294,11 @@ export const RoutineView = z.object({
   /** The model its file names for its runs, and its effort; absent: its bot's own model (and effort). */
   model: utf16(256).optional(),
   effort: utf16(128).optional(),
+  /** What its file says a run does with no internet: waits for the connection and runs once, runs on the local model, or is skipped; absent: the
+   *  setting's (`model.routinesOffline`). */
+  offline: z.enum(["wait", "local", "skip"]).optional(),
+  /** A run of it waits for the connection now. */
+  waitsForInternet: z.literal(true).optional(),
   lastRunAt: Timestamp.optional(),
   nextRunAt: Timestamp.optional(),
 });
@@ -481,6 +486,9 @@ export const SetupState = z.object({
   /** The local servers that answered (2026-11-24: each is a provider the person has), with how many models each lists:
    *  0 is a server running with no model yet (the guide says to pull one). */
   local: z.record(utf16(128, 1), z.number().int().nonnegative().max(100_000)).optional(),
+  /** The model MOSS runs itself on this environment, while it is on and the computer can run it: it answers when nothing is
+   *  set up, and when there is no connection. Its being here never makes `ready` true: the person hasn't added a provider. */
+  localModel: z.object({ model: utf16(200, 1), name: utf16(200, 1) }).optional(),
   /** The person skipped the guide: it doesn't open by itself again (it stays reachable from Settings). */
   dismissed: z.boolean(),
 });
@@ -1011,6 +1019,8 @@ export const SESSIONS_METHODS = {
         model: utf16(256, 1).nullable().optional(),
         /** The effort its runs go on at (`effort:` in its file), or null to take it out. */
         effort: utf16(128, 1).nullable().optional(),
+        /** What a run does with no internet (`offline:` in its file), or null to take it out and follow the setting. */
+        offline: z.enum(["wait", "local", "skip"]).nullable().optional(),
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),

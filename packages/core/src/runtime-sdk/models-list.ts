@@ -22,6 +22,7 @@ import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./model-plugins
 import { ModelListing, SESSIONS_METHODS, Text, type SessionOption } from "@waifucave/moss-protocol";
 import type { WinterCatalog, WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { ContractError } from "../contracts/common";
+import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { modelPluginId } from "./model-plugins/bundled";
@@ -119,6 +120,9 @@ export function catalogModelListings(
   const out: ModelListing[] = [];
   for (const p of catalog.providers) {
     if (p.risk.class === "blocked" || p.scope !== "llm") continue;
+    // The model MOSS runs itself: the one this build carries, while it is on and this computer can run it.
+    const own = p.id === LOCAL_PROVIDER_ID ? localModel() : undefined;
+    if (p.id === LOCAL_PROVIDER_ID && own === undefined) continue;
     const facts = providerFacts(p.id, p.displayName);
     const families = (catalog.families ?? []).filter(f => f.vendorProviders?.includes(p.id));
     const usual = new Set(families
@@ -135,7 +139,7 @@ export function catalogModelListings(
       continue;
     }
     for (const row of catalog.models) {
-      if (row.providerId !== p.id) continue;
+      if (row.providerId !== p.id || (own !== undefined && row.key !== own.model)) continue;
       if (row.status === "blocked" || row.status === "deprecated") continue;
       if (toolsRefusedFor(row)) continue;
       const variant = variantOfRow(catalog, row, accountTiers);
@@ -153,7 +157,7 @@ export function catalogModelListings(
         plugin: facts.plugin,
         ...effortsOf(row),
         images: imagesAcceptedBy(row),
-        signedIn: signedIn.has(p.id),
+        signedIn: own !== undefined || signedIn.has(p.id),
         ...(variant !== undefined ? { variantOf: variant } : {}),
       });
     }
