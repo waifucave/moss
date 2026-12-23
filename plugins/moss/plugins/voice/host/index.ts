@@ -27,6 +27,7 @@
 // * A coding session has no bot, so it has no voice of a bot's: whoever writes down what the person says there is one choice for all of them (`listener`), else
 //   the first provider that is set up, else one that needs no setting up (an entry with `fallback`, such as the Mac's own). The words come back to the
 //   button: a dictation puts them into the box, unsent.
+import { spokenAnswer } from "../src/spoken";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.voice.providers";
@@ -41,6 +42,11 @@ export const READY_TTL_MS = 60_000;
 /** A bot's voice: the user's choice (`user`), or the default from the plugin that brings it (`bot`). `plugin`: the
  *  provider entry's plugin, when it was named. */
 export interface BotVoice { provider: string; plugin?: string; voice: string; model?: string; from: "user" | "bot" }
+
+/** MOSS's own bot, whose voice coding sessions answer in while the person chose none for them. */
+const MOSS_BOT = "alpha";
+/** Any voice of a provider that needs no setting up: its own choice. */
+const OWN_VOICE = "default";
 
 let api: HostPluginApi | undefined;
 let count = 0;
@@ -74,6 +80,8 @@ export function start(given: HostPluginApi): void {
   } catch {
     /* no streams here (a test's fake) */
   }
+  for (const stop of spokenTo.values()) stop();
+  spokenTo.clear();
   lastReply.clear();
   speaking.clear();
   holds.clear();
@@ -304,17 +312,87 @@ async function openSpeech(meta: Record<string, unknown>, signal: AbortSignal): P
   }
 }
 
+/** MOSS's own voice, where it speaks now. */
+async function mossVoice(): Promise<BotVoice | undefined> {
+  const moss = await voiceOf(MOSS_BOT);
+  const entry = moss === undefined ? undefined : (await providerOf(moss)).entry;
+  return moss !== undefined && entry !== undefined && (typeof entry.value.ready !== "string" || (await providerReady(entry)).ready) ? moss : undefined;
+}
+
+/** The voice coding sessions answer in: the person's choice of a provider that has a voice of its own (`speaker`), else MOSS's own voice where that speaks now,
+ *  else the first provider that needs no setting up. */
+export async function codeVoice(): Promise<BotVoice | undefined> {
+  const a = need();
+  const own = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true);
+  const as = (e: PointEntry): BotVoice => ({ provider: e.entryId, plugin: e.pluginId, voice: OWN_VOICE, from: "user" });
+  const chosen = await a.settings.get<string>("speaker").catch(() => undefined);
+  const picked = own.find((e) => listenerId(e) === chosen);
+  if (picked !== undefined) return as(picked);
+  const moss = await mossVoice();
+  if (moss !== undefined) return moss;
+  for (const e of own) if ((await providerReady(e)).ready) return as(e);
+  return undefined;
+}
+
+/** The coding sessions whose turn the person began by talking, each with what ends the wait for its answer. */
+const spokenTo = new Map<string, () => void>();
+
+/** The person is about to talk to this session: its answer to that is said aloud, once, without its code and tables. It is read from the session's own record,
+ *  the same for every coding agent. A turn he stopped, or one that failed, says nothing. */
+export async function talkedTo(session: string): Promise<void> {
+  const a = need();
+  if (a.sessions === undefined) return;
+  spokenTo.get(session)?.();
+  const last = (await a.sessions.history(session, { limit: 1 }).catch(() => undefined))?.events.at(-1)?.seq;
+  let answer = "", said = false, begun = false;
+  const off = a.sessions.follow(session, (e) => {
+    if (e.type === "follow_ended") return done();
+    // A sub-agent's part of it is another thread's.
+    if (typeof e.threadId === "string" && e.threadId !== "main" && e.threadId !== session) return;
+    if (e.type === "user_message") {
+      // Someone wrote before what he said was sent, or right after: the answer is to that, then.
+      if (said && begun) return done();
+      said = true;
+      answer = "";
+    }
+    if (!said) return;
+    if (e.type === "turn_started") begun = true;
+    if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") answer = e.text;
+    if (e.type !== "turn_completed" && e.type !== "agent_error") return;
+    // The turn his words cut short ends before theirs begins.
+    if (e.type === "turn_completed" && e.stopReason === "aborted" && !begun) return void (answer = "");
+    done();
+    if (e.type !== "turn_completed" || e.stopReason !== "end_turn") return;
+    void (async () => {
+      const text = spokenAnswer(answer);
+      if (text === "" || (await a.settings.get<boolean>("speakReplies").catch(() => true)) === false) return;
+      const voice = await codeVoice();
+      const said = await say({ bot: session, session, text, asked: false, code: true, ...(voice !== undefined ? { voice } : {}) }).catch((err: unknown) => ({ speaking: false as const, note: reason(err) }));
+      if (!said.speaking) log(`${session}'s answer wasn't spoken: ${said.note}`);
+    })();
+  }, typeof last === "number" ? { since: last } : {});
+  let over = false;
+  function done(): void {
+    if (over) return;
+    over = true;
+    if (spokenTo.get(session) === done) spokenTo.delete(session);
+    // Not from inside its own call: a follow may answer before it returns.
+    queueMicrotask(() => off());
+  }
+  spokenTo.set(session, done);
+}
+
 /** Says `text` in `bot`'s voice: through the voice mode the user picked, or the provider's audio to the player. */
-export async function say(o: { bot: string; session: string; text: string; asked: boolean }): Promise<Said> {
+export async function say(o: { bot: string; session: string; text: string; asked: boolean; code?: true; voice?: BotVoice }): Promise<Said> {
   const a = need();
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.reply !== "string") return { speaking: false, note: "The voice picked in Settings doesn't speak replies through MOSS Voice." };
-    await a.points.call(MODES, picked.mode, "reply", { bot: o.bot, session: o.session, text: o.text, asked: o.asked });
+    await a.points.call(MODES, picked.mode, "reply", { ...(o.code === true ? {} : { bot: o.bot }), session: o.session, text: o.text, asked: o.asked });
     return { speaking: true };
   }
-  const voice = await voiceOf(o.bot);
-  if (voice === undefined) return { speaking: false, note: "This bot has no voice. Choose one in its settings to hear its replies." };
+  const voice = o.code === true ? o.voice : await voiceOf(o.bot);
+  if (voice === undefined) return { speaking: false, note: o.code === true ? "Nothing speaks here. Settings, Voice says why." : "This bot has no voice. Choose one in its settings to hear its replies." };
   const found = await providerOf(voice);
   const provider = found.entry;
   if (provider === undefined) return { speaking: false, note: `${found.note ?? "Its voice plugin isn't installed or is turned off."} This reply can't be spoken.` };
@@ -443,6 +521,22 @@ export const ui = {
   /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used first, and why another can't. */
   async listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string }[]> {
     return (await listeners()).map(({ id, name, ready, why }) => ({ id, name, ready, ...(why !== undefined ? { why } : {}) }));
+  },
+  /** The voices a coding session can answer in, for Settings, Voice: MOSS's own (`""`) where it speaks, and each provider with a voice of its own; `now` is the one it answers in. */
+  async speakers(): Promise<{ now?: string; choices: { id: string; name: string }[] }> {
+    const own = (await need().points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.fallback === true);
+    const there = (await Promise.all(own.map(async (e) => ((await providerReady(e)).ready ? [{ id: listenerId(e), name: e.value.name ?? e.entryId }] : [])))).flat();
+    const now = await codeVoice();
+    return {
+      ...(now !== undefined ? { now: there.find((x) => x.id === `${now.plugin}#${now.provider}` && now.voice === OWN_VOICE)?.id ?? "" } : {}),
+      choices: [...((await mossVoice()) !== undefined ? [{ id: "", name: "MOSS's own" }] : []), ...there],
+    };
+  },
+  /** The button is about to send what was said to a coding session: that turn's answer is said aloud. */
+  async talked(args: unknown): Promise<{ ok: true }> {
+    const whom = await whomOf(args).catch(() => undefined);
+    if (whom !== undefined && "code" in whom) await talkedTo((args as { session: string }).session).catch((err: unknown) => log(`the answer won't be spoken: ${reason(err)}`));
+    return { ok: true };
   },
   /** What a recording the talk button sent was heard as (it asks once its stream ended): `{ text }` or `{ note }`. */
   async heard(args: unknown): Promise<{ text: string } | { note: string }> {

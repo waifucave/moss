@@ -16,9 +16,20 @@ func option(_ name: String) -> String? {
     return a[i + 1]
 }
 
+/// Writes to who asked. Nobody reading any more (the person stopped it) is the end, not a mistake.
+func put(_ data: Data) {
+    data.withUnsafeBytes { raw in
+        var at = 0
+        while at < raw.count {
+            let n = write(STDOUT_FILENO, raw.baseAddress! + at, raw.count - at)
+            if n > 0 { at += n } else if errno != EINTR { exit(0) }
+        }
+    }
+}
+
 func answer(_ value: [String: Any]) {
     let data = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data("{}".utf8)
-    FileHandle.standardOutput.write(data + Data("\n".utf8))
+    put(data + Data("\n".utf8))
 }
 
 /// macOS's two recognisers, both offline: the newer one, and the keyboard's dictation where a Mac can't run that (a virtual one, an older one).
@@ -112,11 +123,12 @@ func speak() async throws {
         finish = { finish = nil; done.resume() }
         synth.write(said) { b in
             guard let b = b as? AVAudioPCMBuffer, b.frameLength > 0 else { finish?(); return }
-            if let out = try? converted(b, to: to) { FileHandle.standardOutput.write(Data(bytes: out.int16ChannelData![0], count: Int(out.frameLength) * 2)) }
+            if let out = try? converted(b, to: to) { put(Data(bytes: out.int16ChannelData![0], count: Int(out.frameLength) * 2)) }
         }
     }
 }
 
+signal(SIGPIPE, SIG_IGN)
 do {
     switch CommandLine.arguments.dropFirst().first {
     case "ready": await ready()

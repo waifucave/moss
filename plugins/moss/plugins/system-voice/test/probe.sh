@@ -6,13 +6,14 @@ set -u
 cd "$(dirname "$0")/.."
 T=$(mktemp -d)
 say() { echo "[voice] $1"; }
-say "macos=$(sw_vers -productVersion) xcode=$(xcodebuild -version | head -1)"
+say "macos=$(sw_vers -productVersion) xcode=$(xcodebuild -version | sed -n 1p)"
 mkdir -p bin && xcrun swiftc -O -gnone -swift-version 5 -target arm64-apple-macosx26.0 -o bin/moss-voice mac/main.swift || exit 1
 V="$PWD/bin/moss-voice"
 say "ready_at_first=$("$V" ready --language en-US | cut -c1-600)"
 s=$(date +%s); say "install=$("$V" install --language en-US | cut -c1-600)"; say "install_seconds=$(($(date +%s) - s))"
 words="Please rename the function and run the tests again. The build takes four minutes."
 echo "$words" | "$V" speak --language en-US > "$T/said.pcm"; say "speak_exit=$? speak_bytes=$(stat -f %z "$T/said.pcm")"
+echo "$words $words $words" | "$V" speak --language en-US | head -c 100 > /dev/null; say "speak_stopped_midway_exit=${PIPESTATUS[1]}"
 # The listener takes 16 kHz: the sentence said by the Mac's own `say`.
 say_file() { /usr/bin/say -o "$T/$1.wav" --data-format=LEI16@16000 --file-format=WAVE "$2" && tail -c +4097 "$T/$1.wav" > "$T/$1.pcm"; }
 say_file a "$words"

@@ -202,6 +202,13 @@
       "description": "The language you dictate in, such as en or de. Empty: your environment's own.",
       "default": "",
       "scope": "account"
+    },
+    "speaker": {
+      "type": "string",
+      "title": "The voice of coding sessions",
+      "description": "The voice a coding session answers in when you talk to it (a voice provider's plugin and entry). Empty: MOSS's own voice, else this environment's.",
+      "default": "",
+      "scope": "account"
     }
   },
   "contributes": {

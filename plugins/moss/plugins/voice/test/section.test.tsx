@@ -2,7 +2,7 @@
 // platform's one-at-a-time picker, not this section's).
 import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { VoiceSection } from "../client";
 import type { PluginApi, PointEntry, TurnState } from "@waifucave/moss-plugin-sdk";
 
@@ -60,5 +60,33 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("speakReplies")).toBe(false);
     expect(screen.getByRole("switch", { name: "Speak replies" }).getAttribute("aria-checked")).toBe("false");
   });
-});
 
+  /** What the host half says of coding sessions. */
+  function coding(o: { listeners: unknown[]; speakers?: unknown; settings?: Record<string, unknown> }) {
+    const a = api({ ...(o.settings !== undefined ? { settings: o.settings } : {}) });
+    const call = a.host.call.bind(a.host);
+    a.host.call = (async (name: string, args: unknown) => (name === "listeners" ? o.listeners : name === "speakers" ? (o.speakers ?? { choices: [] }) : call(name, args ?? {}))) as never;
+    return a;
+  }
+
+  test("coding sessions: who writes down what is said, chosen where two can; its language; the voice they answer in", async () => {
+    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true }, { id: "m#s", name: "This Mac", ready: true }], speakers: { now: "", choices: [{ id: "", name: "MOSS's own" }, { id: "m#s", name: "This Mac" }] } });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const listens = within(screen.getByRole("radiogroup", { name: "Writes down what you say" }));
+    expect(listens.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
+    await act(async () => { fireEvent.click(listens.getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("listener")).toBe("m#s");
+    await act(async () => { fireEvent.change(screen.getByRole("combobox"), { target: { value: "de" } }); await settle(4); });
+    expect(a.stored.get("language")).toBe("de");
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Coding sessions answer in" })).getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("speaker")).toBe("m#s");
+  });
+
+  test("where nothing can listen it says why, with what to do, and offers no language", async () => {
+    mount(coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: false, why: "add your Fish Audio API key in the Fish Audio plugin's settings" }] }), <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.getByText("Fish Audio: add your Fish Audio API key in the Fish Audio plugin's settings.")).toBeTruthy();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
+});

@@ -26,6 +26,8 @@ function fake(o: Fake = {}) {
   const sent: [string, unknown][] = [];
   const accepted = new Map<string, (stream: unknown, meta: Record<string, unknown>) => void>();
   let refuse = o.refuseFirstOpen === true;
+  const follows: { session: string; since: number | undefined }[] = [];
+  let tell: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
   const api = {
     plugin: { id: "moss/voice" },
@@ -66,10 +68,13 @@ function fake(o: Fake = {}) {
       get: async (session: string) => { if (session.startsWith("s_")) throw new Error("not a bot's"); return { id: session, kind: session.startsWith("b_") ? "bot" : "side-thread", bot: "alpha" }; },
       history: async () => ({ events: o.history ?? [], hasMore: false }),
     },
-    sessions: { get: async (session: string) => { if (!session.startsWith("s_")) throw new Error("no such session"); return { id: session, kind: "coding" }; } },
+    sessions: { get: async (session: string) => { if (!session.startsWith("s_")) throw new Error("no such session"); return { id: session, kind: "coding" }; },
+      history: async () => ({ events: [{ type: "turn_completed", seq: 7 }], hasMore: true }),
+      follow: (session: string, listener: (e: Record<string, unknown>) => void, opts?: { since?: number }) => { follows.push({ session, since: opts?.since }); tell = listener; return () => { if (tell === listener) tell = undefined; }; } },
   };
   host.start(api as never);
-  return { opened, asked, settings, sent, accepted };
+  /** The session's own record, as it goes on; `following`: whether anyone listens. */
+  return { opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -345,5 +350,68 @@ describe("what is said to a coding session", () => {
   test("a side thread is neither: no button there", async () => {
     fake({ providers: [mac] });
     expect(await host.ui.listens({ bot: "alpha", session: "t_alpha" })).toBe(false);
+  });
+});
+
+describe("a coding session the person talks to answers aloud", () => {
+  const mac = { pluginId: "mac", entryId: "system", value: { name: "This Mac", speak: "speak", ready: "ready", fallback: true } };
+  const TURN = [{ type: "user_message", text: "is it green" }, { type: "turn_started" }, { type: "assistant_message", text: "Let me look." }, { type: "assistant_message", text: "It is **green**.\n```\nok 12\n```" }];
+  const END = { type: "turn_completed", stopReason: "end_turn" };
+  const spoken = (f: ReturnType<typeof fake>) => f.asked.filter((a) => a.point.endsWith("#speak")).map((a) => [a.plugin ?? "tone", (a.args as { text: string }).text, (a.args as { voice: string }).voice]);
+
+  test("the last thing it said, at the turn's end, without its code; the next answer, to typed words, is not said", async () => {
+    const f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    expect(f.follows).toEqual([{ session: "s_1", since: 7 }]);
+    f.tell(...TURN);
+    await settle();
+    expect(spoken(f)).toEqual([]);
+    f.tell(END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+    expect(f.opened[0]).toMatchObject({ name: "speech", closed: true });
+    expect(f.following()).toBe(false);
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toHaveLength(1);
+  });
+
+  test("in MOSS's own voice where that is set up, unless the person chose this environment's", async () => {
+    let f = fake({ settings: VOICED, providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toEqual([["tone", "It is green.", "tone"]]);
+    f = fake({ settings: { ...VOICED, speaker: "mac#system" }, providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+  });
+
+  test("the turn his words cut short isn't their answer; a sub-agent's words aren't either", async () => {
+    const f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell({ type: "assistant_message", text: "Half of the" }, TURN[0]!, { type: "turn_completed", stopReason: "aborted" }, TURN[1]!, TURN[3]!, { type: "assistant_message", text: "Sub.", threadId: "t_9" }, { ...END, threadId: "t_9" });
+    await settle();
+    expect(spoken(f)).toEqual([]);
+    f.tell(END);
+    await settle();
+    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+  });
+
+  test("nothing is said of a turn he stopped or that failed, of an answer that is only code, or with Speak replies off", async () => {
+    for (const [settings, events] of [
+      [{}, [...TURN, { type: "turn_completed", stopReason: "aborted" }]],
+      [{}, [...TURN, { type: "agent_error", message: "no" }]],
+      [{}, [TURN[0]!, TURN[1]!, { type: "assistant_message", text: "```\nls\n```" }, END]],
+      [{ speakReplies: false }, [...TURN, END]],
+    ] as [Record<string, unknown>, Record<string, unknown>[]][]) {
+      const f = fake({ providers: [mac], settings });
+      await host.ui.talked({ session: "s_1" });
+      f.tell(...events);
+      await settle();
+      expect([spoken(f), f.following()]).toEqual([[], false]);
+    }
   });
 });
