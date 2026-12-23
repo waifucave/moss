@@ -3,6 +3,7 @@
 //    (An .ai, .eps or .pdf is another program's file; an .svg is rewritten by the editor; .vectorcraft is the editor's own
 //    format, but no key for writing it was found in the editor's command list, so it is a Save as… to .svg too.)
 //    A Save as… may name the file that was opened: the normal replace question, then the file is overwritten.
+//    From then on the drawing is the .svg the person picked, written by Vector itself: its Save goes there without asking.
 //  - PDF saves a .pdf it opened from a path in place (PdfCraft's own format).
 //  - Design saves a .figcraft in place. A .fig is opened as a copy and a REST .json read-only: neither is written in place
 //    (a save of one says so, word for word: `app.refusals`); their Save as… goes to .figcraft. A .fig, .png, .jpg, .webp, .svg
@@ -32,6 +33,7 @@ export function planSave(app: CreativeApp, doc: DocInfo): SavePlan {
   const asNew = (reason: string): SavePlan => ({ action: "save-as", suggestedName: withExt(from, app.copies[0]!), reason, ...(noteFor(app, from) !== undefined ? { note: noteFor(app, from)! } : {}) });
   if (app.panel === "vector") {
     const ext = extOf(from);
+    if (doc.target?.kind === "grant" && doc.target.writable && app.copies.includes(ext)) return { action: "write", target: doc.target, format: ext };
     if (doc.target === undefined && doc.name === "") return asNew("a new drawing has no file yet");
     return asNew(ext === "vectorcraft" ? "Vector saves .svg only for now" : ext === "svg" ? "an .svg is saved with Save as…, so its markup is rewritten only on purpose" : `a .${ext || "(no extension)"} file is never saved in place`);
   }

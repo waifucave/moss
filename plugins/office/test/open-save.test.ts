@@ -14,6 +14,7 @@ import { SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type OfficeApp } from "../shared/apps";
+import { commandKey } from "../../../vendor/craft/host-theme";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -161,6 +162,17 @@ afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
 });
 
+/** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
+function pressSave(canvas: HTMLElement): { reached: boolean } {
+  const seen = { reached: false };
+  document.body.append(canvas);
+  canvas.addEventListener("keydown", () => (seen.reached = true), { once: true });
+  const mac = commandKey() === "Cmd";
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  canvas.remove();
+  return seen;
+}
+
 const EXT: Record<string, string> = { wordcraft: "docx", gridcraft: "xlsx", deckcraft: "pptx" };
 
 /** What these rows are about is which document an open and a save act on, with files that are plain text, not packages: the
@@ -240,6 +252,39 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
       expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("the person's save key is the panel's Save: the file is written, and the editor never sees the key", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+key");
+      expect(pressSave(w.editor.canvas).reached).toBe(false);
+      for (let i = 0; i < 400 && (w.ctl.view.dirty || w.ctl.view.busy !== undefined); i++) await new Promise((r) => setTimeout(r, 5));
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+key");
+      expect(w.ctl.view.dirty).toBe(false);
+      expect(w.ctl.view.held).toBeUndefined();
+    });
+
+    test("a document whose file could not be written, or that only the editor saved, stays unsaved and says why", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      const clean = () => void w.editor.canvas.dispatchEvent(new CustomEvent(`${appId}:dirty`, { detail: { dirty: false } }));
+      const begin = w.fs.writeBegin;
+      w.fs.writeBegin = async () => { throw new Error("the disk is full"); };
+      expect(await w.ctl.save()).toMatchObject({ saved: false });
+      clean();
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(w.ctl.view.note?.text).toContain("the disk is full");
+      w.fs.writeBegin = begin;
+      expect((await w.ctl.save()).saved).toBe(true);
+      expect(w.ctl.view.dirty).toBe(false);
+      // A bot has the editor itself save: nothing is on disk, so it stays unsaved.
+      w.craft.edit("+bot");
+      await w.tool("OfficeExecute", { app: appId, command: "file.save" });
+      clean();
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
     });
 
     test("an open the editor ignores answers opened: false and leaves the name and the save target as they were; neither file is written", async () => {
