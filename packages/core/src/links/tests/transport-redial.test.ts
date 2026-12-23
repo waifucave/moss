@@ -109,3 +109,31 @@ describe("a hung dial", () => {
     expect(await link.request<string>("who", null)).toBe("b");
   }, 30_000);
 });
+
+describe("this side's link process goes between a dial's connection and its hello", () => {
+  test("the request that waits is answered once the process is back, not refused", async () => {
+    const c = await makeLinkCluster(["a", "b"], { clock: new SystemClock(), perDevice: { b: { directory: { target: () => undefined } } } });
+    try {
+      const a = c.devices.get("a")!, b = c.devices.get("b")!;
+      b.transport.handle("who", () => "b");
+      const dial = a.endpoint.dial.bind(a.endpoint);
+      let dials = 0;
+      a.endpoint.dial = async (target, opts) => {
+        if (++dials === 1) {
+          const conn = await dial(target, opts);
+          (conn as { processWent?: boolean }).processWent = true;
+          (conn as unknown as { lost(): void }).lost();
+          return conn;
+        }
+        await Bun.sleep(150); // the process starts again
+        return dial(target, opts);
+      };
+      const link = a.transport.link(b.id);
+      expect(await link.request<string>("who", null)).toBe("b");
+      expect(await link.request<string>("who", null)).toBe("b");
+      expect(dials).toBe(2);
+    } finally {
+      await c.close();
+    }
+  });
+});

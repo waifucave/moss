@@ -245,6 +245,13 @@
   color: var(--moss-color-text-muted);
 }
 
+/* Between two places of a file, where nothing says what lies between them. */
+.cl-diff-part {
+  height: var(--moss-line-width);
+  margin: 6px 0;
+  background: var(--moss-color-hairline);
+}
+
 .cl-diff-line {
   display: flex;
   min-width: 0;
@@ -326,11 +333,21 @@
   font-size: var(--moss-font-size-body);
 }
 
+/* It gives way first: the switches beside it say the same. */
 .cl-diff-title__what {
-  flex: none;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
-  white-space: nowrap;
+}
+
+.cl-diff-title__push {
+  flex: 1 1 auto;
 }
 
 .cl-diff-title__arrow {
@@ -348,6 +365,7 @@
 
 .cl-diff-switch {
   display: inline-flex;
+  flex: none;
   gap: 2px;
   padding: 2px;
   border-radius: var(--moss-radius-medium);

@@ -2,6 +2,7 @@
 export const S = {
   placeholder: (bot: string) => `Message ${bot}`,
   placeholderCommands: "Type / for commands",
+  next: "What you might write next",
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",
   stop: "Stop",

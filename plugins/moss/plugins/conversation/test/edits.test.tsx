@@ -8,7 +8,7 @@ import { BOX_FILES } from "../client/messages/EditsBox";
 import { project } from "../client/project";
 import { buildTimeline, withEdits } from "../client/timeline";
 import { toolSentence } from "../client/tool-phrases";
-import type { FileEdit, ToolCall } from "../client/types";
+import type { FileEdit, MadeEdit, ToolCall } from "../client/types";
 import { BOT, DEVICE, FORMAT, NOW, at, bot, note, thinking, tool, user } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
 
@@ -91,7 +91,7 @@ describe("the box", () => {
   };
 
   test("its head and the row say the same; a press opens the changes at these files, one on a file at that one; the rest unfold", async () => {
-    const onOpenChanges = mock((_files: readonly string[], _file?: string) => undefined);
+    const onOpenChanges = mock((_files: readonly string[], _file?: string, _made?: readonly MadeEdit[]) => undefined);
     const { container } = await draw({ items: items(FILES), showEdits: true, onOpenChanges });
     const box = screen.getByRole("region", { name: "Edited 9 files" });
     expect(box.querySelector(".cl-conv-edits__top")!.textContent).toBe("Edited 9 files+45−36View changes");
@@ -99,7 +99,9 @@ describe("the box", () => {
     const paths = FILES.map((f) => f.path);
     fireEvent.click(within(box).getByRole("button", { name: "View changes" }));
     fireEvent.click(within(box).getByRole("button", { name: "src/file-2.ts, 3 lines added, 2 removed" }));
-    expect(onOpenChanges.mock.calls).toEqual([[paths], [paths, "src/file-2.ts"]]);
+    expect(onOpenChanges.mock.calls.map(([files, file]) => [files, file])).toEqual([[paths, undefined], [paths, "src/file-2.ts"]]);
+    // With the edits one by one, by the calls that made them.
+    for (const [, , made] of onOpenChanges.mock.calls) expect(made!.map(({ call, ...e }) => [typeof call, e])).toEqual(FILES.map((f) => ["string", f]));
     expect(box.querySelectorAll("li")).toHaveLength(BOX_FILES + 1);
     fireEvent.click(within(box).getByRole("button", { name: "Show 3 more" }));
     expect([...box.querySelectorAll(".cl-conv-edits__name")].map((e) => e.textContent)).toEqual(paths.map((p) => p.slice(4)));
