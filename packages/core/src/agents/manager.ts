@@ -52,7 +52,7 @@ import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
+import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -228,6 +228,9 @@ export const OWN_CALL_NOTE = "ran on this environment";
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
 
+/** What an agent takes from the person, as `session.offers` tells it. */
+export interface AgentOffers { joins: boolean; compacts: boolean; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
 
@@ -237,6 +240,8 @@ export interface AgentSessionHooks {
   agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined>; resumable?(id: string): boolean };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
+  /** What its agent takes: for `session.offers`. */
+  agentOffers(id: string): Promise<AgentOffers>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** The level a coding session follows with none of its own: its environment's. */
@@ -415,6 +420,8 @@ const MAX_CARD_CODE = 60_000;
 export class AgentManager {
   readonly #o: AgentManagerOptions;
   readonly #entries = new Map<string, Entry>();
+  /** What each backend's last running session said it takes, for one that hasn't run yet. */
+  readonly #offered = new Map<string, { joins: boolean; commands: readonly AgentCommand[] }>();
   /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
   readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
@@ -1497,6 +1504,7 @@ export class AgentManager {
     }
     let started = false;
     entry.driver = new AgentDriver({
+      ...(backend.compacts === true ? { compacts: true } : {}),
       stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,
       after: (ms, fn) => {
@@ -1541,7 +1549,13 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
+      promptOf: async (input) => {
+        const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
+        if (there !== undefined) return there;
+        const prompt = await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), this.#isCommand(entry, input) ? undefined : deviceLineOf(this.#o, id, input));
+        const skill = this.#skillLine(entry, input);
+        return skill === undefined ? prompt : { ...prompt, text: `${prompt.text}\n\n${skill}` };
+      },
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
@@ -2398,6 +2412,7 @@ export class AgentManager {
       agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id), resumable: (id) => this.canResume(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
+      agentOffers: (id) => this.offers(id),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
@@ -2419,6 +2434,44 @@ export class AgentManager {
     const s = e.driver.session;
     if (s?.setOption === undefined) throw new ContractError("refused", "this agent has no option to set yet");
     await s.setOption(option, value);
+  }
+
+  /** What a session's agent takes from the person: whether a message joins its running turn, whether MOSS can compact it, its own
+   *  commands and the plugins' skills in its reach. One that hasn't run yet: as its backend's last session said. An agent that is given
+   *  the plugins' skills as its own (Claude Code) says them itself. */
+  async offers(sessionId: string): Promise<AgentOffers> {
+    const e = this.#entries.get(sessionId);
+    if (!e) return { joins: false, compacts: false, commands: [] };
+    const own = e.driver.commands();
+    const joins = e.driver.takesMidTurn();
+    const last = this.#offered.get(e.backend.id);
+    const said = { commands: own !== undefined && own.length > 0 ? own : last?.commands ?? [], joins: joins ?? last?.joins ?? (e.backend.quirks.turns.steering !== undefined || e.backend.compacts === true) };
+    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, said);
+    const placed = new Set((e.parts?.skills ?? []).map((s) => s.name));
+    const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
+    const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
+    const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
+    return { joins: said.joins, compacts: e.backend.compacts === true, commands: [...skills, ...reported].slice(0, 1_000) };
+  }
+
+  async #skillsOf(e: Entry): Promise<readonly { name: string; description: string }[]> {
+    if (e.parts?.skillNames !== undefined) return e.parts.skillNames;
+    return (await this.#o.pluginParts?.parts(e.id, this.#facts(e)).catch(() => undefined))?.skillNames ?? [];
+  }
+
+  /** The person's message is one of the agent's own commands: it knows one only by its first character. */
+  #isCommand(e: Entry, input: TurnInput): boolean {
+    const name = input.from === "user" ? /^\/(\S+)/.exec(input.text)?.[1] : undefined;
+    return name !== undefined && e.driver.commands()?.some((c) => c.name === name) === true;
+  }
+
+  /** The person began their message with a plugin skill's name after a `/`, to an agent that doesn't know skills by it: the agent is told
+   *  what that is, after their words. */
+  #skillLine(e: Entry, input: TurnInput): string | undefined {
+    if (input.from !== "user") return undefined;
+    const name = /^\/(\S+)/.exec(input.text)?.[1];
+    if (name === undefined || e.parts?.skillNames?.some((s) => s.name === name) !== true) return undefined;
+    return `[The person picked the skill "${name}" from MOSS's menu: load it with Glossary and follow it.]`;
   }
 
   /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once; `null` takes its own level

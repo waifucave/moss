@@ -18,6 +18,7 @@ const M = SESSIONS_METHODS;
 export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
   [M.sessionInterrupt.name]: "id", [M.sessionSetModel.name]: "id", [M.sessionSetLevel.name]: "id", [M.sessionSetConfig.name]: "id",
   [M.sessionCompact.name]: "id", [M.sessionAnswer.name]: "id", [M.sessionResend.name]: "session", [M.sessionComposerOffers.name]: "id", [M.modelsList.name]: "session",
+  [M.sessionOffers.name]: "id", [M.sessionTakeBack.name]: "id", [M.sessionSendWaiting.name]: "id",
 };
 /** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */
 export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });

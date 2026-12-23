@@ -3301,6 +3301,10 @@
                   ]
                 }
               },
+              "wait": {
+                "type": "boolean",
+                "const": true
+              },
               "clientMessageId": {
                 "type": "string",
                 "minLength": 1,

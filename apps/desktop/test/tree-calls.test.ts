@@ -464,6 +464,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
+  "session.offers": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "ui.set": { needs: ["app.settings"], gesture: true },
   "ui.secret": { needs: ["plugins.manage", "bots.edit"], gesture: true },
   "plugin.settings.get": { needs: ["plugins.read"], gesture: false },
@@ -479,7 +480,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -571,6 +572,10 @@ const WORST: Record<string, Worst> = {
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
+  "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
+  "session.compact": "starts a model turn", // the conversation becomes a summary, as it does by itself when it is full
+  "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them
+  "session.sendWaiting": "starts a model turn", // the person's own waiting message, a turn earlier
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
   "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
   "session.branches": "read", // the branch names of a session's repository
@@ -739,6 +744,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.outputs":
     case "session.context":
     case "session.connectors":
+    case "session.offers":
     case "session.changes":
     case "session.diffLines":
     case "session.branches":

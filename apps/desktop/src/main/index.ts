@@ -1019,8 +1019,8 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
-      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why);
-      return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
+      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {
       const win = BrowserWindow.fromId(windowId);

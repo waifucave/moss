@@ -255,6 +255,8 @@ export const SessionView = z.object({
   /** A background agent started from a plugin's agent definition: `<plugin>:<id>`, as the core read it from the
    *  plugin registry (never the bot's words). */
   definition: utf16(200).optional(),
+  /** How many of the person's own messages wait for a coding session's next turn (`session.offers` has them); absent: none. */
+  queued: z.number().int().positive().optional(),
   /** What waits for the user in it: pending cards and unanswered questions, as counts only (the shell's needs-you
    *  marks; a card's content stays behind `approvals` and the sealed frames). */
   needsYou: z.object({ cards: z.number().int().nonnegative(), questions: z.number().int().nonnegative() }).optional(),
@@ -291,6 +293,8 @@ export const UserMessageInput = z.object({
   /** Images the client staged, by the path the daemon gave it. */
   images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1) })).max(32).optional(),
   files: z.array(z.object({ n: z.number().int().positive(), path: TreePath })).max(64).optional(),
+  /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
+  wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */
   clientMessageId: utf16(128, 1),
   /** When the client sent it, on the shared clock (§6.4): with the device, it orders the user's messages, so one sent
@@ -769,6 +773,35 @@ export const SESSIONS_METHODS = {
       z.object({ reported: z.literal(false) }),
     ]).nullable(),
     doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known.",
+  }),
+  sessionOffers: defineMethod({
+    name: "session.offers", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({
+      /** A message sent while it works reaches the running turn after its next step; false: it waits for the turn's end. */
+      joins: z.boolean(),
+      /** `session.compact` works on it. */
+      compacts: z.boolean(),
+      /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
+      commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
+      /** The person's messages that wait for the next turn, in the order they go. */
+      waiting: z.array(z.object({ seq: z.number().int().nonnegative(), text: utf16(1_000_000), images: z.number().int().nonnegative(), files: z.number().int().nonnegative() })).max(200),
+    }),
+    doc: "What a coding session's message box can do now: whether a message joins the running turn, whether the conversation can be compacted, the agent's own commands and the plugins' skills, and the person's messages still waiting. Changes nothing.",
+  }),
+  sessionTakeBack: defineMethod({
+    name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
+    params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }),
+    result: z.object({ text: utf16(1_000_000) }),
+    doc: "Takes back a message of the person's that still waits for a coding session's next turn, by the seq it was first shown as: it leaves the line and the conversation, and its words come back. `not_found` once the agent has it.",
+  }),
+  sessionSendWaiting: defineMethod({
+    name: "session.sendWaiting", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
+    params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }), result: Ok,
+    doc: "Sends a waiting message of the person's now: into the running turn where the agent takes one mid-turn; otherwise the running step stops and the next turn starts with it.",
   }),
   sessionConnectors: defineMethod({
     name: "session.connectors", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -1267,6 +1300,8 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX),
   state: z.enum(["taken", "waiting", "not_delivered"]),
   why: utf16(500).optional(),
+  /** With `not_delivered`: the person took their waiting message back (`session.takeBack`), so it leaves the conversation. */
+  takenBack: z.literal(true).optional(),
 });
 /** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
  *  M18): it was still waiting in line, or it started the stopped turn and the model never took it. A client may show it as

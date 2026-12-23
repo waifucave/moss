@@ -82,6 +82,10 @@ export interface FakeAcpConfig {
   /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
    *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** It says at `initialize` that it takes a message mid-turn (`_meta.steering.supported`), as Claude Code's adapter and OpenCode do. */
+  saysSteering?: true;
+  /** The commands it says it takes, once its session is there (`available_commands_update`). */
+  commands?: { name: string; description: string; input?: { hint: string } | null }[];
   /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
   noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
@@ -225,7 +229,7 @@ function caps(): Record<string, unknown> {
 async function handle(method: string, params: Record<string, unknown>): Promise<unknown> {
   switch (method) {
     case "initialize":
-      return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })) };
+      return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })), ...(cfg.saysSteering ? { _meta: { steering: { supported: true } } } : {}) };
     case "session/list": {
       const cursor = String(params["cursor"] ?? "");
       report({ type: "list", cursor });
@@ -236,6 +240,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       sessionId = `fake-session-${++sessionSeq}`;
       report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
       startMcpServers(params["mcpServers"]);
+      if (cfg.commands !== undefined) setTimeout(() => peer.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: cfg.commands } }), 0);
       return { sessionId, configOptions: configOptions(), ...(cfg.acpModes?.length ? { modes: { currentModeId: acpMode, availableModes: cfg.acpModes.map((id) => ({ id, name: id })) } } : {}) };
     }
     case "session/set_mode": {
@@ -289,7 +294,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     case "session/prompt":
       return runTurn(params);
     case "_session/steering": {
-      if (q.turns.steering !== "_session/steering") throw new RpcError(-32601, `fake agent: no ${method}`);
+      if (q.turns.steering !== "_session/steering" && cfg.saysSteering !== true) throw new RpcError(-32601, `fake agent: no ${method}`);
       const text = ((params["prompt"] as { text?: string }[] | undefined) ?? []).map((b) => b.text ?? "").join("");
       report({ type: "steer", text, turn: turn !== undefined, idle: (params["_meta"] as { steering?: { idleBehavior?: string } } | undefined)?.steering?.idleBehavior ?? null });
       if (turn === undefined) return { outcome: "promptRequired", reason: "noRunningTurn" };

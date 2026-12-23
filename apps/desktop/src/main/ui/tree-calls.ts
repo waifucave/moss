@@ -149,6 +149,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
   "session.connectors": SESSION_READ,
+  // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
+  "session.offers": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,
   "session.diffLines": SESSION_READ,
@@ -161,6 +163,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
+  // The conversation made short, a waiting message of theirs taken back or sent now: each their own press.
+  "session.compact": press(SESSIONS_WORK),
+  "session.takeBack": press(SESSIONS_WORK),
+  "session.sendWaiting": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),

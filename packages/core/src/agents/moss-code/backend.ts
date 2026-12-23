@@ -37,6 +37,7 @@ import { query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatch
 import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
+import { MidTurn } from "./mid-turn";
 import { ContractError } from "../../contracts/common";
 import { UserSelections } from "../acp/selections";
 import { AcpAgentSession, type AgentProcess } from "../acp/session";
@@ -292,6 +293,7 @@ export class MossCodeBackend implements AgentBackend {
   readonly pluginId = "moss/agent-moss-code";
   readonly name = "MOSS's coding agent";
   readonly quirks = MOSS_CODE_QUIRKS;
+  readonly compacts = true as const;
   /** Tells the manager to hand this backend the session's in-process bridge (`inProcessBridge`). */
   readonly inProcess = true;
   /** It draws a bot's child by the bot's own builder (`botChild`), so the manager may let the child's commands run
@@ -469,8 +471,9 @@ export class MossCodeBackend implements AgentBackend {
       gone: () => tasks.gone(spec.sessionId),
     }, scripts);
     const wire = deps.wire?.(spec.sessionId) ?? {};
+    const midTurn = new MidTurn(deps.log);
     const proc = inMemoryAgent((write) => serveAcpAgent({
-      query,
+      query: (args) => midTurn.watch(query({ ...args, prompt: midTurn.prompts(args.prompt) } as typeof args)),
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
       write: usage.writer(write),
@@ -514,6 +517,7 @@ export class MossCodeBackend implements AgentBackend {
     activeSession = session;
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
+    session.serveInProcess({ canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal) });
     return session;
   }
 

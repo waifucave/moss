@@ -8,6 +8,7 @@
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
+import type { AgentOffers } from "../agents/manager";
 import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../links/bot-relay";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
@@ -84,6 +85,8 @@ export interface SessionsMethodsDeps {
   followedLevel?(id: string): Level | undefined;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
+  /** What a coding session's agent takes (`session.offers`, but for the waiting messages). */
+  agentOffers?(id: string): Promise<AgentOffers>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
@@ -507,7 +510,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         attached.commit();
         return { seq };
       }
-      const { seq } = await host.sendUser(id, input);
+      const { seq } = await host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
       attached.commit();
       return { seq };
     }),
@@ -671,6 +674,22 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionOffers.name]: handler(M.sessionOffers, async ({ id }, ctx) => {
+      requireUser(ctx, "read what a session's message box can do");
+      const v = view(id);
+      if (v.kind !== "coding") throw new ContractError("refused", "only a coding session has these");
+      return { ...(await deps.agentOffers?.(id) ?? { joins: false, compacts: false, commands: [] }), waiting: host.waitingMessages(id).slice(0, 200) };
+    }),
+    [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {
+      requireUser(ctx, "take a message back");
+      return host.takeBack(id, seq);
+    }),
+    [M.sessionSendWaiting.name]: acts(M.sessionSendWaiting, "id", async ({ id, seq }, ctx) => {
+      requireUser(ctx, "send a waiting message");
+      await host.sendWaiting(id, seq);
+      return { ok: true as const };
+    }),
+
     [M.botHome.name]: handler(M.botHome, async ({ bot, path }, ctx) => {
       const caller = requireUser(ctx, "view a bot's files");
       const check = deps.homeReads;
@@ -829,6 +848,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         relayed: { by: relayedBy, signed },
+        ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
       return { seq };
     }),
