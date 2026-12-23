@@ -181,6 +181,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
+    func options(session: String) async throws -> SessionOptions
+    func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
     func history(session: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func stop(session: String) async throws
@@ -252,6 +254,8 @@ public extension ConnectionLink {
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
+    func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }

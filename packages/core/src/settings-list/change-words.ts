@@ -12,7 +12,7 @@ type Asks = "reads" | "engine" | string | ((p: Params) => string);
 export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "bot.records": "reads", "bot.order": "reads", "routine.list": "reads", "routine.get": "reads", "plugin.list": "reads", "plugin.index.search": "reads", "plugin.index.list": "reads", "plugin.grant.list": "reads",
   "plugin.dev.list": "reads", "point.active.list": "reads", "plugin.auth.list": "reads", "device.list": "reads", "device.relay.get": "reads", "tool.permissions": "reads", "notify.mutes": "reads",
-  "reads.list": "reads", "cli.path.get": "reads",
+  "reads.list": "reads", "cli.path.get": "reads", "coding.list": "reads", "coding.get": "reads",
   "bot.delete": "engine", "session.delete": "engine", "home.erase": "engine", "account.delete": "engine", "device.revoke": "engine", "plugin.install": "engine", "plugin.remove": "engine",
   "plugin.update": "engine", "plugin.confirmAdult": "engine", "plugin.dev.renew": "engine", "plugin.auth.signOut": "engine",
   "bot.create": "Make a new bot?",
@@ -23,6 +23,7 @@ export const ACTION_ASKS: Readonly<Record<Action, Asks>> = {
   "account.signOut": "Sign out of your account here?",
   "routine.edit": "Change this routine?",
   "routine.runNow": "Run this routine now?",
+  "coding.set": (p) => (p.text === null ? "Remove this note?" : p.note === undefined ? "Change what your coding agent is told?" : "Change this note?"),
   "plugin.field": "Change this plugin's setting?",
   "plugin.setEnabled": (p) => (p.enabled === true ? "Turn this plugin on?" : "Turn this plugin off?"),
   "plugin.pin": (p) => (p.pinned === true ? "Stop updating this plugin?" : "Let this plugin update again?"),

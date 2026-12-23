@@ -129,6 +129,14 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Retry.swift")).firstMatch)
     }
 
+    func testOptions() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Options").tap()
+        try capture("layout-options", when: identified("session-awake"))
+        XCTAssertTrue(identified("connector-calendar").exists)
+    }
+
     func testProjects() throws {
         try launch("sessions")
         try capture("layout-projects", when: app.buttons["New session in moss"])
