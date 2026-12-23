@@ -70,7 +70,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
-import { SystemKey, systemKey, takenOnMac } from "./system-key";
+import { SystemKey, systemKey } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -2290,11 +2290,10 @@ async function openFromAnywhere(target: MenuDestination): Promise<void> {
   await client.request("host.menu", { action: "open-code", ...target }, 30000);
 }
 
-const takenElsewhere = takenOnMac(join(here, "native", "screen.node"));
 const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
 const newSessionKey = new SystemKey({
   taken: sayKeyTaken,
-  register: (key, press) => takenElsewhere?.(key) !== true && globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
+  register: (key, press) => globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
   press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
 });
 /** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
