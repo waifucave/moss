@@ -685,7 +685,7 @@ const WORST: Record<string, Worst> = {
   "coding.list": "read", // the projects of the coding sessions, their instruction files and the names of the notes
   "coding.get": "read", // one of those texts
   "coding.set": "harmless change", // the same text as the person typed it, in the one file it came from; the settings part's alone
-  "others.look": "read", // what other coding agents have set up here, without any key; the settings part's alone, and only inside a press
+  "others.look": "harmless change", // changes nothing; pressed for, since it reads files of other programs: what other coding agents have set up here, without any key; the settings part's alone, and only inside a press
   "others.take": "sealed card", // what the person ticked: a connector and a skill each wait on a card of their own; the settings part's alone
   "reads.deny": "harmless change", // one more place kept from them
   "reads.remove": "user's permission press", // one place they may read again, the person's own press in Settings; the settings part's alone
