@@ -368,7 +368,7 @@ export const stories: Story[] = [
     id: "composer/context-names",
     title: "Nearly empty, one list opened",
     height: 860,
-    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} press={["MCP tools"]} context={contextOf(43_800, null)} /></Bottom>,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} press={["MCP tools"]} context={contextOf(61_400, null)} /></Bottom>,
   },
   {
     id: "composer/context-compacting",
