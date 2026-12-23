@@ -14,6 +14,7 @@ import {
 } from "./common";
 import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
@@ -606,11 +607,13 @@ export const SESSIONS_METHODS = {
   }),
   botSetUserLayer: defineMethod({
     name: "bot.setUserLayer", owner: "D", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    chat: { not: "The composer's model pick; the bot's own settings are bot.edit." },
     params: z.object({ id: BotId, patch: UserLayerPatch }), result: ChangeResult,
     doc: "Sets or clears fields of a bot's user layer; a change to its instructions applies at its next turn.",
   }),
   botsPause: defineMethod({
     name: "bots.pause", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ paused: z.boolean() }), result: Ok,
     doc: "The core switch that pauses every bot and routine at once (§9.2).",
   }),
@@ -632,12 +635,14 @@ export const SESSIONS_METHODS = {
   }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, since: z.number().int().nonnegative().optional() }),
     result: z.object({ lastSeq: z.number().int().nonnegative() }),
     doc: "Follows a session live: replays events after `since`, then streams them with the inherited `event` notification.",
   }),
   sessionDetach: defineMethod({
     name: "session.detach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    chat: NOT_A_SETTING.session,
     params: SessionParams, result: Ok,
     doc: "Stops following a session.",
   }),
@@ -661,6 +666,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionMarkSeen: defineMethod({
     name: "session.markSeen", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, path: utf16(4_096, 1), mark: utf16(64, 1), seen: z.boolean() }), result: Ok,
     doc: "The person has seen one file's changes (or takes that back): `mark` is the one `session.diff` gave it. It reads as seen until the file changes again, on every device.",
   }),
@@ -677,12 +683,14 @@ export const SESSIONS_METHODS = {
   }),
   sessionSwitchBranch: defineMethod({
     name: "session.switchBranch", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, branch: utf16(256, 1), create: z.boolean().optional() }),
     result: z.object({ branch: utf16(256, 1) }),
     doc: "Switches a coding session's folder to another branch (`create`: to a new one, from here), on the computer that runs it. What isn't committed comes along; where git can't carry it, nothing changes and the refusal says why. Refused while an agent works in that folder.",
   }),
   sessionCreatePr: defineMethod({
     name: "session.createPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, title: utf16(300, 1).optional(), body: utf16(20_000).optional(), base: utf16(256, 1).optional(), draft: z.boolean().optional() }),
     result: z.object({ pr: SessionPullRequest }),
     doc: "Pushes a coding session's branch and makes its pull request on GitHub, with the person's own sign-in on the computer that runs it (the GitHub CLI's; MOSS holds no key). Left out, the title and text come from the branch's commits. What isn't committed stays out.",
@@ -707,16 +715,19 @@ export const SESSIONS_METHODS = {
   }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, task: utf16(128, 1).optional() }), result: z.object({ stopped: z.number().int().nonnegative() }),
     doc: "Stops one of the things `session.tasks` lists with `canStop`, or, with no `task`, all of them; the session goes on.",
   }),
   sessionClearTasks: defineMethod({
     name: "session.clearTasks", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: SessionParams, result: Ok,
     doc: "Takes a session's finished tasks out of `session.tasks`. Nothing is deleted: a session it started stays in the lists.",
   }),
   sessionFiles: defineMethod({
     name: "session.files", owner: "D", roles: ["remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ id: SessionId, path: utf16(4096), offset: z.number().int().nonnegative() }),
     result: z.object({
       entries: z.array(z.object({ name: utf16(255, 1), folder: z.boolean() })).max(500).optional(),
@@ -750,12 +761,14 @@ export const SESSIONS_METHODS = {
   }),
   sessionSend: defineMethod({
     name: "session.send", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId, message: UserMessageInput }),
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "The user's message: it interrupts a bot's main conversation at once; it needs a live connection to the computer running the bot (`BOT_ASLEEP`).",
   }),
   sessionResend: defineMethod({
     name: "session.resend", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({ session: SessionId }),
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "Try again on a bot's main conversation or a coding session (the person's own, an ACP agent's too) whose latest turn ended in an error: the host sends the message that began that turn again, as a new message from this client, when that message was the user's own (a relay another computer's device did not sign, a task notification, a routine, a plugin, a bot or an agent is refused), nothing was sent or started since, and it carries no file and no picture it no longer holds (a picture is checked as the composer's send checks it; a message with files is refused: send it again from the composer). Once per failed turn. The caller names only the session: never the words, a message id or attachments. Not for a side thread or a bot's background agent, nor for a bot's conversation another computer runs. App role only: it is the app's \"Try again\" button; the terminal and a phone have none.",
@@ -774,16 +787,19 @@ export const SESSIONS_METHODS = {
   }),
   sessionInterrupt: defineMethod({
     name: "session.interrupt", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: SessionParams, result: Ok,
     doc: "Stops the current step; background tasks keep running (§6.4).",
   }),
   sessionStop: defineMethod({
     name: "session.stop", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: SessionParams, result: Ok,
     doc: "Stops a side thread, a background agent or a coding session (`TaskStop`).",
   }),
   sessionAnswer: defineMethod({
     name: "session.answer", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.post",
+    chat: NOT_A_SETTING.talk,
     params: z.object({
       id: SessionId, callId: utf16(128, 1),
       answers: z.record(z.string(), utf16(10_000)),
@@ -796,18 +812,21 @@ export const SESSIONS_METHODS = {
   }),
   sessionSetModel: defineMethod({
     name: "session.setModel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, model: utf16(200, 1), effort: utf16(32).optional() }),
     result: Ok,
     doc: "Switches an agent's or coding session's model mid-session; a bot's model is its user layer (§6.3).",
   }),
   sessionSetLevel: defineMethod({
     name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
     doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
   sessionOrganize: defineMethod({
     name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, edit: z.union([
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
@@ -818,18 +837,21 @@ export const SESSIONS_METHODS = {
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ id: SessionId, icon: SessionIcon.nullable() }),
     result: Ok,
     doc: "Sets the icon the person chose for a session, or clears it (`icon: null`): the person's own app, terminal or phone only (a bot, a plugin's page or another session is refused). The icon is one record on a signed record stream of its own, so every computer and phone shows it; it may be set for a copy of a session another computer runs.",
   }),
   sessionSetConfig: defineMethod({
     name: "session.setConfig", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, option: utf16(128, 1), value: utf16(200, 1) }),
     result: Ok,
     doc: "Sets one of an agent session's other options (`models.list {session}`'s `options`) to one of its listed values: the person's app or CLI, or a paired phone choosing an offered mode in a local coding session. The agent may refuse it.",
   }),
   sessionStageImage: defineMethod({
     name: "session.stageImage", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({
       id: SessionId,
       mediaType: z.enum(STAGE_IMAGE_MEDIA_TYPES),
@@ -841,31 +863,37 @@ export const SESSIONS_METHODS = {
   }),
   sessionMove: defineMethod({
     name: "session.move", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.move,
     params: z.object({ id: SessionId, computer: ComputerName, ask: z.boolean().optional() }), result: Ok,
     doc: "Gets a coding session ready to move to another of the person's environments, and answers at once; `session.moveStatus` says how it goes. Its agent first says, in a turn of its own, what it still needs (`ask: false`: its record's list alone). Nothing is copied before `session.moveGo`.",
   }),
   sessionMoveStatus: defineMethod({
     name: "session.moveStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: "reads",
     params: SessionParams, result: MoveState.nullable(),
     doc: "How a session's move stands: getting ready, the list the person chooses from with where everything will lie, on its way, done, or why it wasn't moved. Null when none was begun.",
   }),
   sessionMoveGo: defineMethod({
     name: "session.moveGo", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.move,
     params: z.object({ id: SessionId, take: z.array(utf16(4_096, 1)).max(1_000) }), result: Ok,
     doc: "Moves the session with the chosen things of its list (`MoveThing.id`). Its folder is copied, never changed; the session works on where it is until everything is there, and stays there when anything fails.",
   }),
   sessionMoveStop: defineMethod({
     name: "session.moveStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.move,
     params: SessionParams, result: Ok,
     doc: "Gives a move up while it gets ready or copies: nothing is left on the other environment.",
   }),
   sessionMoveCopy: defineMethod({
     name: "session.moveCopy", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.move,
     params: SessionParams, result: z.object({ id: SessionId }),
     doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.union([
       z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
       /** The next piece of a file, after the ones sent. */
@@ -877,6 +905,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionStageFile: defineMethod({
     name: "session.stageFile", owner: "D", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.union([
       /** The first chunk: names the file and says how big it will be. The engine gives back an `upload` to send the rest under. */
       z.strictObject({ id: SessionId, name: utf16(1024, 1), size: z.number().int().min(1).max(STAGE_FILE_MAX_BYTES), dataBase64: StageFileChunk }),
@@ -899,6 +928,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionStagePicture: defineMethod({
     name: "session.stagePicture", owner: "D", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.union([
       /** The first chunk: the picture's type and how big it will be (at most the desktop's own cap, `STAGE_IMAGE_MAX_BYTES`). The first bytes must be the type said. */
       z.strictObject({ id: SessionId, mediaType: z.enum(STAGE_IMAGE_MEDIA_TYPES), size: z.number().int().min(1).max(STAGE_IMAGE_MAX_BYTES), dataBase64: StageFileChunk }),
@@ -919,6 +949,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionReplyFile: defineMethod({
     name: "session.replyFile", owner: "D", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({
       id: SessionId,
       /** The `seq` of the `assistant_message` or `reply_files` event that lists the file. */
@@ -942,6 +973,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionReplyFileOpen: defineMethod({
     name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({
       id: SessionId,
       seq: z.number().int().nonnegative(),
@@ -959,6 +991,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionOpenQuestions: defineMethod({
     name: "session.openQuestions", owner: "D", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId }),
     result: z.object({
       /** The `AskUserQuestion`s this session has asked and not had answered, in the order they were asked; empty when none is open. Never more than `OPEN_QUESTIONS_MAX`
@@ -969,6 +1002,7 @@ export const SESSIONS_METHODS = {
   }),
   sessionComposerOffers: defineMethod({
     name: "session.composerOffers", owner: "D", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId }),
     result: z.object({
       kind: z.enum(["bot", "coding"]),
@@ -1004,6 +1038,7 @@ export const SESSIONS_METHODS = {
   }),
   modelsSetDefault: defineMethod({
     name: "models.setDefault", owner: "A", roles: ["app", "cli"], userOnly: true,
+    chat: { setting: "model.default" },
     params: z.object({ model: utf16(200, 1) }),
     result: z.object({ setup: SetupState }),
     doc: "Sets the person's default model (what a bot or a session with no model of its own runs on): a model `models.list` offers whose provider the person added. Kept until they pick another or remove its provider (the setup guide, 2026-11-20).",
@@ -1016,6 +1051,7 @@ export const SESSIONS_METHODS = {
   }),
   setupDismiss: defineMethod({
     name: "setup.dismiss", owner: "A", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.window,
     params: z.object({ dismissed: z.boolean() }),
     result: SetupState,
     doc: "The person skipped the setup guide (`dismissed: true`: it no longer opens by itself, in either app), or asked for it back.",
@@ -1028,6 +1064,7 @@ export const SESSIONS_METHODS = {
   }),
   sandboxSetup: defineMethod({
     name: "sandbox.setup", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    chat: { hand: "sandboxSetup" },
     params: z.object({}),
     result: SandboxFirstRun,
     doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
@@ -1040,17 +1077,20 @@ export const SESSIONS_METHODS = {
   }),
   cliPathSet: defineMethod({
     name: "cli.path.set", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    chat: { action: "cli.path.set" },
     params: z.object({ on: z.boolean() }),
     result: CliPathState,
     doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
   }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.noControl,
     params: SessionParams, result: Ok,
     doc: "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
   }),
   botHome: defineMethod({
     name: "bot.home", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({ bot: BotId, path: utf16(1024, 0) }),
     result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
     doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
@@ -1078,17 +1118,20 @@ export const SESSIONS_METHODS = {
   }),
   routineRunNow: defineMethod({
     name: "routine.runNow", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "routine.runNow" },
     params: z.object({ id: utf16(128, 1) }), result: z.object({ session: SessionId }),
     doc: "Runs a routine now, in a side thread on its computer: the person's own app, terminal or paired phone.",
   }),
   routineGet: defineMethod({
     name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
     result: z.object({ routine: RoutineView, instructions: z.string() }),
     doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineEdit: defineMethod({
     name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { action: "routine.edit" },
     params: z.object({
       /** The bot whose routine it is: a routine of another bot is not found through it. */
       bot: BotId,
@@ -1114,6 +1157,7 @@ export const SESSIONS_METHODS = {
   }),
   routineWebhookKey: defineMethod({
     name: "routine.webhookKey", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ id: utf16(128, 1), rotate: z.boolean().optional() }),
     result: z.object({ url: utf16(4096, 1), key: utf16(256, 1) }),
     doc: "A webhook routine's URL and key, for the user to paste into the service that calls it (§7). The key is shown once; after that only a new one (`rotate`), which replaces it, is shown. Never to a bot, a plugin or a remote client.",
@@ -1147,6 +1191,7 @@ export const SESSIONS_METHODS = {
      *  `confirm: true` is the CLI's typed confirmation. Never a bot, an agent, a plugin, a routine, a phone, the web
      *  page or another computer. A bot's conversation deleted starts again empty; the bot stays. */
     name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
     result: ChangeResult,
     doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
