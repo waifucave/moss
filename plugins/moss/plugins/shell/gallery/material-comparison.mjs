@@ -75,7 +75,8 @@ function checkSamples() {
   const point = (swatch, y) => [rect(swatch).left + rect(swatch).width * .14, y];
   return { scroll: document.querySelector(".messages, .cl-conv__viewport").scrollTop, filters,
     points: [point(first, rect(bar).bottom - 18), point(last, rect(editor).top + 9),
-      [rect(document.querySelector('[data-moss-material="sidebar"]')).left + 6, 420]] };
+      // MOSS Code's sidebar has its glass at the top and is one plain ground from its first folders down: both places are read.
+      ...(document.querySelector(".cl-window") ? [22, 420] : [420]).map(y => [rect(document.querySelector('[data-moss-material="sidebar"]')).left + 6, y])] };
 }
 
 // Read the finished pixels over the coral swatches and at the sidebar margin.
@@ -479,9 +480,10 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     }
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     // B is the look the apps ship. A only shows what more colour would do.
-    if (colour[1].some((value, i) => value < 3 || value > colour[0][i])) {
+    if (colour[1].slice(0, 3).some((value, i) => value < 3 || value > colour[0][i])) {
       throw new Error("Colour must come through all three surfaces");
     }
+    if (app === "code" && colour.some(levels => levels[3] > 2)) throw new Error("The sidebar's rows must stand on its plain ground");
     // The fade under the input carries the rest of its tint (checkRest compares the finished tones).
     if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - .6) > 1 / 255) throw new Error("Expected 85% on the title and 60% on the input");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
