@@ -1161,7 +1161,19 @@ class CoreEngineClient(
         if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw MessageBoxNotOffered() else throw e
     }
     override suspend fun messageBox(session: String): MessageBox = io { boxed { calls.messageBox(session) } }
-    override suspend fun act(session: String, act: BoxAct): String? = io { boxed { calls.act(session, act) } }
+    override suspend fun act(session: String, act: BoxAct): String? = io {
+        when (act) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
+            // A side chat whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat -> {
+                suspend fun beside() = sessions().filter { it.sideOf == session }.map { it.id }
+                val before = beside()
+                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+            }
+            else -> boxed { calls.act(session, act) }
+        }
+    }
 
     override suspend fun stop(session: String): Unit = io { c().stop(session) }
 

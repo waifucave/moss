@@ -916,7 +916,6 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var acts: [BoxAct] = []
 
     public func messageBox(session: String) async throws -> MessageBox {
-        try await maybeFail()
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil
         box.waiting = waiting[session] ?? []

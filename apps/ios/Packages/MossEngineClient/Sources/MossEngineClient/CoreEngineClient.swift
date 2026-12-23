@@ -1315,6 +1315,9 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
+        // A side chat whose answer never came is looked for among the session's own: never begun twice.
+        func beside() async throws -> [String] { try await c.sessions().filter { $0.sideOf == session }.map(\.id) }
+        let before = act == .sideChat ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
@@ -1322,7 +1325,16 @@ public actor CoreEngineClient: EngineClient {
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         }
-        let answer = try JSONDecoder().decode(Answer.self, from: try await boxCall(method, more.merging(["id": session]) { $1 }, c))
+        let data: Data
+        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        catch LinkError.timeout(let why) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            if act == .compact { return nil }
+            let made = act == .sideChat ? try await beside().filter { !before.contains($0) } : []
+            if made.count == 1 { return made[0] }
+            throw LinkError.timeout(why)
+        }
+        let answer = try JSONDecoder().decode(Answer.self, from: data)
         return answer.text ?? answer.id
     }
 

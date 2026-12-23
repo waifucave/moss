@@ -265,8 +265,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var privateRequests: [PrivatePrompt] = []
     var privateWrites = 0
     var hostRefusal: LinkError?
+    var onHostCall: (() -> Void)?
     func hostCall(method: String, params: String) async throws -> String {
         calls.append((method, params))
+        onHostCall?()
         if let hostRefusal { throw hostRefusal }
         return answers[method] ?? "{}"
     }
@@ -490,6 +492,16 @@ final class ClientTests: XCTestCase {
         conn.answers["session.offers"] = #"{"joins":false,"compacts":false,"commands":[],"waiting":[]}"#
         let plain = try await c.messageBox(session: "c1")
         XCTAssertEqual(plain, MessageBox())
+        // An answer that never comes: the conversation is made short in its own time, and a side chat that was begun is the one found.
+        conn.hostRefusal = .timeout("no answer")
+        conn.onHostCall = { conn.sessionRows = [SessionRow(id: "c10", computer: "Studio", status: .idle, startedAt: 1, updatedAt: 1, sideOf: "c1")] }
+        let short = try await c.act(session: "c1", .compact)
+        XCTAssertNil(short)
+        conn.sessionRows = []
+        let begun = try await c.act(session: "c1", .sideChat)
+        XCTAssertEqual(begun, "c10")
+        do { try await c.act(session: "c1", .sendNow(3)); XCTFail("not known to have gone") } catch {}
+        conn.onHostCall = nil
         conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
         do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
     }

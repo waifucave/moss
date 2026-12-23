@@ -12,7 +12,8 @@ final class MessageBoxUITests: XCTestCase {
         return bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
     }
     private func says(_ field: XCUIElement, _ words: String, _ line: UInt = #line) {
-        let done = expectation(for: NSPredicate(format: "value == %@", words), evaluatedWith: field)
+        // An empty box reads its placeholder, or nothing.
+        let done = expectation(for: NSPredicate { _, _ in ((field.value as? String) ?? "") == words || (words.isEmpty && (field.value as? String) == field.placeholderValue) }, evaluatedWith: field)
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed, "the box says \(field.value ?? "")", line: line)
     }
 

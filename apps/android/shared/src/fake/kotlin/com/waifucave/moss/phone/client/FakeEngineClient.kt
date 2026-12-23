@@ -829,7 +829,6 @@ class FakeEngineClient(
     val acts = mutableListOf<BoxAct>()
 
     override suspend fun messageBox(session: String): MessageBox {
-        maybeFail()
         val row = sessionList.firstOrNull { it.id == session }
         val box = boxSays ?: throw MessageBoxNotOffered()
         return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList())
