@@ -27,9 +27,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, type MenuItem, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -52,8 +52,9 @@ function safeAsset(url: string | undefined): string | undefined {
   return url && /^(blob:|data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]|moss-asset:)/i.test(url) ? url : undefined;
 }
 
-/** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
-export const FOOTER_DROPS = 2;
+/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): the model's and the level's short names, no effort word,
+ *  the folder, environment and branch as icons, then the level, then the model as one. No name is cut before the last step. */
+export const FOOTER_DROPS = 5;
 
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
@@ -295,7 +296,9 @@ export function Composer(props: ComposerProps) {
     return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
   }, [footerKey, controlsInside]);
 
-  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
+  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? modelName(model.model)) || S.defaultModel : "";
+  /** `Claude Opus 5.5` as `Opus 5.5`: the maker's name goes first where there is little room. */
+  const shortModel = (name: string) => name.replace(/^Claude (?=\S)/, "");
   const effortShown = model?.effort ?? model?.defaultEffort;
   const modelButton = model
     ? action(
@@ -311,7 +314,9 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
-          <span className="cl-composer__pill-label" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{modelLabel}</span>
+          <span className="cl-composer__pill-icon"><IconModel /></span>
+          <span className="cl-composer__pill-label" data-long="" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{modelLabel}</span>
+          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{shortModel(modelLabel)}</span>
           {effortShown && <span className="cl-composer__pill-detail" data-drop-order="1">{effortName(effortShown)}</span>}
         </button>,
       )
@@ -374,8 +379,9 @@ export function Composer(props: ComposerProps) {
     ? action(
         "level",
         <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
-          {place === undefined && <IconShield />}
-          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
+          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
           {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
         </span>,
       )
@@ -395,8 +401,9 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "level" ? null : "level"))}
         >
-          {place === undefined && <IconShield />}
-          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
+          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
           {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
           {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
           <IconChevronDown />

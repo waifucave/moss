@@ -433,7 +433,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ? {
             level: {
               computer: computer.name,
-              level: computer.level,
+              // A coding session's own level; without one it follows its computer's.
+              level: session?.level ?? computer.level,
               levels: MOSS_LEVELS,
               // No onRequest: the core's way to ask for a level change through a sealed card isn't there yet, so the
               // level is a label (computer.setLevel is never called around a card).
