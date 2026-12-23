@@ -483,7 +483,7 @@ export function Composer(props: ComposerProps) {
     },
   }));
   // The way back in the menu too: the cross goes where there is no room for it.
-  const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
+  const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: LEVEL_WORDS[level!.follows!]?.short ?? levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const adding = slash?.folders;
   const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);

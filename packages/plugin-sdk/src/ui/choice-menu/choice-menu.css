@@ -61,7 +61,7 @@
 .cl-menu__section + .cl-menu__section {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
 }
 
 .cl-menu__title,
@@ -154,7 +154,9 @@
   flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
   color: var(--moss-color-text-muted);
 }
@@ -214,7 +216,7 @@
   flex: none;
   margin-top: 5px;
   padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
 }
 
 @supports (animation-timeline: scroll()) {
@@ -261,7 +263,7 @@
 .cl-menu__note {
   margin: 5px 0 0;
   padding: var(--moss-space-xs) 10px 2px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
