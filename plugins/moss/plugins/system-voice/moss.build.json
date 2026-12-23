@@ -1,0 +1,12 @@
+{
+  "$comment": "What the release stages for this plugin (scripts/release/plugin-staging.ts). Read only by the release and build scripts, never by the engine.",
+  "build": 1,
+  "program": {
+    "darwin-arm64": [
+      {
+        "source": "mac/main.swift",
+        "out": "bin/moss-voice"
+      }
+    ]
+  }
+}

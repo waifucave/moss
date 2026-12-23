@@ -14,6 +14,11 @@ describe("planSave", () => {
       expect(p).toMatchObject({ action: "save-as", suggestedName: "A.svg" });
     });
   }
+  test("Vector: the .svg the person picked in Save as is written by the next Save; a read-only pick isn't", () => {
+    const target = { kind: "grant", token: "g", name: "A.svg", writable: true } as const;
+    expect(planSave(vector, { name: "A.svg", target })).toEqual({ action: "write", target, format: "svg" });
+    expect(planSave(vector, { name: "A.svg", target: { ...target, writable: false } }).action).toBe("save-as");
+  });
   test("the .svg's Save as sheet carries the notice, word for word; other formats carry none", () => {
     expect(planSave(vector, { name: "A.svg", target: { kind: "path", path: "x/A.svg" } })).toMatchObject({ note: SVG_NOTE });
     expect(SVG_NOTE).toBe("The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change");

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
+import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualLinks
@@ -100,6 +101,8 @@ internal sealed interface ReplyPiece {
     data class Part(val part: BasicPart) : ReplyPiece
     /** A table, in a bubble of its own below the words that lead to it. */
     data class Table(val table: MdBlock.Table) : ReplyPiece
+    /** A block of code, in a bubble of its own too. */
+    data class Code(val code: MdBlock.Code) : ReplyPiece
 }
 
 private enum class PieceKind { Paragraph, Heading, Rich, Quote }
@@ -112,17 +115,44 @@ private fun kindOf(block: MdBlock) = when (block) {
     is MdBlock.Paragraph, MdBlock.Rule -> if (tableRows(block)) PieceKind.Rich else PieceKind.Paragraph
 }
 
+/** Code that stands in a bubble of its own; an interactive block and a component that can't be read aren't it. */
+private fun ownCode(block: MdBlock) = block is MdBlock.Code && block.language != "moss-bot" && block.language != "openui-lang"
+
+/** A list cut at the code in its items: the words above it, the code, and the list going on with its numbers. An item's own words after
+ *  its code lead what comes next. Code an item begins with stays beside its number. */
+private fun cutAtCode(list: MdBlock.ListBlock): List<MdBlock> {
+    if (list.items.none { item -> item.drop(1).any(::ownCode) }) return listOf(list)
+    val out = ArrayList<MdBlock>()
+    var items = ArrayList<List<MdBlock>>()
+    var start = list.start
+    fun flush(next: Int?) { if (items.isNotEmpty()) out.add(MdBlock.ListBlock(start, items)); items = ArrayList(); start = next }
+    list.items.forEachIndexed { n, item ->
+        var from = 0
+        item.forEachIndexed { i, block ->
+            if (i > 0 && ownCode(block)) {
+                if (from == 0) items.add(item.subList(0, i)) else out.addAll(item.subList(from, i))
+                flush(list.start?.let { it + n + 1 })
+                out.add(block)
+                from = i + 1
+            }
+        }
+        if (from == 0) items.add(item) else out.addAll(item.subList(from, item.size))
+    }
+    flush(null)
+    return out
+}
+
 /** Whether a block stands in the bubble of the block before it. */
 private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Heading ||
     kind == PieceKind.Rich && (before == PieceKind.Paragraph || before == PieceKind.Rich) || kind == PieceKind.Quote && before == PieceKind.Quote
 
 /**
  * The reply's pieces in the order it was written, or null when it is one bubble: it reads like someone texting. Every paragraph is a
- * piece of its own; a heading stays with what follows it, a list or code with the paragraph that introduces it, and a quote whole; a
- * table stands on its own. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
+ * piece of its own; a heading stays with what follows it, a list with the paragraph that introduces it, and a quote whole; a
+ * table and code stand on their own, code in a list's item too: the list goes on in the next bubble. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
  * iPhone's `Markdown.pieces` hold the same rules.
  */
-internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
+internal fun replyPieces(segments: List<MarkdownParser.Segment>, always: Boolean = false): List<ReplyPiece>? {
     val out = ArrayList<ReplyPiece>()
     val run = ArrayList<MdBlock>()
     var drawn: MarkdownParser.Segment? = null
@@ -144,19 +174,23 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiec
         val part = (segment as? MarkdownParser.Segment.Visual)?.let { basicPart(it.code) }
         if (part != null) { flush(); out.add(ReplyPiece.Part(part)); continue }
         val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse(MarkdownTables.whole((segment as MarkdownParser.Segment.Prose).text), tables = true)
-        for (block in blocks) {
+        for (block in blocks.flatMap { if (it is MdBlock.ListBlock) cutAtCode(it) else listOf(it) }) {
             if (block == MdBlock.Rule) { flush(); continue }
             if (block is MdBlock.Table) { flush(); out.add(ReplyPiece.Table(block)); continue }
+            if (block is MdBlock.Code && ownCode(block)) { flush(); out.add(ReplyPiece.Code(block)); continue }
             val kind = kindOf(block)
             if (before == null || !joins(before!!, kind)) flush()
             run.add(block)
             before = kind
         }
     }
-    if (out.any { it is ReplyPiece.Table }) { flush(); return out }
     flush()
-    return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
+    return out.takeIf { o -> always || o.size > 1 || o.any { it is ReplyPiece.Part || it is ReplyPiece.Table || it is ReplyPiece.Code } }
 }
+
+/** How many bubbles and components a message of the bot's stands as. */
+internal fun bubblesOf(m: ChatMessage): Int =
+    if (m.role != MessageRole.bot || m.markdownOnly) 1 else maxOf(1, replyPieces(MarkdownParser.segments(m.text), always = true)?.size ?: 1)
 
 /** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
 internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }
@@ -165,7 +199,9 @@ private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).
 @Composable
 internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?,
     /** What the person said next: the option of a choice they took. */
-    replied: String? = null) {
+    replied: String? = null,
+    /** The options' ground and the options themselves while the thinking bubble becomes them. */
+    ground: Modifier? = null, options: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
     val c = MossTheme.colors
@@ -175,7 +211,7 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
         val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
-                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress) { words ->
+                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress, ground, options) { words ->
                     pending = true
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
@@ -216,11 +252,11 @@ internal const val CHOICE_WAITS = 0.75f
 
 /** The options of a choice in one bubble, one under the other and all as wide as the widest. [taken]: the one the person took. */
 @Composable
-internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, onPick: (String) -> Unit) {
+internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, ground: Modifier? = null, inside: Modifier = Modifier, onPick: (String) -> Unit) {
     val c = MossTheme.colors
     BoxWithConstraints {
         Column(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).width(IntrinsicSize.Max)
-            .testTag("choices").background(c.botBubble, RoundedCornerShape(20.dp)).padding(choiceInset),
+            .testTag("choices").then(ground ?: Modifier.background(c.botBubble, RoundedCornerShape(20.dp))).padding(choiceInset).then(inside),
             verticalArrangement = Arrangement.spacedBy(choiceInset)) {
             val marked = options.indexOf(taken)
             options.forEachIndexed { n, words -> Choice(words, enabled, chosen = n == marked) { onPick(words) } }

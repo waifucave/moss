@@ -164,9 +164,11 @@ export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 export const PHONE_BROWSER_LABEL = "browser.phone";
 export const PHONE_BROWSER_FRAME_BYTES = 512 * 1024;
 export const PHONE_BROWSER_MESSAGE_BYTES = 8 * 1024 * 1024;
-/** What the Browser tool tells a bot (and the person) about a tab on the phone, plainly. */
+/** What a bot is told about a click in a tab on the phone, plainly. */
+export const PHONE_BROWSER_CLICKS = "Clicks and typing there are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+/** The same with where the tab runs. */
 export const PHONE_BROWSER_LIMITS =
-  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+  `A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. ${PHONE_BROWSER_CLICKS}`;
 /** What a call on a phone that isn't serving says. */
 export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
 

@@ -1,12 +1,90 @@
 // The Voice section of Settings (`settings.section`), filled by MOSS Voice: whether replies are spoken at all ("Speak
 // replies", this plugin's own `speakReplies`). Which voice speaks
 // isn't kept here: its own point `moss.voice.modes` takes one filler at a time (P4), and Settings draws its picker (titled "Voice")
-// and tells the user when the one they picked stops.
+// and tells the user when the one they picked stops. Then what coding sessions use of it: who writes down what the person says there (or why nobody can), in
+// which language, and the voice they answer in. A choice shows only where there is one.
 import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useState } from "react";
 import { S } from "./strings";
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 300);
+
+/** The languages offered, by their own names; any other is a word away in the plugin's `language` setting. */
+const LANGUAGES = ["ar", "de", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "ru", "sv", "tr", "uk", "zh"];
+function nameOf(language: string): string {
+  try {
+    const name = new Intl.DisplayNames([language], { type: "language" }).of(language) ?? language;
+    return name.charAt(0).toLocaleUpperCase(language) + name.slice(1);
+  } catch {
+    return language;
+  }
+}
+
+interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true }
+interface Speakers { now?: string; choices: { id: string; name: string }[] }
+
+function One({ label, help, choices, now, onPick }: { label: string; help: string; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
+  const id = useId();
+  return (
+    <div className="cl-settings__row" role="group" aria-labelledby={id}>
+      <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{label}<HelpMark text={help} /></span></div>
+      <div className="cl-settings__control">
+        <div className="cl-settings__three" role="radiogroup" aria-label={label}>
+          {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{c.name}</button>)}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CodingRows() {
+  const api = usePluginApi();
+  const id = useId();
+  const [listeners, setListeners] = useState<Listener[] | undefined>(undefined);
+  const [speakers, setSpeakers] = useState<Speakers | undefined>(undefined);
+  const [language, setLanguage] = useState("");
+  const load = useCallback(() => {
+    void Promise.resolve(api.host.call<Listener[]>("listeners")).then((l) => { if (Array.isArray(l)) setListeners(l); }, () => undefined);
+    void Promise.resolve(api.host.call<Speakers>("speakers")).then((s) => { if (Array.isArray(s?.choices)) setSpeakers(s); }, () => undefined);
+    void api.settings.get<string>("language").then((l) => setLanguage(typeof l === "string" ? l : ""), () => undefined);
+  }, [api]);
+  useEffect(() => {
+    const off = [api.settings.watch(null, load), api.points.watch("moss.voice.providers", load)];
+    load();
+    return () => { for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
+  }, [api, load]);
+  if (listeners === undefined) return null;
+  const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
+  const ready = listeners.filter((l) => l.ready);
+  // One that doesn't say whether it is set up can be picked, and is used once it is.
+  const offered = listeners.filter((l) => l.ready || l.unsaid === true);
+  return (
+    <>
+      {offered.length >= 2 || offered.length > ready.length ? <One label={S.listens} help={S.listensDetail} choices={offered} now={ready[0]?.id} onPick={(v) => set("listener", v)} /> : (
+        <div className="cl-settings__row" role="group" aria-labelledby={id}>
+          <div className="cl-settings__text">
+            <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
+            {ready.length === 0 && (listeners.length === 0 ? <span className="cl-settings__detail">{S.listensNobody}</span>
+              : listeners.map((l) => <span key={l.id} className="cl-settings__detail">{S.listensNot(l.name, l.why ?? "")}</span>))}
+          </div>
+          {ready.length === 1 && <div className="cl-settings__control"><span className="cl-settings__detail">{ready[0]!.name}</span></div>}
+        </div>
+      )}
+      {ready.length > 0 && (
+        <div className="cl-settings__row">
+          <label className="cl-settings__text" htmlFor={`${id}-language`}><span className="cl-settings__label">{S.language}<HelpMark text={S.languageDetail} /></span></label>
+          <div className="cl-settings__control">
+            <select id={`${id}-language`} className="cl-voice-language" value={language} onChange={(e) => { setLanguage(e.target.value); set("language", e.target.value); }}>
+              <option value="">{S.languageOwn}</option>
+              {[...new Set([...LANGUAGES, ...(language !== "" ? [language] : [])])].map((l) => <option key={l} value={l}>{nameOf(l)}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
+      {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
+    </>
+  );
+}
 
 export function VoiceSection() {
   const api = usePluginApi();
@@ -55,6 +133,7 @@ export function VoiceSection() {
           </button>
         </div>
       </div>
+      <CodingRows />
       {error !== undefined && <p className="cl-settings__note" role="alert">{error}</p>}
     </>
   );

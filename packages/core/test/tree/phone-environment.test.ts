@@ -67,11 +67,12 @@ describe("a phone as an environment", () => {
     const r = await w.tool("attach_environment").run({ environment_id: PHONE });
     expect(r.isError).toBe(false);
     expect(r.fields).toEqual({ environment_id: "pppppppp", status: "attached", persists_across_turns: true });
-    expect(r.text).toContain("Browser");
+    expect(r.text).toContain("It has MOSS's built-in browser only: a new tab opens on the phone, while its MOSS app is open; a tab you opened elsewhere stays where it is. Clicks and typing there are JavaScript events");
+    expect(r.text).toContain("apps and the person's own browser can't be used from one: call attach_environment with");
     expect(w.book).toEqual([PHONE_DEVICE]);
     const line = phoneOnlyLine(PHONE, "Alpha");
     expect(line).not.toContain("\n");
-    expect(line).toContain("Browser tool");
+    expect(line).toContain("a phone has MOSS's built-in browser only");
     expect(line).toContain("attach_environment with Alpha");
     for (const [tool, input] of [["Read", { file_path: "/etc/hosts" }], ["Write", { file_path: "a.txt", content: "x" }], ["Edit", { file_path: "a.txt", old_string: "a", new_string: "b" }], ["Glob", { pattern: "*.ts" }], ["Grep", { pattern: "x" }], ["Bash", { command: "ls" }]] as const) {
       expect(w.router.route(tool, input)).toEqual({ kind: "refused", reason: line });
@@ -90,7 +91,7 @@ describe("a phone as an environment", () => {
     await w.tool("attach_environment").run({ environment_id: PHONE });
     const back = await w.tool("attach_environment").run({ environment_id: "Alpha" });
     expect(back.isError).toBe(false);
-    expect(back.text).toContain("New Browser tabs open here again");
+    expect(back.text).toContain("New tabs of the built-in browser open here again");
     expect(w.router.attachedPhone).toBeUndefined();
     expect(w.router.route("Read", { file_path: "notes.txt" }).kind).not.toBe("refused");
     expect(w.door.phoneLineFor()).toBeUndefined();

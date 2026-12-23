@@ -1439,7 +1439,7 @@
       "context": [
         "bot"
       ],
-      "doc": "The composer's buttons, keyed by action id: an entry keyed `attach`, `model`, `level`, `send` or `stop` draws that button another way (or hides it); one with any other key adds a button of its own, drawn among the buttons plugins add, in the spot's order (`order`, then plugin and id).",
+      "doc": "The composer's buttons, keyed by action id: an entry keyed `attach`, `model`, `level`, `send` or `stop` draws that button another way (or hides it); one with any other key adds a button of its own, drawn among the buttons plugins add, in the spot's order (`order`, then plugin and id). Each also gets `insert(words)`, which puts words where the cursor is in the box, as if the person had typed them there: nothing of his is replaced and nothing is sent; with no words it only puts the cursor into the box. MOSS Code's new session page draws the microphone (key `voice`) the same way, before there is a session: it then gets `insert` and no `session`.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1514,11 +1514,7 @@
           "session": {
             "type": "string"
           }
-        },
-        "required": [
-          "bot",
-          "session"
-        ]
+        }
       }
     },
     {
