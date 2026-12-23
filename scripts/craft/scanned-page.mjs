@@ -1,17 +1,20 @@
 // A PDF of one scanned page, made on the runner: a sheet of paper photographed on a dark table, a little askew, and nothing
 // else on the page. No word of it is text, as in a scan nobody has recognized.
-export async function scannedPage(context) {
+// `large`: the same page as an A4 sheet at 600 dpi.
+export async function scannedPage(context, large = false) {
+  const [width, height] = large ? [4960, 7016] : [1240, 1604];
   const page = await context.newPage();
-  const jpeg = Buffer.from(await page.evaluate(() => {
-    const c = Object.assign(document.createElement("canvas"), { width: 1240, height: 1604 }), g = c.getContext("2d");
+  const jpeg = Buffer.from(await page.evaluate(([width, height]) => {
+    const c = Object.assign(document.createElement("canvas"), { width, height }), g = c.getContext("2d");
     g.fillStyle = "#4a443d"; g.fillRect(0, 0, c.width, c.height);
+    g.scale(width / 1240, width / 1240);
     g.translate(120, 150); g.rotate(-0.035);
     g.fillStyle = "#f1eee6"; g.fillRect(0, 30, 1000, 1330);
     g.fillStyle = "#26241f"; g.font = "bold 58px sans-serif"; g.fillText("Minutes of the garden club", 80, 160);
     g.font = "32px sans-serif";
     ["The gate stays open until eight in summer.", "Nine members bring their own tools.", "The old pear tree is cut back in March.", "Seeds are shared on the first Sunday."].forEach((line, i) => g.fillText(line, 80, 270 + i * 64));
     return c.toDataURL("image/jpeg", 0.9).split(",")[1];
-  }), "base64");
+  }, [width, height]), "base64");
   await page.close();
   const draw = "q 612 0 0 792 0 0 cm /Scan Do Q";
   const objects = [
@@ -19,7 +22,7 @@ export async function scannedPage(context) {
     Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
     Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Scan 5 0 R >> >> >>"),
     Buffer.from(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`),
-    Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width 1240 /Height 1604 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, Buffer.from("\nendstream")]),
+    Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, Buffer.from("\nendstream")]),
   ];
   const parts = [Buffer.from("%PDF-1.7\n")], offsets = [];
   let at = parts[0].length;

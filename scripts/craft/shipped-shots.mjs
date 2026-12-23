@@ -10,7 +10,8 @@
 // A scene with `photo` gives a signature on paper, as a phone takes it, not one on nothing.
 // A scene with `ink` says where the ink of its stroke has to be.
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
-// for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample.
+// for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample; `"large"` is an A4 page at 600 dpi.
+// A step with `clock` says how long the page stood still during that many seconds after it: the frames that came late.
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -64,7 +65,7 @@ async function open(theme, size, { mac = false, scan = false, photo = false } = 
   });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   if (scan) {
-    const body = await scannedPage(context);
+    const body = await scannedPage(context, scan === "large");
     await context.route(origin + "/sample", route => route.fulfill({ body, contentType: "application/pdf", headers: { "Cross-Origin-Resource-Policy": "same-origin" } }));
   }
   const page = await context.newPage();
@@ -137,6 +138,13 @@ async function shown(page, query) {
 
 async function step(page, size, s, base) {
   if (s.wait) await page.waitForTimeout(s.wait * 1000);
+  if (s.clock) await page.evaluate(() => {
+    const late = globalThis.lateFrames = [];
+    let last = performance.now();
+    const start = last;
+    const tick = () => { const at = performance.now(); if (at - last > 100) late.push([Math.round(last - start), Math.round(at - last)]); last = at; globalThis.lateFrames === late && requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
   if (s.at) {
     const found = (await shown(page, s.at)).filter(w => w.label === s.at && Array.isArray(w.rect))[s.nth ?? 0];
     if (!found) throw new Error(`${s.at} does not show`);
@@ -233,6 +241,11 @@ async function step(page, size, s, base) {
     else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
   }
   await settle(page);
+  if (s.clock) {
+    await page.waitForTimeout(s.clock * 1000);
+    const late = await page.evaluate(() => { const l = globalThis.lateFrames; globalThis.lateFrames = undefined; return l; });
+    console.log(`${base} stood still (ms after the step, ms long): ${JSON.stringify(late)}; longest ${Math.max(0, ...late.map(l => l[1]))}`);
+  }
 }
 
 // Every scene starts from a freshly opened document: what one opened never shows in the next.
