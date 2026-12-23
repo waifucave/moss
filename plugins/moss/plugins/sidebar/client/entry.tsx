@@ -224,7 +224,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;
       const here = computers?.find((c) => c.link === "self");
-      const name = a?.user?.name ?? a?.user?.email ?? here?.name ?? "";
+      const name = a?.user?.name ?? here?.name ?? "";
       setAccount({ name, ...(here && name !== here.name ? { detail: here.name } : {}) });
     });
     // What the watch has said since the window opened: it is newer than any listing, so a listing that lands later (a retry) never puts an older
@@ -311,7 +311,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
   }
-  // A session another one in the list started stands under it, one step in. The project's main agent leads its sessions as it is.
+  // A session another one in the list started stands under it, one step further in. The project's main agent leads its sessions as it is.
   const startedBy = new Map(sessions.flatMap((s) => (s.parent !== undefined ? [[s.id, s.parent] as const] : [])));
   for (const project of projects) {
     if (project.lead !== undefined) continue;
@@ -320,14 +320,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     if (!project.sessions.some((r) => under(r.id) !== undefined)) continue;
     const placed = new Set<string>();
     const out: SidebarProject["sessions"][number][] = [];
-    const place = (row: SidebarProject["sessions"][number], child: boolean) => {
+    const place = (row: SidebarProject["sessions"][number], depth: number) => {
       if (placed.has(row.id)) return;
       placed.add(row.id);
-      out.push(child ? { ...row, child: true } : row);
-      for (const r of project.sessions) if (under(r.id) === row.id) place(r, true);
+      out.push(depth > 0 ? { ...row, depth } : row);
+      for (const r of project.sessions) if (under(r.id) === row.id) place(r, depth + 1);
     };
-    for (const r of project.sessions) if (under(r.id) === undefined) place(r, false);
-    for (const r of project.sessions) place(r, false);
+    for (const r of project.sessions) if (under(r.id) === undefined) place(r, 0);
+    for (const r of project.sessions) place(r, 0);
     project.sessions = out;
   }
   for (const row of outside) {
@@ -367,6 +367,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
+  const settingsAt = (section: string) => props.navigate({ route: "settings", params: { section } });
   // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
   const openLink = useOpenLink();
   const windows = props.windows ?? [];
@@ -377,7 +378,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
-    onLevel: () => props.navigate({ route: "settings", params: { section: "levels" } }),
+    onLevel: () => settingsAt("levels"),
   };
   const archived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
 
@@ -420,8 +421,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
-      onOpenUsage={() => props.navigate({ route: "settings", params: { section: "moss/usage#settings" } })}
-      accountLinks={{ onLanguage: () => props.navigate({ route: "settings", params: { section: "languages" } }), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false) }}
+      onOpenUsage={() => settingsAt("moss/usage#settings")}
+      accountLinks={{ onLanguage: () => settingsAt("languages"), onDevices: () => settingsAt("devices"), onKeys: () => settingsAt("keys"), onHelp: () => void openLink(HELP).catch(() => false), onFeedback: () => void openLink(FEEDBACK).catch(() => false) }}
       {...(plan !== undefined ? { plan } : {})}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}

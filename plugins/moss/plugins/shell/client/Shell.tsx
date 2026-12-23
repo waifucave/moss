@@ -1021,6 +1021,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}
       notices={props.notices}
+      plainBar={onNew}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}

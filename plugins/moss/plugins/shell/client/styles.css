@@ -100,6 +100,11 @@
   -webkit-app-region: drag;
 }
 
+/* The page a session is started from has no line under the bar. */
+.cl-window[data-plain-bar] .cl-window__bar {
+  border-bottom-color: transparent;
+}
+
 /* Windows and Linux put the window's own buttons at this end: whatever is the last row up there leaves them their room. */
 .cl-window:not([data-panel]) .cl-window__bar {
   padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
@@ -440,7 +445,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab__dot[data-status="needs-you"] {
-  background: var(--moss-color-attention-text);
+  background: var(--moss-color-attention);
 }
 
 /* Stalled is a ring, failed a filled dot: the same family, never the same mark as needs-you (the sidebar's row says it the same way). */

@@ -6,6 +6,7 @@
 /** Tokens from lane B's catalog. */
 export const CATALOG_TOKENS = [
   "color.accent",
+  "color.attention",
   "color.attention.text",
   "color.control",
   "color.danger",

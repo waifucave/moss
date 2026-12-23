@@ -263,17 +263,18 @@ describe("the sidebar entry", () => {
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });
 
-  test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {
+  test("a session started by another in the same folder stands under it, a step further in for each that did; one whose starter isn't there stays where it is", async () => {
     const root = "home/Studio/projects/moss";
     await mount(undefined, { list: async () => [
       s("child-1", { parent: "code-1", root, title: "Read the logs" }),
       s("code-1", { kind: "coding", root, title: "The panels" }),
       s("code-2", { kind: "coding", root, title: "The docs" }),
       s("child-2", { parent: "code-1", root, title: "Run the tests" }),
+      s("grandchild", { parent: "child-1", root, title: "Read one log" }),
       s("far", { parent: "elsewhere", root, title: "On its own" }),
     ] });
-    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.child === "true"]);
-    expect(rows).toEqual([["The panels", false], ["Read the logs", true], ["Run the tests", true], ["The docs", false], ["On its own", false]]);
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.depth]);
+    expect(rows).toEqual([["The panels", undefined], ["Read the logs", "1"], ["Read one log", "2"], ["Run the tests", "1"], ["The docs", undefined], ["On its own", undefined]]);
   });
 
   test("no bot and no switch; a bot's coding task is a code session under its folder; the account, New and the apps", async () => {

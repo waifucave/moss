@@ -57,6 +57,23 @@ describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
   });
 });
 
+describe("as in the owner's pictures", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) =>
+    rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a folder's heading is 12 medium: nothing that speaks of every button outranks a button's own class", () => {
+    expect(rules.filter((r) => r.prelude.split(",").some((x) => /^\.cl-sidebar button$/.test(x.trim()))).map((r) => r.prelude)).toEqual([]);
+    expect([decl(".cl-sidebar__project-toggle", "font-size"), decl(".cl-sidebar__project-toggle", "font-weight")]).toEqual(["var(--moss-font-size-caption)", "var(--moss-font-weight-medium)"]);
+  });
+
+  test("the selected row's dots and the button beside the window's own are as bright as the words; the foot's circle has the person's colour", () => {
+    expect(decl('.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close', "color")).toBe("var(--moss-color-text)");
+    expect(decl(".cl-sidebar__top > .cl-sidebar__icon-button", "color")).toBe("var(--moss-color-text)");
+    expect([decl(".cl-sidebar__avatar", "background"), decl(".cl-sidebar__avatar", "color")]).toEqual(["var(--cl-person, var(--moss-color-control))", "var(--cl-person-ink, var(--moss-color-text-secondary))"]);
+  });
+});
+
 describe("the account row keeps the gear in view", () => {
   test("this environment's name takes the room left, gives way first and fades; the gear keeps its size", () => {
     const rules = parseCss(css);
