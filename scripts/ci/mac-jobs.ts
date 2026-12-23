@@ -28,12 +28,13 @@ type Workflow = { env?: unknown; defaults?: unknown; permissions?: unknown; jobs
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** The jobs whose definition differs between two texts of ci.yml (anchors resolved, comments and layout aside); undefined when what every job shares
- *  (the top-level env, defaults or permissions) differs, or a text can't be read. */
+ *  (the top-level env, defaults or permissions, or the `changes` job, whose outputs every job's condition and matrix read) differs, or a text can't be read. */
 export function changedJobs(before: string, after: string): Set<string> | undefined {
   let a: Workflow, b: Workflow;
   try { a = Bun.YAML.parse(before) as Workflow; b = Bun.YAML.parse(after) as Workflow; } catch { return undefined; }
   if (a?.jobs === undefined || b?.jobs === undefined) return undefined;
   if (!same(a.env, b.env) || !same(a.defaults, b.defaults) || !same(a.permissions, b.permissions)) return undefined;
+  if (!same(a.jobs.changes, b.jobs.changes)) return undefined;
   return new Set([...Object.keys(a.jobs), ...Object.keys(b.jobs)].filter((id) => !same(a.jobs![id], b.jobs![id])));
 }
 

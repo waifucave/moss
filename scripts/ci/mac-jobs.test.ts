@@ -78,6 +78,8 @@ describe("CI's own definition, a selection script or a lockfile", () => {
     const all = planForFiles([CI]).macos;
     expect(all).toBeGreaterThan(30);
     expect(own([CI], edited("RUST_TOOLCHAIN: 1.99.1", "RUST_TOOLCHAIN: 1.99.2")).macos).toBe(all);
+    // the `changes` job steers every other one: what an edit of it does to them is not read off its text
+    expect(own([CI], edited("mac_off: ${{ steps.areas.outputs.mac_off }}", "mac_off: ${{ steps.areas.outputs.macs_off }}")).macos).toBe(all);
     expect(planForOwn([CI], { read: () => ciText }).macos).toBe(all);
     expect(own([".bun-version"], { base: { ".bun-version": "1" }, head: { ".bun-version": "2" } }).macos).toBe(planForFiles([".bun-version"]).macos);
     expect(own(["brand-new-top/x.ts"]).macos).toBe(planForFiles(["brand-new-top/x.ts"]).macos);
