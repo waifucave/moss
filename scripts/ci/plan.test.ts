@@ -226,7 +226,10 @@ describe("own: a lane's own checks", () => {
     const p = own(["packages/core/test/platform/keychain.darwin.test.ts"]);
     expect(jobIds(p)).toContain("macos");
     expect(p.own.areas.core).toBe(true);
-    expect(p.macos).toBe(3);
+    // (in one leg: the link's tests, two legs' work, are not in it; a links file that names macOS takes the three)
+    expect(p.macos).toBe(1);
+    const l = "packages/core/src/links/peer.ts";
+    expect(own([l], { [l]: 'if (process.platform === "darwin") {}\n' }).jobs.find((j) => j.id === "macos")!.macos).toBe(3);
     // and a core test marked with the darwin-only helper runs on Linux and on the macOS job
     const mixed = own(["packages/core/test/sessions/x.test.ts"], { "packages/core/test/sessions/x.test.ts": 'import { darwinTest } from "../helpers/darwin-only";\n' });
     expect(jobIds(mixed)).toEqual(expect.arrayContaining(["macos", "core-linux"]));

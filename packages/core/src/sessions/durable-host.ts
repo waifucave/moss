@@ -1449,9 +1449,9 @@ export class DurableSessionHost implements SessionHost {
   /** One of the session's background tasks that will wake it began (a backend's task frames, §9.5 "Waiting"); `info`: what it
    *  runs and how to stop it, for the session's list of tasks. */
   taskStarted(id: string, task: string, info?: TaskInfo): void {
-    if (!this.graph.has(id)) return;
+    // An agent run here for another computer has no session of its own here: its tasks are kept for that computer to ask about.
     this.tasks.started(id, task, info);
-    this.graph.taskStarted(id, task);
+    if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
   taskEnded(id: string, task: string, failed = false): void {
@@ -1462,7 +1462,7 @@ export class DurableSessionHost implements SessionHost {
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     this.tasks.gone(id);
-    this.graph.tasksGone(id);
+    if (this.graph.has(id)) this.graph.tasksGone(id);
   }
 
   /** What the session's folder says of its work, for its view: read here for a session that runs here (work/feed.ts), told by
@@ -1492,9 +1492,9 @@ export class DurableSessionHost implements SessionHost {
 
   /** The person cleared the session's finished tasks: those of its own go, and the ended sessions it started aren't listed. */
   clearTasks(id: string): void {
+    this.tasks.clear(id);
     const s = this.#sessions.get(id);
     if (s === undefined) return;
-    this.tasks.clear(id);
     this.#keepMeta(s, { ...s.meta, tasksClearedAt: this.#clock.now() });
     this.#emitView(s);
   }
