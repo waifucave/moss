@@ -270,7 +270,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
   );
 });
 
-/** A card that waits for the person's answer: it is drawn in the view's pinned stack, not in the transcript. */
+/** A card that waits for the person's answer: it is drawn in the stack at the conversation's end, not among the transcript's rows. */
 const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
 
 /** How many cards about an app stay whole in the stack at once: each is a line and a button; a bot that asks for more has the rest fold like any card. */
@@ -407,8 +407,7 @@ export function ConversationView(props: ConversationViewProps) {
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
-  // A card that starts waiting comes into view, stopping below the title bar (the view's scroll padding
-  // and the card's scroll margin), even when the reader had scrolled away.
+  // A card that starts waiting comes into view at the view's lower edge, even when the reader had scrolled away.
   const pending = units.flatMap((u) => (u.type === "message" && u.item.kind === "approval" && u.item.state === "pending" ? [u.key] : []));
   const pendingKey = pending.join("\n");
   const seenPending = useRef<ReadonlySet<string>>(new Set());
@@ -469,6 +468,8 @@ export function ConversationView(props: ConversationViewProps) {
         const unit = grown;
         grown = undefined;
         if (unit?.isConnected) showWaiting(unit);
+        // The stack stands after the column: while the view follows the end, a card's growth keeps the end in view too.
+        if (following.current) toBottom(el);
       });
     });
     for (const unit of units) observer.observe(unit);
@@ -544,23 +545,6 @@ export function ConversationView(props: ConversationViewProps) {
       }}
     >
       <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
-        {/* Every waiting card, in order, in one stack pinned under the title bar: each card is drawn once, here, and the transcript keeps
-            its own line about the wait ("Waiting to run a command"). The stack is as tall as its cards, up to the room; past that each
-            card gives up its share by scrolling its words (title and buttons stay). */}
-        {stacked.length > 0 && (
-          <div
-            className="cl-conv__stack"
-            data-count={Math.max(1, large.length)}
-            onClick={(e) => {
-              // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
-              const open = (e.target as HTMLElement).closest("[data-open-card]");
-              const key = open?.closest<HTMLElement>("[data-key]")?.dataset.key;
-              if (key !== undefined) setOpenCard(key);
-            }}
-          >
-            {stacked.map(renderRow)}
-          </div>
-        )}
         <div className="cl-conv__column" ref={column}>
           {hasEarlier && onLoadEarlier && (
             <button type="button" className="cl-conv__earlier" onClick={onLoadEarlier}>
@@ -601,6 +585,24 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>
           )}
         </div>
+        {/* Every waiting card, in order, in one stack at the conversation's end, after the step that waits ("Waiting to run a command"): each card is
+            drawn once, here. Read back further up, the stack stays at the view's lower edge, so a card's buttons are always in view (a card whose
+            buttons are gone for two seconds is drawn by the app in a window of its own). The stack is as tall as its cards, up to the room; past
+            that each card gives up its share by scrolling its words (title and buttons stay). */}
+        {stacked.length > 0 && (
+          <div
+            className="cl-conv__stack"
+            data-count={Math.max(1, large.length)}
+            onClick={(e) => {
+              // The press on a folded card's "Show what it asks": that card keeps its words, the others fold.
+              const open = (e.target as HTMLElement).closest("[data-open-card]");
+              const key = open?.closest<HTMLElement>("[data-key]")?.dataset.key;
+              if (key !== undefined) setOpenCard(key);
+            }}
+          >
+            {stacked.map(renderRow)}
+          </div>
+        )}
       </div>
       {props.navigateTurns && props.session && !pendingKey && (
         <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}

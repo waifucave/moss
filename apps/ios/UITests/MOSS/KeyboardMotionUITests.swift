@@ -15,6 +15,14 @@ final class KeyboardMotionUITests: XCTestCase {
         // Give simctl time to attach in the optional picture job.
         Thread.sleep(forTimeInterval: 3)
         let rest = field.frame
+        // A runner that stands still for half a second shows two pictures of a movement of a third of one. Only when the times of the pictures
+        // say so is it measured again; a jump with every picture there fails at once.
+        for round in 1...5 { if try openAndClose(app, field, rest, round) { return } }
+        XCTFail("five times the runner stood still while the keyboard moved")
+    }
+
+    /// Opens and closes the keyboard once and checks every picture of it. False: too few showed it on its way, because the runner stood still.
+    private func openAndClose(_ app: XCUIApplication, _ field: XCUIElement, _ rest: CGRect, _ round: Int) throws -> Bool {
         field.tap()
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10))
@@ -33,7 +41,7 @@ final class KeyboardMotionUITests: XCTestCase {
         record.lifetime = .keepAlways
         add(record)
         let rows = trace.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }
-        guard rows.count > 6, rows.allSatisfy({ $0.count == 4 }) else { return XCTFail("Missing display frames") }
+        guard rows.count > 6, rows.allSatisfy({ $0.count == 4 }) else { XCTFail("Missing display frames"); return true }
         let keyboardTop = try XCTUnwrap(rows.map { $0[3] }.min())
         XCTAssertEqual(keyboardTop - Double(openPillBottom), 12, accuracy: 1)
         let gaps = rows.map { $0[2] - $0[1] }
@@ -50,10 +58,18 @@ final class KeyboardMotionUITests: XCTestCase {
         for i in stride(from: 0, to: samples.count, by: 5) {
             print("IW frame \(i) \(samples[i..<min(i + 5, samples.count)].joined(separator: "|"))")
         }
-        XCTAssertGreaterThan(steps.filter { $0 < -0.5 }.count, 3)
-        XCTAssertGreaterThan(steps.filter { $0 > 0.5 }.count, 3)
+        let up = steps.filter { $0 < -0.5 }.count, down = steps.filter { $0 > 0.5 }.count
+        print("IW keyboard round \(round): \(up) steps up, \(down) down")
         XCTAssertGreaterThan(rows.first![2] - rows.map { $0[2] }.min()!, 120)
         XCTAssertEqual(gaps.first!, 16, accuracy: 1)
         XCTAssertLessThanOrEqual(gaps.max()! - gaps.min()!, 1.5)
+        // The longest time between two pictures in which it moved.
+        func pause(_ way: (Double) -> Bool) -> Double { steps.indices.filter { way(steps[$0]) }.map { rows[$0 + 1][0] - rows[$0][0] }.max() ?? 0 }
+        var seen = true
+        for (n, longest, how) in [(up, pause { $0 < -0.5 }, "up"), (down, pause { $0 > 0.5 }, "down")] where n <= 3 {
+            guard longest > 0.1 else { XCTFail("it jumps \(how): \(n) steps, and no picture is missing"); return true }
+            seen = false
+        }
+        return seen
     }
 }
