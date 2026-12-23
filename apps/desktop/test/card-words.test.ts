@@ -28,10 +28,10 @@ describe("starting a coding agent", () => {
     expect(s.shortened).toBe(false);
     expect(alwaysSentence(start, "Cook")).toBe("Always: Cook may start OpenCode on Beta");
     const first = words(pageOf(start).replace(/<details[\s\S]*?<\/details>/, ""));
-    expect(first).toContain("Cook wants to start OpenCode on Beta");
+    expect(first).toContain("Allow Cook to start OpenCode on Beta?");
     expect(first).toContain("Always: Cook may start OpenCode on Beta");
     expect(first).not.toMatch(/opencode|whatever it touches|kind|target/);
-    expect(words(summaryFieldPage({ cardId: "c", token: "t", field: "summary", summary: s }))).toContain("Cook wants to start OpenCode on Beta");
+    expect(words(summaryFieldPage({ cardId: "c", token: "t", field: "summary", summary: s }))).toContain("Allow Cook to start OpenCode on Beta?");
   });
 });
 
