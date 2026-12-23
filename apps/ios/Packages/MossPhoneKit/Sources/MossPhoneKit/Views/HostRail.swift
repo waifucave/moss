@@ -256,13 +256,18 @@ struct HostRail: View {
         guard drifting == nil else { return }
         drifting = Task {
             defer { drifting = nil }
+            var last = CACurrentMediaTime()
+            try? await Task.sleep(for: .milliseconds(16))
             while !Task.isCancelled, let now = held, now.moved, now.settles == nil {
-                let by = RailPlaces.drift(y: now.finger, top: 0, bottom: viewHeight), at = -listTop
+                let time = CACurrentMediaTime(), at = -listTop
+                let by = RailPlaces.drift(y: now.finger, top: 0, bottom: viewHeight) * min(0.1, time - last)
+                last = time
                 let to = min(max(0, listHeight - viewHeight), max(0, at + by))
-                guard by != 0, abs(to - at) > 0.5 else { return }
+                guard by != 0, abs(to - at) > 0.01 else { return }
                 scroll.scrollTo(y: to)
                 try? await Task.sleep(for: .milliseconds(16))
-                follow(now.finger)
+                // The finger as it is now: it may have moved on meanwhile.
+                if let finger = held?.finger { follow(finger) }
             }
         }
     }

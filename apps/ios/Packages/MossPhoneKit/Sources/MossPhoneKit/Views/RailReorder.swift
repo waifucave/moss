@@ -31,10 +31,10 @@ struct RailPlaces: Equatable {
         return Landing(at: at, place: BotOrder.Place(pinned: top, index: top ? at : at - above))
     }
 
-    /// How far the list moves on in a sixtieth of a second with the finger at `y`: faster towards an edge.
+    /// How fast the list moves on with the finger at `y`, in points a second: faster towards an edge.
     static func drift(y: CGFloat, top: CGFloat, bottom: CGFloat, reach: CGFloat = 56) -> CGFloat {
-        if y < top + reach { return -min(1, (top + reach - y) / reach) * 9 }
-        if y > bottom - reach { return min(1, (y - bottom + reach) / reach) * 9 }
+        if y < top + reach { return -min(1, (top + reach - y) / reach) * 540 }
+        if y > bottom - reach { return min(1, (y - bottom + reach) / reach) * 540 }
         return 0
     }
 }

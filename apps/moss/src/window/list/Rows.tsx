@@ -65,10 +65,13 @@ export function Rows(props: { bots: BotRow[]; selected: string | undefined; /** 
     if (held === undefined || held.dropped) return;
     const key = (e: globalThis.KeyboardEvent): void => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); letGo(false); } };
     const blur = (): void => letGo(false);
+    let last = performance.now();
     let frame = requestAnimationFrame(function step() {
+      const time = performance.now(), seconds = Math.min(0.1, (time - last) / 1000);
+      last = time;
       const ul = list.current, p = pointer.current;
       if (ul !== null && p !== undefined) {
-        const box = ul.getBoundingClientRect(), by = edgeScroll(p.at, box.top, box.bottom), before = ul.scrollTop;
+        const box = ul.getBoundingClientRect(), by = edgeScroll(p.at, box.top, box.bottom) * seconds, before = ul.scrollTop;
         if (by !== 0) { ul.scrollTop += by; if (ul.scrollTop !== before) follow(p.at); }
       }
       frame = requestAnimationFrame(step);

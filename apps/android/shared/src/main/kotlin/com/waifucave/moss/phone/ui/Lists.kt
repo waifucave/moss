@@ -197,12 +197,15 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         }
     }
     LaunchedEffect(held?.id) {
-        val reach = with(density) { 48.dp.toPx() }; val most = with(density) { 9.dp.toPx() }
+        val reach = with(density) { 48.dp.toPx() }; val most = with(density) { 540.dp.toPx() }
+        var last = withFrameNanos { it }
         while (held != null) {
-            withFrameNanos { }
+            val time = withFrameNanos { it }
+            val seconds = ((time - last) / 1e9f).coerceIn(0f, 0.1f)
+            last = time
             val now = held ?: break
             if (!now.moved || now.settling) continue
-            val by = RailPlaces.drift(now.finger, rail.layoutInfo.viewportSize.height.toFloat(), reach, most)
+            val by = RailPlaces.drift(now.finger, rail.layoutInfo.viewportSize.height.toFloat(), reach, most) * seconds
             if (by != 0f && rail.scrollBy(by) != 0f) follow(held?.finger ?: break)
         }
     }
