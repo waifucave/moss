@@ -31,7 +31,7 @@ test("each routine says when it runs, where, what comes next and how its last ru
   const h = show();
   expect([...document.querySelectorAll(".cv-projects__name")].map((e) => e.textContent)).toEqual(["Keep the packages fresh", "Find flaky tests", "Check the links in the docs", "Write the week's release notes", "Copy the photo index"]);
   expect(row("Keep the packages fresh").textContent).toContain("Needs you");
-  expect(row("Find flaky tests").textContent).toContain("Every hour · api-serverNext today at 4:00 PMLast run: failed 48m ago");
+  expect(row("Find flaky tests").textContent).toContain("Every hour · api-serverNext run: today at 4:00 PMLast run: failed 48m ago");
   expect(row("Check the links in the docs").textContent).toContain("Mondays at 8:00 AM · docs-site · Laptop");
   expect(row("Write the week's release notes").textContent).toContain("Paused");
   expect(row("Copy the photo index").textContent).toContain("Workshop PC is off");

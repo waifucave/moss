@@ -71,10 +71,10 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
         <div className="cv-project__label" role="group" aria-label={S.routineWhen}>
           <span>{S.routineWhen}</span>
           <div className="cv-routine__when">
-            <select value={time.every} aria-label={S.routineEvery} disabled={busy} onChange={(e) => choice(e.target.value as RoutineEvery)}>
+            <span className="cv-routine__pick"><select value={time.every} aria-label={S.routineEvery} disabled={busy} onChange={(e) => choice(e.target.value as RoutineEvery)}>
               {(Object.keys(S.every) as RoutineEvery[]).map((k) => <option key={k} value={k}>{S.every[k]}</option>)}
-            </select>
-            {time.every === "week" && <select value={time.day} aria-label={S.routineDay} disabled={busy} onChange={(e) => setTime({ ...time, day: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select>}
+            </select><MossIcon name="chevron-down" size={14} /></span>
+            {time.every === "week" && <span className="cv-routine__pick"><select value={time.day} aria-label={S.routineDay} disabled={busy} onChange={(e) => setTime({ ...time, day: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</select><MossIcon name="chevron-down" size={14} /></span>}
             {(time.every === "day" || time.every === "weekdays" || time.every === "week") && <input type="time" value={time.time} aria-label={S.routineTime} required disabled={busy} onChange={(e) => { if (e.target.value !== "") setTime({ ...time, time: e.target.value }); }} />}
             {time.every === "own" && <><input type="text" value={time.own} aria-label={S.routineOwn} placeholder="0 9 * * 1-5" spellCheck={false} maxLength={200} disabled={busy} onChange={(e) => setTime({ ...time, own: e.target.value })} /><HelpMark text={S.routineOwnHelp} /></>}
           </div>

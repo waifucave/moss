@@ -94,7 +94,8 @@ button.cv-routine__run:hover {
 
 .cv-routine__word {
   flex: none;
-  width: 68px;
+  width: 76px;
+  white-space: nowrap;
 }
 
 .cv-routine__said {
@@ -123,7 +124,7 @@ button.cv-routine__run:hover {
   margin-top: 6px;
 }
 
-.cv-routine__when > :is(select, input) {
+.cv-routine__when :is(select, input) {
   box-sizing: border-box;
   height: 32px;
   padding: 0 10px;
@@ -136,12 +137,33 @@ button.cv-routine__run:hover {
   font-size: var(--moss-font-size-body);
 }
 
+.cv-routine__pick {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cv-routine__pick > select {
+  padding-right: 30px;
+  appearance: none;
+}
+
+/* Our own arrow over the field's end, where a press still opens the field. */
+.cv-routine__pick > svg {
+  flex: none;
+  margin-left: -24px;
+  pointer-events: none;
+}
+
+.cv-routine__when > input[type="time"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
 .cv-routine__when > input[type="text"] {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-:is(.cv-routine__when > :is(select, input), .cv-routine__run):focus-visible {
+:is(.cv-routine__when :is(select, input), .cv-routine__run):focus-visible {
   outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
   outline-offset: 1px;
 }

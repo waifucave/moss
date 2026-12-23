@@ -62,7 +62,7 @@ export function routineStateWords(r: CodeRoutineView, now: number): string {
   if (r.running !== undefined) return "Running";
   if (r.waitsForInternet) return "Waits for the internet";
   if (r.state === "paused") return "Paused";
-  return r.nextRunAt === undefined ? "" : `Next ${momentWords(r.nextRunAt, now)}`;
+  return r.nextRunAt === undefined ? "" : `Next run: ${momentWords(r.nextRunAt, now)}`;
 }
 
 /** How a run ended, in a word. */
