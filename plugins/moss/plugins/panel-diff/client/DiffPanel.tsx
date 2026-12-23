@@ -3,8 +3,9 @@
 // keyed `diff`; `DiffTitle` and `DiffLayoutSwitch` go in the panel's header. Hidden characters (bidi
 // controls, zero-width ones, tags, variation selectors) show as visible marks in names and lines, and a
 // file holding any says so.
+import { coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { Fragment, useState } from "react";
+import { createContext, Fragment, useContext, useState } from "react";
 import { gapsOf, type Gap } from "./gaps";
 import { hasHidden, ShowHidden } from "./hidden";
 import { splitRows } from "./split";
@@ -67,14 +68,22 @@ export function DiffLayoutSwitch({ layout, onChange }: { layout: DiffLayout; onC
   );
 }
 
+/** The file's language, by its ending: what its lines are coloured as. */
+const Language = createContext<string | undefined>(undefined);
+/** A line's text in its language's colours; one that holds a hidden character is drawn with that marked, and nothing else. */
+function Text({ text }: { text: string }) {
+  const language = useContext(Language);
+  return hasHidden(text) ? <ShowHidden text={text} /> : <>{coloured(text, language) ?? text}</>;
+}
+
 function Num({ value }: { value: number | undefined }) {
   return <span className="cl-diff-line__num">{value ?? ""}</span>;
 }
 
-function Unified({ hunk }: { hunk: DiffHunk }) {
+function Unified({ hunk, parted = false }: { hunk: DiffHunk; /** The row over it says what was left out: its own heading would say it twice. */ parted?: boolean }) {
   return (
     <>
-      {hunk.header !== "" && (
+      {hunk.header !== "" && !parted && (
         <div className="cl-diff-hunk">
           <ShowHidden text={hunk.header} />
         </div>
@@ -87,7 +96,7 @@ function Unified({ hunk }: { hunk: DiffHunk }) {
             {line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}
           </span>
           <span className="cl-diff-line__text">
-            <ShowHidden text={line.text} />
+            <Text text={line.text} />
           </span>
         </div>
       ))}
@@ -95,10 +104,10 @@ function Unified({ hunk }: { hunk: DiffHunk }) {
   );
 }
 
-function Split({ hunk }: { hunk: DiffHunk }) {
+function Split({ hunk, parted = false }: { hunk: DiffHunk; parted?: boolean }) {
   return (
     <>
-      {hunk.header !== "" && (
+      {hunk.header !== "" && !parted && (
         <div className="cl-diff-hunk">
           <ShowHidden text={hunk.header} />
         </div>
@@ -108,13 +117,13 @@ function Split({ hunk }: { hunk: DiffHunk }) {
           <div className="cl-diff-line" data-kind={row.left ? row.left.kind : "empty"}>
             <Num value={row.left?.old} />
             <span className="cl-diff-line__text">
-              <ShowHidden text={row.left?.text ?? ""} />
+              <Text text={row.left?.text ?? ""} />
             </span>
           </div>
           <div className="cl-diff-line" data-kind={row.right ? row.right.kind : "empty"}>
             <Num value={row.right?.new} />
             <span className="cl-diff-line__text">
-              <ShowHidden text={row.right?.text ?? ""} />
+              <Text text={row.right?.text ?? ""} />
             </span>
           </div>
         </div>
@@ -151,6 +160,7 @@ function Unfold({ gap, path, layout, readLines }: { gap: Gap; path: string; layo
       {lines.length > 0 && (layout === "split" ? <Split hunk={shown} /> : <Unified hunk={shown} />)}
       {!done && (
         <button type="button" className="cl-diff-unfold" disabled={busy} onClick={more}>
+          <MossIcon name={gap.to === undefined ? "chevron-down" : "chevron-up"} className="cl-diff-icon" size={14} />
           {left === undefined ? S.rest : S.more(left)}
         </button>
       )}
@@ -193,12 +203,13 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
           {hidden && <span className="cl-diff-file__warning">{S.hiddenWarning}</span>}
           {file.tooLarge && <span className="cl-diff-file__note">{S.tooLarge}</span>}
           {file.binary && <span className="cl-diff-file__note">{S.binary}</span>}
-          <span className="cl-diff-file__added">+{file.added}</span>
-          <span className="cl-diff-file__removed">−{file.removed}</span>
+          <span className="cl-diff-file__push" />
+          {file.added > 0 && <span className="cl-diff-file__added">+{file.added}</span>}
+          {file.removed > 0 && <span className="cl-diff-file__removed">−{file.removed}</span>}
         </button>
         {onSeen && file.mark !== undefined && (
           <button type="button" className="cl-diff-file__open cl-diff-file__seen" aria-pressed={file.seen === true} aria-label={S.markSeen(file.path, file.seen === true)} title={S.seen} onClick={() => onSeen(file, file.seen !== true)}>
-            <MossIcon name="check" className="cl-diff-icon" size={16} />
+            <span className="cl-diff-file__circle" aria-hidden="true">{file.seen === true && <MossIcon name="check" className="cl-diff-icon" size={12} />}</span>
           </button>
         )}
         {onOpenFile && file.status !== "deleted" && (
@@ -209,15 +220,17 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
       </div>
       {open && canOpen && (
         // Another edit of the file draws it anew: what was unfolded was of the file before.
-        <div key={file.mark} className="cl-diff-file__body" data-layout={layout}>
+        <Language.Provider key={file.mark} value={/\.([a-z0-9+]+)$/i.exec(name)?.[1]}>
+        <div className="cl-diff-file__body" data-layout={layout}>
           {file.hunks!.map((hunk, i) => (
             <Fragment key={i}>
               {unfold(gaps?.[i])}
-              {layout === "split" ? <Split hunk={hunk} /> : <Unified hunk={hunk} />}
+              {layout === "split" ? <Split hunk={hunk} parted={gaps !== undefined} /> : <Unified hunk={hunk} parted={gaps !== undefined} />}
             </Fragment>
           ))}
           {unfold(gaps?.[file.hunks!.length])}
         </div>
+        </Language.Provider>
       )}
     </li>
   );

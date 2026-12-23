@@ -97,7 +97,9 @@ describe("the frame's material and its bar", () => {
 
   test("the bar is translucent and blurs what passes under it; the bot tab tells the conversation its height", () => {
     expect(decl(".cl-window__bar", "--cl-tint")).toBe("var(--moss-plugin-moss-bar-tint)");
-    expect(decl(".cl-window__bar", "--cl-radius")).toBe("var(--moss-plugin-moss-bar-blur)");
+    expect(decl(".cl-window__bar", "--cl-bar-softness")).toBe("var(--moss-plugin-moss-bar-blur)");
+    // One blur under one tint: no second layer takes away what comes through.
+    expect(css).not.toContain("--cl-title-tone-display");
     expect(decl(".cl-window__bar", "background")).toBe("var(--cl-material-fill)");
     expect(decl(".cl-window__bar", "backdrop-filter")).toBe("var(--cl-material-filter)");
     expect(decl(".cl-window__bar", "height")).toBe("var(--moss-plugin-moss-bar-height)");
@@ -131,8 +133,8 @@ describe("the frame's material and its bar", () => {
   });
 
   test("with the session column showing, the bot tab's column and composer move toward main's middle, as far as it leaves room", () => {
-    expect(decl('.cl-window[data-side="open"] .cl-window__content', "--cl-axis-shift")).toBe("clamp(0px, 100cqi - 293px - 768px - 2 * var(--moss-space-xl), 293px)");
-    expect(decl(".cl-window__side", "width")).toBe("293px");
+    expect(decl('.cl-window[data-side="open"] .cl-window__content', "--cl-axis-shift")).toBe("clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px)");
+    expect(decl(".cl-window__side", "width")).toBe("320px");
     expect(decl(".cl-bot-tab__composer", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
     // Where the column gives way, so does the shift.
     const narrow = parseCss(css).find((r) => r.prelude === '.cl-window[data-side="open"] .cl-window__content' && r.context.some((c) => c.includes("max-width: 720px")));

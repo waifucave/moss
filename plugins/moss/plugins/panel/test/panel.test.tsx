@@ -32,7 +32,7 @@ describe("the session column", () => {
   });
 
   test("context use is a meter; connectors say how many need signing in again", () => {
-    render(<SessionView {...SESSION} />);
+    render(<SessionView {...SESSION} connectors={{ total: 7, needSignIn: 2 }} />);
     const meter = screen.getByRole("meter", { name: "14% of the context used" });
     expect(meter.getAttribute("aria-valuenow")).toBe("14");
     expect(screen.getByRole("button", { name: "2 to sign in again" })).toBeTruthy();

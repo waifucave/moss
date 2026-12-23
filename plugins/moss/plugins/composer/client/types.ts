@@ -1,3 +1,4 @@
+import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
 
@@ -19,21 +20,7 @@ export interface ComposerMessage {
   attachments: ComposerAttachment[];
 }
 
-export interface ComposerModel {
-  id: string;
-  label: string;
-  /** Where it runs: the provider, or "your subscription". */
-  detail?: string;
-  /** The provider holds a key or a sign-in now (`models.list`'s `signedIn`). */
-  signedIn?: boolean;
-  /** The effort levels this model takes (`models.list`'s `efforts`); none: it has no effort setting. */
-  efforts?: string[];
-  /** The level the provider uses when none is chosen. */
-  defaultEffort?: string;
-  /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
-   *  for the mode. The menu lists the base model once and offers its modes as choices. */
-  variantOf?: { model: string; label: string };
-}
+export type ComposerModel = MenuModel;
 
 /** The bot's model and effort, changeable at any time; the next turn uses them (spec §6.3). */
 export interface ComposerModelChoice {
@@ -148,6 +135,16 @@ export interface ComposerProps {
   level?: ComposerLevel;
   /** The environment the session is attached to, when it isn't this computer: a pill in the controls row. */
   attached?: ComposerAttached;
+  /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
+  /** How full the model's context is: a small meter at the row's end, and its card. */
+  context?: { used: number; tokens: number; window: number };
+  /** What the branch's name can do; none: the name alone. */
+  branches?: ComposerBranches;
+  /** The plugins this session has, in the + menu; a press opens one's page, or all of them. */
+  plugins?: { list: { id: string; name: string; needSignIn: boolean }[]; onOpen: (id?: string) => void };
+  /** What the folder's name can do; each part left out has no row. */
+  folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
+  place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */
   cardPending?: boolean;
@@ -161,8 +158,8 @@ export interface ComposerProps {
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */
   added?: ReactNode;
-  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before
-   *  Stop and Send whatever is in the box, and Send comes once there is something to send. */
+  /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
+   *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
@@ -171,4 +168,10 @@ export interface ComposerProps {
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */
   controlsInside?: boolean;
+}
+
+export interface ComposerBranches {
+  read: () => Promise<{ name: string; remote?: boolean; elsewhere?: boolean }[]>;
+  onSwitch: (branch: string, create: boolean) => void;
+  onCopy: (branch: string) => void;
 }

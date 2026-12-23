@@ -5,6 +5,7 @@ import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
   | { kind: "new" }
+  | { kind: "start" }
   | { kind: "agent"; agentId: string }
   | { kind: "settings" }
   | { kind: "plugins" }
@@ -87,6 +88,8 @@ export interface SidebarSession {
   computer?: string;
   /** Started by the session above it: one step in. */
   child?: boolean;
+  pinned?: boolean;
+  archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
 }
@@ -141,7 +144,10 @@ export interface SidebarProps {
   renderAppBadge?: (app: SidebarApp) => ReactNode;
   account: SidebarAccount;
   onOpenSettings: () => void;
-  onOpenAccount?: () => void;
+  /** Where the plans' and the bots' use is told in full; the account's menu has a row for it. */
+  onOpenUsage?: () => void;
+  /** The fullest plan window now: a ring at the foot. None: the settings' gear stands there. */
+  plan?: PlanUse;
   /** New: a coding session (the shell's page that starts one). */
   onNew?: () => void;
   onSearch?: () => void;
@@ -167,9 +173,23 @@ export interface SidebarProps {
   windows?: readonly string[];
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
-  /** A row's menu (its three dots, or a secondary click), at a point in the page: its window, and deleting it (the engine's sealed card
-   *  names what goes and decides). */
-  onSessionMenu?: (sessionId: string, at: { x: number; y: number }) => void;
+  /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
+   *  card names what goes and decides. */
+  sessionMenu?: {
+    onWindow?: (id: string) => void;
+    onOpenPr?: (id: string, url: string) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }) => void;
+    onCopy?: (text: string) => void;
+    onDelete?: (id: string) => void;
+  };
+  /** The sessions the person archived, folded at the list's end: each can be put back. */
+  archived?: readonly SidebarSession[];
   /** The button at the sidebar's top that hides it. The window draws a hidden sidebar nowhere: no rail, and its show button is the window's. */
   onToggleCollapsed?: () => void;
+}
+
+/** One window of one of the person's own plans, as its app told MOSS. */
+export interface PlanUse {
+  usedPercent: number;
+  resetsAt?: number;
 }

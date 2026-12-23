@@ -5665,7 +5665,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const auth = await pluginAuth?.list(plugin).catch(() => []) ?? [];
           waiting.set(plugin, auth.length > 0 && !auth.some((a) => a.state === "signed-in" || a.state === "refreshing"));
         }
-        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length };
+        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
+        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length, items };
       },
       defaultModel: () => ({ model: turnModel(), ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session

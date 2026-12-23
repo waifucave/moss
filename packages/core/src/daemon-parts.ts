@@ -1012,6 +1012,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           } } : {}),
         });
         const panelDeps: SessionPanelDeps & SessionWorkDeps = {
+          localDevice: links?.key.id ?? "local",
           ...wired.deps,
           home: input.mossHome,
           view: (id) => s.host.get(id),

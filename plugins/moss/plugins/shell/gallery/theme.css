@@ -164,8 +164,8 @@
   --moss-plugin-moss-code-type: #8A5220;
   --moss-plugin-moss-size-meta: 11px;
   --moss-plugin-moss-sidebar-solid: #ECECEC; /* The sidebar with no material behind it: Linux, or a window without one. */
-  --moss-plugin-moss-bar-tint: #FFFFFFFC; /* The title bar over the transcript: the content plane at 99%, so nothing under it reads. */
-  --moss-plugin-moss-bar-blur: 24px; /* The title bar's backdrop blur. */
+  --moss-plugin-moss-bar-tint: #FFFFFFD9; /* The title bar over what scrolls under it: the content plane at 85%, so it comes through as a soft patch. */
+  --moss-plugin-moss-bar-blur: 20px; /* The title bar's backdrop blur. */
   --moss-plugin-moss-bar-height: 45px; /* The title bar's height, its rule included. */
   --moss-plugin-moss-scrim: #00000033; /* The layer behind a dialog (request: color.scrim). */
   --moss-plugin-moss-line-code: 1.4; /* Code and tool output's line height (request: font.line.code). */
@@ -259,7 +259,7 @@
   --moss-plugin-moss-code-call: #D6C784;
   --moss-plugin-moss-code-type: #DBB28B;
   --moss-plugin-moss-sidebar-solid: #262626;
-  --moss-plugin-moss-bar-tint: #191919FC;
+  --moss-plugin-moss-bar-tint: #191919D9;
   --moss-plugin-moss-scrim: #00000080;
   --moss-plugin-moss-diff-added-soft: #8CC28324;
   --moss-plugin-moss-diff-removed-soft: #DA6F8024;

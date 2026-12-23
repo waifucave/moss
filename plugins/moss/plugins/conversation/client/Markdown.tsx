@@ -8,7 +8,7 @@
 import { memo, useContext, useMemo, type ReactNode } from "react";
 import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { CodeColours, coloured } from "./highlight";
+import { CodeColours, coloured } from "@waifucave/moss-plugin-sdk/code-colours";
 import { Formula, replyMath } from "./math";
 import { Link } from "./Link";
 import { CopyButton } from "./parts";
