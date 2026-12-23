@@ -1914,7 +1914,12 @@ impl Connection {
     /// `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
     pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps).await }).await
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps, false).await }).await
+    }
+    /// The same as whole pictures, never video: for a phone that has no decoder for the video.
+    pub async fn watch_tab_pictures(&self, tab: String) -> Result<Arc<TabWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, None, true).await }).await
     }
 
     /// `screen.displays`: this computer's displays the person may watch and drive from here, and why the list is empty
@@ -1927,7 +1932,12 @@ impl Connection {
     /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
     pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false).await }).await
+    }
+    /// The same as whole pictures (about one a second), never video: for a phone that has no decoder for the video.
+    pub async fn watch_screen_pictures(&self, display: u32) -> Result<Arc<ScreenWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_screen(display, None, true).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).
