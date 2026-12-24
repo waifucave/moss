@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { compareVersions, IndexSchema, parseVersion, type IndexFile } from "@waifucave/moss-plugin-sdk";
+import { askAgain, BrieflyUnwell, brokenConnection, unwellStatus, type AskAgainOptions } from "../../ask-again";
 import { ContractError } from "../../contracts/common";
 import { queuedText, queueFileWrite } from "../../file-writes";
 import { pinnedFetch, type PlatformFetch } from "../../plugin-host/pinned-fetch";
@@ -50,23 +51,28 @@ export const MAX_HOPS = 5;
 /** The default fetch (index files and npm metadata: 30 s each phase and in all): through the pinned fetch (#428: each name resolved once and connected to by the address checked,
  *  public addresses only, never an environment proxy), following redirects by hand so every hop is checked the same
  *  way and stays on https. A URL inside an index (a download) or a redirect can't point the daemon at this computer or the
- *  LAN. The body is read up to `maxBytes`, within the time. Tests pass their own
- *  `platform` (the pinned fetch's seam); production never does. */
-export function httpsFetch(limits: number | FetchLimits = INDEX_FETCH_TIMEOUT_MS, platform: PlatformFetch = pinnedFetch()): IndexFetch {
+ *  LAN. The body is read up to `maxBytes`, within the time. A server that is briefly unwell is asked again (`ask-again.ts`), all within the
+ *  same time. Tests pass their own `platform` (the pinned fetch's seam); production never does. */
+export function httpsFetch(limits: number | FetchLimits = INDEX_FETCH_TIMEOUT_MS, platform: PlatformFetch = pinnedFetch(), again: Pick<AskAgainOptions, "tries" | "sleep" | "log"> = {}): IndexFetch {
   const l: Required<FetchLimits> = typeof limits === "number"
     ? { headersMs: limits, stallMs: limits, totalMs: limits }
     : { headersMs: limits.headersMs ?? INDEX_FETCH_TIMEOUT_MS, stallMs: limits.stallMs ?? INDEX_FETCH_TIMEOUT_MS, totalMs: limits.totalMs ?? INDEX_FETCH_TIMEOUT_MS };
-  return async (url, maxBytes, signal, headers) => {
-    // One controller for the whole fetch: the overall cap, the caller's signal, and the phase limits below abort it.
+  return (url, maxBytes, signal, headers) => {
+    const until = Date.now() + l.totalMs;
+    return askAgain(() => once(url, maxBytes, until, signal, headers), { ...again, until, ...(signal !== undefined ? { signal } : {}) });
+  };
+  async function once(url: string, maxBytes: number, until: number, signal?: AbortSignal, headers?: Readonly<Record<string, string>>): Promise<Uint8Array> {
+    // One controller for one try: the overall cap, the caller's signal, and the phase limits below abort it.
     const ctl = new AbortController();
     const fail = (why: string) => ctl.abort(new Error(why));
-    const total = setTimeout(() => fail(`it took longer than ${Math.round(l.totalMs / 1000)} s`), l.totalMs);
+    const total = setTimeout(() => fail(`it took longer than ${Math.round(l.totalMs / 1000)} s`), Math.max(0, until - Date.now()));
     const onAbort = () => fail("it was cancelled");
+    if (signal?.aborted === true) onAbort();
     signal?.addEventListener("abort", onAbort, { once: true });
     let phase: ReturnType<typeof setTimeout> | undefined;
     const arm = (ms: number, why: string) => {
       if (phase !== undefined) clearTimeout(phase);
-      phase = setTimeout(() => fail(why), ms);
+      phase = setTimeout(() => ctl.abort(new BrieflyUnwell(why)), ms);
     };
     const reason = (err: unknown): Error => (ctl.signal.aborted && ctl.signal.reason instanceof Error ? ctl.signal.reason : err instanceof Error ? err : new Error(String(err)));
     try {
@@ -90,7 +96,10 @@ export function httpsFetch(limits: number | FetchLimits = INDEX_FETCH_TIMEOUT_MS
         if (next.protocol !== "https:") throw new Error("it redirected off https");
         at = httpsUrl(next.href);
       }
-      if (!res.ok) throw new Error(`it answered ${res.status}`);
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        throw unwellStatus(res.status) ? new BrieflyUnwell(`it answered ${res.status}`, res.headers.get("retry-after")) : new Error(`it answered ${res.status}`);
+      }
       const declared = Number(res.headers.get("content-length") ?? "NaN");
       if (Number.isFinite(declared) && declared > maxBytes) throw new Error(`it is larger than ${maxBytes} bytes`);
       const reader = res.body?.getReader();
@@ -121,13 +130,14 @@ export function httpsFetch(limits: number | FetchLimits = INDEX_FETCH_TIMEOUT_MS
       }
       return out;
     } catch (err) {
-      throw reason(err);
+      const why = reason(err);
+      throw why === err && brokenConnection(err) !== undefined ? new BrieflyUnwell(why.message, null, { cause: err }) : why;
     } finally {
       clearTimeout(total);
       if (phase !== undefined) clearTimeout(phase);
       signal?.removeEventListener("abort", onAbort);
     }
-  };
+  }
 }
 
 /** A fetch's limits: to the response headers (each hop), the longest gap between body chunks, and the whole. */
@@ -183,8 +193,9 @@ export class IndexClient {
 
   constructor(o: IndexClientOptions) {
     this.#o = o;
-    this.#fetch = o.fetch ?? httpsFetch();
-    this.#download = o.download ?? o.fetch ?? httpsFetch(DOWNLOAD_LIMITS);
+    const again = { log: (line: string) => o.log?.(`plugin downloads: ${line}`) };
+    this.#fetch = o.fetch ?? httpsFetch(INDEX_FETCH_TIMEOUT_MS, undefined, again);
+    this.#download = o.download ?? o.fetch ?? httpsFetch(DOWNLOAD_LIMITS, undefined, again);
     this.#now = o.now ?? Date.now;
     this.#state = o.store.loadIndexes?.() ?? emptyIndexesState();
     for (const a of this.#state.added) this.#held.set(a.url, { url: a.url });
