@@ -113,7 +113,10 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name.length === 1 ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, modifiers, ...(text !== undefined ? { text } : {}) }, s);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name.length === 1 ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, modifiers }, s);
   };
-  const enter = () => key("Enter", 13, 0, "\r");
+  let presses = 0;
+  /** Enter as the person's own key: pressed by the app's window itself (a key sent through DevTools never reaches the main process, which
+   *  sends only what a person's own press asked for). */
+  const enter = async () => { await tree(); seam("MOSS_TEST_KEY_FILE", J({ n: Date.now() + ++presses, key: "Enter", modifiers: [] })); await sleep(330); };
   const escape = () => key("Escape", 27);
   /** Types as a person does, a letter at a time. */
   const type = async (text: string, pace = 12) => { const s = await tree(); for (const c of text) { await cdp.send("Input.dispatchKeyEvent", { type: "char", text: c, key: c }, s); if (pace > 0) await sleep(pace); } };

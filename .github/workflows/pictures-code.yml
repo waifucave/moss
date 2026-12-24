@@ -282,9 +282,9 @@ jobs:
         timeout-minutes: 50
         run: |
           mkdir -p "$RUNNER_TEMP/seams" "$RUNNER_TEMP/walk-logs" "$RUNNER_TEMP/walk-out" "$RUNNER_TEMP/walk-bin"
-          printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"
+          printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"; : > "$RUNNER_TEMP/seams/key"
           s="$RUNNER_TEMP/seams"
-          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_KEY_FILE\":\"$s/key\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
           export PROBE_LOGS="$RUNNER_TEMP/walk-logs" PICTURES_OUT="$RUNNER_TEMP/walk-out" PROBE_PATH_FIRST="$RUNNER_TEMP/walk-bin"
           printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$PROBE_PATH_FIRST/gh"; chmod +x "$PROBE_PATH_FIRST/gh"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
