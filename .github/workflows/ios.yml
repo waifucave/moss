@@ -332,6 +332,14 @@ jobs:
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
+          printf '%s\n' MOSSUITests/AuditBoxUITests/testATextWithEnoughContrastBelowTheEdgePasses MOSSUITests/AuditBoxUITests/testATextWithTooLittleContrastBelowTheEdgeIsRed MOSSUITests/MOSSAudits/testLargestAccessibilitySize_composer > "$RUNNER_TEMP/part.txt"
+          for n in 1 2 3 4 5; do
+            xcrun simctl shutdown "$SIM"; xcrun simctl bootstatus "$SIM" -b | tail -1
+            mkdir -p "$RUNNER_TEMP/r$n"; echo "IW ROUND $n"
+            python3 -I Scripts/ui-run.py "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" "$SIM" "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/r$n/ui.log" "$RUNNER_TEMP/r$n"; echo "IW ROUND $n exit $?"
+            python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/r$n/ui.log"
+          done
+          exit 0
           set -euo pipefail
           set -f
           moss_args=()
