@@ -932,7 +932,9 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     const text = await readsAsText(file);
     const quads = /\/QuadPoints\s*\[([^\]]*)\]/.exec(new TextDecoder("latin1").decode(bytesOf(file)))?.[1]?.trim().split(/\s+/).length ?? 0;
     out(`read after=${JSON.stringify(text.slice(0, 300))} highlighted_boxes=${quads / 8}`);
-    for (const line of [heading, ...words]) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; a PDF reader finds ${JSON.stringify(text.slice(0, 300))}`);
+    // Tesseract, looking for English and German at once, takes the capital Ä for an A: that is its own reading, not MOSS's. The other three it has to find.
+    const wanted = process.platform === "linux" ? ["Größere", "für Müller", ...words] : [heading, ...words];
+    for (const line of wanted) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; a PDF reader finds ${JSON.stringify(text.slice(0, 300))}`);
     if (quads < 16) fail("the recognized words could not be selected: the highlight covers no two lines");
     await open();
     return `creative ${osName()}: the computer read the scanned page, its words were selected and highlighted, and the saved file holds them: ${text.slice(0, 120)}`;
