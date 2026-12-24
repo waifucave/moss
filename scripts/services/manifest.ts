@@ -48,16 +48,31 @@ export const ENV_NAMES: readonly EnvName[] = [
   // The relay (the owner's own Cloudflare account; not part of the default deploy)
   { name: "MOSS_RELAY_ORIGIN", kind: "var", required: false },
   { name: "MOSS_RELAY_KEY", kind: "secret", required: false, generate: "random" },
+  // MOSS Cloud (only with --only cloud; services/cloud/README.md)
+  { name: "MOSS_CLOUD_HOST", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_URL", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_MODEL", kind: "var", required: false },
+  { name: "MOSS_CLOUD_UPSTREAM_KEY", kind: "secret", required: false },
+  { name: "MOSS_CLOUD_STATUS_KEY", kind: "secret", required: false, generate: "random" },
+  { name: "MOSS_CLOUD_SESSION_HEADER", kind: "var", required: false },
+  { name: "MOSS_CLOUD_ACCESS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_ACCOUNTS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_OWNERS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_MONTH_DOLLARS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_DAY_DOLLARS", kind: "var", required: false },
+  { name: "MOSS_CLOUD_PRICE_INPUT", kind: "var", required: false },
+  { name: "MOSS_CLOUD_PRICE_CACHED", kind: "var", required: false },
+  { name: "MOSS_CLOUD_PRICE_OUTPUT", kind: "var", required: false },
 ];
 
 /** What wrangler reads for a real deploy, and the script needs only then. Never in the template file. */
 export const CLOUDFLARE_CREDENTIALS = ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"] as const;
 
-export type ServiceId = "accounts" | "handshake" | "push" | "forwarder" | "web" | "relay";
+export type ServiceId = "accounts" | "handshake" | "push" | "forwarder" | "web" | "relay" | "cloud";
 
 export interface Settings {
   domain: string;
-  hosts: { accounts: string; hooks: string; handshake: string; push: string; web: string };
+  hosts: { accounts: string; hooks: string; handshake: string; push: string; web: string; cloud: string };
   /** `https://<domain>/auth`, or `https://<accounts host>` when MOSS_ACCOUNTS_HOST is set. */
   issuer: string;
   accountsPrefix: string;
@@ -83,8 +98,9 @@ export interface ServiceSpec {
   id: ServiceId;
   dir: string;
   summary: string;
-  /** `default`: part of the owner's deploy. `own-account`: each user runs it in their own Cloudflare account, so the owner's deploy leaves it out unless named with --only. */
-  group: "default" | "own-account";
+  /** `default`: part of the owner's deploy. `own-account`: each user runs it in their own Cloudflare account, so the owner's deploy leaves it out unless named with --only.
+   *  `by-name`: the owner's own, and deployed only when named with --only: it spends money, so an ordinary deploy never starts it. */
+  group: "default" | "own-account" | "by-name";
   /** Services that must be deployed before this one, and why. */
   after: readonly ServiceId[];
   why: string;
@@ -107,6 +123,11 @@ export type SmokeSpec =
 const secret = (remote: string, env: string, required = true): SecretSpec => ({ remote, env, required });
 const https = (host: string) => `https://${host}`;
 
+const cloudSetUp = (s: Settings): boolean => (s.env.MOSS_CLOUD_UPSTREAM_URL ?? "").trim() !== "";
+/** A Worker's variable taken from the owner's settings where they set one; else the production profile's stands. */
+const given = (s: Settings, names: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(names).flatMap(([variable, name]) => { const v = (s.env[name] ?? "").trim(); return v === "" ? [] : [[variable, v]]; }));
+
 export const SERVICES: readonly ServiceSpec[] = [
   {
     id: "accounts",
@@ -121,7 +142,8 @@ export const SERVICES: readonly ServiceSpec[] = [
       PATH_PREFIX: s.accountsPrefix,
       AUTH_URL: s.env.MOSS_SUPABASE_URL ?? "",
       AUTH_ANON_KEY: s.env.MOSS_SUPABASE_ANON_KEY ?? "",
-      AUDIENCES: [s.hosts.hooks, s.hosts.push, s.hosts.handshake].join(","),
+      // MOSS Cloud's is the fourth, and only where it is set up: a deletion waits for every service named here.
+      AUDIENCES: [s.hosts.hooks, s.hosts.push, s.hosts.handshake, ...(cloudSetUp(s) ? [s.hosts.cloud] : [])].join(","),
     }),
     routes: (s) =>
       s.accountsPrefix === ""
@@ -217,6 +239,32 @@ export const SERVICES: readonly ServiceSpec[] = [
     secrets: [secret("RELAY_KEY", "MOSS_RELAY_KEY")],
     vars: (s) => ({ RELAY_ORIGIN: s.env.MOSS_RELAY_ORIGIN ?? "" }),
     routes: () => [],
+    smoke: { kind: "worker-refusal", path: "/v1/none" },
+  },
+  {
+    id: "cloud",
+    dir: "services/cloud",
+    summary: "MOSS Cloud: the model MOSS offers with a free daily allowance; passes a signed-in account's model requests to the upstream set here and counts what they cost",
+    group: "by-name",
+    after: ["accounts"],
+    why: "binds to the accounts Worker for its keys, and the accounts Worker hands out tokens for it once its address is among the audiences (deploy both: --only accounts,cloud)",
+    secrets: [secret("UPSTREAM_KEY", "MOSS_CLOUD_UPSTREAM_KEY"), secret("STATUS_KEY", "MOSS_CLOUD_STATUS_KEY")],
+    vars: (s) => ({
+      ACCOUNT_ISSUER: s.issuer,
+      ACCOUNT_JWKS_URL: s.jwksUrl,
+      CLOUD_AUDIENCE: s.hosts.cloud,
+      UPSTREAM_URL: s.env.MOSS_CLOUD_UPSTREAM_URL ?? "",
+      UPSTREAM_MODEL: s.env.MOSS_CLOUD_UPSTREAM_MODEL ?? "",
+      // The list, unless the owner writes "everyone": nothing else opens the service.
+      ACCESS: s.env.MOSS_CLOUD_ACCESS?.trim() === "everyone" ? "everyone" : "list",
+      ALLOWED_ACCOUNTS: s.env.MOSS_CLOUD_ACCOUNTS ?? "",
+      OWNER_ACCOUNTS: s.env.MOSS_CLOUD_OWNERS ?? "",
+      ...given(s, {
+        UPSTREAM_SESSION_HEADER: "MOSS_CLOUD_SESSION_HEADER", MONTH_FOR_ALL: "MOSS_CLOUD_MONTH_DOLLARS", DAY_PER_PERSON: "MOSS_CLOUD_DAY_DOLLARS",
+        PRICE_INPUT: "MOSS_CLOUD_PRICE_INPUT", PRICE_CACHED: "MOSS_CLOUD_PRICE_CACHED", PRICE_OUTPUT: "MOSS_CLOUD_PRICE_OUTPUT",
+      }),
+    }),
+    routes: (s) => [{ pattern: s.hosts.cloud, custom_domain: true }],
     smoke: { kind: "worker-refusal", path: "/v1/none" },
   },
 ];

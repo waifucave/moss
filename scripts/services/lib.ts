@@ -81,6 +81,7 @@ export function resolveSettings(env: Env): Settings {
     handshake: host("MOSS_HANDSHAKE_HOST", "handshake"),
     push: host("MOSS_PUSH_HOST", "push"),
     web: host("MOSS_WEB_HOST", defaultWebPrefix()),
+    cloud: host("MOSS_CLOUD_HOST", "cloud"),
   };
   const accountsPrefix = ownHost ? "" : "/auth";
   const issuer = `https://${hosts.accounts}${accountsPrefix}`;
@@ -90,10 +91,15 @@ export function resolveSettings(env: Env): Settings {
 /** Problems with the values given (shape only; a value is never echoed). */
 export function settingsProblems(s: Settings): string[] {
   const problems: string[] = [];
-  const hostNames: [string, string][] = [["the domain", s.domain], ["the accounts host", s.hosts.accounts], ["the hooks host", s.hosts.hooks], ["the handshake host", s.hosts.handshake], ["the push host", s.hosts.push], ["the web host", s.hosts.web]];
+  const hostNames: [string, string][] = [["the domain", s.domain], ["the accounts host", s.hosts.accounts], ["the hooks host", s.hosts.hooks], ["the handshake host", s.hosts.handshake], ["the push host", s.hosts.push], ["the web host", s.hosts.web], ["the cloud host", s.hosts.cloud]];
   for (const [name, value] of hostNames) if (!HOST_RE.test(value)) problems.push(`${name} is not a plain host name`);
   const url = s.env.MOSS_SUPABASE_URL;
   if (url && !/^https:\/\/[^\s/]+\/?$/.test(url)) problems.push("MOSS_SUPABASE_URL must be an https origin with no path");
+  const upstream = s.env.MOSS_CLOUD_UPSTREAM_URL;
+  if (upstream && !/^https:\/\/[^\s?#@]+$/.test(upstream)) problems.push("MOSS_CLOUD_UPSTREAM_URL must be an https address with no query");
+  const access = (s.env.MOSS_CLOUD_ACCESS ?? "").trim();
+  if (access !== "" && access !== "list" && access !== "everyone") problems.push('MOSS_CLOUD_ACCESS must be "list" or "everyone"');
+  if (access === "everyone" && (s.env.MOSS_CLOUD_ACCOUNTS ?? "").trim() !== "") problems.push("MOSS_CLOUD_ACCESS says everyone while MOSS_CLOUD_ACCOUNTS names accounts: empty one of them");
   return problems;
 }
 
@@ -133,6 +139,12 @@ export function namesFor(ids: readonly ServiceId[]): Map<string, boolean> {
     for (const n of ["MOSS_APNS_KEY_ID", "MOSS_APNS_TEAM_ID", "MOSS_APNS_TOPIC_MOSS", "MOSS_APNS_TOPIC_CODE", "MOSS_APNS_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY", "MOSS_VAPID_PRIVATE_KEY"]) add(n);
     add("MOSS_FCM_SERVICE_ACCOUNT", false);
     add("MOSS_VAPID_SUBJECT", false);
+  }
+  // The accounts Worker names MOSS Cloud among its audiences where that is set up.
+  if (has("accounts")) for (const n of ["MOSS_CLOUD_HOST", "MOSS_CLOUD_UPSTREAM_URL"]) add(n, false);
+  if (has("cloud")) {
+    for (const n of ["MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_STATUS_KEY"]) add(n);
+    for (const { name } of ENV_NAMES) if (name.startsWith("MOSS_CLOUD_")) add(name, false);
   }
   if (has("relay")) for (const n of ["MOSS_RELAY_ORIGIN", "MOSS_RELAY_KEY"]) add(n);
   return out;
