@@ -107,7 +107,9 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     await waitFor(() => ends(w, id).length === 2, "the turn without a connection");
     expect(ends(w, id)[1]).toMatchObject({ reason: "end_turn", text: "Local: two" });
     expect(said(w, id).map((e) => e!.text)).toEqual([expect.stringContaining("No internet: answered by")]);
-    expect(String(f.asked()[0]!.messages.at(-1)!.content)).toContain("Earlier in this conversation:");
+    // What was said before is in its prompt, and the message is the person's words alone.
+    expect(String(f.asked()[0]!.messages[0]!.content)).toContain("Earlier in this conversation:\nUser: one\n");
+    expect(String(f.asked()[0]!.messages.at(-1)!.content)).not.toContain("Earlier in this conversation:");
     offline = undefined;
     await say(w, id, "three");
     await waitFor(() => ends(w, id).length === 3, "the turn back online");
