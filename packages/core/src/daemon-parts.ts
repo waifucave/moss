@@ -541,6 +541,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    /** Tells the person's other environments that a list of this one's changed; nothing before the links are up. */
+    let tellOthers: (event: ListChanged) => void = () => {};
     let records: SessionRecordSync | undefined;
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
@@ -1341,10 +1343,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const arriving = new HandOver({ host: side!.host, manager, self, startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
-        projects: () => projects, codeRoutines: () => codeRoutines,
+        projects: () => projects,
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
-          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw, deviceOfComputer(links.registry, computer)),
+          act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides, self: () => ({ name: self(), level: computers.self().level }) }, raw, deviceOfComputer(links.registry, computer)),
           told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (raw) => { input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
@@ -1388,10 +1390,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         },
       });
       const offPaired = links.registry.watch(() => everywhere?.refresh()), offBots = side!.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed") everywhere?.refresh(); });
-      // The bots' routines aren't copied: each environment is asked for its own (links/one-door.ts), so the others hear when one changes, and what is
+      // Routines aren't copied: each environment is asked for its own (links/one-door.ts), so the others hear when one changes, and what is
       // open here reads the list again when an environment comes or goes.
-      const again = (): void => input.coreEvent?.({ type: "routines_changed", ts: Date.now() });
-      const offRoutines = side!.routines?.watch((c) => { for (const l of links.transport.links()) { const at = l.up ? named(l.peer) : undefined; if (at !== undefined) void p.ask(at, "list.changed", { type: "routines_changed", ...(c.bot === undefined ? {} : { bot: c.bot }) }).catch(() => undefined); } });
+      const again = (): void => { for (const type of ["routines_changed", "code_routines_changed"] as const) input.coreEvent?.({ type, ts: Date.now() }); };
+      tellOthers = (event) => { for (const l of links.transport.links()) { const at = l.up ? named(l.peer) : undefined; if (at !== undefined) void p.ask(at, "list.changed", event).catch(() => undefined); } };
+      const offRoutines = side!.routines?.watch((c) => tellOthers({ type: "routines_changed", ...(c.bot === undefined ? {} : { bot: c.bot }) }));
       const linked = (c: string): void => { again(); moving.up(c); there?.up(c); everywhere?.up(c); void lists.up(c).then(() => told.up(c)); };
       const offLinks = links.transport.watch((v) => { const c = named(v.peer); if (c === undefined) return; if (v.up) linked(c); else { everywhere?.down(c); again(); } });
       // (A link that was up before this.)
@@ -1406,12 +1409,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const made = codeRoutines = new CodeRoutines({
         home: input.mossHome, self, host: side.host, manager, level: () => computers?.self().level ?? "ask-risky", clock, log: (line) => log(line),
         startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false,
-        others: () => (links ? links.registry.list().flatMap((d) => (d.runsCore && d.computer !== undefined ? [d.computer] : [])) : []),
-        ask: (computer, call, params) => (there === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : there.ask(computer, call, params)),
         ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }), watchSleep: (onWake) => watchSleep(() => onWake()),
         ...(bots?.routines?.userTimeZone === undefined ? {} : { userTimeZone: bots.routines.userTimeZone }),
       });
-      if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => send({ type: "code_routines_changed", ts: Date.now() }))); }
+      if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => { send({ type: "code_routines_changed", ts: Date.now() }); tellOthers({ type: "code_routines_changed" }); })); }
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }

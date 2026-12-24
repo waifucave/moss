@@ -30,7 +30,7 @@ describe("where a call's thing lives", () => {
     expect(n).toMatchInlineSnapshot(`
       {
         "cards": 5,
-        "copy": 8,
+        "copy": 9,
         "end": 1,
         "files": 6,
         "library": 9,
@@ -39,7 +39,7 @@ describe("where a call's thing lives", () => {
         "message": 2,
         "move": 7,
         "nothing": 7,
-        "project": 14,
+        "project": 6,
         "settings": 10,
         "start": 8,
         "told": 64,
@@ -47,6 +47,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(46);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(53);
   });
 });

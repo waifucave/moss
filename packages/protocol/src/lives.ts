@@ -20,7 +20,7 @@ export const OTHER_WAYS = {
   library: "The library's own index of what sessions made, session.made. Step 2.",
   start: "What a start needs from an environment and the start itself, link.agent.place. Step 3.",
   move: "A session's move and what is made beside it, between two engines. Step 3.",
-  project: "Projects and coding routines, link.agent.place with a copy of what was told last. Step 4.",
+  project: "Projects, link.agent.place with a copy of what was told last. Step 4.",
   cards: "Cards of the other environments (approvals/cards-there.ts). Step 6.",
   settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
@@ -37,6 +37,8 @@ export interface Lives {
   by?: OtherWay;
   /** The way of its own that an environment whose MOSS is older still answers, until two released versions know the door: the handler here takes it then. */
   older?: OtherWay;
+  /** Changes or starts something there: not from another environment while that one is set to read only. */
+  writes?: true;
   /** A list: every environment that can be asked now is asked, and their answers are one list (`links/one-door.ts` joins them). */
   all?: true;
   /** What a phone must be paired with an answer key for, in words: held to before the call goes anywhere. */
@@ -61,7 +63,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
   // (A read of one that is away answers from here with why.)
   [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],
-  [{ of: "session", key: "id", older: "work" }, "session.diffLines session.markSeen session.switchBranch session.pointLook session.goBack session.createPr session.openPage session.stopTask session.clearTasks"],
+  [{ of: "session", key: "id", older: "work" }, "session.diffLines session.markSeen session.pointLook session.stopTask session.clearTasks"],
+  [{ of: "session", key: "id", older: "work", writes: true }, "session.switchBranch session.goBack session.createPr session.openPage"],
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
@@ -77,16 +80,18 @@ const LINES: Lines = [
   [{ of: "project", key: "id", by: "project" }, "projects.get projects.edit"],
   [{ of: "project", key: "session", by: "project" }, "agent.finishProject projects.openSession"],
   [{ of: "project", by: "project" }, "projects.list"],
-  [{ of: "environment", key: "computer", by: "project" }, "projects.create coderoutines.create"],
-  [{ of: "routine", key: "id", by: "project" }, "coderoutines.get coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
-  [{ of: "routine", key: "session", by: "project" }, "coderoutines.openRun"],
-  [{ of: "routine", by: "project" }, "coderoutines.list"],
+  [{ of: "environment", key: "computer", by: "project" }, "projects.create"],
+  // (A coding routine is named with the environment its folder is on.)
+  [{ of: "environment", key: "computer" }, "coderoutines.get"],
+  [{ of: "environment", key: "computer", writes: true }, "coderoutines.create coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],
+  [{ of: "routine", all: true }, "coderoutines.list"],
+  [{ of: "session", key: "session", by: "copy" }, "coderoutines.openRun"],
   // (A bot's routine: it runs on the environment whose folder holds its file.)
   [{ of: "routine", all: true }, "routine.list"],
   [{ of: "routine", key: "id" }, "routine.runs routine.webhookKey"],
-  [{ of: "routine", key: "id", paired: "run a routine now" }, "routine.runNow"],
+  [{ of: "routine", key: "id", paired: "run a routine now", writes: true }, "routine.runNow"],
   [{ of: "routine", key: "id", paired: "read a routine's instructions" }, "routine.get"],
-  [{ of: "routine", key: "id", paired: "edit a routine" }, "routine.edit"],
+  [{ of: "routine", key: "id", paired: "edit a routine", writes: true }, "routine.edit"],
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
   [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],

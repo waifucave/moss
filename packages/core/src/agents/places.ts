@@ -319,7 +319,7 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take", "session.delete", "coderoutines.do"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take", "session.delete"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
@@ -334,8 +334,6 @@ export interface AnyPlaceOptions {
   kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
   /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
   projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
-  /** The same for the coding routines this computer runs (code-routines/service.ts). */
-  codeRoutines?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -429,13 +427,6 @@ export class AnyPlace {
         const projects = this.o.projects?.();
         if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
         return projects.answer(call, params);
-      }
-      case "coderoutines.list":
-      case "coderoutines.get":
-      case "coderoutines.do": {
-        const routines = this.o.codeRoutines?.();
-        if (routines === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return routines.answer(call, params);
       }
       case "projects.begin":
       case "session.begin":

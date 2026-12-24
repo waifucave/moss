@@ -85,8 +85,6 @@ export interface SessionWorkDeps {
   grantsOf?(pluginId: string): readonly string[];
   /** This computer's name; absent, every session is taken to run here. */
   self?(): string;
-  /** This computer's level: a folder isn't changed here from another computer while it is read only, as with terminals. */
-  level?(): string;
   /** Asks the computer that runs a session (`askComputer`). */
   elsewhere?(computer: string, id: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean, kept?: KeptSession): Promise<unknown>;
   /** What this computer says of a session it keeps itself while its agent runs on another computer; undefined for a copy of
@@ -428,7 +426,6 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const v = viewOf(p.id);
     // Carried here from another of the person's environments: answered here, as that one's own reads were always answered.
     if (ctx.from !== undefined) {
-      if (CHANGES.has(call) && deps.level?.() === "read-only") throw readOnly(deps.self?.());
       const { device, phone } = ctx.from;
       return capped(call, await here[call](v, p as never, phone === true ? { phone: { client: "ios", device }, device } : { device }));
     }
@@ -636,7 +633,7 @@ export function wireSessionWork(o: {
     try { return await o.act(computer, call, { ...params, id }, phone); } catch (err) { if (err instanceof OlderPlace) return older(computer, id, call, params, phone); throw err; }
   };
   const deps: SessionWorkDeps = {
-    ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept, ...(o.link === undefined ? {} : { level: o.link.level }),
+    ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept,
     ...(o.seen === undefined ? {} : { seen: o.seen }), ...(o.github === undefined ? {} : { pulls, gh: o.github }), ...(elsewhere === undefined ? {} : { elsewhere }),
   };
   const service = sessionWork(deps);

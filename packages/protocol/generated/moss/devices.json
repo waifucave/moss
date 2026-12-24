@@ -2906,9 +2906,6 @@
               "projects.get",
               "projects.states",
               "projects.finish",
-              "coderoutines.list",
-              "coderoutines.get",
-              "coderoutines.do",
               "session.offer",
               "session.cards",
               "list.changed"
