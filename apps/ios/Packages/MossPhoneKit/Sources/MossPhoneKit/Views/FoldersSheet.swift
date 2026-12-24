@@ -49,7 +49,7 @@ struct FoldersSheet: View {
         .tint(.primary)
         .presentationDetents([.medium, .large])
         // Its words stand over a conversation: a bright bubble doesn't shine through them.
-        .presentationBackground(Color(uiColor: .secondarySystemBackground))
+        .presentationBackground(Color(uiColor: .systemBackground))
         .task { await model.load() }
         .accessibilityIdentifier("folders-sheet")
     }
