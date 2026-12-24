@@ -14,8 +14,16 @@ import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { Cdp } from "./cdp";
 import { MossClient, hello } from "./client";
+import { seedNotice } from "./notices-seed";
+import { resolveEndpoint } from "../../packages/core/src/platform/transport";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 
+/** A window a person could see (apps/desktop/scripts/glass-probe.ts photographs one): only on a GitHub-hosted runner, never on someone's screen. */
+const REAL_WINDOW = process.env.PROBE_REAL_WINDOW === "1";
+if (REAL_WINDOW && (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted")) {
+  console.error("probe: PROBE_REAL_WINDOW opens a window on the screen: a GitHub-hosted runner only");
+  process.exit(2);
+}
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
 const root = mkdtempSync(join(tmpdir(), "clv-ui-"));
@@ -54,6 +62,8 @@ async function main(): Promise<void> {
   const before = spawnSync("security", ["list-keychains", "-d", "user"], { encoding: "utf8" }).stdout;
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
+  // A notice from the start, for the pictures that show its bell.
+  if (process.env.PROBE_NOTICE === "1") seedNotice(home);
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n" });
   writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, providers: { anthropic: { baseUrl: fake.url } } })}\n`, { mode: 0o600 });
   const built = spawnSync(process.execPath, ["-e", `
@@ -71,7 +81,7 @@ async function main(): Promise<void> {
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   const port = 9300 + Math.floor(Math.random() * 500);
-  start("app", exe, [DESKTOP, "--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+  start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
     ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>),
   });
   let cdp: Cdp | undefined;
@@ -80,7 +90,7 @@ async function main(): Promise<void> {
     try { cdp = await Cdp.connect(port); } catch { /* not yet */ }
   }
   if (cdp === undefined) throw new Error("no devtools endpoint");
-  const rpc = (await hello(join(home, "run", "core.sock"), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  const rpc = (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
   const script = process.argv[2]!;
   const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess }): Promise<void> };
   try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon }); } finally { cdp.close(); }

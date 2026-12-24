@@ -8,17 +8,19 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-internal enum class PhoneTab(val title: String, val icon: ImageVector) {
-    Chat("Chat", MossIcon.Chat.vector),
-    Routines("Routines", MossIcon.Calendar.vector),
-    Files("Files", MossIcon.Folder.vector),
-    Home("Home", MossIcon.Home.vector),
-    Canvas("Canvas", MossIcon.Canvas.vector),
-    Environments("Environments", MossIcon.Server.vector)
+internal enum class PhoneTab(val title: String, val icon: MossIcon) {
+    Chat("Chat", MossIcon.Chat),
+    Routines("Routines", MossIcon.Calendar),
+    Files("Files", MossIcon.Folder),
+    Home("Home", MossIcon.Home),
+    Canvas("Canvas", MossIcon.Canvas),
+    Environments("Environments", MossIcon.Monitor)
 }
 
 internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Files)
@@ -58,13 +60,30 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                         },
                         modifier = Modifier.testTag("tab-" + tab.name),
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.secondary,
+                            indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.text,
                         ),
-                        icon = { Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp)) },
+                        // As on the iPhone: the chosen one is solid, the ones not chosen are the drawing in lines at half its strength.
+                        icon = {
+                            Box(Modifier.alpha(if (active) 1f else .5f)) {
+                                when {
+                                    tab == PhoneTab.Home -> TabShard(tab.title)
+                                    active -> SolidTabSign(tab.icon, tab.title, Modifier.testTag("tab-solid"))
+                                    else -> Icon(tab.icon.vector, tab.title, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        },
                     )
                 }
             }
         }
+    }
+}
+
+/** MOSS Code's first tab is the person's own shard, in its design and colour, and keeps still there. */
+@Composable
+private fun TabShard(title: String) {
+    CompositionLocalProvider(LocalStill provides true) {
+        Box(Modifier.testTag("tab-shard").semantics { contentDescription = title }) { PersonalShard(null, 25.dp) }
     }
 }
 

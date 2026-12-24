@@ -17,7 +17,7 @@ import { sessionTmpDirPath } from "../../agent/session-tmp";
 import { runtimeStderrPath } from "../../runtime-sdk/turn-loop/runtime-stderr";
 import { deleteSession, sessionDeletionMethods } from "../session-rpc";
 import { finishSessionDeletions, journalSessionDeletion } from "../session-files";
-import { receivedRootOf } from "../../bots/staged-files";
+import { chatFolderOf, chatsRootOf, receivedRootOf } from "../../bots/staged-files";
 import { isDeletedSession } from "../tombstones";
 
 const cleanups: (() => void)[] = [];
@@ -25,7 +25,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0).reverse()) c();
 });
 
-function world() {
+function world(o: { computer?: string } = {}) {
   const home = mkdtempSync(join(tmpdir(), "moss-session-del-"));
   const tmp = mkdtempSync(join(tmpdir(), "moss-session-tmp-"));
   const before = process.env.MOSS_TMPDIR;
@@ -33,11 +33,11 @@ function world() {
   const outside = mkdtempSync(join(tmpdir(), "moss-outside-"));
   writeFileSync(join(outside, "keep.txt"), "the person's file");
   const clock = new FakeClock({ start: 1_800_000_000_000 });
-  const host = new DurableSessionHost({ home, clock, approvals: new FakeApprovalBroker({ clock }), warn: () => {} });
+  const host = new DurableSessionHost({ home, clock, approvals: new FakeApprovalBroker({ clock }), warn: () => {}, ...o });
   cleanups.push(() => {
     if (before === undefined) delete process.env.MOSS_TMPDIR;
     else process.env.MOSS_TMPDIR = before;
-    for (const d of [home, tmp, outside, receivedRootOf(home)]) rmSync(d, { recursive: true, force: true });
+    for (const d of [home, tmp, outside, receivedRootOf(home), chatsRootOf(home)]) rmSync(d, { recursive: true, force: true });
   });
   const deletedRuntime: string[] = [];
   const removed: string[] = [];
@@ -105,6 +105,18 @@ function writeSideFiles(home: string, id: string, outside: string): void {
 }
 
 describe("deleting a session", () => {
+  test("a chat's own folder goes with it, another chat's stays", async () => {
+    const w = world();
+    for (const id of ["agent_chat1", "agent_chat2"]) {
+      w.host.open({ id, kind: "coding", computer: "Studio", chat: {} }, new FakeSessionDriver());
+      mkdirSync(chatFolderOf(w.home, id), { recursive: true });
+      writeFileSync(join(chatFolderOf(w.home, id), "plan.md"), "a plan");
+    }
+    await deleteSession(w.deps, "agent_chat1");
+    expect(readdirSync(chatsRootOf(w.home))).toEqual(["agent_chat2"]);
+    await w.host.close();
+  });
+
   test("every file its id names goes, with the sessions it started; the person's files and other sessions stay", async () => {
     const w = world();
     w.host.open({ id: "c_aaaa11112222", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
@@ -140,7 +152,7 @@ describe("deleting a session", () => {
 
   test("a session the host refuses to delete stays off the journal: a start never removes its files", async () => {
     const w = world();
-    const failing = { ...w.deps, host: { get: () => ({ id: "c_gggg11112222", kind: "coding" }) as never, remove: async () => { throw new Error("busy"); } } };
+    const failing = { ...w.deps, host: { get: () => ({ id: "c_gggg11112222", kind: "coding" }) as never, goesWith: () => [{ id: "c_gggg11112222", kind: "coding" }] as never, remove: async () => { throw new Error("busy"); } } };
     await expect(deleteSession(failing, "c_gggg11112222")).rejects.toThrow("busy");
     expect(existsSync(join(w.home, "transcripts", "deleting.json"))).toBe(false);
   });
@@ -215,7 +227,7 @@ describe("session.delete: who may ask", () => {
   });
 
   test("an app gets the engine's card; a no deletes nothing", async () => {
-    const w = world();
+    const w = world({ computer: "Studio" });
     w.host.open({ id: "c_ffff11112222", kind: "coding", computer: "Studio", title: "Plans" }, new FakeSessionDriver());
     let asked: { change?: string; fields?: { detail?: { rows: { value: string }[] } } } | undefined;
     const openCard: CardOpener = async (req) => {
@@ -230,7 +242,13 @@ describe("session.delete: who may ask", () => {
     // The id beside the title (a title is anyone's to write), and what the other computers keep.
     expect(asked?.fields?.detail?.rows[1]?.value).toBe("c_ffff11112222");
     expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("other environments keep their copies"))).toBe(true);
+    expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("Which wood"))).toBe(false);
     await Bun.sleep(10);
     expect(w.host.get("c_ffff11112222")).toBeDefined();
+    // The side chats beside it go with it: the card names them.
+    w.host.duplicate("c_ffff11112222", "c_side11112222", "Which wood", { side: true });
+    w.host.duplicate("c_ffff11112222", "c_side22221111", undefined, { side: true });
+    await m["session.delete"]!({ id: "c_ffff11112222", confirm: true }, { caller: { kind: "user", client: "app" } } as MethodContext);
+    expect(asked?.fields?.detail?.rows).toContainEqual({ label: "Its 2 side chats", value: "Which wood, Side chat" } as never);
   });
 });

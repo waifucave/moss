@@ -25,7 +25,8 @@ async function setup() {
   b.host.open({ id: "a_bots", kind: "agent", bot: "alpha", computer: "Studio", title: "A bot's agent" }, new FakeSessionDriver());
   b.host.open({ id: "c_old", kind: "coding", computer: "Studio", title: "Saved before the field" }, new FakeSessionDriver());
   // The manager's door, as a scripted fake: it records the level in the session's record, as `AgentManager.setLevel` does, and says when.
-  const told: [string, Level][] = [];
+  const told: [string, Level | null][] = [];
+  let environment: Level | undefined = "ask-risky";
   let applies: "now" | "at-turn-end" = "now";
   const methods = sessionsMethods({
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
@@ -34,6 +35,7 @@ async function setup() {
       b.host.update(id, { level });
       return applies;
     },
+    followedLevel: () => environment,
   });
   const call = async <S extends MethodSpec>(spec: S, params: unknown, caller: Caller = theApp, ctx: Partial<MethodContext> = {}): Promise<z.output<S["result"]>> =>
     spec.result.parse(await methods[spec.name]!(params, { caller, ...ctx })) as z.output<S["result"]>;
@@ -43,7 +45,7 @@ async function setup() {
     return err as MethodError;
   };
   const levelOf = async (id: string) => (await call(M.sessionGet, { id }, thePhone)).session.level;
-  return { home, clock, b, call, fails, told, levelOf, says: (a: "now" | "at-turn-end") => void (applies = a) };
+  return { home, clock, b, call, fails, told, levelOf, environmentIs: (l: Level | undefined) => void (environment = l), says: (a: "now" | "at-turn-end") => void (applies = a) };
 }
 
 describe("session.setLevel", () => {
@@ -55,6 +57,16 @@ describe("session.setLevel", () => {
     expect(await s.levelOf("c_one")).toBe("accept-edits");
     const listed = (await s.call(M.sessionList, {}, thePhone)).sessions.find((v) => v.id === "c_one");
     expect(listed?.level).toBe("accept-edits");
+    await s.b.shutdown();
+  });
+
+  test("a side chat keeps its own: choosing another is refused, and a phone's list has no side chat", async () => {
+    const s = await setup();
+    s.b.host.duplicate("c_one", "agent_side", undefined, { side: true });
+    expect((await s.fails(M.sessionSetLevel, { id: "agent_side", level: "ask" })).message).toContain("A side chat only reads");
+    expect(s.told).toEqual([]);
+    const ids = async (who: Caller) => (await s.call(M.sessionList, { kinds: ["coding"] }, who)).sessions.map((v) => v.id).sort();
+    expect([await ids(theApp), await ids(thePhone)]).toEqual([["agent_side", "c_old", "c_one"], ["c_old", "c_one"]]);
     await s.b.shutdown();
   });
 
@@ -82,6 +94,28 @@ describe("session.setLevel", () => {
       expect(await s.call(M.sessionSetLevel, { id: "c_one", level }, thePhone)).toEqual({ ok: true, applies: "now" });
       expect(await s.levelOf("c_one")).toBe(level);
     }
+    await s.b.shutdown();
+  });
+
+  test("null takes the session's own level away, from the app and the phone: its view has none, and it follows its environment", async () => {
+    const s = await setup();
+    for (const caller of [theApp, thePhone]) {
+      await s.call(M.sessionSetLevel, { id: "c_one", level: "read-only" }, caller);
+      expect(await s.call(M.sessionSetLevel, { id: "c_one", level: null }, caller)).toEqual({ ok: true, applies: "now" });
+      expect(await s.levelOf("c_one")).toBeUndefined();
+    }
+    await s.b.shutdown();
+  });
+
+  test("following an environment at fully automatic, or one whose level isn't known here, needs the confirmation as fully automatic does", async () => {
+    const s = await setup();
+    for (const level of ["automatic", undefined] as const) {
+      s.environmentIs(level);
+      expect((await s.fails(M.sessionSetLevel, { id: "c_one", level: null }, thePhone)).message).toContain("confirmation");
+      expect(await s.levelOf("c_one")).toBe("ask");
+    }
+    expect(await s.call(M.sessionSetLevel, { id: "c_one", level: null, confirmed: true }, thePhone)).toEqual({ ok: true, applies: "now" });
+    expect(await s.levelOf("c_one")).toBeUndefined();
     await s.b.shutdown();
   });
 

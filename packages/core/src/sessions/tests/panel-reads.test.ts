@@ -2,12 +2,14 @@
 // symlink shown as its target, the bounds), a folder that isn't a repository, the outputs folder's names, the context
 // use from the last measured turn, and the connectors' counts. Temp folders only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
-import { DIFF_FILE_MAX_LINES, folderDiff } from "../diff";
+import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
+import { personGit } from "../work/git";
+import { keepContext, windowOf } from "../context-kept";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
@@ -132,7 +134,7 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; place?: { limit: number; room: number }; compacting?: "now" | "waits" } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
@@ -141,10 +143,41 @@ describe("the session panels' reads", () => {
       history: (_id, { afterSeq, limit }) => records.filter((r) => r.seq > afterSeq).slice(0, limit),
       length: () => records.length,
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
-      contextWindowOf: () => o.window,
+      contextWindowOf: () => o.window, compactPlaceOf: () => o.place, compactingOf: () => o.compacting,
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
+
+  test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
+    const home = temp("crlf-home");
+    writeFileSync(join(home, ".gitconfig"), "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.invalid\n");
+    const was = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const top = temp("crlf"), dir = join(top, "work"), tree = join(top, "tree");
+      mkdirSync(dir);
+      const own = async (...args: string[]) => { const r = await personGit(dir, args); if (!r.ok) throw new Error(`git ${args.join(" ")}: ${r.err}`); };
+      await own("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "notes.txt"), "one\r\ntwo\r\nthree\r\n");
+      writeFileSync(join(dir, "other.txt"), "a\r\nb\r\n");
+      await own("add", ".");
+      await own("commit", "-q", "-m", "first");
+      await own("worktree", "add", "-q", "-b", "moss/x", tree);
+      expect(readFileSync(join(tree, "notes.txt"), "utf8")).toBe("one\r\ntwo\r\nthree\r\n");
+      for (const at of [dir, tree]) {
+        expect((await folderDiff(at)).files).toEqual([]);
+        writeFileSync(join(at, "notes.txt"), "one\r\nTWO\r\nthree\r\n");
+        writeFileSync(join(at, "other.txt"), "a\r\nb\r\n");
+        writeFileSync(join(at, "new.txt"), "new\r\nlines\r\n");
+        const d = await folderDiff(at);
+        expect(d.files.map((f) => [f.path, f.added, f.removed])).toEqual([["notes.txt", 1, 1], ["new.txt", 2, 0]]);
+        expect(d.files.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.map((l) => `${l.kind}:${l.text}`)))).toEqual(["context:one", "del:two", "add:TWO", "context:three", "add:new", "add:lines"]);
+        expect(await folderDiffLines(at, { path: "notes.txt", from: 1, to: 3 })).toEqual({ lines: ["one", "TWO", "three"], total: 3 });
+      }
+    } finally {
+      if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
+    }
+  });
 
   test("a large patch keeps its counts and fits the phone frame", () => {
     const lines = Array.from({ length: 1200 }, () => ({ kind: "add" as const, text: "x".repeat(900) }));
@@ -215,6 +248,27 @@ describe("the session panels' reads", () => {
     expect(await methods({ home: temp("empty") })["session.outputs"]!({ id: "s_code" }, USER)).toEqual({ items: [], more: 0 });
   });
 
+  test("session.context with parts: what the agent said fills it, against the place it is made short at; the names only when asked for", async () => {
+    const home = temp("context");
+    const parts = { messages: 40_000, systemPrompt: 1_000, systemTools: 2_000, mcpTools: 3_000, memoryFiles: 2_000, skills: 1_000, mcpInstructions: 0, agents: 1_000 };
+    const fill = { window: 200_000, tokens: 50_000, measured: true, parts, deferred: { systemTools: 0, mcpTools: 9_000 }, items: { mcpTools: [{ name: "find", tokens: 3_000, server: "issues" }], deferredMcpTools: [], memoryFiles: [], agents: [], skills: [] } };
+    keepContext(home, "s_code", fill, 77);
+    const place = { limit: 150_000, room: 25_000 };
+    const read = (o: Parameters<typeof methods>[0], p: object = {}) => methods({ home, window: 200_000, records: [turn(0, 50_100)], place, ...o })["session.context"]!({ id: "s_code", ...p }, USER);
+    expect(await read({})).toEqual({ used: 0.25, tokens: 50_000, window: 200_000, place, at: 77, measured: true });
+    expect(await read({}, { parts: true })).toMatchObject({ tokens: 50_000, fill: { parts, deferred: fill.deferred, items: fill.items } });
+    // Being made short, and made short: while no turn has run since.
+    expect(await read({ compacting: "waits" })).toMatchObject({ compacting: "waits" });
+    const short = (seq: number, outcome: string) => ({ type: "driver", seq, sessionId: "s_code", ts: seq, event: { type: "compaction", phase: "ended", outcome } }) as unknown as SessionRecord;
+    keepContext(home, "s_code", { ...fill, tokens: 9_000, measured: false }, 90);
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted")] })).toMatchObject({ tokens: 9_000, measured: false, compactedAt: 1 });
+    expect(await read({ records: [turn(0, 50_100), short(1, "failed")] })).not.toHaveProperty("compactedAt");
+    // An agent that says no more after it: the number of before no longer holds.
+    keepContext(home, "s_code", null, 91);
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted")] })).toEqual({ reported: false });
+    expect(await read({ records: [turn(0, 50_100), short(1, "compacted"), turn(2, 8_000)] })).toMatchObject({ tokens: 8_000, place });
+  });
+
   test("session.context: the last measured turn against the model's window; a bot's is null without a window or a measured turn, a coding session's or an agent's says its agent reported none", async () => {
     const records = [turn(0, 40_000), turn(1, 50_000), turn(2)];
     expect(await methods({ records, window: 200_000 })["session.context"]!({ id: "s_code" }, USER)).toEqual({ used: 0.25, tokens: 50_000, window: 200_000 });
@@ -249,9 +303,73 @@ describe("the session panels' reads", () => {
     expect(((await m["session.diff"]!({ id: "s_code" }, USER)) as { files: unknown[] }).files.length).toBe(4);
   });
 
+  test("a session's window is what its runtime said of the model it runs on, else the catalog's", () => {
+    const catalog = (m: string) => (m === "a/known" ? 1_000_000 : undefined);
+    expect(windowOf({ model: "a/known", window: 200_000 }, "a/known", catalog)).toBe(200_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/new", catalog)).toBeUndefined();
+    // On another environment by its own default: only what was said is known.
+    expect(windowOf({ model: "a/other", window: 200_000 }, undefined, catalog)).toBe(200_000);
+    expect(windowOf(undefined, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf(undefined, undefined, catalog)).toBeUndefined();
+  });
+
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
   });
+  test("session.programs names the editors and terminals installed here, and session.folderOpen opens the folder in one", async () => {
+    const dir = temp("folder"), apps = temp("apps");
+    mkdirSync(join(apps, "Zed.app"));
+    const did: string[][] = [];
+    const make = (platform: NodeJS.Platform) => sessionPanelMethods({ home: temp("home"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ path: dir }),
+      programs: { platform, apps: [apps], which: (c) => (c === "code" ? "/usr/bin/code" : null), start: async (file, args) => { did.push([file, ...args]); } } });
+    expect(await make("darwin")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "zed", name: "Zed" }] });
+    expect(await make("linux")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "vscode", name: "VS Code" }] });
+    await make("darwin")["session.folderOpen"]!({ id: "s_code", program: "zed" }, USER);
+    await make("linux")["session.folderOpen"]!({ id: "s_code", program: "vscode" }, USER);
+    expect(did).toEqual([["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/code", dir]]);
+    await expect(make("darwin")["session.folderOpen"]!({ id: "s_code", program: "cursor" }, USER)).rejects.toMatchObject({ message: "That program isn't installed here any more." });
+  });
+  test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {
+    const dir = temp("folder");
+    const did: [string, boolean][] = [];
+    let where: { path: string } | { reason: string } = { path: dir };
+    const m = sessionPanelMethods({ home: temp("home"), view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => where, open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
+    const call = (ctx: unknown = USER) => m["session.folderOpen"]!({ id: "s_code" }, ctx);
+    expect(await call()).toEqual({ ok: true });
+    await expect(call({ caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's folder is opened from the app on this computer" });
+    where = { path: join(dir, "gone") };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't there any more." });
+    where = { reason: "another computer's" };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't on this computer." });
+    expect(did).toEqual([[dir, false]]);
+  });
+  test("session.outputOpen: a file the list gives is opened, or shown in its folder; any other name is refused, and so is another device", async () => {
+    const home = temp("home"), dir = join(home, "outputs", "s_code");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "report.html"), "x");
+    writeFileSync(join(dir, ".hidden"), "x");
+    mkdirSync(join(dir, "folder"));
+    writeFileSync(join(home, "outputs", "other.txt"), "x");
+    const did: [string, boolean][] = [];
+    const m = sessionPanelMethods({ home, view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => ({ path: dir }), open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
+    const call = (output: string, action = "open", ctx: unknown = USER) => m["session.outputOpen"]!({ id: "s_code", output, action }, ctx);
+    expect(await call("report.html")).toEqual({ ok: true });
+    await call("report.html", "reveal");
+    expect(did).toEqual([[join(dir, "report.html"), false], [join(dir, "report.html"), true]]);
+    for (const name of [".hidden", "folder", "../other.txt", "gone.txt"]) await expect(call(name)).rejects.toMatchObject({ message: `${name} isn't there any more.` });
+    await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's file is opened from the app on this computer" });
+    expect(did).toHaveLength(2);
+  });
+  test("session.nextMessages: what was made for the session, none where nothing makes them, and only for the person", async () => {
+    const deps = (nextMessages?: { of(id: string): Promise<string[]> }) => ({ home: temp("next"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ reason: "none" }), ...(nextMessages ? { nextMessages } : {}) });
+    const ask = (m: ReturnType<typeof sessionPanelMethods>, ctx: never = USER) => m["session.nextMessages"]!({ id: "s_code" }, ctx);
+    const made = sessionPanelMethods(deps({ of: async (id) => [`Go on with ${id}`] }));
+    expect(await ask(made)).toEqual({ messages: ["Go on with s_code"] });
+    expect(await ask(sessionPanelMethods(deps()))).toEqual({ messages: [] });
+    await expect((async () => ask(made, { caller: { kind: "session", session: "s_code" } } as never))()).rejects.toThrow();
+  });
+
   describe("a bot listed before its conversation's copy arrives", () => {
     const m = () => methods({ awaiting: "s_bot_wait" });
     const id = { id: "s_bot_wait" };

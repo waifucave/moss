@@ -15,6 +15,7 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { MainLease } from "../../lease/lease";
 import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
@@ -22,6 +23,10 @@ import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
+import { BrowserService } from "../../browser";
+import { ownerTold, tabGivenBackText, tabHandback, tabTakenText } from "../../browser/handback";
+import { VisitingSessions } from "../../browser/visitors";
+import { FakeApp } from "../../../test/browser/fakes";
 
 const wall = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -46,7 +51,7 @@ async function twoComputers() {
 }
 
 /** `windowMs`: how long a message or a stop is tried for a computer out of reach (short here; 30 s in MOSS). */
-async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; pairOnly?: readonly (readonly [N, N])[] } = {}) {
+async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; lease?: Record<N, Pick<MainLease, "fence" | "isStale">>; pairOnly?: readonly (readonly [N, N])[] } = {}) {
   const c = await makeLinkCluster(names, { clock: wall, pairAll: o.pairOnly === undefined, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
   for (const [a, b] of o.pairOnly ?? []) await c.pair(a, b);
   stops.push(() => c.close());
@@ -58,6 +63,7 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     const home = tempDir();
     const outbox = new LinkOutbox({
       dir: join(home, "run", "outbox"), now: () => wall.now(), retryFirstMs: 30, retryMaxMs: 100, answerWaitMs: 2_000, offlineWindowMs: o.windowMs ?? 300,
+      ...(o.lease === undefined ? {} : { fence: () => o.lease![name].fence() }),
       send: linkDeliverySender({ transport: dev.transport, registry: dev.registry, self: () => name }),
       watchLinks: (fn) => dev.transport.watch((v) => { if (v.up) { const n = dev.registry.get(v.peer)?.computer; if (n) fn(n); } }),
     });
@@ -68,7 +74,7 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     const doors = o.doors?.[name] ?? "both";
     const peerAgents = o.peerAgents?.[name];
     if (doors === "both") {
-      stops.push(mountSessionDoors({ transport: dev.transport, registry: dev.registry, host: b.host, bots: b.bots, computer: () => name, outbox, ...(peerAgents ? { peerAgents } : {}) }));
+      stops.push(mountSessionDoors({ transport: dev.transport, registry: dev.registry, host: b.host, bots: b.bots, computer: () => name, outbox, ...(peerAgents ? { peerAgents } : {}), ...(o.lease === undefined ? {} : { isStale: (epoch: number, scope?: string) => o.lease![name].isStale(epoch, scope) }) }));
     } else if (doors === "deliver") {
       // An older MOSS: the delivery door as it was before the stop's.
       stops.push(mountSessionDelivery(dev.transport, dev.registry, (session, input, _from, meta) => b.host.deliver(session, meta.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId }), {
@@ -101,6 +107,9 @@ async function until(done: () => boolean, ms = 5_000): Promise<void> {
   while (!done() && Date.now() < end) await Bun.sleep(20);
 }
 
+/** What a call was answered with, so a row that is red says it. */
+const answerOf = (err: unknown) => (err instanceof ContractError ? { code: err.code, message: err.message } : { code: undefined, message: err instanceof Error ? err.stack : JSON.stringify(err) ?? "nothing" });
+
 const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text, depth: 1 });
 
 describe("a session's message to a session another environment runs", () => {
@@ -114,6 +123,38 @@ describe("a session's message to a session another environment runs", () => {
     // Laptop's copy took nothing: the delivery is Studio's record, and nothing waits on Laptop.
     expect(w.laptop.outbox.waiting).toBe(0);
     expect(w.laptop.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+  });
+
+  test("without an account each environment counts a lease of its own: what a coding session is told and reported from the one that never ran the bots arrives at once, and so does its stop", async () => {
+    const lone = (self: string) => new MainLease({ self, clock: wall, scope: () => undefined });
+    const lease = { Studio: lone("Studio"), Laptop: lone("Laptop") };
+    await lease.Studio.acquire({ byUser: true });
+    expect([lease.Studio.fence(), lease.Laptop.fence()]).toEqual([{ scope: "local", epoch: 1 }, { scope: "local", epoch: 0 }]);
+    const w = await computers(["Studio", "Laptop"], { runner: "Studio", lease });
+    const member = { id: "c_member01", kind: "coding" as const, computer: "Laptop", title: "Member" };
+    w.laptop.host.open(member, new FakeSessionDriver());
+    w.studio.host.ingest(w.laptop.host.get(member.id)!, w.laptop.host.history(member.id), { from: w.laptop.dev.id, late: false });
+    const told = await w.laptop.host.deliver("c_project1", { from: "note", label: "Project", text: "The person put a session into this project.", by: { kind: "core" } });
+    expect("waitingFor" in told).toBe(false);
+    const report = await w.laptop.host.deliver("c_project1", { from: "task-notification", agent: member.id, backend: "fake", stopReason: "end_turn", text: "The harbour is drawn.", transcript: "agents/c_member01/acp.ndjson" });
+    expect("waitingFor" in report).toBe(false);
+    expect(w.studio.host.history("c_project1").flatMap((x) => (x.type === "input" ? [(x.input as { text: string }).text] : []))).toEqual(["The person put a session into this project.", "The harbour is drawn."]);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    await w.laptop.host.stop("c_project1", "stopped");
+    expect(w.studio.host.get("c_project1")?.status).toBe("stopped");
+  });
+
+  test("a bot's message from an earlier lease still waits for its environment to catch up, to a coding session too", async () => {
+    let epoch = 1;
+    const at = (e: () => number) => ({ fence: () => ({ scope: "account", epoch: e() }), isStale: (n: number) => n < 2 });
+    const w = await computers(["Studio", "Laptop"], { lease: { Studio: at(() => 2), Laptop: at(() => epoch) } });
+    const sent = w.laptop.host.deliver("c_project1", fromAlpha("please run the tests"));
+    await Bun.sleep(150);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    epoch = 2;
+    await sent;
+    await until(() => w.laptop.outbox.waiting === 0);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toHaveLength(1);
   });
 
   test("the coding session answers the bot back once the bot messaged it first", async () => {
@@ -187,6 +228,49 @@ describe("a session's message to a session another environment runs", () => {
     const got = w.laptop.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice");
     expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["Your message to c_gone was not delivered: it ended."]);
     expect(w.studio.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "notice")).toBe(false);
+  });
+
+  test("a tab opened here by a session attached from the other environment: taken over and given back here, its session is told there", async () => {
+    const w = await twoComputers();
+    // Alpha's conversation runs on Laptop, with a copy on Studio; her agent's session is Laptop's alone.
+    const agent = new FakeSessionDriver();
+    w.laptop.host.open({ id: "agent_tabs01", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Laptop", title: "tabs", backend: "fake" }, agent);
+    w.laptop.host.open({ id: "agent_code01", kind: "agent", computer: "Laptop", title: "code", backend: "fake" }, new FakeSessionDriver());
+    const visiting = new VisitingSessions({
+      known: (id) => w.studio.host.get(id) !== undefined,
+      who: async (device, id) => { const v = device === w.laptop.dev.id ? w.laptop.host.get(id) : undefined; return v === undefined ? undefined : { ...(v.bot === undefined ? {} : { bot: v.bot }) }; },
+    });
+    for (const id of ["b_alpha", "agent_tabs01", "agent_code01"]) await visiting.meet({ kind: "peer", device: w.laptop.dev.id, sessionId: id } as Caller, id);
+    const botOf = (id: string) => w.studio.host.get(id)?.bot ?? visiting.get(id)?.bot;
+    expect(["b_alpha", "agent_tabs01", "agent_code01"].map(botOf)).toEqual(["alpha", "alpha", undefined]);
+
+    const app = new FakeApp();
+    const handback = tabHandback({
+      computer: "Studio",
+      deliver: ownerTold({
+        bots: w.studio.bots, host: w.studio.host, away: () => w.studio.outbox,
+        keeperOf: (id) => { const v = visiting.get(id); return v === undefined ? undefined : w.studio.dev.registry.get(v.device)?.computer; },
+      }),
+    });
+    const service = new BrowserService({ computer: "Studio", app: () => app, emit: (e) => handback.tabEvent(e) });
+    const told = (id: string) => w.laptop.host.history(id).flatMap((x) => (x.type === "input" && (x.input.from === "note" || x.input.from === "notice") ? [[x.input.from, x.input.text]] : []));
+    const tab = { title: "", url: "https://shop.example/" };
+
+    // Her agent's tab is hers, with her sign-ins, and she is told, as at home.
+    const hers = await service.open({ kind: "agent", bot: "alpha", session: "agent_tabs01" }, { owner: { kind: "bot", bot: botOf("agent_tabs01")! }, url: tab.url });
+    expect(hers.partition).toBe("persist:bot-alpha");
+    service.hold(hers.id, true);
+    service.hold(hers.id, false);
+    await handback.settled();
+    expect(told("b_alpha")).toEqual([["note", tabTakenText(tab)], ["notice", tabGivenBackText(tab)]]);
+
+    // A coding agent's tab is its session's own, and that session is told where it is.
+    const its = await service.open({ kind: "agent", session: "agent_code01" }, { owner: { kind: "session", session: "agent_code01" }, url: tab.url });
+    service.hold(its.id, true);
+    service.hold(its.id, false);
+    await handback.settled();
+    expect(told("agent_code01")).toEqual([["note", tabTakenText(tab)], ["notice", tabGivenBackText(tab)]]);
+    expect(w.studio.outbox.waiting).toBe(0);
   });
 
   test("an agent this environment keeps, run on the other environment, messages a session there: that environment's own record of the agent vouches for it", async () => {
@@ -313,8 +397,7 @@ describe("a session's message to a session another environment runs", () => {
   test("a stop to an environment whose doors aren't up is refused at the window's end, saying the session may still be running there; nothing is left", async () => {
     const w = await computers(["Studio", "Laptop"], { doors: { Studio: "none" } });
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
-    expect(isContractError(err, "computer_offline")).toBe(true);
-    expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping, so c_project1 wasn't stopped and may still be running there");
+    expect(answerOf(err)).toEqual({ code: "computer_offline", message: "Not delivered: Studio is starting or stopping, so c_project1 wasn't stopped and may still be running there" });
     expect(w.laptop.outbox.waiting).toBe(0);
   });
 
@@ -322,8 +405,7 @@ describe("a session's message to a session another environment runs", () => {
     const w = await twoComputers();
     w.c.net.partition(w.studio.dev.key.publicKey);
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
-    expect(isContractError(err, "computer_offline")).toBe(true);
-    expect((err as Error).message).toBe("Not delivered: Studio is off, so c_project1 wasn't stopped and may still be running there");
+    expect(answerOf(err)).toEqual({ code: "computer_offline", message: "Not delivered: Studio is off, so c_project1 wasn't stopped and may still be running there" });
     expect(w.laptop.outbox.waiting).toBe(0);
     w.c.net.heal(w.studio.dev.key.publicKey);
     await Bun.sleep(500);

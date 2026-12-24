@@ -21,6 +21,8 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -35,7 +37,7 @@ import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from 
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
-import { RemoteScreens } from "./remote-screen";
+import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
@@ -60,6 +62,7 @@ import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
 import { CLEAR_BACKING, materialOf, materialOptions, type Material } from "./window-plan";
 import { runSmoke, runRender, runIdleMeasure, renderTheme } from "./test-runs";
+import { referencePicture } from "./reference-picture";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -437,6 +440,13 @@ connection.handle("app.show", async (params) => {
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.webContents.send("moss:show", { bot });
     return { ok: true };
   }
+  // A page in the person's own browser (a connector's sign-in, after their yes): https only, and no window with it.
+  const page = what as { kind?: unknown; url?: unknown } | undefined;
+  if (page?.kind === "url") {
+    if (typeof page.url !== "string" || !URL.canParse(page.url) || new URL(page.url).protocol !== "https:") throw new Error("not a page MOSS opens");
+    if (!headless) await shell.openExternal(page.url);
+    return { ok: true };
+  }
   if (!headless) void openWindow();
   return { ok: true };
 });
@@ -567,7 +577,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
-      ...(card.kind === "change" && card.change === "local-model" ? { sentence: true } : {}),
+      ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
@@ -588,14 +598,23 @@ async function openWindow(): Promise<BrowserWindow> {
   if (!headless && !themeHeard) nativeTheme.themeSource = readLastLook(app.getPath("userData"));
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
-  const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
-  // A supported visible window has the system material behind its list (the test build's glass seam stands one in, below).
+  // On CI's virtual display it is a real, visible window instead, as a person's is (xvfb-visible.ts): the offscreen path stops drawing there now and then.
+  const measured = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined;
+  const onXvfb = typeof __MOSS_TEST_BUILD__ === "string" && headless && !measured
+    ? visibleOnXvfb({ platform: process.platform, env: process.env, server: () => xServerNow() })
+    : { on: false, line: undefined as string | undefined };
+  if (onXvfb.line !== undefined) log(onXvfb.line);
+  const offscreen = measured || ((typeof __MOSS_TEST_BUILD__ === "string") && headless && !onXvfb.on);
+  // A supported visible window has the system material behind its page (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen, release: osRelease() });
   windowMaterial = material;
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
-    ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
+    // Below MOSS Code's window there, which stands in the screen's middle at the same size: a window that is covered whole stops drawing the parts of its page that run in
+    // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
+    ...(onXvfb.on ? { x: 0, y: 160 } : {}),
+    ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -609,9 +628,10 @@ async function openWindow(): Promise<BrowserWindow> {
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
     if (!headless) win.show();
+    else if (onXvfb.on) win.showInactive();
   });
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
-  win.on("show", () => { if (headless) log("window: shown while headless"); });
+  win.on("show", () => { if (headless && !onXvfb.on) log("window: shown while headless"); });
   if (devIcon.window !== undefined) win.setIcon(join(app.getAppPath(), devIcon.window));
   else applyAppIcon();
   // The dev copy says which commit it runs (the title bar draws no title on macOS): its title kept (no line drawn in the window: the owner, 2026-12-20, "remove this bottom strip").
@@ -647,7 +667,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
-      if (input.type === "keyDown" && !input.isAutoRepeat) talk.down("key");
+      if (input.type === "keyDown" && !input.isAutoRepeat) talk.down("key", panel ? menuBot : "bot" in showing && engine.hasBot(showing.bot) ? showing.bot : undefined);
       else if (input.type === "keyUp") talk.up();
       return;
     }
@@ -704,7 +724,7 @@ function startGlassSeam(): void {
       const next: Material = on ? "vibrancy" : "none";
       if (next === windowMaterial) return;
       windowMaterial = next;
-      w.setBackgroundColor(on ? CLEAR_BACKING : nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+      w.setBackgroundColor(on ? CLEAR_BACKING : nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF");
       w.webContents.send("moss:material", next);
     };
     watchFile(file, { interval: 250 }, follow);
@@ -721,7 +741,7 @@ function applyTheme(theme: "light" | "dark" | "system"): void {
   if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
-  if (w !== undefined && !w.isDestroyed() && windowMaterial === "none") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+  if (w !== undefined && !w.isDestroyed() && windowMaterial === "none") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF");
 }
 
 function appearanceSeamOn(): boolean {
@@ -821,7 +841,7 @@ const str = (v: unknown, max: number): string | undefined => (typeof v === "stri
 const panelChannels = new Set([
   "view", "menu-draft", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
   "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
-  "open-link", "open-reply-file",
+  "open-link", "open-microphone-settings", "open-reply-file",
 ].map(name => "moss:" + name));
 
 function handle(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => unknown): void {
@@ -861,17 +881,45 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
   return pressOf(w, what).ok;
 }
 
-const talk = new Talk(async (held) => {
+/** The longest a hold's words are waited for: a language's first time may fetch its model. */
+const TALK_WRITTEN_MS = 200_000;
+/** The system's own page of who may use the microphone; Linux has none. */
+const MICROPHONE_SETTINGS = ({ darwin: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", win32: "ms-settings:privacy-microphone" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
+const talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
   if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
   engine.setSpeaking(held === "down");
   try {
-    await client.request("command.run", { name: command.command, held }, 10_000);
-    return true;
+    // The hold names its bot: the plugin's handler gives what is said to nobody else.
+    // On the release it answers the words, for MOSS to send as his message (`waiting`: still written down, asked again), or why there are none.
+    const until = Date.now() + TALK_WRITTEN_MS;
+    if (held === "up") engine.talkSaid({ bot, why: "Writing it down…" });
+    for (;;) {
+      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown; settings?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
+      if (result?.ok === false) {
+        engine.setSpeaking(false);
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300), ...(result.settings === "voice" || (result.settings === "microphone" && MICROPHONE_SETTINGS !== undefined) ? { settings: result.settings } : {}) });
+        else if (held === "up") engine.talkSaid(undefined);
+        return false;
+      }
+      if (held === "down") return true;
+      if (result?.waiting === true && Date.now() < until) {
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        continue;
+      }
+      if (held === "cancel") return true;
+      const words = typeof result?.text === "string" ? result.text.slice(0, 2_000).trim() : "";
+      if (words === "") { engine.talkSaid(undefined); return true; }
+      const sent = await engine.send(bot, words, randomUUID());
+      // What he said is never lost: it stands in that bot's message box, for him to send.
+      engine.talkSaid(sent.ok ? undefined : { bot, why: `${sent.why} Your words are in the box.`, words });
+      return sent.ok;
+    }
   } catch {
     engine.setSpeaking(false);
+    if (held !== "cancel") engine.talkSaid({ bot, why: "That didn't work. Hold to talk again." });
     return false;
   }
 }, log);
@@ -983,6 +1031,14 @@ function wireBridge(): void {
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
   });
+  on("moss:place-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean" && Number.isInteger(a.index)) engine.placeBot(bot, { pinned: a.pinned, index: a.index as number });
+  });
+  on("moss:pin-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean") engine.pinBot(bot, a.pinned);
+  });
   handle("moss:routines", (_w, a) => engine.routines(str(a.bot, 64) ?? ""));
   handle("moss:routine-instructions", (_w, a) => {
     const bot = str(a.bot, 64);
@@ -1056,7 +1112,8 @@ function wireBridge(): void {
   });
   on("moss:talk", (w, a) => {
     if (a.phase === "down") {
-      if (personPressed(w, "voice")) talk.down("button");
+      const bot = str(a.bot, 64);
+      if (bot !== undefined && engine.hasBot(bot) && personPressed(w, "voice")) talk.down("button", bot);
     } else talk.up();
   });
   handle("moss:plugins", () => engine.plugins());
@@ -1342,6 +1399,11 @@ function wireBridge(): void {
     try { new URL(url); } catch { return false; }
     // A headless run opens nothing on the screen.
     if (!headless) void shell.openExternal(url);
+    return true;
+  });
+  handle("moss:open-microphone-settings", (w) => {
+    if (MICROPHONE_SETTINGS === undefined || !personPressed(w)) return false;
+    if (!headless) void shell.openExternal(MICROPHONE_SETTINGS);
     return true;
   });
   handle("moss:open-reply-file", async (w, a) => {
@@ -1635,8 +1697,15 @@ if (!app.requestSingleInstanceLock()) {
   });
   // The person's Quit tells the engine first (quit.ts: `pair.quit { handOver: false }`; the engine stops itself only when
   // MOSS is the last window of ours and no host owns the screen), then the connection closes.
+  // The system ending the app (a logout, a restart, a shutdown) is no person's Quit: MOSS goes at once, holds nothing up and doesn't tell the engine to quit. The
+  // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
+  let systemEnds = false;
+  const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
+  gpuGuard.beforeSystemEnd(leaveNow);
+  app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
+    if (systemEnds) { leaveNow(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1655,6 +1724,21 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    // The Mac says it before it asks every app to quit; Linux at a shutdown.
+    powerMonitor.on("shutdown", () => { systemEnds = true; });
+    // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
+    if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
+      // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
+      const file = process.env.MOSS_TEST_SYSTEM_ENDS;
+      const wait = setInterval(() => {
+        if (!existsSync(file)) return;
+        clearInterval(wait);
+        if (process.platform === "win32") (BrowserWindow.getAllWindows()[0] as unknown as NodeJS.EventEmitter | undefined)?.emit("session-end");
+        else (powerMonitor as unknown as NodeJS.EventEmitter).emit("shutdown");
+        app.quit();
+      }, 100);
+    }
     powerMonitor.on("suspend", () => windowPause.setSuspended(true));
     powerMonitor.on("resume", () => windowPause.setSuspended(false));
     powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));
@@ -1733,7 +1817,7 @@ if (!app.requestSingleInstanceLock()) {
     void connection.start();
     const win = await opened;
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
-    else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, file: args.idleMeasure, log, logLines });
+    else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.idleMeasure !== undefined) void runIdleMeasure({ win, engine, referencePicture, file: args.idleMeasure, log, logLines });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
   });
 }

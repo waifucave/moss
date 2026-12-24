@@ -52,7 +52,7 @@ export type SendMessageToolInput = z.infer<typeof SendMessageToolInput>;
 export const ListSessionsToolInput = z.strictObject({});
 
 /** A session as `ListSessions` gives it to an agent: enough to pick one by id or title, nothing of its words. */
-export const ReachableSession = SessionView.pick({ id: true, kind: true, title: true, status: true, backend: true, bot: true, parent: true, startedBy: true });
+export const ReachableSession = SessionView.pick({ id: true, kind: true, title: true, status: true, backend: true, bot: true, parent: true, startedBy: true, sideOf: true });
 export type ReachableSession = z.infer<typeof ReachableSession>;
 
 /** A session as the rule reads it. */
@@ -64,6 +64,8 @@ export interface ReachEnd {
   /** What says whether the person started a session themselves (`startedByPerson`): who started it, and its parent. */
   startedBy?: SessionStarter | undefined;
   parent?: string | undefined;
+  /** The session a side chat stands beside. */
+  sideOf?: string | undefined;
 }
 
 /** Whether the person started this session themselves, as opposed to a session that another one started (a child). A
@@ -79,6 +81,7 @@ export const REACH_RULE_LINES = [
   { line: "A session a bot created (a background agent, and what it starts) reaches that bot's conversation and side threads, and any other session: the person's, its siblings, another bot's agents, children of any of them.", ruled: "owner" },
   { line: "A session the person created (a code session, and what it starts) reaches any other session, a session a bot created included.", ruled: "owner" },
   { line: "A session reaches another bot's conversation or side threads only after that bot has messaged it first (the engine's record of a bot's message to that very session).", ruled: "owner" },
+  { line: "A side chat messages no session, and no session messages it: it is between the person and their agent.", ruled: "controller" },
   { line: "An ended session takes nothing.", ruled: "controller" },
 ] as const;
 
@@ -88,10 +91,12 @@ export type WroteFirst = (bot: string) => boolean;
 /** Why `from` may not message `target` (the lines above, ended aside), or undefined when it may. `wroteFirst` answers
  *  whether a bot's conversation or side thread has messaged `from` before; absent, none has. */
 export function reachRefusal(
-  from: Pick<ReachEnd, "id" | "kind" | "bot">,
-  target: Pick<ReachEnd, "id" | "kind" | "bot" | "startedBy" | "parent">,
+  from: Pick<ReachEnd, "id" | "kind" | "bot" | "sideOf">,
+  target: Pick<ReachEnd, "id" | "kind" | "bot" | "startedBy" | "parent" | "sideOf">,
   wroteFirst?: WroteFirst,
 ): string | undefined {
+  if (from.sideOf !== undefined) return "This is a side chat: it answers the user here and messages no other session. The user sends an answer on themselves.";
+  if (target.sideOf !== undefined) return `${target.id} is a side chat, which only the user writes to.`;
   const botItself = target.kind === "bot" || target.kind === "side-thread";
   if (from.kind === "bot" || from.kind === "side-thread") {
     if (target.id === from.id) return "That is this conversation; SendMessage reaches another one.";
@@ -113,7 +118,7 @@ export function reachRefusal(
 }
 
 /** Whether `from` may deliver to `target` now: the rule, and the target not ended. */
-export function mayReach(from: Pick<ReachEnd, "id" | "kind" | "bot">, target: ReachEnd, wroteFirst?: WroteFirst): boolean {
+export function mayReach(from: Pick<ReachEnd, "id" | "kind" | "bot" | "sideOf">, target: ReachEnd, wroteFirst?: WroteFirst): boolean {
   return target.status !== "stopped" && target.status !== "failed" && reachRefusal(from, target, wroteFirst) === undefined;
 }
 

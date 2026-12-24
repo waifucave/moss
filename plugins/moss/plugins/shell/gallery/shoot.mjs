@@ -7,16 +7,17 @@
 // Sealed cards and the title bar (spec §5.5): in every whole-window screen with a waiting card, the
 // transcript is scrolled through five positions, and wherever the card is in view its top must be at or
 // below the bar's bottom, and a point at each sealed button's centre must reach that button and nothing
-// else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
-// below the bar. Each screen is shot scrolled to its end.
+// else. In `PINNED`, the transcript is longer than the view, so at its start the card must stand at the
+// view's lower edge, whole. Those are shot there, every other screen scrolled to its end.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
+import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
@@ -31,14 +32,14 @@ const out = resolve(outArg);
 /** One pixel of the page, in what a measurement read through a scaled frame is worth. */
 const scaleTol = (m) => Math.max(1, m.scale);
 
-/** Screens whose transcript goes on past the waiting card: at the end, the card must be pinned. */
+/** Screens whose transcript is longer than the view: read back to its start, the waiting card must stand at the view's lower edge. */
 const PINNED = new Set(["screen/card-under-bar-1512"]);
 /** One story per kind of panel: the line under the panel's tab row is one 1 px line (a plugin's panel, Changes, Terminal, Files, Browser, the picker). */
 const TAB_RULE = new Set(["screen/panel-tabs-1440", "screen/polish-compact-1440", "screen/polish-picker-1440", "screen/panel-options-1440", "screen/diff-1440", "screen/terminal-1440", "screen/files-1440", "screen/browser-1440"]);
 
 /** Scrolls a screen's transcript and checks its waiting card against the title bar; see the top. */
-async function checkCard(page, id) {
-  return page.evaluate(async (id) => {
+async function checkCard(page, id, back = false) {
+  return page.evaluate(async ([id, back]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story?.querySelector(".cl-window__bar");
     const viewport = story?.querySelector(".cl-window__content .cl-conv__viewport");
@@ -60,7 +61,7 @@ async function checkCard(page, id) {
       if (box.bottom <= barBottom || box.top >= view.bottom) continue;
       inView++;
       if (box.top < barBottom - 0.5) failures.push(`scrolled to ${at}: the card's top (${box.top.toFixed(1)}) is above the bar's bottom (${barBottom.toFixed(1)})`);
-      if (at === max && box.top - barBottom < 12 && viewport.scrollTop > 0) pinned = true;
+      if (at === 0 && max > 0 && box.bottom <= view.bottom + 0.5 && view.bottom - box.bottom < 24) pinned = true;
       // A sealed button is a frame of the app's own (`iframe[data-moss-sealed="button:<name>"]`): a click at its centre must reach that frame.
       for (const button of card.querySelectorAll('iframe[data-moss-sealed^="button:"]')) {
         // A card folded to one line (title and the press that opens it) draws no button frame.
@@ -74,13 +75,13 @@ async function checkCard(page, id) {
         if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-moss-sealed")} button's centre reaches ${name(hit)}`);
       }
     }
-    viewport.scrollTop = max;
+    viewport.scrollTop = back ? 0 : max;
     await settle();
-    // What the pinned card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
+    // What the card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
     const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
     return { has: true, inView, pinned, failures, diag, reached };
-  }, id);
+  }, [id, back]);
 }
 
 /** The layers over the transcript (the pinned waiting cards), checked in every whole-window screen that has one: (1) each pinned card's sealed
@@ -101,7 +102,9 @@ async function checkLayers(page, id) {
     if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
     for (const [n, unit] of units.entries()) {
       const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
-      if (parts !== 3) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 3`);
+      // A card about an app shows its one yes; its other answers are behind "More options".
+      const wanted = id.startsWith("screen/chrome-card-") ? 1 : 2;
+      if (parts !== wanted) failures.push(`card ${n + 1} draws ${parts} button frame(s), not ${wanted} (a no and the one-time yes; the rest is in the arrow's menu)`);
       const r0 = unit.getBoundingClientRect();
       if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
     }
@@ -114,14 +117,14 @@ async function checkLayers(page, id) {
     let straddled = 0;
     let buttonsChecked = 0;
     // The real rest position of the card stories (1024, the side panel open): the conversation scrolled to its end, as the app leaves it. The room
-    // under the stack holds at least the conversation's floor (120 px), and the conversation's last line stands whole in it, never under the stack.
+    // between the bar and the stack holds at least the conversation's floor (120 px), and the conversation's last line stands whole in it, never under the stack.
     const stackEl = viewport.querySelector(".cl-conv__stack");
     if (/^screen\/(cards-two|cards-three|card-long)-1024$/.test(id) && stackEl) {
       viewport.scrollTop = viewport.scrollHeight;
       await settle();
-      const edge = stackEl.getBoundingClientRect().bottom;
-      const vb = viewport.getBoundingClientRect().bottom;
-      if (vb - edge < 120 - 1) failures.push(`at the end of the conversation only ${(vb - edge).toFixed(1)} px are left under the card stack (the floor is 120)`);
+      const edge = stackEl.getBoundingClientRect().top;
+      const vb = bar.getBoundingClientRect().bottom;
+      if (edge - vb < 120 - 1) failures.push(`at the end of the conversation only ${(edge - vb).toFixed(1)} px are left over the card stack (the floor is 120)`);
       let last = null;
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
         const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
@@ -133,7 +136,7 @@ async function checkLayers(page, id) {
         }
       }
       if (!last) failures.push("no line of the conversation is drawn at its end");
-      else if (last.top < edge - 0.5 || last.bottom > vb + 0.5) failures.push(`the conversation's last line (${last.top.toFixed(1)}-${last.bottom.toFixed(1)}) is not whole above the foot of the view (${vb.toFixed(1)}) and under the card stack (${edge.toFixed(1)})`);
+      else if (last.top < vb - 0.5 || last.bottom > edge + 0.5) failures.push(`the conversation's last line (${last.top.toFixed(1)}-${last.bottom.toFixed(1)}) is not whole under the bar (${vb.toFixed(1)}) and over the card stack (${edge.toFixed(1)})`);
     }
     const at0 = viewport.scrollTop;
     // A card opens at the top of its words (the app never scrolls them): the checks before this one scrolled sealed frames into view, which moved
@@ -142,7 +145,7 @@ async function checkLayers(page, id) {
     await settle();
     for (const unit of units) {
       const stack = unit.closest(".cl-conv__stack");
-      if (!stack) { failures.push("a waiting card is not in the pinned stack"); continue; }
+      if (!stack) { failures.push("a waiting card is not in the stack at the end"); continue; }
       const cs = getComputedStyle(stack);
       const edge = cs.boxShadow !== "none" && cs.boxShadow.includes(surface);
       if (!edge) failures.push(`the stack's edge is not a fade in the surface token (box-shadow: ${cs.boxShadow})`);
@@ -165,6 +168,20 @@ async function checkLayers(page, id) {
         if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
         if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
       }
+      // Nobody can say yes without having seen what to: a card that shows an Allow button shows at least the start of what it is about (its command or
+      // change, else its address, its files or what it asks), a line of it whole inside its own box and in the view. A card about an app asks it all in its question.
+      if ([...unit.querySelectorAll('.cl-conv-approval__button[data-kind="approve"]')].some((b) => b.getClientRects().length > 0)) {
+        const about = unit.querySelector("[data-access]") ? ["summary"] : ["preview", "command", "host", "paths", "what"];
+        const seen = about.flatMap((name) => [...unit.querySelectorAll(`iframe[data-moss-sealed="field:${name}"]`)]).some((f) => {
+          const r = f.getBoundingClientRect();
+          const cut = [f.closest(".cl-conv-approval__body"), unit, viewport].filter(Boolean).map((e) => e.getBoundingClientRect());
+          const top = Math.max(r.top, ...cut.map((c) => c.top)), bottom = Math.min(r.bottom, ...cut.map((c) => c.bottom));
+          return r.height > 0 && r.width > 0 && top <= r.top + 1 && bottom - top >= Math.min(r.height, 28) - 1;
+        });
+        if (!seen) failures.push("a waiting card offers Allow with nothing of what it is about in sight");
+        const warning = unit.querySelector('iframe[data-moss-sealed="field:risk"]');
+        if (warning && warning.getClientRects().length === 0) failures.push("a waiting card with a warning offers Allow while the warning is folded away");
+      }
       // The title row stays in the card's visible box and in the view; a card whose words fit keeps its old spacing between its last
       // line and its buttons (the card's own 8 px gap, within 2 px), and one that does not has its words marked as having more.
       const card = unit.querySelector(".cl-conv-approval__card");
@@ -181,10 +198,10 @@ async function checkLayers(page, id) {
       if (body && row) {
         const fits = body.scrollHeight <= body.clientHeight + 1;
         if (fits) {
-          // From the last line of its words (their last child that takes room) to the buttons: the old spacing of 12 px (the card's 8 px gap and the button row's 4 px).
+          // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
-          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 12;
-          if (Math.abs(gap - 12) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (the old spacing is 12)`);
+          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
+          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
@@ -199,7 +216,8 @@ async function checkLayers(page, id) {
           const lh = Number.parseFloat(getComputedStyle(body).lineHeight) || (Number.parseFloat(getComputedStyle(body).fontSize) || 14) * 1.38;
           if (body.scrollTop !== 0) failures.push(`a card's words are scrolled (${body.scrollTop}) when it opens: it does not start with what it asks`);
           if (body.clientHeight < 2 * lh - 1) failures.push(`a card shows ${body.clientHeight.toFixed(1)} px of words, under two lines (${(2 * lh).toFixed(1)})`);
-          const first = [...body.children].find((k) => k.getBoundingClientRect().height > 0);
+          // The topmost as drawn: with little room the command stands above the reason (`data-tight`).
+          const first = [...body.children].filter((k) => k.getBoundingClientRect().height > 0).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top)[0];
           const br = body.getBoundingClientRect();
           if (first) {
             const fr = first.getBoundingClientRect();
@@ -225,14 +243,14 @@ async function checkLayers(page, id) {
           if (ob && getComputedStyle(openBtn).fontWeight !== "400") failures.push(`the press that opens a folded card is weight ${getComputedStyle(openBtn).fontWeight}, not the quiet regular 400`);
         }
       }
-      // The lines of the transcript that the card's bottom edge passes through.
+      // The lines of the transcript that the card's top edge passes through.
       const box = unit.getBoundingClientRect();
       for (const other of viewport.querySelectorAll(".cl-conv__unit:not([data-pending])")) {
         const walker = document.createTreeWalker(other, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           const range = document.createRange();
           range.selectNodeContents(n);
-          for (const r of range.getClientRects()) if (r.height > 0 && r.top < box.bottom - 0.5 && r.bottom > box.bottom + 0.5 && r.right > box.left && r.left < box.right) straddled++;
+          for (const r of range.getClientRects()) if (r.height > 0 && r.top < box.top - 0.5 && r.bottom > box.top + 0.5 && r.right > box.left && r.left < box.right) straddled++;
         }
       }
     }
@@ -272,7 +290,7 @@ async function checkLayers(page, id) {
 /** The most (of 255) that a pixel just outside a layer's edge may differ from the ground (the same pixels with the list's text hidden): a text pixel there would be a line meeting the edge hard. */
 const EDGE_GROUND = 24;
 
-/** Pixel check of two bands, in a screen that has a pinned card: the 6 px just below the card's bottom edge (its list-facing side), and the 6 px of the
+/** Pixel check of the bands round a waiting card: the 4 px just over the card's top edge (its list-facing side), the gap under a card at the view's lower edge, and the 6 px of the
  *  bar just above its rule. Each is shot as it is and again with the list's text hidden (the ground); no pixel may differ by more than EDGE_GROUND. */
 async function checkEdgePixels(page, id) {
   const geo = await page.evaluate((id) => {
@@ -284,15 +302,15 @@ async function checkEdgePixels(page, id) {
     for (const u of units) u.scrollTop = 0;
     const v = viewport.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
-    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit" }];
     for (const u of units) {
       const card = u.querySelector(".cl-conv-approval__card") ?? u;
       const r = card.getBoundingClientRect();
       const cs = getComputedStyle(card);
-      // The gap between the bar and a card pinned under it: nothing of the transcript shows in it.
-      if (r.top > b.bottom && r.top - b.bottom < 24) bands.push({ what: "the gap between the bar and the pinned card", x: r.left, y: b.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, r.top - b.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
-      // The 4 px just under the card's border: no part of a line touches it.
-      if (r.bottom + 6 < v.bottom && r.bottom > b.bottom) bands.push({ what: "the 4 px under a card's border", x: r.left, y: r.bottom + 1, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
+      // The gap between a card and the view's lower edge: nothing of the transcript shows in it.
+      if (r.bottom < v.bottom - 3 && v.bottom - r.bottom < 24) bands.push({ what: "the gap between the card and the view's lower edge", x: r.left, y: r.bottom + 1, w: r.width, h: Math.max(1, Math.min(6, v.bottom - r.bottom - 2)), hide: ".cl-conv__unit:not([data-pending])" });
+      // The 4 px just over the card's border: no part of a line touches it.
+      if (r.top - 6 > b.bottom && r.top < v.bottom) bands.push({ what: "the 4 px over a card's border", x: r.left, y: r.top - 5, w: r.width, h: 4, hide: ".cl-conv__unit:not([data-pending])" });
       // The edges of a capped card's words that have more behind them show a hairline (the border colour is in the picture there); the words' box has none otherwise.
       const body = u.querySelector(".cl-conv-approval__body");
       if (body && body.scrollHeight > body.clientHeight + 1) {
@@ -320,6 +338,9 @@ async function checkEdgePixels(page, id) {
   if (!geo) return { has: false, failures: [], worst: [] };
   const failures = [];
   const worst = [];
+  // The bar over a waiting card's transcript is the bar every window has: what lies under it may change it by as much as the bar's own check
+  // allows (`BAR_TRACE`). It was 6 while the cards stood at the top and their ground covered what passed under the bar.
+  for (const band of geo) if (band.what.startsWith("the whole bar")) band.limit = BAR_TRACE;
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
     const normal = await page.screenshot({ clip, caret: "hide" });
@@ -414,28 +435,113 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
-/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
- *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
-async function checkBarBacking(page, id) {
+/** A photograph in the job's own log, as `.github/workflows/pictures.yml` prints them: a red gallery's folder isn't kept, its log is. */
+function printPicture(name, png) {
+  console.log(`@@BEGIN galleries-kept ${name.replaceAll("/", "_")} ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
+  for (const part of png.toString("base64").match(/.{1,4000}/g) ?? []) console.log(`@@D ${part}`);
+  console.log("@@END");
+}
+
+/** Shows one window of the bar's page and puts the others away, with the bar's test line already in it (`colour`), and holds still what moves. */
+async function showWindow(page, id, colour) {
+  await page.evaluate(async ([id, colour]) => {
+    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    document.body.dataset.oneWindow = "";
+    const stories = [...document.querySelectorAll("[data-story]")];
+    for (const e of stories) e.removeAttribute("data-shown");
+    const story = stories.find((e) => e.getAttribute("data-story") === id);
+    const main = story.querySelector(".cl-window__bar").parentElement;
+    let line = main.querySelector("[data-bar-probe]");
+    if (!line) {
+      line = document.createElement("div");
+      line.setAttribute("data-bar-probe", "");
+      main.append(line);
+    }
+    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
+    // A page without any window is drawn first, so nothing of the last showing is kept.
+    await frames();
+    story.setAttribute("data-shown", "");
+  }, [id, colour]);
+  const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
+  // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
+  // In the middle, so the blur has what lies above and below the bar to work with.
+  const centre = () => bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+  await centre();
+  // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
+  // differ by the line alone.
+  await page.waitForTimeout(250);
+  // A window that was just shown can scroll the page itself (a waiting card brings itself into view): the bar goes back to the middle.
+  await centre();
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) {
+      if (a.timeline !== document.timeline) continue;
+      if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+      else a.finish();
+    }
+  });
+}
+
+/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
+ *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
+ *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read.
+ *  It is read in a page of its own that is drawn through the graphics path, as a real window is (the last pass below): the plain drawing of the other
+ *  checks mixes a share of the unblurred page into a wide blur (a step of 5 in the light window that steps by 1 here), which no person ever sees.
+ *  `ground` is the bar's own colour (its red, 0 to 255), which tells light from dark. */
+async function checkBarBacking(page, id, keep) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
-  const box = await bar.boundingBox();
-  if (!box) return { has: false };
-  const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, caret: "hide" });
-  await page.evaluate((id) => {
-    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    const bar = story.querySelector(".cl-window__bar");
-    const main = bar.parentElement;
-    const line = document.createElement("div");
-    line.setAttribute("data-bar-probe", "");
-    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
-    main.append(line);
-  }, id);
-  const withLine = await page.screenshot({ clip, caret: "hide" });
-  await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  // Two photographs that differ by the line alone. For each the window is put away, the line laid in it (the page's own colour, then the text's), and
+  // the window shown: the line is there from the first drawing on, and nothing is added, moved or coloured under a blur that is already drawn. (It
+  // was recoloured in the window on show: in about one reading of 160 the picture had a tenth of the sharp line over a blur that was right.)
+  // What was left went by how many windows one page had shown (12-24): none red in 4,572 readings where a leg showed up to 50, 19 in 2,186 where it showed
+  // 53 or more, always the same few pictures byte for byte; the windows it came in, shown without the others before them: none in 1,076. The blur
+  // is then drawn a little see-through and the sharp line comes with it. So each window has a page and a drawing process of its own (the last pass below).
+  // Read once two pictures in a row are the same, and the second only once it is another than the first: it is never the window before.
+  const settled = async (clip, not) => {
+    let last = await page.screenshot({ clip, caret: "hide" });
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await page.screenshot({ clip, caret: "hide" });
+      const still = next.equals(last) && !(not && next.equals(not));
+      last = next;
+      if (still) break;
+    }
+    return last;
+  };
+  // The photograph is of a place in the view, so the bar must still stand there once it is taken. A waiting card brings itself into view when its last
+  // frame is drawn, now and then only after the wait above, and moves the page with it: then the photograph shows what lay further down (12-24:
+  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there. Moved before its place was
+  // read, the bar stands outside the view, where nothing can be photographed: that is the same.
+  const placeOf = async () => { const b = await bar.boundingBox(); return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : undefined; };
+  const photographed = async (not) => {
+    for (let i = 0; i < 5; i++) {
+      const place = await placeOf();
+      if (place === undefined) return undefined;
+      const inView = place.y >= 0 && place.y + place.height <= page.viewportSize().height;
+      const shot = inView ? await settled(place, not) : undefined;
+      if (shot !== undefined && JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
+      await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+    }
+    throw new Error("the page moved under each of five photographs of the bar");
+  };
+  let clip;
+  const pair = async () => {
+    const shots = [];
+    for (const colour of ["var(--moss-color-surface)", "var(--moss-color-text)"]) {
+      await showWindow(page, id, colour);
+      const taken = await photographed(shots[0]);
+      if (taken === undefined) return undefined;
+      if (shots.length > 0 && JSON.stringify(taken.place) !== JSON.stringify(clip)) throw new Error(`the bar stood at ${JSON.stringify(clip)} and then at ${JSON.stringify(taken.place)}`);
+      clip = taken.place;
+      shots.push(taken.shot);
+    }
+    return shots;
+  };
+  const first = await pair();
+  if (first === undefined) return { has: false };
+  const [without, withLine] = first;
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const worst = await page.evaluate(async ([a, b]) => {
+  const read = (shots) => page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -443,22 +549,91 @@ async function checkBarBacking(page, id) {
       c.width = img.width; c.height = img.height;
       const g = c.getContext("2d");
       g.drawImage(img, 0, 0);
+      width = img.width;
       return g.getImageData(0, 0, img.width, img.height).data;
     };
+    let width = 0;
     const [x, y] = [await load(a), await load(b)];
-    let max = 0;
-    for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return max;
-  }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, frost };
+    let max = 0, step = 0, at = "", where = 0;
+    const off = (i) => y[i] - x[i];
+    // Read on the bar's own ground only: where a tab or an icon stands, its own edge covers what lies beneath.
+    const counts = new Map();
+    for (let i = 0; i < x.length; i += 4) counts.set(x[i], (counts.get(x[i]) ?? 0) + 1);
+    const ground = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    const plain = (i) => Math.abs(x[i] - ground) <= 1;
+    for (let i = width * 4; i < x.length; i += 4) {
+      if (!plain(i)) continue;
+      for (const [from, way] of [[i - width * 4, "down"], [i % (width * 4) ? i - 4 : i, "across"]]) {
+        const by = plain(from) ? Math.abs(off(i) - off(from)) : 0;
+        if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => i + (k - 12) * (way === "across" ? 4 : width * 4)).filter((n) => n >= 0 && n < x.length).map(off).join(" ")}`; }
+      }
+    }
+    let most = "";
+    for (let i = 0; i < x.length; i += 4) {
+      const by = Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
+      if (by > max) { max = by; most = `${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}`; }
+    }
+    return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
+  }, shots.map((shot) => shot.toString("base64")));
+  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await read([without, withLine]);
+  const away = () => page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
+  // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
+  await page.waitForTimeout(1000);
+  const later = await pair(), again = await read(later);
+  await away();
+  // What stands at the edge, and both photographs, so the cause can be read off the run.
+  for (const [name, png] of [["1-before", without], ["2-read", withLine], ["3-later-before", later[0]], ["4-later-read", later[1]]]) keep?.(name, png);
+  // The pixels on both sides of the step in each photograph, in the direction it was found in.
+  const row = await page.evaluate(async ([a, b, x, y, across]) => {
+    const out = [];
+    for (const b64 of [a, b]) {
+      const img = new Image();
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; });
+      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+      out.push(Array.from({ length: 24 }, (_, k) => g.getImageData(across ? x + k - 12 : x, across ? y : y + k - 12, 1, 1).data[0]).join(" "));
+    }
+    return out;
+  }, [without.toString("base64"), withLine.toString("base64"), atX, atY, at.startsWith("across")]);
+  const css = clip.width / pxWide;
+  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [clip.x + atX * css, clip.y + atY * css]);
+  return { has: true, worst, most, step, at: `a step of ${step} ${at}; the pixels there without the line ${row[0]} and with it ${row[1]}; under the bar there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
-/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
-const BAR_TRACE = 8;
+/** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
+ *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
+ *  be read, is held by the next number: the patch has no edge. */
+const BAR_TRACE = 20;
+/** The most that change may step between two pixels side by side, of 255. */
+const BAR_STEP = 3;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
  *  (its colour differs from the card's around it, read off the picture). A frame drawn as a bare page (white boxes the height of three lines) fails both. */
 const LINE = 14 * 1.38;
+/** A waiting card's command, as it is drawn: whole and in sight, or "Show everything" stands beside the answers. The words' own height is read inside
+ *  their frame, so a frame that is shorter than its words counts as cut too. A card folded to one line shows no answers' command and is left out. */
+async function checkCommand(page, id, theme) {
+  const out = [];
+  const units = page.locator(`[data-story="${id}"] .cl-conv__unit[data-pending]`);
+  for (let i = 0; i < await units.count(); i++) {
+    const unit = units.nth(i), frame = unit.locator('.cl-conv-approval__body iframe[data-moss-sealed="field:preview"]');
+    if ((await frame.count()) === 0 || !(await frame.first().isVisible())) continue;
+    const inside = await (await frame.first().elementHandle()).contentFrame();
+    const words = await inside.evaluate(() => Math.ceil(document.querySelector(".codeblock, .diff, .plainblock, .rowsblock, .text")?.getBoundingClientRect().height ?? 0));
+    const m = await unit.evaluate((u) => {
+      const body = u.querySelector(".cl-conv-approval__body"), f = body.querySelector('iframe[data-moss-sealed="field:preview"]'), all = u.querySelector(".cl-conv-approval__show-all");
+      const b = body.getBoundingClientRect(), r = f.getBoundingClientRect(), stack = u.closest(".cl-conv__stack"), view = u.closest(".cl-conv__viewport");
+      return {
+        seen: Math.round(Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)), frame: Math.round(r.height), state: f.getAttribute("data-moss-sealed-state"), body: body.clientHeight, holds: body.scrollHeight, kept: body.style.maxHeight,
+        tight: body.hasAttribute("data-tight"), unit: Math.round(u.getBoundingClientRect().height), stack: stack && Math.round(stack.getBoundingClientRect().height), most: stack && getComputedStyle(stack).maxHeight, view: view?.clientHeight, link: all !== null && all.getBoundingClientRect().height > 0,
+      };
+    });
+    console.log(`  ${theme}/${id}: the command is ${words} high, ${JSON.stringify(m)}`);
+    if (m.seen < words - 1 && !m.link) out.push(`${theme}/${id}: ${m.seen} of the command's ${words} px are in sight and nothing says there is more (${JSON.stringify(m)})`);
+  }
+  return out;
+}
 async function checkSealed(page, id, theme) {
   const out = [];
   const frames = page.locator(`[data-story="${id}"] .cl-window__content .cl-conv__unit[data-pending] iframe[data-moss-sealed]`);
@@ -492,8 +667,22 @@ async function checkSealed(page, id, theme) {
     if (what.startsWith("field:")) {
       seen.fields++;
       const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
-      const text = /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
-      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 7.7) / box.width)), 0));
+      // A command stands in a box of its own (`.codeblock`: 12 px and a rim at each side), its words cut into coloured pieces.
+      const code = /<div class="codeblock">([\s\S]*)<\/div>/.exec(src)?.[1]?.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "x");
+      // A card about an app says all it has in one frame: its question and its short lines, beside the app's icon (48 px with its gap).
+      const app = [...src.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join("\n");
+      const text = code ?? (app !== "" ? app : /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "");
+      // How many lines the words take, broken between words as the frame breaks them (a word longer than a line is broken in itself).
+      const room = Math.max(1, Math.floor((box.width - (code !== undefined ? 26 : app !== "" ? 48 : 0)) / (code === undefined ? 7.7 : 7.9)));
+      const lines = text.split("\n").reduce((n, part) => {
+        let at = 0, rows = 1;
+        for (const word of part.split(" ")) {
+          const need = word.length + (at > 0 ? 1 : 0);
+          if (at + need <= room) at += need;
+          else { rows += Math.ceil(word.length / room) - (at === 0 ? 1 : 0); at = word.length % room || room; }
+        }
+        return n + rows;
+      }, 0);
       const most = (lines + 1) * LINE + 2;
       if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
     } else if (what.startsWith("button:")) {
@@ -523,6 +712,38 @@ async function checkSealed(page, id, theme) {
 
 /** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
  *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+/** The sidebar's first row can be taken hold of: a clear stretch between its buttons (past the window's own controls), room above and below
+ *  each, and nothing in it but the buttons takes the press for itself. */
+async function checkTitleRow(page, id, theme) {
+  const r = await page.evaluate((id) => {
+    const row = document.querySelector(`[data-story="${id}"] .cl-sidebar__top`);
+    if (row === null) return undefined;
+    const area = row.getBoundingClientRect(), region = (e) => getComputedStyle(e).getPropertyValue("-webkit-app-region");
+    const buttons = [...row.querySelectorAll("button")].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).sort((a, b) => a.left - b.left);
+    const own = Number.parseFloat(getComputedStyle(row).getPropertyValue("--cl-safe-left")), start = Number.isNaN(own) ? 80 : own;
+    const scale = area.width / (row.offsetWidth || 1);
+    let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
+    // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
+    const bell = { left: from + 98 * scale, right: from + 126 * scale };
+    const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
+    // What is free lies before a button, or between the last one and the bell's place (else the row's end).
+    const last = Math.max(...buttons.map((b) => b.right));
+    free = Math.max(0, Math.min(area.right, last <= bell.left ? bell.left : area.right) - Math.max(from, last));
+    for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
+    return {
+      under, width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
+    };
+  }, id);
+  if (r === undefined) return [];
+  const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
+  return [
+    ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.under > 0 ? [`${at}: ${r.under} of its buttons in the bell's place`] : []),
+    ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
+  ];
+}
+
 async function checkSubject(page, id, theme) {
   const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
   if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
@@ -565,9 +786,10 @@ async function checkSubject(page, id, theme) {
 
 const browser = await chromium.launch();
 const problems = [];
-async function openGallery(only, capture = "windows") {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
-  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
+async function openGallery(only, capture = "windows", from = browser) {
+  const page = await from.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
+  // With where it was thrown: the names are kept in the page's script (build.ts).
+  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}\n    ${(e.stack ?? "").split("\n").slice(1, 26).map((l) => l.trim().replace(/file:.*\/(main\.js)/, "$1")).join("\n    ")}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
@@ -679,6 +901,8 @@ if (shard.index === 1) {
 }
 
 const themes = ["light", "dark"];
+/** The windows whose bar is read at the end, in a page drawn as a real window is. */
+const bars = [];
 let shotCount = 0;
 let foreground;
 const startedAt = Date.now();
@@ -780,19 +1004,20 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       } else if (!m.hidden) problems.push(`${theme}/${id}: no selected tab to measure`);
     }
     if (id.startsWith("screen/")) {
-      const card = await checkCard(page, id);
+      const card = await checkCard(page, id, PINNED.has(id));
       if (card.has) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
-        if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: at the transcript's end the card isn't pinned below the bar`);
+        if (PINNED.has(id) && !card.pinned) problems.push(`${theme}/${id}: read back to the transcript's start the card isn't whole at the view's lower edge`);
         if (card.reached === 0) problems.push(`${theme}/${id}: no sealed button's centre was in view to click at`);
         console.log(`  ${theme}/${id}: sizes ${JSON.stringify(card.diag)}; ${card.reached} sealed button centre(s) reached`);
         for (const f of await checkSealed(page, id, theme)) problems.push(f);
-        console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", pinned at the end" : ", NOT pinned") : ""}`);
+        console.log(`  ${theme}/${id}: card checked at ${card.inView} positions${PINNED.has(id) ? (card.pinned ? ", at the lower edge when read back" : ", NOT at the lower edge") : ""}`);
       } else if (PINNED.has(id)) {
         problems.push(`${theme}/${id}: no waiting card to check`);
       }
     }
+    if (id.startsWith("screen/") || id.startsWith("conversation/")) for (const f of await checkCommand(page, id, theme)) problems.push(f);
     if (id.startsWith("screen/")) {
       const layers = await checkLayers(page, id);
       if (layers.has) {
@@ -804,12 +1029,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
-      const backing = await checkBarBacking(page, id);
-      if (backing.has) {
-        if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
-        if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
-      }
+      if ((await frame.locator(".cl-window__bar").count()) > 0) bars.push([theme, id]);
+      // The text and the box under it are one column: they start and end on the same line, whatever stands beside them.
+      const aligned = await page.evaluate((id) => {
+        const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+        const main = story?.querySelector(".cl-window__content");
+        const [text, box] = [main?.querySelector(".cl-conv__column"), main?.querySelector(".cl-composer__box")].map((e) => e?.getBoundingClientRect());
+        return !text?.width || !box?.width ? undefined : { left: text.left - box.left, right: text.right - box.right };
+      }, id);
+      if (aligned !== undefined && (Math.abs(aligned.left) > 1 || Math.abs(aligned.right) > 1)) problems.push(`${theme}/${id}: the text's column is ${aligned.left.toFixed(1)} px from the box's left and ${aligned.right.toFixed(1)} px from its right`);
     }
     if (TAB_RULE.has(id)) {
       const rule = await checkTabRule(page, id);
@@ -827,13 +1055,13 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const bare = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle:not([aria-label="Other panels"]):not(:has(.cl-panel-toggle__image))`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
       if (bare.length > 0) problems.push(`${theme}/${id}: buttons with the stock glyph, not their plugin's own picture: ${bare.join(", ")}`);
     }
-    if (id === "settings/levels" || id === "settings/levels-1440" || id === "settings/appearance") {
-      // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
+    if (id === "settings/levels-open" || id === "settings/models-open" || id === "settings/appearance") {
+      // A choice drawn as buttons, in its row or in the list that hangs from it: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
       const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
         const out = { options: 0, outside: [], covering: [], wrapped: [] };
         const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
         const d = dialog.getBoundingClientRect();
-        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps")) {
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps, .cl-settings__pick")) {
           const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
           for (const b of row.querySelectorAll("[role=radio]")) {
             const x = b.getBoundingClientRect();
@@ -845,7 +1073,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         // A choice drawn in a row is on one line, or is a list of one option a line: never wrapped mid-choice.
         for (const group of root.querySelectorAll('[role="radiogroup"]')) {
           const tops = [...group.querySelectorAll("[role=radio]")].map((b) => Math.round(b.getBoundingClientRect().top));
-          const list = group.classList.contains("cl-settings__segmented--list");
+          const list = group.classList.contains("cl-settings__segmented--list") || group.classList.contains("cl-settings__pick-list");
           const lines = new Set(tops).size;
           if (!list && lines > 1) out.wrapped.push(group.getAttribute("aria-label"));
           if (list && lines !== tops.length) out.wrapped.push(group.getAttribute("aria-label"));
@@ -860,13 +1088,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     if (focusEdges.has(id)) {
       try {
-        // Something else on the page (a terminal, a composer) may take the focus as it settles: focus the edge, press a modifier key (so the page is in
-        // keyboard modality, as after a person's Tab), and look again until the edge still holds it.
+        // Something else on the page (a terminal, a composer) may take the focus as it settles: press Tab (a window marks its focus only once
+        // the person moves with keys), focus the edge, and look again until the edge still holds it.
         const edge = page.locator(`[data-story="${id}"] .cl-panel-resizer`).first();
         let held = false;
         let who = "";
         for (let i = 0; i < 10 && !held; i++) {
-          await page.keyboard.press("Shift");
+          // From the edge itself: a Tab in a card's frame never reaches the window, and one in an open menu closes it.
+          await edge.evaluate((e) => e.focus());
+          await page.keyboard.press("Tab");
           // Focused and checked in one step, with no wait after: the shot follows at once.
           const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
           held = r.held;
@@ -878,10 +1108,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
+    if (id.startsWith("screen/")) for (const f of await checkTitleRow(page, id, theme)) problems.push(f);
     for (const f of await checkSubject(page, id, theme)) problems.push(f);
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
     for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
+    if (id === "conversation/read-back") problems.push(...await checkReadBack(page, id, theme));
     if (theme === "light") for (const n of still.notes) console.log(`  ${theme}/${id}: ${n}`);
     // The frame series (light only): the pointer down the panel's edge, then a drag, as twelve numbered pictures under frames/.
     if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);
@@ -890,9 +1122,15 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     let done;
     if (act) {
       try {
+        // All of the window on the page, so that what opens in it (and takes the keyboard) moves nothing under the clip.
+        await frame.evaluate((e) => e.scrollIntoView({ block: "center" }));
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "tab") {
+          if (!(done.ring.width > 0)) problems.push(`${theme}/${id}: Tab moved to ${done.ring.on} and no ring is drawn there`);
+          else console.log(`  ${theme}/${id}: Tab moved to ${done.ring.on}, a ring of ${done.ring.width} px in ${done.ring.colour}`);
+        }
         if (act.kind === "focus") {
           const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
           const max = Math.max(r, g, b), min = Math.min(r, g, b);
@@ -929,6 +1167,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     const shot = frameBox
       ? await page.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), clip: frameBox, caret: "hide" })
       : await frame.screenshot({ path: join(out, theme, `${id.replaceAll("/", "--")}.png`), caret: "hide" });
+    // The permission cards are in the log too, whatever else in this part goes red.
+    if (["conversation/approval", "conversation/approval-states", "screen/card-long-1024", "screen/approval-1440"].includes(id)) printPicture(`${theme}/${id.replaceAll("/", "--")}.png`, shot);
     if (icons) {
       const base = id.replaceAll("/", "--");
       const files = [base + ".png", base + "-1x.png"];
@@ -981,8 +1221,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/") || id === "screen/project") {
-      const label = id === "screen/project" ? "projects" : "bot-materials";
+    if (id.startsWith("materials/") || /^screen\/(project|routines|chat-)/.test(id)) {
+      const label = id.startsWith("screen/chat-") ? "chats" : id.startsWith("screen/") ? "projects" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
       console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");
@@ -990,6 +1230,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       console.log(`@@END ${label} ${name}`);
     }
     await done?.release();
+    // The windows after this one are drawn as after a press again: no marks of the keyboard's focus.
+    if (focusEdges.has(id) || act?.kind === "tab") await page.evaluate(() => { for (const w of document.querySelectorAll(".cl-window[data-keys]")) w.removeAttribute("data-keys"); });
     if (id === browserDeviceStory) {
       // Keep the normal tabs picture. Also show the controls a person sees after
       // pressing Device, using the active page and the panel's own toggle.
@@ -1091,7 +1333,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     if (id === "screen/browser-1440") {
-      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (no box or background brought back), and the
+      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (a thin box with its words at the left, on the panel's own ground: the owner's picture of 2026-12-23), and the
       // words under the frame say no page is coming until one is asked for.
       const g = await page.evaluate((id) => {
         const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
@@ -1103,15 +1345,16 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const want = getComputedStyle(probe).color;
         probe.remove();
         const cs = getComputedStyle(input);
-        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, border: cs.borderTopStyle, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
+        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, sides: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), border: cs.borderTopStyle, align: cs.textAlign, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
       }, id);
       if (g.missing) problems.push(`${theme}/${id}: no address line is drawn`);
       else {
         if (!g.placeholder) problems.push(`${theme}/${id}: the empty tab's address line has no hint`);
         else if (g.hintColour !== g.want) problems.push(`${theme}/${id}: the hint is ${g.hintColour}, not the hint colour ${g.want}`);
-        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "none") problems.push(`${theme}/${id}: the address line has a box again (${g.background}, border ${g.border})`);
+        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "solid" || g.sides !== "1px 1px 1px 1px") problems.push(`${theme}/${id}: the address isn't in a thin box on the panel's ground (${g.background}, border ${g.border} ${g.sides})`);
+        if (g.align !== "left") problems.push(`${theme}/${id}: the address's words stand at the ${g.align}, not the left`);
         if (!/Type an address/.test(g.words)) problems.push(`${theme}/${id}: the words under the frame do not say to type an address ("${g.words}")`);
-        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, no box; the frame says "${g.words}"`);
+        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, in a thin box; the frame says "${g.words}"`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {
@@ -1147,6 +1390,74 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   }
 }
 await browser.close();
+
+// The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+if (bars.length > 0) {
+  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
+  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
+  // every frame is drawn whole.
+  const drawing = { args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  /** One window in a page and a drawing process of its own, as the app draws it. */
+  const alone = async (graphics, theme, id) => {
+    const real = await openGallery(id, "windows", graphics);
+    await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+    // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
+    // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
+    await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+    // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
+    // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
+    await real.setViewportSize({ width: 1600, height: 360 });
+    await real.emulateMedia({ colorScheme: theme });
+    await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    return real;
+  };
+  const barsFrom = Date.now();
+  /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
+  const seen = new Set();
+  for (const theme of themes) {
+    for (const [, id] of bars.filter(([t]) => t === theme)) {
+      const graphics = await chromium.launch(drawing);
+      try {
+        const real = await alone(graphics, theme, id);
+        const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
+        if ((await bar.count()) === 0) { problems.push(`${theme}/${id}: its bar is not drawn in a page of its own`); continue; }
+        let backing;
+        try {
+          backing = await checkBarBacking(real, id, (name, png) => {
+            const file = `edge-${id.replaceAll("/", "--")}--${name}.png`;
+            writeFileSync(join(out, theme, file), png);
+            printPicture(`${theme}/${file}`, png);
+          });
+        } catch (error) {
+          problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
+          continue;
+        }
+        if (!backing.has) continue;
+        if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
+        else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
+        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
+        if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
+        if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
+        // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit. Taken in the first
+        // window where the line lies under the open bar (over Settings nothing of it shows, blurred or not).
+        if (!seen.has(theme) && backing.worst >= 10) {
+          seen.add(theme);
+          const bare = await real.addStyleTag({ content: ".cl-window__bar { backdrop-filter: none !important; }" });
+          const without = await checkBarBacking(real, id);
+          await bare.evaluate((e) => e.remove());
+          console.log(`BAR_EDGE ${theme}/${id}: ground ${backing.ground}, a step of ${backing.step} as it is, of ${without.step} without its blur (at most ${BAR_STEP})`);
+          if (without.step < 5 * BAR_STEP) problems.push(`${theme}/${id}: without its blur the bar steps by ${without.step} only, so the check would not see an edge (at least ${5 * BAR_STEP})`);
+        }
+      } catch (error) {
+        problems.push(`${theme}/${id}: its bar could not be read in a page of its own (${String(error.message).split("\n")[0]})`);
+      } finally {
+        await graphics.close();
+      }
+    }
+    if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
+  }
+  console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
+}
 const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 

@@ -2,7 +2,7 @@
 // engine already has (the stage doors, the plugins' commands, the model list). The phone shows a row only when this says the door
 // behind it is open, so no row is a promise the engine will refuse. Changes nothing. Owner: lane PH.
 import {
-  SESSIONS_METHODS, STAGE_FILE_CHUNK_BYTES, STAGE_FILE_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX, STAGE_IMAGE_MAX_BYTES, type ModelListing, type SessionOption, type SessionView, type Text,
+  PUT_FILE_MAX_BYTES, SESSIONS_METHODS, STAGE_FILE_CHUNK_BYTES, STAGE_FILE_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX, STAGE_IMAGE_MAX_BYTES, type Caller, type ModelListing, type SessionOption, type SessionView, type Text,
 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -22,6 +22,16 @@ export interface ComposerOffersDeps {
   /** Whether this engine takes a phone's files at all (it knows the user's home). */
   filesOpen: boolean;
   phoneMay?: PhoneMay;
+}
+
+/** What another environment offers in a session of its own, as it is offered here: its pictures and files go there from here. */
+export function offersFromThere(answer: unknown, caller: Extract<Caller, { kind: "user" }>, phoneMay: PhoneMay | undefined): unknown {
+  const may = !isPhoneCaller(caller) || (caller.device !== undefined && phoneMay?.(caller.device) === true);
+  const { files, modes, pictureChunks, ...rest } = SESSIONS_METHODS.sessionComposerOffers.result.parse(answer);
+  return {
+    ...rest, ...(may && files !== undefined ? { files: { ...files, maxBytes: Math.min(files.maxBytes, STAGE_FILE_MAX_BYTES, PUT_FILE_MAX_BYTES) } } : {}),
+    ...(may && modes !== undefined ? { modes } : {}), ...(may && pictureChunks !== undefined ? { pictureChunks } : {}),
+  };
 }
 
 // Only explicit mode selectors from the desktop list. Approval-owned modes have already been excluded.
@@ -44,7 +54,8 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
       if (!bot && v.kind !== "coding") throw new ContractError("refused", "a composer is a bot's conversation's or a coding session's");
       const here = deps.heldHere(v);
       const { models: listed, default: fallback, options } = await deps.models(id);
-      const modes = bot || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
+      // A side chat only reads: it has no mode to choose.
+      const modes = bot || v.sideOf !== undefined || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
       const model = bot ? deps.botModel(v.bot!) ?? fallback : v.model ?? fallback;
       const current = model === undefined ? undefined : listed.find((m) => m.id === model);
       // Pictures: the door is open, and the model, when it is known, takes them (a model the catalog doesn't know is given the chance).

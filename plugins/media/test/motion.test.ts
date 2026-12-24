@@ -2,6 +2,7 @@
 // the unsaved-work refusal and the discard, the renders written through MOSS's files (GIF and WebM; MP4 refused in words; a render that
 // fails says the editor's own reason), footage that opens missing, and the page hooks that keep a render from ever being downloaded.
 import { afterEach, describe, expect, test } from "bun:test";
+import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
 import { PanelController } from "../client/controller";
 import { EffectEditor } from "../client/effect-editor";
 import { pageHooks } from "../client/page-hooks";
@@ -17,6 +18,17 @@ const dec = (b: Uint8Array | undefined) => (b === undefined ? "" : new TextDecod
 const settled = async (cond: () => boolean) => {
   for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
 };
+
+/** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
+function pressSave(canvas: HTMLElement): { reached: boolean } {
+  const seen = { reached: false };
+  document.body.append(canvas);
+  canvas.addEventListener("keydown", () => (seen.reached = true), { once: true });
+  const mac = commandKey() === "Cmd";
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  canvas.remove();
+  return seen;
+}
 
 describe("the panel's first state and the start", () => {
   test("a panel starts by checking whether the editor is downloaded, not by offering it", () => {
@@ -92,6 +104,46 @@ describe("a project with no footage", () => {
     const saved = w.fs.store.get("home/S/work/Intro.ecproj")!;
     expect(dec(saved)).not.toBe(dec(before));
     expect(dec(saved)).toContain("Second");
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("the person's save key is the panel's Save; a project that only the editor saved stays unsaved", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Keyed" } });
+    await settled(() => w.ctl.view.dirty);
+    expect(pressSave(w.editor.canvas).reached).toBe(false);
+    await settled(() => !w.ctl.view.dirty && w.ctl.view.busy === undefined);
+    expect(w.ctl.view.dirty).toBe(false);
+    expect(dec(w.fs.store.get(path))).toContain("Keyed");
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Third" } });
+    await settled(() => w.ctl.view.dirty);
+    await w.tool("MediaExecute", { command: "file.save", params: {} });
+    await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(dec(w.fs.store.get(path))).not.toContain("Third");
+  });
+
+  test("the editor's own save, which no event tells of, becomes the panel's: the file is written; a copy a bot had made does not", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Own" } });
+    await settled(() => w.ctl.view.dirty);
+    await w.tool("MediaSave", { path: "home/S/work/Copy.ecproj" });
+    await w.editor.refresh();
+    await w.editor.refresh();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(dec(w.fs.store.get(path))).not.toContain("Own");
+    expect(w.ctl.view.dirty).toBe(true);
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Mine" } });
+    await settled(() => w.editor.dirty);
+    await w.editor.refresh();
+    w.fake.dirty = false;
+    await w.editor.refresh();
+    await settled(() => !w.ctl.view.dirty);
+    expect(dec(w.fs.store.get(path))).toContain("Mine");
     expect(w.ctl.view.dirty).toBe(false);
   });
 
@@ -245,7 +297,7 @@ describe("the page hooks: a download is never the browser's", () => {
     await new Promise((r) => setTimeout(r, 10));
   };
 
-  test("the bytes go to the caller that asked for that name; any other download is dropped, never written anywhere", async () => {
+  test("the bytes go to the caller that asked for that name; any other download is written nowhere", async () => {
     pageHooks.install("http://localhost/_x/media/effectcraft/");
     const want = pageHooks.expect((n) => n.endsWith(".gif"));
     await download("Other.txt", new Uint8Array([1]));
@@ -257,7 +309,29 @@ describe("the page hooks: a download is never the browser's", () => {
     want.cancel();
   });
 
-  test("a download nobody asked for after a wait ends is dropped", async () => {
+  test("what the person exports in the editor is kept for their Save as…; its log and a bot's late render are not", async () => {
+    const w = await motionWorld({});
+    await download("Opening title.webm", WEBM);
+    await settled(() => w.ctl.view.held !== undefined);
+    expect(w.ctl.view.held?.name).toBe("Opening title.webm");
+    expect(w.ctl.view.held?.bytes).toEqual(WEBM);
+    w.ctl.dismissHeld();
+    await download("Opening title RenderLog.txt", new Uint8Array([1]));
+    await download("render-1-m3x9.gif", GIF);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(w.ctl.view.held).toBeUndefined();
+  });
+
+  test("the panel's look reaches the editor when it is ready and with every change", async () => {
+    const w = await motionWorld({});
+    const seen: unknown[] = [];
+    w.editor.canvas.addEventListener("effectcraft:theme", (e) => seen.push((e as CustomEvent<{ appearance: string }>).detail.appearance));
+    w.editor.setTheme(editorTheme({ appearance: "dark" } as never));
+    w.editor.setTheme(editorTheme({ appearance: "light" } as never));
+    expect(seen).toEqual(["dark", "light"]);
+  });
+
+  test("a download nobody asked for after a wait ends goes to nobody who waited", async () => {
     pageHooks.install("http://localhost/_x/media/effectcraft/");
     const want = pageHooks.expect((n) => n.endsWith(".webm"));
     want.cancel();

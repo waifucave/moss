@@ -13,20 +13,20 @@
   },
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node --max-old-space-size=8192 ../../node_modules/typescript/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@waifucave/moss-protocol": "workspace:*",
     "@waifucave/moss-plugin-sdk": "workspace:*",
-    "@waifucave/clover-agent-sdk": "0.0.125",
-    "@waifucave/clover-agent-runtime": "0.0.125",
-    "@waifucave/clover-provider-catalog": "0.0.125",
-    "@waifucave/clover-provider-runtime": "0.0.125",
+    "@waifucave/clover-agent-sdk": "0.0.140",
+    "@waifucave/clover-agent-runtime": "0.0.140",
+    "@waifucave/clover-provider-catalog": "0.0.140",
+    "@waifucave/clover-provider-runtime": "0.0.140",
     "unpdf": "^1.6.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@waifucave/clover-provider-conformance": "0.0.125",
+    "@waifucave/clover-provider-conformance": "0.0.140",
     "@waifucave/moss-service-shared": "workspace:*",
     "@waifucave/moss-test-harness": "workspace:*"
   },

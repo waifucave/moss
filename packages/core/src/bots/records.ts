@@ -9,6 +9,7 @@
 // | `bots/<seg>/memory/`, `bots/<seg>/agents/`   | its memory and its agents' transcripts       | as before (lane D, lane K)       |
 // | `transcripts/<seg>/`                         | its one conversation and its side threads    | the session host                 |
 // | `transcripts/<seg>/bot-read.json`            | how far the user has read its conversation   | the core                         |
+// | `transcripts/bot-order.json`                 | the person's own order of their bots         | the core                         |
 // | `archive/bots/<seg>/`                        | a removed bot, whole (`archived.json` first) | the core                         |
 // | `user-layers/moved/bots.json`                | the move's journal, written once             | the core                         |
 //
@@ -196,6 +197,11 @@ export function recordFile(home: string, id: string): string {
 
 export function instructionsFile(home: string, id: string): string {
   return join(home, "bots", botSegment(id), ...BOT_INSTRUCTIONS_FILE.split("/"));
+}
+
+/** Where the person's own order of their bots is kept. */
+export function botOrderFile(home: string): string {
+  return join(transcriptsDir(home), "bot-order.json");
 }
 
 /** Where the user's reading of a bot's conversation is kept. */
@@ -424,12 +430,13 @@ export class BotRecordStore implements BotRecords {
     if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "invalid bot face traits");
   }
 
-  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
+  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     this.#checkFields(input);
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#o.clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}),
       ...(input.face !== undefined ? { face: BotFace.parse(input.face) } : {}),
     };
     // Its whole look, worked out from its name now and kept as its own (face.ts).
@@ -439,12 +446,12 @@ export class BotRecordStore implements BotRecords {
 
   async proposeByBot(maker: string, input: MakeBotInput, setUp: readonly string[]): Promise<{ proposal: BotProposal; card: true } | Extract<MakeBotResult, { outcome: "refused" }>> {
     const parsed = MakeBotInput.safeParse(input);
-    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, instructions, a face and a model only");
+    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, and a new bot's own fields only");
     const makerRecord = this.#held(maker).record;
     if ([...this.#proposals.values()].filter((p) => p.maker === maker).length >= PROPOSALS_PER_MAKER) {
       return { outcome: "refused", why: `you already have ${PROPOSALS_PER_MAKER} new bots waiting for the person's answer; wait for those first` };
     }
-    this.#checkFields({ name: parsed.data.name, ...(parsed.data.instructions === undefined ? {} : { instructions: parsed.data.instructions }) });
+    this.#checkFields({ name: parsed.data.name, ...(parsed.data.instructions === undefined ? {} : { instructions: parsed.data.instructions }), ...(parsed.data.effort === undefined ? {} : { effort: parsed.data.effort }), ...(parsed.data.greeting === undefined ? {} : { greeting: parsed.data.greeting }) });
     const model = parsed.data.model ?? makerRecord.model;
     if (model !== undefined && !setUp.includes(model)) return { outcome: "refused", why: `${model} isn't a model the person has set up` };
     const proposal: BotProposal = { id: `prop_${this.#o.clock.now().toString(36)}_${++this.#seq}`, maker, input: { ...parsed.data, ...(model !== undefined ? { model } : {}) } };
@@ -462,12 +469,7 @@ export class BotRecordStore implements BotRecords {
     this.#proposals.delete(id);
     if (!yes) return { outcome: "declined" };
     // The maker may have been removed while the card waited: the new bot still names it.
-    const made = await this.create({
-      name: p.input.name,
-      ...(p.input.instructions !== undefined ? { instructions: p.input.instructions } : {}),
-      ...(p.input.model !== undefined ? { model: p.input.model } : {}),
-      ...(p.input.face !== undefined ? { face: p.input.face } : {}),
-    }, { kind: "bot", id: p.maker });
+    const made = await this.create(p.input, { kind: "bot", id: p.maker });
     return { outcome: "made", id: made.id };
   }
 
@@ -653,12 +655,12 @@ export class BotRecordStore implements BotRecords {
    * it: its scratch folder, the user's layer, and its values of plugins' bot-scoped settings. Returns the ids of its
    * sessions (read from their metas before they go), for what is kept beside each.
    */
-  async deleteArchived(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteArchived(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const mark = this.#archive.get(id);
     if (!mark) throw new ContractError("not_found", `no archived bot ${id}`);
-    const sessions = this.#archivedSessionIds(id);
+    const sessions = this.archivedSessionIds(id);
     // The caller journals what is kept beside its sessions first, so a stop from here on loses none of it.
-    before?.(sessions);
+    await before?.(sessions);
     writeJsonAtomic(this.#markPath(id), { ...mark, state: "deleting" } satisfies ArchiveMark);
     this.#deleteArchived(id);
     for (const { pluginId, settings } of this.#o.pluginSettings?.declared() ?? []) {
@@ -671,7 +673,7 @@ export class BotRecordStore implements BotRecords {
   }
 
   /** The ids of an archived bot's sessions, from the metas in its archived transcripts. */
-  #archivedSessionIds(id: string): string[] {
+  archivedSessionIds(id: string): string[] {
     const dir = join(archiveDir(this.#home, id), "transcripts");
     const out: string[] = [];
     let names: string[] = [];

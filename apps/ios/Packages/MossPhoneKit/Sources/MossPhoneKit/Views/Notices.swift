@@ -11,9 +11,9 @@ public struct UnreachableNotice: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Can't reach \(computer ?? "your computer")", moss: .wifiOff).font(.headline).fixedSize(horizontal: false, vertical: true)
+            Label("Can't reach \(computer ?? "your environment")", moss: .wifiOff).font(.headline).fixedSize(horizontal: false, vertical: true)
             Text("Check that it is on and awake, and that it has a network connection. This phone and your environment don't need to be on the same network.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             // A No to the Local Network question keeps the phone off the computer's own network: it says how to undo it.
             Text("If you answered No when the app asked to find devices on your local network, turn Local Network on for this app in Settings > Privacy & Security > Local Network.")
                 .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

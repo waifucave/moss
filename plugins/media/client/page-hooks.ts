@@ -2,7 +2,8 @@
 //  - its workers, its audio worklet and its relative fetches name files by a URL relative to the page, which resolves against the plugin's
 //    own address, not the download's: each is moved to the download's base;
 //  - a render is handed over as an `<a download>` click on a blob URL: the click is swallowed (nothing is ever downloaded by the
-//    browser), and the bytes go only to a caller that asked for a file of that name (`expect`); any other download is dropped;
+//    browser), and the bytes go to the caller that asked for a file of that name (`expect`), else to `unasked` (what the person exported
+//    in the editor itself), which only keeps them for a Save as…;
 //  - its own file pickers (`showOpenFilePicker` and the like, and an `<input type=file>` it clicks) are refused: files come and go
 //    through the panel's Open… and Save, which use MOSS's files.
 // Every seam takes the window, so a test can give a stand-in.
@@ -22,6 +23,8 @@ export class PageHooks {
   #base = "";
   #installed = new WeakSet<object>();
   readonly #waiters = new Set<Waiter>();
+  /** Takes a download nobody was waiting for. */
+  unasked?: (d: CaughtDownload) => void;
   /** The names (and sizes) of the downloads swallowed, newest last: evidence for a status line, never contents. */
   readonly seen: { name: string; size: number }[] = [];
   /** How many times the editor asked for a file picker. */
@@ -144,6 +147,7 @@ export class PageHooks {
         return;
       }
     }
+    if (bytes.length > 0) this.unasked?.({ name, bytes });
   }
 
   /** The next download whose name `match` accepts, after this call. */

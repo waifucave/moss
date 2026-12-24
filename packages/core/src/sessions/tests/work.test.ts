@@ -2,11 +2,14 @@
 // losing anything, its pull requests from recorded answers of GitHub, how often GitHub is asked, its tasks and their steps,
 // and the same calls from the person's other computer. Temporary repositories and a bare one in GitHub's place; the GitHub
 // CLI is a stand-in that gives recorded answers, never the real one.
+import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
+import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
 import { metaParentCall } from "../../agents/subagents";
@@ -14,13 +17,13 @@ import { folderCounts, folderDiff, folderDiffLines } from "../diff";
 import { switchBranch } from "../work/branches";
 import { createPr } from "../work/create-pr";
 import { WorkFeed, type WorkHost } from "../work/feed";
-import { askGithub, askQuery, type GhRunner } from "../work/github";
+import { askGithub, askQuery, type GhRunner, madePrs, makesPr } from "../work/github";
 import { AGAIN_MS, ASK_GAP_MS, CHECKS_EVERY_MS, OPEN_EVERY_MS, PullRequests, type PullsTimer } from "../work/pulls";
 import { branchesOf, githubRepoOf, repoOf } from "../work/repo";
 import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "../work/rpc";
 import { SeenChanges } from "../work/seen";
 import { StepReader } from "../work/steps";
-import { SessionTasks } from "../work/tasks";
+import { SessionTasks, serverIn } from "../work/tasks";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -168,6 +171,13 @@ describe("what GitHub says of a branch", () => {
     for (const url of ["https://gitlab.com/acme/app", "https://github.com.evil.example/acme/app", "/srv/app.git", "https://github.com/acme"]) expect([url, githubRepoOf(url)]).toEqual([url, undefined]);
   });
 
+  test("how much a pull request changes, and its checks in numbers: how many there are, are over and failed", async () => {
+    const of = (contexts: unknown) => ({ ...node({ number: 5 }), additions: 14_005, deletions: 1_106, commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE", contexts } } }] } });
+    const gh: GhRunner = async () => answer([[of({ checkRunCountsByState: [{ state: "SUCCESS", count: 98 }, { state: "FAILURE", count: 8 }, { state: "QUEUED", count: 17 }], statusContextCountsByState: [{ state: "ERROR", count: 1 }] }), of(null)]]);
+    const r = await askGithub(gh, [ASK]);
+    expect(r.ok && r.found.get("acme/app#fix")!.map((p) => [p.added, p.removed, p.counts])).toEqual([[14_005, 1_106, { total: 124, done: 107, failed: 9 }], [14_005, 1_106, undefined]]);
+  });
+
   test("the state of each pull request and of its checks; another person's fork with a branch of that name is left out", async () => {
     const gh: GhRunner = async () => answer([[node({ number: 5, checks: "PENDING" }), node({ number: 4, isDraft: true, checks: "FAILURE" }), node({ number: 3, state: "MERGED", checks: "SUCCESS", closedAt: "2026-01-03T00:00:00Z" }), node({ number: 2, state: "CLOSED" }), node({ number: 1, owner: "stranger" })]]);
     const r = await askGithub(gh, [ASK]);
@@ -178,6 +188,20 @@ describe("what GitHub says of a branch", () => {
     const q = askQuery([ASK, { ...ASK, branch: 'x"){evil' }]);
     expect(q.query).not.toContain("evil");
     expect(q.variables).toEqual({ o0: "acme", n0: "app", b0: "fix", o1: "acme", n1: "app", b1: 'x"){evil' });
+  });
+
+  test("a pull request is asked about by its number in the same question, whoever's branch it is from", async () => {
+    const other = { ...node({ number: 13, owner: "stranger" }), url: "https://github.com/acme/tools/pull/13", repository: { nameWithOwner: "acme/tools" } };
+    const asks = [ASK, { owner: "acme", name: "tools", number: 13 }, { owner: "acme", name: "tools", number: 14 }];
+    const q = askQuery(asks);
+    expect([q.variables, q.query.includes("pullRequest(number:$p1)")]).toEqual([{ o0: "acme", n0: "app", b0: "fix", o1: "acme", n1: "tools", p1: 13, o2: "acme", n2: "tools", p2: 14 }, true]);
+    const r = await askGithub(async () => ({ ok: true, err: "", out: JSON.stringify({ data: { a0: { pullRequests: { nodes: [] } }, a1: { pullRequest: other }, a2: null } }) }), asks);
+    expect(r.ok && [...r.found].map(([k, p]) => [k, p.map((x) => x.number)])).toEqual([["acme/app#fix", []], ["acme/tools!13", [13]], ["acme/tools!14", []]]);
+  });
+
+  test("a command that makes a pull request, and the addresses it prints", () => {
+    expect(["gh pr create --fill", "cd ../tools && gh -R acme/tools pr create -t x", "gh pr new", "gh pr view 3", "echo gh; npm pr create", "git push"].map(makesPr)).toEqual([true, true, true, false, false, false]);
+    expect(madePrs("Creating pull request for fix into main in acme/tools\n\nhttps://github.com/acme/tools/pull/13\n  https://github.com/acme/tools/pull/13\nsee https://github.com/acme/app/pull/2 for more\nhttps://github.com/acme/app/issues/4\nhttps://example.com/acme/app/pull/5\n")).toEqual(["https://github.com/acme/tools/pull/13"]);
   });
 
   test("no GitHub CLI, no sign-in and the hourly limit are told apart; one repository that can't be read doesn't spoil the rest", async () => {
@@ -294,7 +318,10 @@ function ghStandIn(o: { signedIn?: boolean; create?: { ok: boolean; out: string;
     calls.push({ args, ...(x.input === undefined ? {} : { input: x.input }) });
     if (args[0] === "auth") return { ok: o.signedIn !== false, out: "", err: "" };
     if (args[0] === "pr") return o.create ?? { ok: true, out: "https://github.com/acme/app/pull/9\n", err: "" };
-    return answer(Object.keys((JSON.parse(x.input!) as { variables: object }).variables).filter((k) => k.startsWith("b")).map(() => o.nodes?.() ?? []));
+    const asked = (JSON.parse(x.input!) as { variables: Record<string, string | number> }).variables;
+    const at = Object.keys(asked).filter((k) => /^[bp]/.test(k)).map((k) => (k.startsWith("b") ? { pullRequests: { nodes: o.nodes?.() ?? [] } }
+      : { pullRequest: { ...node({ number: asked[k] as number }), url: `https://github.com/${asked[`o${k.slice(1)}`]}/${asked[`n${k.slice(1)}`]}/pull/${asked[k]}`, repository: { nameWithOwner: `${asked[`o${k.slice(1)}`]}/${asked[`n${k.slice(1)}`]}` } } }));
+    return { ok: true, err: "", out: JSON.stringify({ data: { rateLimit: { remaining: 4_900, resetAt: "2026-01-02T01:00:00Z" }, ...Object.fromEntries(at.map((a, i) => [`a${i}`, a])) } }) };
   };
   return { gh, calls, made: () => calls.filter((c) => c.args[0] === "pr") };
 }
@@ -356,6 +383,7 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
   const watchers = new Set<(v: SessionView) => void>();
   const taps = new Set<(e: { record: SessionRecord; view: SessionView }) => void>();
   const branches = new Map<string, readonly string[]>();
+  const linked = new Map<string, readonly string[]>();
   const cleared = new Map<string, number>();
   const stopped: string[] = [];
   const work = new Map<string, SessionWork>();
@@ -364,11 +392,11 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
     list: () => views.map((v) => ({ ...v })), get: (id) => views.find((v) => v.id === id),
     watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); }, tap: (fn) => { taps.add(fn); return () => taps.delete(fn); },
     setWork: (id, w) => { if (w === undefined) work.delete(id); else work.set(id, w); },
-    workBranches: (id) => branches.get(id) ?? [], setWorkBranches: (id, b) => { branches.set(id, b); },
+    workBranches: (id) => branches.get(id) ?? [], setWorkBranches: (id, b) => { branches.set(id, b); }, linkedPrs: (id) => linked.get(id) ?? [], setLinkedPrs: (id, u) => { linked.set(id, u); const v = views.find((x) => x.id === id); if (v !== undefined) for (const fn of watchers) fn({ ...v }); },
     history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
     tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
   };
-  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+  return { host, work, branches, linked, stopped, tasks, record: (record: SessionRecord) => { for (const fn of taps) fn({ record, view: views.find((v) => v.id === record.sessionId)! }); }, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
 
@@ -393,6 +421,45 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a tool call's change waits for the next reading's time; a turn's end and a switch made in a terminal don't", async () => {
+    const { dir } = clone();
+    const h = hostOf([view()]);
+    const feed = new WorkFeed({ host: h.host, pulls: new PullRequests({ gh: ghStandIn().gh, changed: () => {} }), folderOf: () => dir, firstLookMs: 0, gapMs: 60_000, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.changes === 1);
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.record(driver(1, { type: "tool_result" }));
+    await Bun.sleep(100);
+    expect(h.work.get("s_code")!.changes).toBe(1);
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
+    feed.close();
+  });
+
+  test("a pull request its agent made elsewhere is linked to it, one from its own branch is only its own; the person takes a link away", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "fix");
+    const h = hostOf([view({ status: "prompting" }), view({ id: "s_other", root: "home/Studio/work" })]);
+    const s = ghStandIn({ nodes: () => [node({ number: 9 })] });
+    const pulls: PullRequests = new PullRequests({ gh: s.gh, changed: () => feed.pullsChanged() });
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: () => dir, firstLookMs: 60_000, gapMs: 0, settleMs: 5 });
+    feed.start();
+    const ran = (seq: number, id: string, command: string, output: string) => { h.record(driver(seq, { type: "agent_tool_call", id, title: command, status: "pending", rawInput: { command } })); h.record(driver(seq + 1, { type: "agent_tool_call_update", id, status: "completed", output })); };
+    ran(1, "look", "gh pr view 3 --json url", "https://github.com/acme/tools/pull/3\n");
+    ran(3, "own", "gh pr create --fill", "https://github.com/acme/app/pull/9\n");
+    ran(5, "there", "cd ../tools && gh pr create --fill", "https://github.com/acme/tools/pull/13\n");
+    expect(h.linked).toEqual(new Map([["s_code", ["https://github.com/acme/app/pull/9", "https://github.com/acme/tools/pull/13"]]]));
+    const said = (id: string) => (h.work.get(id)?.prs ?? []).map((p) => [p.repo, p.number, p.linked]);
+    await until(() => said("s_code").length === 2);
+    expect([said("s_code"), said("s_other"), s.calls.length]).toEqual([[["acme/app", 9, undefined], ["acme/tools", 13, true]], [["acme/app", 9, undefined]], 1]);
+    h.host.setLinkedPrs("s_code", []);
+    expect(said("s_code")).toEqual([["acme/app", 9, undefined]]);
     feed.close();
   });
 
@@ -433,6 +500,14 @@ describe("the calls", () => {
     expect(await service({ dir: temp("none") }).call("session.branches")).toEqual({ branches: [] });
   });
 
+  test("what the named calls of a turn changed, from what is kept beside the session; a plugin needs the files capability", async () => {
+    const home = temp("home");
+    keepEditLines(home, "s_code", "c1", 0, { path: "a.txt", patch: stretch("one\n", "ONE\n", { old: 1, new: 1 }) }, 1);
+    const s = service({ more: { home, grantsOf: () => ["conversation.read"] } });
+    expect(await s.call("session.turnChanges", { calls: ["c1", "c2"] })).toEqual({ edits: [{ call: "c1", path: "a.txt", hunks: [{ header: "@@ -1,1 +1,1 @@", lines: [{ kind: "del", old: 1, text: "one" }, { kind: "add", new: 1, text: "ONE" }] }] }], dropped: false });
+    await expect(s.call("session.turnChanges", { calls: ["c1"] }, { caller: { kind: "plugin", pluginId: "acme.x" } } as never)).rejects.toThrow("needs the capability files");
+  });
+
   test("a file marked as seen stays so until it changes, after a restart too; it can be taken back", async () => {
     const { dir } = clone();
     const home = temp("home");
@@ -459,11 +534,29 @@ describe("the calls", () => {
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });
 
+  test("the files go back to before a message, never while an agent works in that folder", async () => {
+    const { dir } = clone();
+    const home = temp("home");
+    const points = new FolderPoints({ home, userHome: tmpdir().concat("-nobody"), now: () => 1 });
+    await points.keep("s_code", dir, "Rename it");
+    writeFileSync(join(dir, "a.txt"), "other\n");
+    const s = service({ dir, more: { points: () => points } });
+    const { points: [point] } = await s.call("session.points");
+    expect(point).toMatchObject({ text: "Rename it" });
+    const { now, files } = await s.call("session.pointLook", { point: point.id });
+    expect(files).toMatchObject([{ path: "a.txt", what: "changes" }]);
+    const busy = service({ dir, views: [view(), view({ id: "s_two", status: "prompting" })], more: { points: () => points } });
+    await expect(busy.call("session.goBack", { point: point.id, now })).rejects.toThrow("An agent is working in this folder");
+    expect(await s.call("session.goBack", { point: point.id, now })).toEqual({ files: 1 });
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toContain("line twenty");
+    expect(await service({}).call("session.points")).toEqual({ git: false, points: [] });
+  });
+
   test("only the person acts: a session, a bot's and a plugin's connection are refused each press", async () => {
     const { dir } = clone();
     const s = service({ dir });
     for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
-      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.openPage", { url: "http://localhost:5173/" }], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
     }
     expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
   });
@@ -499,6 +592,18 @@ describe("the calls", () => {
     expect((await s.call("session.tasks")).tasks.map((t: any) => t.id)).toEqual(["s_child"]);
   });
 
+  test("a connector's work goes on when the agent's process ends, and an older window reads it as an ordinary command", async () => {
+    const s = service({ views: [view()] });
+    s.h.tasks.started("s_code", "connector-1", { kind: "command", connector: true, title: "Video studio", startedAt: 5, note: () => "1 of 3", stop: () => {} });
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Build" });
+    expect(s.h.tasks.gone("s_code")).toEqual(["connector-1"]);
+    const all = await s.call("session.tasks");
+    expect(all.tasks.map((t: any) => [t.id, t.state])).toEqual([["connector-1", "running"], ["cmd1", "done"]]);
+    expect(all.tasks[0]).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true, connector: true, note: "1 of 3" });
+    const older = SessionTask.omit({ connector: true, note: true });
+    expect(older.parse(all.tasks[0])).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true });
+  });
+
   test("what a command printed so far is read from its file, its end when it is long", async () => {
     const s = service();
     const file = join(temp("out"), "o.txt");
@@ -512,6 +617,66 @@ describe("the calls", () => {
     expect([long.cut, long.text.endsWith("end\n"), long.text.includes("x"), long.text.length <= 200_000]).toEqual([true, true, false, true]);
     await expect(s.call("session.taskOutput", { task: "other" })).rejects.toThrow("isn't in the list");
   });
+
+  test("a running command that said it serves a page tells its address and whose it is; stopped, it is gone", async () => {
+    const s = service();
+    const file = join(temp("out"), "o.txt");
+    const server = async () => (await s.call("session.tasks")).tasks.find((t: any) => t.id === "dev")?.server;
+    s.h.tasks.started("s_code", "dev", { kind: "command", title: "bun run dev", stop: () => s.h.tasks.ended("s_code", "dev") });
+    s.h.tasks.outputAt("s_code", "dev", file);
+    expect(await server()).toBeUndefined();
+    writeFileSync(file, "$ vite\n");
+    expect(await server()).toBeUndefined();
+    writeFileSync(file, "$ vite\n  Local:   http://localhost:\u001b[1m5173\u001b[22m/\n");
+    expect(await server()).toEqual({ url: "http://localhost:5173/", computer: "Studio" });
+    writeFileSync(file, "GET http://localhost:9999/api\n");
+    expect((await server()).url).toBe("http://localhost:5173/");
+    await s.call("session.stopTask", { task: "dev" });
+    const ended = (await s.call("session.tasks")).tasks.find((t: any) => t.id === "dev");
+    expect([ended.state, ended.server]).toEqual(["done", undefined]);
+  });
+
+  test("a session's web servers: what its running commands said, then what listens in its folder, each port once; only a coding session has any", async () => {
+    const dir = temp("servers"), asked: string[] = [];
+    const s = service({ dir, more: { serversIn: async (folder) => { asked.push(folder); return [
+      { port: 5173, pid: 7, program: "node", scheme: "http" }, { port: 8443, pid: 8, program: "caddy", scheme: "https" }]; } } });
+    const file = join(temp("out"), "o.txt");
+    writeFileSync(file, "  Local:   http://localhost:5173/app/\n");
+    s.h.tasks.started("s_code", "dev", { kind: "command", title: "bun run dev\nmore" });
+    s.h.tasks.outputAt("s_code", "dev", file);
+    const boxed = join(temp("out"), "b.txt");
+    writeFileSync(boxed, "http://localhost:80\n");
+    s.h.tasks.started("s_code", "in", { kind: "command", title: "serve", inside: true });
+    s.h.tasks.outputAt("s_code", "in", boxed);
+    expect(await s.call("session.servers")).toEqual({ servers: [
+      { url: "http://localhost:80/", computer: "Studio", title: "serve", inside: true },
+      { url: "http://localhost:5173/app/", computer: "Studio", title: "bun run dev" },
+      { url: "https://localhost:8443/", computer: "Studio", title: "caddy" },
+    ] });
+    expect(asked).toEqual([dir]);
+    s.h.tasks.ended("s_code", "dev"); s.h.tasks.ended("s_code", "in");
+    expect((await s.call("session.servers")).servers.map((x: any) => x.title)).toEqual(["node", "caddy"]);
+    const bot = service({ dir, views: [view({ kind: "bot" } as never)], more: { serversIn: async () => { throw new Error("never asked"); } } });
+    expect(await bot.call("session.servers")).toEqual({ servers: [] });
+  });
+
+  test("the address in what servers print: this computer's only, as localhost, without a sign-in token", () => {
+    const said: [string, string | undefined][] = [
+      ["  - Local:        http://localhost:3000", "http://localhost:3000/"],
+      ["Serving HTTP on 0.0.0.0 port 8000 (http://0.0.0.0:8000/) ...", "http://localhost:8000/"],
+      ["Serving HTTP on :: port 8000 (http://[::]:8000/) ...", "http://localhost:8000/"],
+      ["Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)", "http://localhost:8000/"],
+      ["https://localhost:8443/app/.", "https://localhost:8443/app/"],
+      ["http://127.0.0.1:8888/lab?token=abc123", "http://localhost:8888/lab"],
+      ["listening at localhost:4000", "http://localhost:4000/"],
+      ["Server listening on port 3001", "http://localhost:3001/"],
+      ["Network: http://192.168.1.4:5173/", undefined],
+      ["https://example.com:8080/ and notlocalhost:3000", undefined],
+      ["http://localhost:99999/", undefined],
+      ["built in 300 ms", undefined],
+    ];
+    expect(said.map(([t]) => serverIn(t))).toEqual(said.map(([, u]) => u));
+  });
 });
 
 // A copy of a session another computer keeps AND runs, which both computers therefore know. No coding session is one today
@@ -519,7 +684,8 @@ describe("the calls", () => {
 // the one that started them, and are proven with real managers and hosts in agents/tests/remote-work.test.ts.
 describe("a copy of a session another computer keeps and runs", () => {
   /** Two computers with one link between them, as `mountSessionWork` and `askComputer` use it: Laptop looks, Studio runs it. */
-  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn> } = {}) {
+  const TAB = { id: "tab_1", computer: "Studio", owner: { kind: "session" as const, session: "s_code" }, partition: "p", url: "", title: "", place: "headless" as const, viewport: { width: 1280, height: 800 }, loading: false, heldByUser: false };
+  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn>; more?: Partial<SessionWorkDeps> } = {}) {
     const doors = new Map<string, Map<string, (p: unknown, from: string) => unknown>>([["studio", new Map()], ["laptop", new Map()]]);
     const transport = (self: string, peer: string) => ({
       handle: (m: string, fn: (p: unknown, from: string) => unknown) => { doors.get(self)!.set(m, fn); return () => { doors.get(self)!.delete(m); }; },
@@ -532,13 +698,14 @@ describe("a copy of a session another computer keeps and runs", () => {
     const gh = o.gh ?? ghStandIn();
     const pulls = new PullRequests({ gh: gh.gh, changed: () => {} });
     const feed = new WorkFeed({ host: studio.host, pulls, folderOf: () => dir });
-    const there = sessionWork({ view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh });
+    const home = temp("home");
+    const there = sessionWork({ home, view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh, ...o.more });
     mountSessionWork({ transport: transport("studio", "laptop"), registry, self: () => "Studio", level: () => o.level ?? "ask-risky", view: studio.host.get, setWork: studio.host.setWork, watchViews: studio.host.watch, service: there, feed, gatherMs: 0 });
     const laptop = hostOf([view(), { ...view(), id: "s_here", computer: "Laptop" }]);
     const nothing = new WorkFeed({ host: laptop.host, pulls: new PullRequests({ gh: gh.gh, changed: () => {} }), folderOf: () => undefined });
     const mine = sessionWork({ view: laptop.host.get, localFolder: () => ({ reason: "not here" }), self: () => "Laptop", host: laptop.host, elsewhere: askComputer({ transport: transport("laptop", "studio"), registry, self: () => "Laptop" }) });
     mountSessionWork({ transport: transport("laptop", "studio"), registry, self: () => "Laptop", level: () => "ask", view: laptop.host.get, setWork: laptop.host.setWork, watchViews: laptop.host.watch, service: mine, feed: nothing, gatherMs: 0 });
-    return { studio, laptop, feed, gh, doors, call: (m: SessionWorkCall, p: object = {}) => mine.handlers[m]!({ id: "s_code", ...p }, { caller: { kind: "user", client: "app" } } as never) as Promise<any> };
+    return { home, studio, laptop, feed, gh, doors, call: (m: SessionWorkCall, p: object = {}) => mine.handlers[m]!({ id: "s_code", ...p }, { caller: { kind: "user", client: "app" } } as never) as Promise<any> };
   }
 
   test("its changes, branches and tasks come from there, and a press is done there", async () => {
@@ -553,6 +720,12 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect((await p.call("session.createPr")).pr.number).toBe(9);
     expect(await p.call("session.switchBranch", { branch: "main" })).toEqual({ branch: "main" });
     expect(git(dir, "branch", "--show-current")).toBe("main");
+  });
+
+  test("what a turn changed is read from the environment that keeps the session", async () => {
+    const p = pair(clone().dir);
+    keepEditLines(p.home, "s_code", "c1", 0, { path: "a.txt", patch: stretch("one\n", "ONE\n", undefined) }, 1);
+    expect(await p.call("session.turnChanges", { calls: ["c1"] })).toEqual({ edits: [{ call: "c1", path: "a.txt", hunks: [{ header: "", lines: [{ kind: "del", text: "one" }, { kind: "add", text: "ONE" }] }] }], dropped: false });
   });
 
   test("its row says the same here, as it changes there", async () => {
@@ -572,13 +745,38 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
   });
 
+  test("an address the person opens in the session's browser goes to the environment that runs it, web pages only; one that is read only refuses", async () => {
+    const { dir } = clone();
+    const opened: unknown[] = [];
+    const openPage = async (...a: unknown[]) => { opened.push(a); return { ...TAB, url: (a[1] as { url: string }).url }; };
+    const p = pair(dir, { more: { openPage } });
+    expect((await p.call("session.openPage", { url: "http://localhost:5173/" })).tab.url).toBe("http://localhost:5173/");
+    expect((await p.call("session.openPage", { url: "https://example.test/", tab: "tab_1" })).tab.id).toBe("tab_1");
+    expect(opened).toEqual([["s_code", { url: "http://localhost:5173/" }, "laptop"], ["s_code", { url: "https://example.test/", tab: "tab_1" }, "laptop"]]);
+    for (const url of ["file:///etc/hosts", "about:blank", "chrome://version", "localhost:5173"]) await expect(p.call("session.openPage", { url })).rejects.toThrow("Only a web page opens here");
+    await expect(pair(dir, { level: "read-only", more: { openPage } }).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio is set to read only");
+    await expect(pair(dir).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio has no browser now.");
+    expect(opened).toHaveLength(2);
+  });
+
+  test("an environment whose MOSS doesn't know a call yet says so in a sentence, not as a failure", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    p.doors.get("studio")!.set("link.session.work", () => { throw new ContractError("invalid", "not a call about a session's folder"); });
+    expect(await p.call("session.servers")).toEqual({ servers: [], notice: "Studio's MOSS is older and can't show this here. Update MOSS there." });
+    await expect(p.call("session.stopTask", { task: "x" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
+    await expect(p.call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
+  });
+
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {
     const p = pair(clone().dir);
     p.doors.get("studio")!.clear();
     const offline = sessionWork({ view: p.laptop.host.get, localFolder: () => ({ reason: "" }), self: () => "Laptop" });
     const call = (m: SessionWorkCall, x: object = {}) => offline.handlers[m]!({ id: "s_code", ...x }, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
     expect((await call("session.diff")).notice).toBe("Studio can't be reached now, so its changes can't be shown.");
+    expect(await call("session.turnChanges", { calls: ["c1"] })).toEqual({ edits: [], dropped: false, notice: "Studio can't be reached now, so its changes can't be shown." });
     expect([await call("session.changes"), await call("session.branches"), await call("session.tasks")]).toEqual([null, { branches: [] }, { tasks: [], running: 0, finished: 0 }]);
+    expect(await call("session.servers")).toEqual({ servers: [], notice: "Studio can't be reached now, so its servers can't be looked for." });
     await expect(call("session.switchBranch", { branch: "main" })).rejects.toThrow("Studio can't be reached now. Nothing changed.");
   });
 
@@ -597,6 +795,17 @@ describe("a copy of a session another computer keeps and runs", () => {
 });
 
 describe("what a runtime tells of its background tasks", () => {
+  test("where a sandboxed command's localhost is its session's own, what it serves is marked so; a command allowed outside isn't", async () => {
+    const use = (id: string, input: object) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input }] } });
+    const begun = (n: number) => ({ type: "system", subtype: "task_started", task_id: `t-${n}`, tool_use_id: `u${n}`, description: `Server ${n}`, task_type: "local_bash", is_backgrounded: true });
+    for (const [own, want] of [[true, [true, undefined]], [false, [undefined, undefined]]] as const) {
+      const heard: unknown[] = [];
+      const q = { async *[Symbol.asyncIterator]() { yield use("u1", { command: "serve" }); yield begun(1); yield use("u2", { command: "serve", dangerouslyDisableSandbox: true }); yield begun(2); } };
+      for await (const _ of reportingTasks(q as never, { started: (_id: string, info: any) => heard.push(info.inside), ended: () => {}, gone: () => {} } as never, undefined, own)) { /* read on */ }
+      expect(heard).toEqual([...want]);
+    }
+  });
+
   test("a command's name, its end, how to stop it and the file it prints to; a foreground one isn't listed", async () => {
     const told: unknown[] = [];
     const stopped: string[] = [];

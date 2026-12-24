@@ -15,10 +15,13 @@
 // * The user's interrupt is ACP's `session/cancel`; `stop` cancels, then ends the agent's process group.
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
 //   session's log through the agent's own words or a tool call's input.
-import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
+import type { PromptPicture } from "./acp/session";
+import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
+import { CONTEXT_EVENT } from "../sessions/context-kept";
+import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import { THINKING_TEXT_MAX_LENGTH, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -27,6 +30,8 @@ export const LATE_RESULT_TASK = "late-result";
 /** What that turn's prompt says: the answer itself reaches the bot with this turn's end (the session's carry-over), so it
  *  is not repeated here. */
 export const LATE_RESULT_TEXT = "Your background work finished after your last turn ended, and what you said then goes to whoever started you with this turn's report. Add only what is still needed, briefly.";
+/** What stands over such a turn in a session of the person's own. */
+export const LATE_RESULT_NOTE = { label: "", text: "Background work finished" };
 
 /** A session that keeps an answer its runtime gave on its own after a turn (the in-process agent): it says when one
  *  waits, so a turn starts and that answer reaches the bot. */
@@ -35,7 +40,7 @@ interface LateResults {
   hasLate(): boolean;
 }
 
-function lateResultsOf(s: AgentSession): LateResults | undefined {
+export function lateResultsOf(s: AgentSession): LateResults | undefined {
   const l = s as Partial<LateResults>;
   return typeof l.onLate === "function" && typeof l.hasLate === "function" ? (l as LateResults) : undefined;
 }
@@ -47,6 +52,8 @@ export const WARM_IDLE_MS = 10 * 60_000;
 
 export interface AgentDriverOptions {
   stopChildren?(): void;
+  /** The agent's conversation can be compacted on the person's word (`AgentBackend.compacts`). */
+  compacts?: true;
   /** Runs `fn` once after `ms` (the manager's clock) and gives the way to cancel it. Absent: an agent started early
    *  is never stopped for waiting. */
   after?(ms: number, fn: () => void): () => void;
@@ -55,8 +62,10 @@ export interface AgentDriverOptions {
   /** Starts the agent (or reattaches to it); called by the first turn, or before it by `warm` (`warm: true`: the session
    *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). */
   start(o?: { warm?: boolean }): Promise<AgentSession>;
+  /** Its waiting notes go to the agent with its next turn (`SessionDriver.keepsNotes`): a project's main agent. */
+  keepsNotes?(): boolean;
   /** The prompt a turn's input becomes. */
-  promptOf(input: TurnInput): Promise<{ text: string; images?: { mimeType: string; data: string }[] }>;
+  promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent started (each time it does): what it reported of itself, for the per-agent memory of its models. */
   started?(session: AgentSession): void;
   /** Called once the agent's process is gone for good: revoke the token, stop watching. */
@@ -64,10 +73,16 @@ export interface AgentDriverOptions {
   /** A turn failed and the agent's process was stopped, but the session stays open: revoke the token, stop watching,
    *  clear what belonged to that process. The next turn's `start()` brings a new one. */
   released?(): void;
+  /** The model the session runs on now, its default for one with none of its own; and what fills its context, each time the agent says it. */
+  runsOn?(): string | undefined;
+  filled?(fill: SessionContextFill): void;
   /** How long text may wait before it is recorded. */
   coalesceMs?: number;
   /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
   threadId?: string;
+  /** Whether the lines of a file the agent changed may be kept for the person's view of the turn: never those of a file the session's
+   *  read rules keep closed. Absent: none are kept. */
+  keepsLines?(file: string): boolean;
   /** Applied to every record and to each turn's text before they leave the driver. */
   redact?: <T>(value: T) => T;
   /** Before each prompt: what changed since the last turn reaches the agent (the pause switch, its computer's level).
@@ -82,10 +97,14 @@ export interface AgentDriverOptions {
   /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
    *  this moment takes effect. */
   turnEnded?(): void;
+  /** The session is set to another model from now on, the one that takes the place of its own, which has ended. */
+  moved?(to: { model: string; effort?: string }): void;
   /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
   lateResult?(): void;
+  /** An event of an agent in the background, for the session's record whether a turn runs or not. */
+  apart?(event: AgentLogEvent): void;
   /** What the conversation shows of a plugin tool's call beside its name, as a bot's turn shows it: the tool's declared
    *  title by the call's title (`tool_call.displayTitle`), and what its successful result showed, taken once
    *  (`tool_result.display`). Display only. */
@@ -123,8 +142,12 @@ export type AgentLogEvent =
    *  `agent_thought` as the block's `thinking_block`. */
   | { type: "thinking_delta"; [key: string]: unknown }
   /** `subagent`: the call that started the subagent this call is a step of. */
-  | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
-  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
+  | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; away?: true; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
+  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; background?: true; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
+  /** The lines file `n` of the call changed: never in the log, kept beside it. */
+  | { type: typeof EDIT_LINES_EVENT; call: string; n: number; path: string; patch?: string }
+  /** What fills the context as the turn ends: never in the log, kept beside it. */
+  | { type: typeof CONTEXT_EVENT; fill: SessionContextFill | null }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -140,8 +163,26 @@ export function usageOf(end: AgentTurnEnd): { usage?: { inputTokens: number; out
   return { usage: { inputTokens: end.usage?.inputTokens ?? 0, outputTokens: end.usage?.outputTokens ?? 0, ...(end.contextTokens === undefined ? {} : { contextTokens: end.contextTokens }) } };
 }
 
+/** How long a turn's end waits for what fills the context. */
+const CONTEXT_MS = 3_000;
+
+/** What fills the agent's context now; null where it can't say, undefined for an agent that never does. */
+async function contextOf(session: AgentSession, model: string | undefined): Promise<SessionContextFill | null | undefined> {
+  if (session.contextUsage === undefined) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), CONTEXT_MS); });
+  try {
+    const fill = await Promise.race([session.contextUsage(), late]);
+    return fill === null || model === undefined ? fill : { ...fill, model };
+  } catch { return null; } finally { clearTimeout(timer); }
+}
+
+/** A note as the agent reads it, before the turn's own words. */
+const noteText = (n: TurnInput): string => (n.from === "note" || n.from === "notice" ? `[${n.label}] ${n.text}` : n.text);
+
 export class AgentDriver implements SessionDriver {
   readonly canFold = false;
+  keepsNotes(): boolean { return this.#opts.keepsNotes?.() === true; }
   readonly #opts: AgentDriverOptions;
   #session: AgentSession | undefined;
   #starting: Promise<AgentSession> | undefined;
@@ -165,6 +206,23 @@ export class AgentDriver implements SessionDriver {
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
+    if (opts.compacts) this.compact = async ({ signal }) => {
+      this.#cancelIdle();
+      const session = await this.#ensure();
+      if (signal.aborted || session.compact === undefined) return { compacted: false };
+      const done = await session.compact(signal);
+      const fill = done.compacted ? await this.#context(session) : undefined;
+      return fill === undefined ? done : { ...done, fill };
+    };
+  }
+
+  /** There only for an agent whose conversation MOSS can compact: the session host reads its presence. */
+  readonly compact?: NonNullable<SessionDriver["compact"]>;
+
+  async #context(session: AgentSession): Promise<SessionContextFill | null | undefined> {
+    const fill = await contextOf(session, this.#opts.runsOn?.());
+    if (fill) this.#opts.filled?.(fill);
+    return fill;
   }
 
   get session(): AgentSession | undefined {
@@ -255,13 +313,24 @@ export class AgentDriver implements SessionDriver {
   #watchLate(s: AgentSession): void {
     this.#offLate?.();
     this.#offLate = undefined;
+    // What its agents in the background do is said beside the turns, whether one runs or not.
+    const offAway = this.#opts.apart === undefined ? undefined : s.onEvent((e) => {
+      const made = "away" in e && e.away === true ? recordOf(e) : undefined;
+      if (made === undefined) return;
+      const shown = this.#shown(made);
+      this.#opts.apart?.(this.#opts.redact ? this.#opts.redact(shown) : shown);
+    });
+    this.#offLate = offAway;
     const late = lateResultsOf(s);
     if (late === undefined || this.#opts.lateResult === undefined) return;
-    this.#offLate = late.onLate(() => {
-      if (this.#session !== s || this.#origin !== undefined || this.#lateAsked || this.#stopping || this.#ended) return;
-      this.#lateAsked = true;
-      try { this.#opts.lateResult?.(); } catch { this.#lateAsked = false; }
-    });
+    const offLate = late.onLate(() => { if (this.#session === s && this.#origin === undefined) this.#askLate(); });
+    this.#offLate = () => { offAway?.(); offLate(); };
+  }
+
+  #askLate(): void {
+    if (this.#lateAsked || this.#stopping || this.#ended) return;
+    this.#lateAsked = true;
+    try { this.#opts.lateResult?.(); } catch { this.#lateAsked = false; }
   }
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
@@ -272,11 +341,22 @@ export class AgentDriver implements SessionDriver {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
     const end = await this.#turn(input, ctl);
+    // One that came while this turn was ending: it asked no one then.
+    if (this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === true) this.#askLate();
     try { this.#opts.turnEnded?.(); } catch { /* the level's follow-up never changes how a turn ended */ }
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
     if (end.reason === "failed" && end.text !== undefined && end.text.trim() !== "") this.#record(ctl, { type: "agent_notice", text: end.text.trim().slice(0, 600) });
     return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text) } : end;
+  }
+
+  /** What an edit changed, to the host file by file: it keeps them beside the session's record (`diffs/edit-lines.ts`). */
+  #lines(ctl: TurnControl, e: Extract<AgentEvent, { type: "edit_lines" }>): void {
+    let n = 0;
+    for (const { file, path, patch } of e.lines) {
+      if (this.#opts.keepsLines?.(file) !== true) continue;
+      this.#record(ctl, { type: EDIT_LINES_EVENT, call: e.id, n: n++, path, ...(patch === undefined || Buffer.byteLength(patch) > EDIT_LINES_MAX ? {} : { patch }) });
+    }
   }
 
   #record(ctl: TurnControl, e: AgentLogEvent): void {
@@ -373,21 +453,28 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type !== "progress") heard = true; flusher.push(e); });
+    const off = session.onEvent((e) => { if ("away" in e && e.away === true) return; if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "edit_lines") this.#lines(ctl, e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();
     };
     ctl.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const prompt = await this.#opts.promptOf(input);
+      const made = await this.#opts.promptOf(input);
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };
-      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : prompt);
+      // Only for what the agent began on its own: no words of the session's go with it.
+      const late = input.from === "task" && input.task === LATE_RESULT_TASK;
+      // (A command's words are its own: what waits goes with the next message.)
+      const notes = late || (input.from === "user" && input.text.trimStart().startsWith("/")) ? [] : ctl.takeNotes?.() ?? [];
+      const prompt = notes.length === 0 ? made : { ...made, text: [...notes.map(noteText), made.text].join("\n\n") };
+      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : late ? { ...prompt, late: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
+      const fill = await this.#context(session);
+      if (fill !== undefined) this.#record(ctl, { type: CONTEXT_EVENT, fill });
       switch (end.stopReason) {
         case "cancelled":
           if (end.held === true && !ctl.signal.aborted) return { reason: "interrupted", held: true };
@@ -450,6 +537,14 @@ export class AgentDriver implements SessionDriver {
   canSteer(): boolean {
     return this.#origin !== undefined && !this.#stopping && !this.#stalled && this.#session?.steer !== undefined && this.#session.canSteer?.() === true;
   }
+
+  /** Whether the agent takes a message mid-turn, as far as its running session says; undefined before it runs. */
+  takesMidTurn(): boolean | undefined {
+    return this.#session === undefined ? undefined : this.#session.takesMidTurn?.() ?? this.#session.steer !== undefined;
+  }
+
+  /** The agent's own commands; undefined before it runs. */
+  commands(): readonly AgentCommand[] | undefined { return this.#session?.commands?.(); }
 
   /** Steers the person's message into the running turn (`canSteer`). A turn that ended meanwhile, or a session that
    *  can't, is `refused`: nothing reached the agent, so the host puts it in line for the next turn. */
@@ -520,6 +615,24 @@ export class AgentDriver implements SessionDriver {
 /** The most one reply's message holds. */
 const REPLY_MAX = 200_000;
 
+/** What the record says of an event that isn't said in pieces. */
+function recordOf(e: AgentEvent): AgentLogEvent | undefined {
+  switch (e.type) {
+    case "tool_call":
+      return { type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }), ...(e.away === true ? { away: true } : {}) };
+    case "tool_call_update":
+      return { type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.background === true ? { background: true } : {}), ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}), ...(e.edits !== undefined ? { edits: e.edits } : {}) };
+    case "usage":
+      return { type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens };
+    case "subagent":
+      return { type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) };
+    case "notice":
+      return { type: "agent_notice", text: e.text, warning: e.warning };
+    default:
+      return undefined;
+  }
+}
+
 /** Coalesces text and thinking chunks into runs, so the log isn't one record per word. */
 class TextRuns {
   #kind: "agent_text" | "agent_thought" | undefined;
@@ -584,26 +697,9 @@ class TextRuns {
       return;
     }
     // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
-    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent" || e.type === "notice") this.flush();
-    switch (e.type) {
-      case "tool_call":
-        this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }) });
-        return;
-      case "tool_call_update":
-        this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}) });
-        return;
-      case "usage":
-        this.record({ type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens });
-        return;
-      case "subagent":
-        this.record({ type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) });
-        return;
-      case "notice":
-        this.record({ type: "agent_notice", text: e.text, warning: e.warning });
-        return;
-      default:
-        return;
-    }
+    if (e.type === "tool_call" || (e.type === "tool_call_update" && e.late !== true) || e.type === "subagent" || e.type === "notice") this.flush();
+    const made = recordOf(e);
+    if (made !== undefined) this.record(made);
   }
 
   /** The text said since the last piece, recorded as a piece of the open reply (what a crash keeps; the app shows it as

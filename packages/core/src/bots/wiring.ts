@@ -7,6 +7,8 @@
 // agent that acts without asking starts read-only when its computer's level is unknown). Their hooks (K's
 // `AgentManager.sessionHooks()`) feed `ListAgents`' agent rows, `session.setModel` for agents and coding sessions,
 // and the reattaching of a restart's dormant sessions; `close` ends their processes when the daemon shuts down.
+import type { ConnectorTasks } from "../runtime-sdk/turn-loop/connector-tasks";
+import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
@@ -28,7 +30,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
-import { AGENT_REPORT_LABEL, type OutboxHooks } from "../links/outbox";
+import { AGENT_REPORT_LABEL, senderOfInput, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -47,16 +49,16 @@ import { pendingPluginBots } from "./move";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import { BotRecordStore, type BotPluginSettingsPort } from "./records";
 import { botRecordMethods } from "./records-rpc";
-import { recordToolDefs } from "./records-tools";
+import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { sessionDeletionMethods } from "../deletion/session-rpc";
+import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
-import { finishSessionDeletions } from "../deletion/session-files";
-import { mossSessions } from "../runtime-sdk/sessions";
+import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
+import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 
@@ -67,9 +69,9 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
   return async () => ({ allowed: Promise.resolve(false) });
 }
 
-/** What a deleted session's files need beyond the home: its runtime transcript, by the backend id. */
+/** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (backendId: string) => mossSessions(home).deleteSession(backendId) };
+  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -80,8 +82,21 @@ export interface AgentHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
+  agentOffers?(id: string): Promise<AgentOffers>;
+  /** `session.addFolder` and `session.removeFolder`. */
+  setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.changeFolder`. */
+  changeAgentFolder?(id: string, folder: string): Promise<void>;
+  /** `session.setStyle`. */
+  setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setCompactAt`. */
+  setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** A session's own plugins changed. */
+  pluginsSwitched?(id: string): Promise<void>;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
   /** A restart's dormant agent and coding sessions, reattached. */
   reattach(views: readonly SessionView[]): void | Promise<void>;
 }
@@ -101,6 +116,8 @@ export interface BotSideOptions {
   defaultBot?: boolean;
   /** The plugins' bot-scoped settings, for the records' `bot.pluginSettings` (lane BT). */
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
+  /** The one settings list, for what `EditBot` changes of a bot's settings page beside its record. */
+  settingsList?: RecordToolsDeps["settings"];
   /** This computer's name in the folder tree. */
   computer: string;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
@@ -144,6 +161,8 @@ export interface BotSideOptions {
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
   titles?: DurableSessionHostOptions["titles"];
+  /** The connectors' long work (`runtime-sdk/turn-loop/connector-tasks.ts`): its questions' answers, and its go-ahead once the sessions are up. */
+  connectorTasks?: Pick<ConnectorTasks, "answer" | "restore">;
   /** A session's reply-file checks (`sessions/reply-files.ts`), for its pictures and `send_file` entries. */
   replyFiles?: DurableSessionHostOptions["replyFiles"];
   /** The app window can list a local bot folder only with its session fence and personal read rules. */
@@ -152,6 +171,8 @@ export interface BotSideOptions {
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
+  /** What the person says about their projects, the one store the daemon also gives its sync. */
+  projects?: DurableSessionHostOptions["projects"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
@@ -160,10 +181,14 @@ export interface BotSideOptions {
   defaultModel: BotServiceOptions["defaultModel"];
   hasKeyFor?: BotServiceOptions["hasKeyFor"];
   modelOffer?: BotServiceOptions["modelOffer"];
+  movedOn?: BotServiceOptions["movedOn"];
+  endedName?: BotServiceOptions["endedName"];
   refreshModels?: BotServiceOptions["refreshModels"];
   bundledChoice?: BotServiceOptions["bundledChoice"];
   assetUrl?: BotServiceOptions["assetUrl"];
   warn?: (message: string) => void;
+  /** A line for the engine's log that warns of nothing: a bot's turn in numbers. */
+  log?: (message: string) => void;
 }
 
 /** What the daemon gives the composer's offers beyond the bot side's own: the model list of a session and the plugins' commands. */
@@ -191,7 +216,9 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed"> }): Record<string, MethodHandler>;
+  /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
+  deleteKept(id: string): Promise<{ ok: true }>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -241,20 +268,6 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
   return (type) => registry.entries("triggers")
     .filter((c) => c.state === "active" && (c.entryId === type || (c.value as { type?: unknown }).type === type))
     .map((c) => c.pluginId);
-}
-
-/** The session that sent a delivered input, when one did. */
-function senderOfInput(input: DeliveredInput): string | undefined {
-  switch (input.from) {
-    case "bot":
-    case "session":
-      return input.session;
-    case "agent":
-    case "task-notification":
-      return input.agent;
-    default:
-      return undefined;
-  }
 }
 
 /** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
@@ -376,6 +389,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.projects === undefined ? {} : { projects: o.projects }),
+    ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,
@@ -473,6 +488,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.hasKeyFor === undefined ? {} : { hasKeyFor: o.hasKeyFor }),
     ...(o.modelOffer === undefined ? {} : { modelOffer: o.modelOffer }),
+    ...(o.movedOn === undefined ? {} : { movedOn: o.movedOn }),
+    ...(o.endedName === undefined ? {} : { endedName: o.endedName }),
     ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
     ...(o.bundledChoice === undefined ? {} : { bundledChoice: o.bundledChoice }),
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
@@ -534,6 +551,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       o.warn?.(`closing ${view.id}'s terminals failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
+  let deletion: SessionDeletionMethodsDeps | undefined;
   return {
     gate, host, compaction, bots,
     ...(agents === undefined ? {} : { agents }),
@@ -554,7 +572,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       // A look at this computer's app, for the same sessions (the bot builds and fixes what the user sees).
       if (o.appScreenshot !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(appScreenshotToolDef(o.appScreenshot, { bot }));
-      // Bots as engine data (lane BT): `MakeBot` and `EditBotInstructions` in a record bot's own sessions.
+      // Bots as engine data (lane BT): `MakeBot` and `EditBot` in a record bot's own sessions.
       if (records !== undefined && bot !== undefined && records.has(bot) && host.get(sessionId)?.kind !== "agent") {
         defs.push(...recordToolDefs({
           bots, host, ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
@@ -565,6 +583,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
             return localModelOffer(activeCatalog(), model) === "offered" || (o.hasKeyFor?.(model) ?? true);
           },
           ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
+          ...(o.settingsList === undefined ? {} : { settings: o.settingsList }),
+          nameOf: (kind, id) => {
+            const n = kind === "bot" ? records.get(id)?.name : kind === "plugin" ? o.registry.get(id)?.name : host.get(id)?.title;
+            return (typeof n === "string" ? n.trim() : n?.en) || undefined;
+          },
           unavailable: (model) => (o.modelOffer?.(model) === "not-running" ? notRunningReason(model) : undefined),
           // As the approval check reads it: a computer whose level isn't known is read-only.
           readOnly: () => {
@@ -575,16 +598,20 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       return defs;
     },
+    deleteKept: async (id) => { if (deletion === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment."); return deleteKeptHere(deletion, id); },
     methods: (deps) => {
       const sessions = sessionsMethods({
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level) => hooks.setAgentLevel!(id, level) }) }),
+        ...(hooks?.pluginsSwitched === undefined ? {} : { pluginsSwitched: (id: string) => hooks.pluginsSwitched!(id) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.changeAgentFolder === undefined ? {} : { changeAgentFolder: (id: string, folder: string) => hooks.changeAgentFolder!(id, folder) }), ...(hooks.setAgentStyle === undefined ? {} : { setAgentStyle: (id: string, style: string) => hooks.setAgentStyle!(id, style) }), ...(hooks.setAgentCompactAt === undefined ? {} : { setAgentCompactAt: (id: string, at: number | null) => hooks.setAgentCompactAt!(id, at) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
+        ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
+        ...(deps.there === undefined ? {} : { there: deps.there }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
@@ -609,20 +636,23 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // Bots as engine data (lane BT): `bot.move.status` always; the record methods with records as the source.
       ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
       // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
-      ...sessionDeletionMethods({ home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) }),
+      ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.deletion ?? {}) }),
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({
         home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),
-        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id) },
+        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id), sessionsOf: (id) => bots.sessionIdsOf(id) },
+        ...(deps.deletion?.placed === undefined ? {} : { placed: deps.deletion.placed }),
       }),
       };
     },
     start: async () => {
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+      await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await bots.start();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
       for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));
+      o.connectorTasks?.restore();
       await routines?.start();
       if (o.routines?.ingress?.poll !== false) ingress?.start();
     },

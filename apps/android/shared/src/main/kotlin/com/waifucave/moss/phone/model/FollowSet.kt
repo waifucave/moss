@@ -62,6 +62,12 @@ class FollowSet(private val cap: Int = MAX_FOLLOWED) {
         if (seq > known) seqs[session] = seq
     }
 
+    /**
+     * Where following goes on behind the newest page, whose last event is at `pageSeq`: the newest place in the log read or heard. A page that ends on a
+     * record shown as set aside is followed from that one: the computer knows how far back such a reader is. `null`: from now.
+     */
+    fun since(session: String, pageSeq: Long?): Long? = if (pageSeq != null && EarlierShown.isShown(pageSeq)) pageSeq else pageSeq?.let { seqs[session] }
+
     fun forget(session: String) { seqs.remove(session) }
     fun clear() { seqs.clear(); pinned = emptySet() }
 

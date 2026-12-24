@@ -323,7 +323,8 @@ describe("the synced plugin list on the record stream", () => {
   });
 
   test("a phone and a browser get nothing: no heads, their pull is refused, and so is a plugin copy", async () => {
-    const w = await world(["Alpha", "Beta"], [{ name: "Phone", kind: "phone" }, { name: "Browser", kind: "browser" }]);
+    // No second computer: one that is paired and never there holds a new list's first reading for FIRST_CATCH_UP_MS (10 s), as long as the wait below.
+    const w = await world(["Alpha"], [{ name: "Phone", kind: "phone" }, { name: "Browser", kind: "browser" }]);
     const luna = await onIndex(w, "luna", tree("luna"));
     w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
     const a = await w.open("Alpha");

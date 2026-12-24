@@ -9,6 +9,8 @@ struct CodeSessionHeader: View {
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
+    private struct Side: Identifiable { let id = UUID(); let chat: String? }
+    @State private var side: Side?
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -23,16 +25,17 @@ struct CodeSessionHeader: View {
     let siteIcon: String?
 
     var body: some View {
-        let row = session.row
+        let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
+        VStack(spacing: 8) {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
             RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title ?? "Session").font(.subheadline.weight(.semibold))
+                Text(name).font(.subheadline.weight(.semibold))
                     .fadesWhenLong(alwaysFade: true)
-                Text([row.computer, row.project].filter { !$0.isEmpty }.joined(separator: " • "))
+                Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -40,8 +43,8 @@ struct CodeSessionHeader: View {
             // The unfaded label has its full intrinsic width. Keep its accessibility
             // bounds inside the same column as the visible text.
             .contentShape(.accessibility, Rectangle())
-            .accessibilityLabel(row.title ?? "Session")
-            .accessibilityValue([row.computer, row.project].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel(name)
+            .accessibilityValue([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("session-title")
             if let onBrowser {
@@ -51,9 +54,9 @@ struct CodeSessionHeader: View {
             }
             Menu {
                 Section {
-                    Button("New thread", moss: .edit, action: session.create)
+                    Button(row.chat ? "New chat" : "New thread", moss: .edit, action: session.create)
                 }
-                Section(row.title ?? "Session") {
+                Section(name) {
                     Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
                         change(.pinned(row.pinned != true))
                     }
@@ -69,14 +72,35 @@ struct CodeSessionHeader: View {
                     Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
                 }
                 Section {
-                    Button("Changes", moss: .branch) { panel = .changes }
+                    // A chat has files of its own, and no changes to a project.
+                    if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
                     Button("Files", moss: .folder) { panel = .files }
+                    Button("Options", moss: .gear) { panel = .options }
+                    if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
+                        Button("Side chats", moss: .chat) { side = Side(chat: nil) }
+                    }
                 }
             } label: {
-                MossGlyph(.more, size: 22).frame(width: 44, height: 44)
+                MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+        }
+        if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        }
+        .sheet(item: $side) { item in
+            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }
+        }
+        // Once the list that names it is there, too.
+        .onChange(of: sessions.openingSideChat.flatMap { sessions.beside.session(of: $0) == row.id ? $0 : nil }, initial: true) { _, chat in
+            guard let chat else { return }
+            sessions.openingSideChat = nil
+            side = Side(chat: chat)
+        }
+        .onChange(of: sessions.openingChanges == row.id, initial: true) { _, opens in
+            guard opens else { return }
+            sessions.openingChanges = nil
+            panel = .changes
         }
         .sheet(item: $panel) { item in
             CodePanelSheet(panel: item, session: row.id).environment(sessions)

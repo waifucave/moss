@@ -143,6 +143,8 @@ pub enum ConnEvent {
     BotChanged { bot: crate::engine::Bot },
     /// A bot's row changed (`bot_summary_changed`).
     BotSummaryChanged { summary: crate::engine::BotSummary },
+    /// The person moved, pinned or unpinned a bot (`bot_order_changed`).
+    BotOrderChanged { order: crate::engine::BotOrder },
     /// A bot was removed (`bot_removed`).
     BotRemoved { id: String },
     /// A session changed (`session_changed`).
@@ -184,6 +186,7 @@ impl ConnEvent {
             ConnEvent::TamperedCard { computers_id } => computers_id.as_ref().map_or(0, String::len),
             ConnEvent::BotChanged { bot } => bot.size(),
             ConnEvent::BotSummaryChanged { summary } => summary.size(),
+            ConnEvent::BotOrderChanged { order } => order.size(),
             ConnEvent::BotRemoved { id } | ConnEvent::SessionRemoved { id } => id.len(),
             ConnEvent::SessionChanged { session } => session.size(),
             ConnEvent::SessionEvent { item } => item.size(),
@@ -1041,7 +1044,7 @@ impl Inner {
             let hello_res = s
                 .request(
                     "protocol.hello",
-                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [] }),
+                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [crate::engine::SIDE_CHATS_FEATURE] }),
                     timeout,
                 )
                 .await?;
@@ -1225,6 +1228,7 @@ impl Inner {
         let typed = match kind {
             Some("bot_changed") => params.get("bot").and_then(crate::engine::bot).map(|bot| ConnEvent::BotChanged { bot: self.faces().view(bot) }),
             Some("bot_summary_changed") => params.get("summary").and_then(crate::engine::summary).map(|summary| ConnEvent::BotSummaryChanged { summary }),
+            Some("bot_order_changed") => params.get("order").and_then(crate::engine::bot_order).map(|order| ConnEvent::BotOrderChanged { order }),
             Some("bot_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_bot_id(i)).map(|id| ConnEvent::BotRemoved { id: id.to_string() }),
             Some("session_changed") => params.get("session").and_then(crate::engine::session_row).map(|session| ConnEvent::SessionChanged { session }),
             Some("session_removed") => params.get("id").and_then(Value::as_str).filter(|i| cards::is_session_id(i)).map(|id| ConnEvent::SessionRemoved { id: id.to_string() }),
@@ -1439,17 +1443,13 @@ impl Inner {
 
     /// The person's message to a session: stamped with this phone's clock and signed with its answer key, as the
     /// desktop app signs (`AnswerKey.signUserMessage`), so a computer that relays it can show the turn is the user's.
-    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String]) -> Result<u64, CoreError> {
+    async fn send_message(&self, session: &str, text: &str, client_message_id: &str, images: &[String], files: &[String], wait: bool) -> Result<u64, CoreError> {
         let sent_at = now_ms() as i64;
         let hash = cards::user_message_hash(text, images, files);
         let input = cards::user_message_signing_input(session, client_message_id, &hash, sent_at);
         let signature = bytes::b64(&self.identity.answer.sign(input.as_bytes()));
-        let r = self
-            .call("session.send", json!({ "id": session, "message": {
-                "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
-                "images": cards::numbered(images), "files": cards::numbered(files),
-            } }))
-            .await?;
+        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait);
+        let r = self.call("session.send", json!({ "id": session, "message": message })).await?;
         r.get("seq").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.send answered no seq"))
     }
 
@@ -1685,7 +1685,13 @@ impl Connection {
     /// message. Returns the message's place in the session.
     pub async fn send_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files).await }).await
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, false).await }).await
+    }
+
+    /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
+    pub async fn send_waiting_message(&self, session: String, text: String, client_message_id: String, images: Vec<String>, files: Vec<String>) -> Result<u64, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.send_message(&session, &text, &client_message_id, &images, &files, true).await }).await
     }
 
     /// Sends a file for the session's next message (`session.stageFile`, in 512 KiB chunks); name it in
@@ -1718,6 +1724,14 @@ impl Connection {
     pub async fn bot_summaries(&self) -> Result<Vec<crate::engine::BotSummary>, CoreError> {
         typed!(self, |i| crate::engine::bot_summaries(&*i))
     }
+    /// `bot.order`: the person's own order of their bots; `None` from an engine without it.
+    pub async fn bot_order(&self) -> Result<Option<crate::engine::BotOrder>, CoreError> {
+        typed!(self, |i| crate::engine::read_bot_order(&*i))
+    }
+    /// `bot.setOrder`: keeps it, whole; what is kept comes back, or `None` as above.
+    pub async fn set_bot_order(&self, order: crate::engine::BotOrder) -> Result<Option<crate::engine::BotOrder>, CoreError> {
+        typed!(self, |i| crate::engine::set_bot_order(&*i, order))
+    }
     /// `bot.conversation`: a page of the bot's conversation, oldest first; `before` a `seq`, `limit` 1 to 500.
     pub async fn conversation(&self, bot: String, before: Option<i64>, limit: u32) -> Result<crate::engine::MessagePage, CoreError> {
         typed!(self, |i| crate::engine::conversation(&*i, &bot, before, limit))
@@ -1725,6 +1739,10 @@ impl Connection {
     /// `bot.markRead`, up to `at` (epoch ms).
     pub async fn mark_read(&self, bot: String, at: i64) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::mark_read(&*i, &bot, at))
+    }
+    /// `session.read`, up to the event `up_to`: the person has seen the coding session that far.
+    pub async fn session_seen(&self, session: String, up_to: i64) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::session_seen(&*i, &session, up_to))
     }
     pub async fn sessions(&self) -> Result<Vec<crate::engine::SessionRow>, CoreError> {
         typed!(self, |i| crate::engine::sessions(&*i))
@@ -2007,5 +2025,29 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.inner.close();
+    }
+}
+
+/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end.
+fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool) -> Value {
+    let mut message = json!({
+        "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
+        "images": cards::numbered(images), "files": cards::numbered(files),
+    });
+    if wait {
+        message["wait"] = json!(true);
+    }
+    message
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+
+    #[test]
+    fn a_message_says_wait_only_when_it_was_told_to() {
+        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true);
+        assert_eq!((waits["wait"].as_bool(), waits["text"].as_str(), waits["files"][0]["n"].as_u64()), (Some(true), Some("later"), Some(1)));
+        assert!(user_message("now", "m2", 5, "sig", &[], &[], false).get("wait").is_none());
     }
 }

@@ -21,8 +21,12 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
-        /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
+        /// Paired; a message is sent and Alpha answers it, again and again (the film of the message motion).
         case botSteps
+        /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
+        case botStepsLong
+        /// A step that stands for ten seconds, the next one, and the answer in the middle of its words.
+        case botStepStands
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -39,15 +43,21 @@ public actor FakeEngineClient: EngineClient {
         case providerConsent
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
+        /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
+        case modelRefused
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
         /// The same, from an engine that says the card in words.
         case startAgent
+        /// The same on a model with no plain name, with a saved key.
+        case startAgentModel
         /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
+        /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
+        case browserAsks, browserRefused, browserPermissions
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
@@ -87,8 +97,20 @@ public actor FakeEngineClient: EngineClient {
         case tabBar
         /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
         case composerControls
+        /// Paired; the coding session c2 runs Claude Opus 5.6 at Medium and offers the models of today, in the engine's own order.
+        case newModels
+        /// Paired; the one card waiting is for removing an environment that is off.
+        case deviceAway
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
         case projects
+        /// Paired; the coding session c1 has two side chats, one with a question for the person.
+        case sideChats
+        /// Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done.
+        case newReplies, newRepliesDone
+        /// Paired; two chats among the sessions, one still without a title.
+        case chats
+        /// Paired; the coding session c1 works, and two messages wait for its turn's end.
+        case messageBox
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -135,6 +157,7 @@ public actor FakeEngineClient: EngineClient {
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
+    private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
     private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
@@ -143,7 +166,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextSettingsRefusal: String?
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
-    private let clock: @Sendable () -> Int64
+    private var clock: @Sendable () -> Int64
     private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
@@ -284,10 +307,18 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-        case .botSteps:
+        case .botSteps, .botStepsLong, .botStepStands:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = []
+            let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
+                                                 (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
+            let count = scenario == .botStepsLong ? max(4, UserDefaults.standard.object(forKey: "messages") == nil ? 240 : UserDefaults.standard.integer(forKey: "messages")) : talk.count, now = Self.wall()
+            conversations["s_alpha"] = (0..<count).map { i in
+                // `-numbered YES`: each says which one it is, some bring a table, and nothing comes after them: they are read.
+                let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
+                return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
+            }
+            self.clock = Self.wall
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -323,21 +354,33 @@ public actor FakeEngineClient: EngineClient {
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
+        case .modelRefused:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.modelRefusedCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
         case .startAgent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentCard]
+        case .startAgentModel:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentModelCard]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .browserAsks, .browserRefused, .browserPermissions:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
         case .wantedBy:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = SampleData.wantedCards
+        case .deviceAway:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.awayCard]
         case .manyPaths:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.manyPathsCard]
@@ -397,6 +440,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
             efforts["c2"] = "high"
+        case .newModels:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "anthropic/claude-opus-5-6"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "medium"
         case .projects:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList = SampleData.projectSessions
@@ -406,6 +454,33 @@ public actor FakeEngineClient: EngineClient {
                 ChatMessage(id: "store-2", role: .agent, text: "The pairing fix is running through 50 checks. Settings is ready for your approval to remove the old form folder. The review is complete.", at: SampleData.ago(120))
             ]
             conversations["c3"] = [ChatMessage(id: "review", role: .agent, text: "Reviewed the new settings form.", at: SampleData.ago(180))]
+        case .sideChats:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
+            for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
+        case .chats:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.chats + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            conversations["chat1"] = SampleData.chatMessages
+        case .newReplies, .newRepliesDone:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { row in
+                var r = row
+                r.needsYou = nil
+                if r.id == "c1" { r.title = "Settings as forms"; r.seen = SampleData.newRepliesSeen; r.status = scenario == .newReplies ? .prompting : .idle }
+                return r
+            }
+            conversations["c1"] = SampleData.newReplies
+            if scenario == .newReplies { statusLines["c1"] = "Working" }
+        case .messageBox:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            statusLines["c1"] = "Running the tests"
+            waiting["c1"] = SampleData.boxWaiting
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -708,14 +783,54 @@ public actor FakeEngineClient: EngineClient {
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
         guard let b = botList.first(where: { $0.id == bot }) else { throw Failure("no such bot") }
-        return page(b.mainSession, before: before, limit: limit)
+        let read = page(b.mainSession, before: before, limit: limit)
+        if holdsPage { await withCheckedContinuation { heldPage = $0; pageAwaited?.resume(); pageAwaited = nil } }
+        return read
     }
+    /// A test holds a bot's page on its way back: `pageIsOnItsWay` returns once it was read, `letPageGo` lets it arrive.
+    private var holdsPage = false
+    private var heldPage: CheckedContinuation<Void, Never>?
+    private var pageAwaited: CheckedContinuation<Void, Never>?
+    public func holdPage() { holdsPage = true }
+    public func pageIsOnItsWay() async { if heldPage == nil { await withCheckedContinuation { pageAwaited = $0 } } }
+    public func letPageGo() { holdsPage = false; heldPage?.resume(); heldPage = nil }
     public func markRead(bot: String) async throws {
         markedRead.append(bot)
         if let i = summaryList.firstIndex(where: { $0.id == bot }) {
             summaryList[i].unread = false
             emit(.botSummaryChanged(summaryList[i]))
         }
+    }
+
+    /// How far the person has seen each coding session, as it was told; an older environment keeps nothing of it.
+    public private(set) var markedSeen: [(session: String, upTo: Int64)] = []
+    public var keepsSeen = true
+    public func keepNoSeen() { keepsSeen = false }
+    public func markSeen(session: String, upTo: Int64) async throws {
+        try await maybeFail()
+        markedSeen.append((session, upTo))
+        if keepsSeen { seeElsewhere(session: session, upTo: upTo) }
+    }
+    /// The person saw a session up to here on another device.
+    public func seeElsewhere(session: String, upTo: Int64) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session }), upTo > sessionList[i].seen ?? -1 else { return }
+        sessionList[i].seen = upTo
+        emit(.sessionChanged(sessionList[i]))
+    }
+
+    /// What this environment keeps of the person's order; `nil`, an older one that keeps none.
+    public private(set) var keptOrder: BotOrder? = BotOrder()
+    public private(set) var orderCalls: [BotOrder] = []
+    public func keepNoOrder() { keptOrder = nil }
+    /// The person moved a bot at their desk.
+    public func orderElsewhere(_ order: BotOrder) { keptOrder = order; emit(.botOrderChanged(order)) }
+    public func botOrder() async throws -> BotOrder? { try await maybeFail(); return keptOrder }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? {
+        try await maybeFail()
+        guard keptOrder != nil else { return nil }
+        orderCalls.append(order)
+        orderElsewhere(order)
+        return order
     }
 
     // MARK: Notices
@@ -761,6 +876,18 @@ public actor FakeEngineClient: EngineClient {
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
     }
+    public func options(session: String) async throws -> SessionOptions {
+        try await maybeFail()
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true)])
+    }
+    public func setOption(session: String, _ change: SessionOption) async throws {
+        var now = try await options(session: session)
+        switch change {
+        case .awake(let on): now.awake = on
+        case .connector(let id, let on): if let i = now.connectors.firstIndex(where: { $0.id == id }) { now.connectors[i].on = on }
+        }
+        optionsBySession[session] = now
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
@@ -787,13 +914,24 @@ public actor FakeEngineClient: EngineClient {
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
         var all = conversations[session] ?? []
         if let before { all = all.filter { $0.at < before } }
+        // `-paged YES`: the long sample conversation comes a page at a time, as an engine gives it.
+        if scenario == .botStepsLong, !UserDefaults.standard.bool(forKey: "paged") { return MessagePage(session: session, messages: all, hasMore: false) }
         let hasMore = all.count > limit
         return MessagePage(session: session, messages: Array(all.suffix(limit)), hasMore: hasMore)
     }
 
     // MARK: Sending
 
+    /// A test holds the next message on its way: `sendIsOnItsWay` returns once it left the app, `letSendGo` lets it arrive.
+    private var holdsSend = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var awaited: CheckedContinuation<Void, Never>?
+    public func holdSend() { holdsSend = true }
+    public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
+    public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
+
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
@@ -807,6 +945,61 @@ public actor FakeEngineClient: EngineClient {
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
         emit(.statusLine(subject: session, line: line))
+    }
+
+    // MARK: The message box
+
+    private var waiting: [String: [MessageBox.Waiting]] = [:]
+    private var nextSeq: Int64 = 1000
+    /// What `messageBox` says beside the messages that wait; `nil`: an older MOSS, which has none of it.
+    private var boxSays: MessageBox? = MessageBox(joins: true, compacts: true, sideChats: true, commands: SampleData.boxCommands)
+    public func setBox(_ b: MessageBox?) { boxSays = b }
+    public private(set) var acts: [BoxAct] = []
+
+    public func messageBox(session: String) async throws -> MessageBox {
+        guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
+        box.sideChats = box.sideChats && row.sideOf == nil
+        box.waiting = waiting[session] ?? []
+        return box
+    }
+    public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        guard boxSays != nil, statusLines[session] != nil else { return try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files) }
+        try await maybeFail()
+        if sent.contains(where: { $0.clientMessageId == clientMessageId }) { return }
+        sent.append((session, text, clientMessageId))
+        nextSeq += 1
+        waiting[session, default: []].append(.init(seq: nextSeq, text: text, images: images.count, files: files.count))
+        let m = ChatMessage(id: "\(session)#\(nextSeq)", role: .user, text: text, at: clock(), delivery: .queued)
+        conversations[session, default: []].append(m)
+        emit(.message(subject: session, m))
+    }
+    @discardableResult
+    public func act(session: String, _ act: BoxAct) async throws -> String? {
+        try await maybeFail()
+        guard boxSays != nil else { throw MessageBoxNotOffered() }
+        acts.append(act)
+        func leaves(_ seq: Int64, _ mark: Delivery) throws -> MessageBox.Waiting {
+            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw Failure("that message isn't waiting any more") }
+            let id = "\(session)#\(seq)"
+            if mark == .takenBack { conversations[session]?.removeAll { $0.id == id } }
+            else if let at = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[at].delivery = mark }
+            emit(.delivered(subject: session, id: id, mark: mark))
+            return m
+        }
+        switch act {
+        case .takeBack(let seq): return try leaves(seq, .takenBack).text
+        case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
+        case .compact: return nil
+        case .sideChat:
+            nextSeq += 1
+            let id = "side\(nextSeq)", row = sessionList.first { $0.id == session }
+            let chat = SessionRow(id: id, computer: row?.computer ?? SampleData.computerName, status: .idle, startedAt: clock(), updatedAt: clock(),
+                                  backend: row?.backend, model: row?.model, root: row?.root, level: "read-only", sideOf: session)
+            sessionList.append(chat)
+            conversations[id] = []
+            emit(.sessionChanged(chat))
+            return id
+        }
     }
 
     // MARK: Composer
@@ -830,7 +1023,7 @@ public actor FakeEngineClient: EngineClient {
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
             let grouped = scenario == .composerControls && session == "c2"
-            let choices = options.models.map { item in
+            let choices = scenario == .newModels ? SampleData.currentModels : options.models.map { item in
                 let usual = item.id == "astra-6-3"
                 return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
                                    efforts: item.efforts, variantOf: item.variantOf,
@@ -1108,16 +1301,18 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var started: [StartRequest] = []
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
-        let root = request.root.trimmingCharacters(in: .whitespaces)
-        if root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
+        let root = request.chat ? "home/chats/c\(101 + started.count)-7f3a" : request.root.trimmingCharacters(in: .whitespaces)
+        if request.chat ? !request.root.isEmpty || request.backend != AgentLook.mossCode : root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
-        let row = SessionRow(id: id, computer: request.computer, title: request.projectName ?? "New session",
+        let row = SessionRow(id: id, computer: request.computer, title: request.chat ? nil : request.projectName ?? "New session",
                              status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
                              backend: request.backend, model: request.model, root: root,
-                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) })
+                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) }, chat: request.chat)
         sessionList.append(row)
         conversations[id] = []
+        // A chat's start is not kept, as on an environment.
+        if request.chat { emit(.sessionChanged(row)); return id }
         recent.last = .init(backend: request.backend, model: request.model, effort: request.effort)
         recent.byBackend.removeAll { $0.backend == request.backend }
         recent.byBackend.insert(recent.last!, at: 0)
@@ -1488,25 +1683,61 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
-        if scenario == .botSteps { Task { await playSteps() } }
+        if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
 
+    private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var coded = 0
     private func playSteps() async {
         if playing { return }
         playing = true
         let session = "s_alpha"
         while !continuations.isEmpty {
+            if await FrameTimes.shared.hasAll { break }
             try? await Task.sleep(for: .seconds(1.5))
-            try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
-            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
-                emit(.turnStep(subject: session, text: step))
-                try? await Task.sleep(for: .seconds(wait))
+            var mine = ChatMessage(id: UUID().uuidString, role: .user, text: "Yes, a spring onion", at: clock())
+            mine.sent = true
+            conversations[session, default: []].append(mine)
+            emit(.message(subject: session, mine))
+            statusLines[session] = "Alpha is thinking"
+            try? await Task.sleep(for: .seconds(0.5))
+            emit(.statusLine(subject: session, line: "Alpha is thinking"))
+            // The page the owner chose the motion on: a step, its next words, a message, a pause, a step, two messages in a row.
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
+            let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+            if scenario == .botStepStands {
+                // A phrase that stands, a new one, and an answer whose four bubbles are written in a tenth of a second.
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.5)
+                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(7)
+                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.8)
+                let four = ["Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+                for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
+                finishTurn(session: session, reply: four.joined(separator: "\n\n"))
+                await wait(3.5)
+                continue
             }
-            finishTurn(session: session, reply: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.")
+            if UserDefaults.standard.bool(forKey: "coded") {
+                // `-coded YES`: code and a table come in, below words that lead to them and then straight out of the thinking bubble.
+                let code = "```ts\nconst rows = await prices(\"Lisbon\");\nreturn rows.slice(0, 3);\n```", table = "| Pan | Minutes |\n|---|---|\n| Iron | 9 |\n| Steel | 11 |"
+                let parts = coded % 2 == 0 ? ["This gets the prices:", code, "And how long each pan takes:", table, "Iron wins."] : [code, table, "Same as before."]
+                coded += 1
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.2)
+                emit(.turnStep(subject: session, text: "Writing the call")); await wait(1.8)
+                for (i, part) in parts.dropLast().enumerated() { say(part, first: i == 0); await wait(0.05) }
+                finishTurn(session: session, reply: parts.joined(separator: "\n\n"))
+                await wait(5)
+                continue
+            }
+            emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)
+            emit(.turnStep(subject: session, text: "Looking at what goes with it")); await wait(1.5)
+            say(said[0], first: true); emit(.turnStep(subject: session, text: "Checking the cooking time")); await wait(2.9)
+            say(said[1]); await wait(0.42)
+            finishTurn(session: session, reply: said.joined(separator: "\n\n"))
         }
         playing = false
     }

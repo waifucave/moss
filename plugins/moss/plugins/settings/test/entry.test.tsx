@@ -1,5 +1,5 @@
 // Settings on the runtime: MOSS's own settings from the core and the plugin API, every change through them.
-import { computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, computerView, deviceView, fakeApi, fakeCore, pluginDetail, pluginSummary, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
 import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
@@ -45,6 +45,9 @@ const screenCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
+/** The first list the last mount drew, before anything has answered. */
+let firstList: string[] = [];
+const tabsNow = () => [...document.querySelectorAll("button.cl-settings__section")].map((b) => b.textContent!);
 async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdList?: Promise<void>; phoneAlerts?: boolean; holdReads?: Promise<void>; botsRun?: { heldBy: { kind: string; computer?: string }; paused: boolean }; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; keys?: boolean; holdKeys?: Promise<void>; tools?: unknown; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
@@ -94,6 +97,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
+    "settings.openFile": () => { if (setupFails) throw new Error("Nothing is set on this environment yet, so there is no file."); return { ok: true }; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
     "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
@@ -123,7 +127,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     api: () => api,
     core: () => core,
     spot: (name) => (name === "settings.section" ? { shape: "list" } : undefined),
-    entries: extra.component ? [{ pluginId: "tarot-panel", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Tarot" }, source: "installed", enabledAt: 1 }] : [],
+    entries: extra.component ? [{ pluginId: "moss/usage", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Usage" }, source: "bundled", enabledAt: 1 }, { pluginId: "tarot-panel", id: "settings", spot: "settings.section", component: "Section", fields: { title: "Tarot" }, source: "installed", enabledAt: 1 }] : [],
     component: () => extra.component,
   });
   const tree = (at: typeof params) => (
@@ -132,6 +136,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     </TestLayer>
   );
   const { rerender } = render(tree(params));
+  firstList = tabsNow();
   await act(() => settle());
   /** A place opens Settings again while it is open (lane E's `useOpen`). */
   const reopen = async (at: typeof params) => {
@@ -356,9 +361,10 @@ describe("settings on the runtime", () => {
   test("an environment's level is changed through the settings list, and one the list doesn't offer is only said; opening the page calls nothing", async () => {
     const lv = await mount({ section: "levels" });
     // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
-    expect(screen.queryByRole("radiogroup", { name: "Laptop's level" })).toBeNull();
-    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before every action");
+    expect(screen.queryByRole("button", { name: /^Laptop's level/ })).toBeNull();
+    expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask before every action");
     expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
     await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
     expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();
@@ -426,10 +432,46 @@ describe("settings on the runtime", () => {
     expect((screen.getByRole("radio", { name: "Dark" }) as HTMLElement).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByText("English (United States)")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    const chooser = screen.getByRole("dialog", { name: "Language" });
+    const chooser = screen.getByRole("dialog", { name: "Choose your language" });
     fireEvent.click(within(chooser).getByRole("radio", { name: /Deutsch/ }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "ui.set").map((c) => c.params)).toContainEqual({ patch: { language: "de" } });
+  });
+
+  test("the list is drawn once every section is known: none that comes later moves the ones under it", async () => {
+    await mount({}, { component: () => <p>A section</p> });
+    const settled = tabsNow();
+    expect(settled.indexOf("Usage")).toBeLessThan(settled.indexOf("Plugins"));
+    expect([[], settled]).toContainEqual(firstList);
+    // The page itself is there meanwhile.
+    expect(document.querySelector(".cl-settings__page")).not.toBeNull();
+  });
+
+  test("the window loads anew with Settings open: it is on the same page", async () => {
+    await mount({ section: "appearance" });
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Plugins" })); await settle(); });
+    // The page goes and another takes its place: nothing unmounts, and what was kept is there for the new one.
+    const kept = Object.entries({ ...sessionStorage });
+    cleanup();
+    for (const [k, v] of kept) sessionStorage.setItem(k, v as string);
+    await mount({ section: "appearance" });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Plugins");
+    // Opened again after it was closed, it is on the page it was asked for.
+    cleanup();
+    await mount({ section: "appearance" });
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Appearance");
+  });
+
+  test("while Settings is open the window isn't loaded anew, but for the page of a plugin that brings its own; nothing is asked before a quit for it", async () => {
+    await mount({ section: "appearance" }, { component: () => <p>A section</p> });
+    const holds = () => bridgeCalls("holdAwake").map((c) => c.args);
+    expect(holds()).toEqual([[true, { survivesQuit: true }]]);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Usage" })); await settle(); });
+    expect(holds()).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Tarot" })); await settle(); });
+    expect(holds().slice(1)).toEqual([[false]]);
+    await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Plugins" })); await settle(); });
+    expect(holds().slice(2)).toEqual([[true, { survivesQuit: true }]]);
   });
 
   test("the first settings list leaves the extension tab under the pointer", async () => {
@@ -794,6 +836,18 @@ describe("settings on the runtime", () => {
     expect(document.body.textContent).toContain("Not signed in");
   });
 
+  test("Account opens the settings file in the person's editor, and says why when it can't", async () => {
+    setupFails = false;
+    const { core } = await mount({ section: "account" });
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "Open the file" })); await act(() => settle()); };
+    await press();
+    expect(core.calls.filter((c) => c.method === "settings.openFile")).toHaveLength(1);
+    setupFails = true;
+    await press();
+    setupFails = false;
+    expect(document.body.textContent).toContain("there is no file.");
+  });
+
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {
     setupFails = false;
     const { core, closed } = await mount({ section: "account" });
@@ -854,6 +908,17 @@ describe("Keys and sign-ins on the runtime", () => {
     const reads = on.core.calls.length;
     await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
+  });
+  test("a place that asks for one plugin's key is its row on the keys' page: nothing opens by itself, and a press there opens MOSS's own key dialog", async () => {
+    const at = await mount({ section: "key", item: `moss ${Date.now()}` }, { keys: true });
+    await act(() => settle());
+    const dialogs = () => at.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+    const row = document.querySelector('[data-marked]')!;
+    expect(row.getAttribute("data-item")).toBe("moss#0");
+    expect(dialogs()).toEqual([]);
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(dialogs()).toEqual([{ id: "moss", index: 0 }]);
   });
   test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
     let answer!: () => void;

@@ -1,17 +1,21 @@
-import { sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
+import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
+import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { formatTokens } from "../client/format";
 import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_PENDING_CARD,
+  LONG_CARD,
   APPROVAL_STATES,
   ATTACHMENTS,
   BOT,
@@ -88,6 +92,12 @@ describe("the view", () => {
     expect(screen.getByRole("log", { name: "Conversation with Alpha" })).toBeTruthy();
   });
 
+  test("a session of another environment that can't be reached now says where its conversation is", () => {
+    renderView({ items: [], environment: "Laptop", notHere: true });
+    expect(screen.getByText("This conversation is on Laptop, which can't be reached now. It shows here once Laptop is back.")).toBeTruthy();
+    expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
+  });
+
   test("a transcript not read yet draws no empty state: nothing until the host says it has read it", () => {
     const { rerenderWith } = renderView({ items: [], loaded: false });
     expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
@@ -154,11 +164,48 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
+  test("an agent sent into the background: its call has the words it was sent off with, its steps stand under it, and a step after the turn's end starts no turn", () => {
+    const sent = { type: "tool_call", callId: "a", name: "Agent", argsJson: JSON.stringify({ description: "Write the plan", prompt: "Write it." }), ts: NOW };
+    const away = { type: "tool_result", callId: "a", output: JSON.stringify({ status: "async_launched", agentId: "x", description: "Write the plan" }), ts: NOW };
+    const over = { type: "turn_completed", usage: { inputTokens: 1, outputTokens: 1 }, ts: NOW };
+    const step = [{ type: "tool_call", callId: "w", name: "Write", argsJson: JSON.stringify({ file_path: "/x/plan.md" }), parentCallId: "a", ts: NOW }, { type: "tool_result", callId: "w", output: "ok", ts: NOW }];
+    // Waited for: the turn runs while it works.
+    expect(project([sent, step[0]!]).turn?.running).toBe(true);
+    const { items, turn } = project([sent, away, over, ...step]);
+    expect([items.filter((i) => i.kind === "tool").length, turn?.running ?? false]).toEqual([1, false]);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__summary")?.textContent).toMatch(/Started an agent.*Write the plan/);
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call__children")?.textContent).toContain("plan.md");
+    expect(container.querySelector("[data-result=agent]")?.textContent).toBe("Write the planIn the background");
+  });
+
   test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
     expect(container.querySelector(".cl-conv-working")).toBeNull();
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
+  });
+
+  test("while a card waits under its step there is one running line, the step's; with no step over it the view says who waits", async () => {
+    const turn = { running: true, phase: "waiting" as const };
+    const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING, turn });
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    unmount();
+    const alone = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: APPROVAL_PENDING_CARD })], turn });
+    expect(alone.container.querySelector(".cl-conv-working")?.textContent).toBe("Alpha is waiting for you");
+  });
+
+  test("under a question that waits a line says it needs the person, with what still runs; the step that asked it has no row of its own", async () => {
+    const asked = { id: "q-ask", kind: "question" as const, at: at(0, 1, 2), callId: "ask", state: "pending" as const, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] };
+    const items = [user(at(0, 1, 0), "Ask me"), tool(at(0, 1, 1), { callId: "ask", name: "AskUserQuestion", status: "running" }), asked];
+    const { container } = await renderSettled({ items, waitingStatus: true, turn: { running: true, phase: "waiting" }, background: { agents: 1, commands: 2 }, onAnswerQuestion: () => undefined });
+    expect(container.querySelector(".cl-conv-needs")?.textContent).toBe("Needs your input");
+    expect(container.querySelector(".cl-conv-working__beside")?.textContent).toBe("3 tasks running");
+    expect(container.querySelector(".cl-conv-tools")).toBeNull();
+    // One choice of one question: a press answers, so the card has no empty row under it.
+    expect(container.querySelector(".cl-conv-ask__foot")).toBeNull();
   });
 
   test("Show earlier calls the host", () => {
@@ -420,7 +467,10 @@ describe("user and bot messages", () => {
     expect(summary().querySelector('[role="img"]')?.getAttribute("aria-label")).toBeTruthy();
     rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "running" })] });
     expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
-    for (const status of ["waiting", "failed", "interrupted", "succeeded"] as const) {
+    // A step whose card waits still runs: the card under it says what it waits for.
+    rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "waiting" })] });
+    expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
+    for (const status of ["failed", "interrupted", "succeeded"] as const) {
       rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status })] });
       expect(summary().querySelector("[data-tool-motion]")).toBeNull();
       expect(summary().querySelector('[data-moss-icon="terminal"]')).not.toBeNull();
@@ -446,6 +496,32 @@ describe("user and bot messages", () => {
     expect(icon()).toBe("glossary");
     rerenderWith({ items: calls("Glossary", "Read", "Browser") });
     expect(icon()).toBe("tools");
+  });
+
+  test("the load of a tool isn't counted as a step: one press shows the used tool's own view", () => {
+    const events = [
+      { type: "tool_call", seq: 1, ts: NOW, callId: "l", name: "Glossary", argsJson: JSON.stringify({ load: "mcp__acme-tools__Window" }) },
+      { type: "tool_result", seq: 2, ts: NOW, callId: "l", output: "Loaded." },
+      { type: "tool_call", seq: 3, ts: NOW, callId: "w", name: "mcp__acme-tools__Window", argsJson: "{}" },
+      { type: "tool_result", seq: 4, ts: NOW, callId: "w", output: "pong" },
+    ];
+    const items = project(events as never).items;
+    const drawn = { renderToolResult: (call: { name: string }) => (call.name.endsWith("__Window") ? <b data-own-view="">own view</b> : undefined) };
+    const { container, rerenderWith } = renderView({ items, ...drawn });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    const sentence = () => summary().querySelector(".cl-conv-tools__sentence")!.textContent;
+    expect(sentence()).not.toContain("glossary");
+    fireEvent.click(summary());
+    expect(container.querySelectorAll(".cl-conv-call")).toHaveLength(1);
+    expect(container.querySelector("[data-own-view]")).not.toBeNull();
+    // The load under way, and a run that only loaded, still show what the bot does.
+    rerenderWith({ items: project(events.slice(0, 1) as never).items, ...drawn });
+    expect(sentence()).toBe("Searching the glossary");
+    expect(container.querySelector(".cl-conv-tools")!.getAttribute("data-status")).toBe("running");
+    // A search is a step like any other.
+    const searched = [{ ...events[0]!, argsJson: JSON.stringify({ query: "window" }) }, ...events.slice(1)];
+    rerenderWith({ items: project(searched as never).items, ...drawn });
+    expect(sentence()).toContain("Searched the glossary");
   });
 
   test("a run's tool set, one call's hint and its lines", () => {
@@ -522,14 +598,36 @@ describe("thinking", () => {
     expect(line()!.textContent).toBe("1m 12s");
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("1m 12s3 tasks running");
+    // Words alone where there is no panel of tasks; a press to it where there is one.
+    expect(screen.queryByRole("button", { name: "3 tasks running" })).toBeNull();
+    let opened = 0;
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
+    fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, turnTokens: 5_240 });
+    expect(line()!.textContent).toBe("1m 12s5.2k tokens");
+    // What its model has written, once its agent says so.
+    expect([formatTokens(840), formatTokens(5_240), formatTokens(2_000), formatTokens(120_400)]).toEqual(["840 tokens", "5.2k tokens", "2k tokens", "120k tokens"]);
+    expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
+    // Between two counts it goes on by what is being written, four letters to a token, and never back when the next one comes.
+    const said = (text: string, turnTokens?: number) => {
+      rerenderWith({ items: [...items, { id: "now", kind: "bot", at: NOW, text, streaming: true }], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, ...(turnTokens === undefined ? {} : { turnTokens }) });
+      return line()?.querySelector(".cl-conv-working__tokens")?.textContent;
+    };
+    expect([said("a".repeat(400), 5_300), said("a".repeat(2_400), 5_300), said("a".repeat(2_400), 5_600), said("a".repeat(2_800), 5_600), said("a".repeat(8_000), 5_600)])
+      .toEqual(["5.3k tokens", "5.8k tokens", "5.8k tokens", "5.8k tokens", "7k tokens"]);
+    // An agent that tells no count gets none, and no line under an answer that is being written.
+    expect([said("a".repeat(9_000)), line()]).toEqual([undefined, null]);
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.
     rerenderWith({ items, now: NOW, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("2 agents working, 1 background command running");
     expect(line()!.querySelector(".cl-conv-dots")).toBeNull();
     rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0 } });
     expect(line()).toBeNull();
+    // It waits for the person to stop using an app: that is said, and nothing "runs".
+    rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0, app: "Chrome" } });
+    expect(line()!.textContent).toBe("Waiting until you stop using Chrome");
   });
 
   test("a step that runs carries the dots and the seconds itself, and there is no second running line", () => {
@@ -542,6 +640,15 @@ describe("thinking", () => {
 });
 
 describe("tool runs", () => {
+  test("where a step ran is said only of another environment than the session's own", () => {
+    const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    expect(container.textContent).not.toContain("on Studio");
+    cleanup();
+    renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
+    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+  });
+
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
@@ -591,6 +698,14 @@ describe("tool runs", () => {
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
     expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
     expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+    // One that failed with no code of its own says so once, in its line.
+    rerenderWith({ items: project([
+      ev({ type: "tool_call", callId: "d", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run them again" }) }),
+      ev({ type: "tool_result", callId: "d", output: "no such script", isError: true }),
+    ]).items });
+    if (container.querySelector(".cl-conv-shell") === null) fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("no such script");
+    expect(container.textContent!.match(/Failed/g)).toHaveLength(1);
   });
 
   test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {
@@ -653,7 +768,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Export (reel-reel)");
+    expect(rows).toContain("Used Reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -688,38 +803,60 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
-  test("a pending card places every sealed field it has and one sealed button per option: deny, always, once", async () => {
+  test("a card whose environment can't be reached says so over its answers, before anyone presses; with it back the card says nothing of it", async () => {
+    const words = async (away: boolean) => {
+      const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING.map((i) => (i.kind === "approval" && away ? { ...i, away: "Laptop" } : i)) });
+      const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, line = card.querySelector(".cl-conv-approval__away"), answers = card.querySelector('[data-kind="deny"], [data-kind="approve"]') ?? card.querySelector(".cl-conv-approval__card")!.lastElementChild!;
+      const got = [line?.textContent, line === null ? undefined : (line.compareDocumentPosition(answers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, framesOf(card, "button")];
+      unmount();
+      return got;
+    };
+    expect(await words(true)).toEqual(["Laptop can't be reached now. You can answer once it is back.", true, ["deny", "allow_once"]]);
+    expect(await words(false)).toEqual([undefined, undefined, ["deny", "allow_once"]]);
+  });
+
+  test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
-    // A tool card reads as the island's: the app's composed line and preview and what "Always allow" stores, beside
-    // the card's own facts. Never the call's raw input (`detail`): no card shows raw JSON.
+    // This card has no warning of its own, so none is drawn (the next test but one has one).
+    // One question for its title, what the agent says the step is for, why it is asked, and what is run. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
-      ["summary", "preview", "computer", "risk", "reason", "always", "expires"].sort(),
+      ["step", "reason", "risk", "preview"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "step", "reason", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
+    // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
+    expect(sealedWords(card)).not.toContain("Waits for your answer");
+    // Nothing is cut, so "Show everything" isn't beside the buttons; the menu has it, under the other ways to say yes, each a sealed row.
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    const menu = document.querySelector(".cl-answers__menu")!;
+    expect([...menu.querySelectorAll("iframe[data-moss-sealed]")].map((f) => sealedTextOf(f))).toEqual(["Always allow", "Allow and switch to Edits allowed"]);
+    expect(decodeURIComponent(menu.querySelector("iframe")!.getAttribute("src")!)).toContain("Always: Alpha may run exactly this command on Studio, in any folder");
+    expect(menu.querySelector(".cl-answers__choice")!.textContent).toBe("Show everything");
+    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); await settle(2); });
+    expect(document.querySelector(".cl-answers__menu")).toBeNull();
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
-    // The call it holds says it is waiting, not that it ran.
-    expect(screen.getByText("Waiting to run a command")).toBeTruthy();
+    // The call it holds still goes on: the card says what it waits for.
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
   });
 
-  test("a coding agent's card reads as a tool card: title, line, preview, the always line, and the rest behind one control", async () => {
+  test("a coding agent's card reads as a tool card: its question, its preview, and the rest behind one control", async () => {
     const { container } = await renderSettled({ items: AGENT_EDIT });
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
-    const toggle = screen.getByRole("button", { name: "Show everything this approves" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => { fireEvent.click(toggle); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show everything" })); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["title", "summary", "preview", "source", "what", "paths", "command", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "source", "what", "paths", "computer"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -764,6 +901,97 @@ describe("approvals", () => {
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
   });
 
+  test("the key asks the app to press the first card's button, never while words or files stand in the message box; a note goes to the app as it is written", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
+    expect(card.querySelector("[data-answer-key]")).not.toBeNull();
+    const mac = /mac/i.test(navigator.platform);
+    // The person's own press: the hook takes no event a page made.
+    const press = (from: Element = document.body) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+      Object.defineProperty(e, "isTrusted", { value: true });
+      from.dispatchEvent(e);
+    };
+    card.querySelector<HTMLElement>("[data-answer-key]")!.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    press();
+    expect(bridgeCalls("cardKey")).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, FRESH_MS + 20));
+    press();
+    expect(bridgeCalls("cardKey").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD]]);
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    const composer = document.body.appendChild(Object.assign(document.createElement("div"), { className: "cl-composer" }));
+    const box = composer.appendChild(document.createElement("textarea"));
+    box.value = "later";
+    box.focus();
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(1);
+    box.value = "";
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    // A file or a picture alone is a message to send too: the key is the box's.
+    composer.appendChild(Object.assign(document.createElement("ul"), { className: "cl-composer__attachments" }));
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    composer.remove();
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
+    expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+  });
+
+  test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {
+    // The words' box and what is in it, as tall as each case says (this DOM lays nothing out).
+    const own = Element.prototype.getBoundingClientRect, place = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
+    let room = 0, rows: Record<string, [top: number, height: number]> = {};
+    // On HTMLElement, where another file of the run may have left its own.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.classList.contains("cl-conv-approval__body")) return new DOMRect(0, 100, 448, room);
+      const at = this.parentElement?.classList.contains("cl-conv-approval__body") ? rows[this.getAttribute("data-slot") ?? ""] : undefined;
+      return at === undefined ? own.call(this) : new DOMRect(0, 100 + at[0], 448, at[1]);
+    };
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return (this as Element).classList.contains("cl-conv-approval__body") ? room : 0; } });
+    try {
+      const link = async (r: number, at: typeof rows) => {
+        room = r; rows = at;
+        const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
+        const shown = sealedCardIn(container, APPROVAL_PENDING_CARD)!.querySelector(".cl-conv-approval__show-all")?.textContent;
+        unmount();
+        return shown;
+      };
+      expect(await link(105, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBeUndefined();
+      // The reason over it pushes the command's last part out.
+      expect(await link(88, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBe("Show everything");
+      // The command alone is taller than the box.
+      expect(await link(60, { preview: [0, 120], step: [128, 19], reason: [155, 39] })).toBe("Show everything");
+      // The command is whole; a warning isn't.
+      expect(await link(60, { preview: [0, 31], risk: [39, 39], step: [86, 19] })).toBe("Show everything");
+      // Both are; only the words that say why have to be scrolled to.
+      expect(await link(80, { preview: [0, 31], risk: [39, 39], reason: [86, 39] })).toBeUndefined();
+    } finally {
+      if (place) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", place); else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", high);
+    }
+  });
+
+  test("a frame that never says how tall its words are brings the link too: nobody knows that the command is whole", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, frame = card.querySelector('[data-moss-sealed="field:preview"]') as HTMLIFrameElement;
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    fireEvent.load(frame);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)); });
+    expect(frame.getAttribute("data-moss-sealed-state")).toBe("loaded fallback");
+    expect(card.querySelector(".cl-conv-approval__show-all")?.textContent).toBe("Show everything");
+    // It says so late: the words are whole after all.
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { mossSealedSize: { height: 59 } } })); await settle(2); });
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+  });
+
+  test("a card's warning is in plain sight, never behind the control", async () => {
+    const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: LONG_CARD })] });
+    const card = sealedCardIn(container, LONG_CARD)!;
+    expect(card.querySelector('.cl-conv-approval__more')).toBeNull();
+    expect(sealedWords(card.querySelector('[data-slot="risk"]')!)).toContain("Deletes files in two folders");
+  });
+
   test("a card from a turn the user did not start places the core's own deadline", async () => {
     const { container } = await renderSettled({ items: APPROVAL_STATES });
     expect(sealedWords(sealedCardIn(container, "card-routine")!)).toContain("Denied at 4:32 PM unless you answer");
@@ -794,24 +1022,27 @@ describe("approvals", () => {
   });
 });
 
-describe("questions", () => {
+/** MOSS's own card, which its window draws in the bots' conversations. */
+const renderBots = (p: Parameters<typeof renderView>[0]) => renderView({ ...p, renderers: { question: QuestionMessage } });
+
+describe("questions, as MOSS draws them", () => {
   test("an override left open in the model's words cannot reach the app's words beside them (header chip, options, question, closed and answered heads)", async () => {
     const RLO = "\u202E";
     const q = {
       question: `${RLO}Which one?`, header: `${RLO}Model`, multiSelect: false,
       options: [{ label: `${RLO}Use opus`, description: `${RLO}A Claude model` }],
     };
-    const pending = renderView({ items: [question(at(0, 1, 0), { questions: [q] })] });
+    const pending = renderBots({ items: [question(at(0, 1, 0), { questions: [q] })] });
     const card = pending.container.querySelector("[data-kind=question]")!;
     expect(card.querySelector(".cl-conv-question__chip bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__option-label bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__option-description bdi")).not.toBeNull();
     expect(card.querySelector(".cl-conv-question__text")!.getAttribute("dir")).toBe("auto");
     cleanup();
-    const closed = renderView({ items: [question(at(0, 1, 0), { questions: [q], state: "withdrawn" })] });
+    const closed = renderBots({ items: [question(at(0, 1, 0), { questions: [q], state: "withdrawn" })] });
     expect(closed.container.querySelector(".cl-conv-question__head span[dir=auto] bdi")).not.toBeNull();
     cleanup();
-    const done = renderView({ items: [question(at(0, 1, 0), { questions: [q], state: "answered", answers: { [q.question]: `${RLO}Use opus` } })] });
+    const done = renderBots({ items: [question(at(0, 1, 0), { questions: [q], state: "answered", answers: { [q.question]: `${RLO}Use opus` } })] });
     expect(done.container.querySelector(".cl-conv-question__answers dt[dir=auto] bdi")).not.toBeNull();
     expect(done.container.querySelector(".cl-conv-question__answers dd[dir=auto] bdi")).not.toBeNull();
   });
@@ -826,7 +1057,7 @@ describe("questions", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
     const same = { question: "Which one?", multiSelect: false, options: [{ label: "A" }, { label: "B" }] };
     const item = question(at(0, 1, 0), { questions: [same, same] });
-    const { container } = renderView({ items: [item], onAnswerQuestion });
+    const { container } = renderBots({ items: [item], onAnswerQuestion });
     const fields = [...container.querySelectorAll(".cl-conv-question__field")];
     fireEvent.click(fields[0]!.querySelectorAll("input[type=radio]")[0]!);
     fireEvent.click(fields[1]!.querySelectorAll("input[type=radio]")[1]!);
@@ -836,7 +1067,7 @@ describe("questions", () => {
 
   test("one choice: pick, send, and the answer is keyed by the question", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_SINGLE], onAnswerQuestion });
     const send = screen.getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: /^SQLite/ }));
@@ -850,7 +1081,7 @@ describe("questions", () => {
   test("an answer that didn't go through gives the card back, with a note", async () => {
     let fail: (e: Error) => void = () => undefined;
     const onAnswerQuestion = mock((_id: string, _a: unknown) => new Promise<void>((_, reject) => (fail = reject)));
-    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_SINGLE], onAnswerQuestion });
     fireEvent.click(screen.getByRole("radio", { name: /^SQLite/ }));
     const send = screen.getByRole("button", { name: "Send answer" }) as HTMLButtonElement;
     fireEvent.click(send);
@@ -865,7 +1096,7 @@ describe("questions", () => {
 
   test("typed text wins over a single choice; several choices join with the typed text", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_MULTI], onAnswerQuestion });
+    renderBots({ items: [QUESTION_MULTI], onAnswerQuestion });
     expect(screen.getByText("Computers")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Studio"));
     fireEvent.click(screen.getByLabelText(/Cloud environment/));
@@ -881,7 +1112,7 @@ describe("questions", () => {
 
   test("a free-text question sends on Enter, and says when the bot goes on without it", () => {
     const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
-    renderView({ items: [QUESTION_FREE], onAnswerQuestion });
+    renderBots({ items: [QUESTION_FREE], onAnswerQuestion });
     expect(screen.getByText("Alpha goes on without an answer in 8 minutes")).toBeTruthy();
     const input = screen.getByRole("textbox");
     fireEvent.change(input, { target: { value: "Juniper" } });
@@ -903,6 +1134,112 @@ describe("questions", () => {
   });
 });
 
+describe("a coding agent's question", () => {
+  const card = () => document.querySelector(".cl-conv-ask") as HTMLElement;
+  const opt = (name: RegExp) => screen.getByRole("button", { name });
+  const deploy = { question: "Where should it run?", multiSelect: false, options: [{ label: "On this computer (Recommended)", description: "Nothing to set up" }, { label: "In the cloud", description: "Keeps going while you sleep" }] };
+  const parts = { question: "Which parts first?", multiSelect: true, options: [{ label: "Search" }, { label: "Orders" }] };
+
+  test("one question of one choice: a press answers it at once, and only once", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion });
+    expect(screen.queryByText(/ of /)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Send/ })).toBeNull();
+    fireEvent.click(opt(/^SQLite/));
+    expect(onAnswerQuestion).toHaveBeenCalledWith(QUESTION_SINGLE.callId, { answers: { "Which database should the hub use?": "SQLite" } });
+    fireEvent.click(opt(/^SQLite/));
+    expect(onAnswerQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  test("the option the agent would take wears a tag, and is sent as the agent wrote it; its letter picks it", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion });
+    expect(card().querySelector(".cl-conv-ask__label bdi")!.textContent).toBe("On this computer");
+    expect(card().querySelectorAll(".cl-conv-ask__tag").length).toBe(1);
+    expect([...card().querySelectorAll(".cl-conv-ask__letter")].map((e) => e.textContent)).toEqual(["A", "B", "C"]);
+    fireEvent.keyDown(opt(/In the cloud/), { key: "a" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "On this computer (Recommended)" } });
+  });
+
+  test("several questions stand one at a time; the last answer sends them all, and a missed one is asked first", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, parts] })], onAnswerQuestion });
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "The next question" }));
+    expect(screen.getByText("0 selected")).toBeTruthy();
+    const send = () => screen.getByRole("button", { name: /^(Send all|Next)$/ }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(send().firstChild!.textContent).toBe("Next");
+    fireEvent.click(send());
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    fireEvent.click(opt(/In the cloud/));
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "In the cloud", "Which parts first?": "Search, the footer" } });
+  });
+
+  test("the person's own words answer too: Enter or the arrow beside them", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "a box in the attic" } });
+    // A letter typed there is a letter.
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "a" });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("the own answer takes several lines: Shift and Enter begin a new one; a microphone puts its words where the cursor is", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion, mic: (insert) => <button type="button" aria-label="Dictate" onClick={() => insert("in the attic")} /> });
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "a box" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    field.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("a box in the attic");
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("Skip leaves the question on show without an answer: the others are sent alone, and with none answered the agent is told of the skip", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined), onSkipQuestion = mock((_id: string) => undefined);
+    const ask = () => renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }] })], onAnswerQuestion, onSkipQuestion });
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    ask();
+    skip();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(opt(/In the cloud/));
+    expect([onAnswerQuestion.mock.calls[0]![1], onSkipQuestion.mock.calls.length]).toEqual([{ answers: { "And the copy?": "In the cloud" } }, 0]);
+    cleanup();
+    ask();
+    skip();
+    skip();
+    expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
+  });
+
+  test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
+    let fail: (e: Error) => void = () => undefined;
+    const onSkipQuestion = mock((_id: string) => undefined);
+    renderView({ items: [QUESTION_SINGLE], onAnswerQuestion: () => new Promise<void>((_, reject) => (fail = reject)), onSkipQuestion });
+    fireEvent.click(opt(/^SQLite/));
+    expect((opt(/^SQLite/) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fail(new Error("offline")); await Promise.resolve(); });
+    expect(screen.getByRole("alert").textContent).toBe("Your answer didn't go through. Try again.");
+    expect((opt(/^SQLite/) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(onSkipQuestion).toHaveBeenCalledWith(QUESTION_SINGLE.callId);
+  });
+});
+
 describe("events and notes", () => {
   test("routine results open their side thread; agents open their tab and transcript", () => {
     const onOpenThread = mock((_id: string) => undefined);
@@ -911,15 +1248,16 @@ describe("events and notes", () => {
     renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
     expect(screen.getByText("Morning brief")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
-    for (const row of document.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of document.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByRole("button", { name: "OpenCode finished" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Agent finished OpenCode took \d+ (min|h)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agent stopped making progress Codex" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open tab" })[0]!);
+    // The name alone leads to the agent; the row folds.
+    fireEvent.click(screen.getAllByRole("button", { name: "Open OpenCode" })[0]!);
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
@@ -938,6 +1276,19 @@ describe("events and notes", () => {
     expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
+  test("a session this one started says it is nested; its name goes there, the row unfolds what it said", () => {
+    const onOpenAgent = mock((_id: string) => undefined);
+    const from = { kind: "session" as const, id: "s_design", name: "Design session" };
+    const { container, rerenderWith } = renderView({ items: [{ id: "r1", kind: "agent-report", at: NOW, from: { ...from, nested: true }, text: "The mockup is ready.", folded: false }], onOpenAgent });
+    fireEvent.click(screen.getByRole("button", { name: "Open Design session" }));
+    expect([onOpenAgent.mock.calls, container.textContent!.includes("The mockup is ready.")]).toEqual([[["s_design"]], false]);
+    fireEvent.click(screen.getByRole("button", { name: "Message from nested session Design session" }));
+    expect(container.textContent).toContain("The mockup is ready.");
+    rerenderWith({ items: [{ id: "r2", kind: "agent-report", at: NOW, from, text: "x", folded: false }] });
+    expect(screen.getByRole("button", { name: "Message from session Design session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Design session" })).toBeNull();
+  });
+
   test("a report is one folded row; opened, a long one shows its first part and Show more", () => {
     const { container } = renderView({ items: EVENTS });
     const long = [...EVENTS].find((e) => e.kind === "task-notification" && e.status === "completed" && e.report !== undefined)!;
@@ -945,7 +1296,7 @@ describe("events and notes", () => {
     // happy-dom lays nothing out: the opened body is 600 tall.
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 600 });
     try {
-      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__row`)!);
+      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__toggle`)!);
     } finally {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
     }
@@ -957,9 +1308,9 @@ describe("events and notes", () => {
 
   test("messages from other sessions and plugins name their sender, never the user", () => {
     const { container } = renderView({ items: EVENTS });
-    const titles = [...container.querySelectorAll(".cl-conv-folded__title")].map((t) => t.textContent);
+    const titles = [...container.querySelectorAll(".cl-conv-folded__toggle")].map((t) => t.getAttribute("aria-label"));
     expect(titles).toEqual(expect.arrayContaining(["Message from agent OpenCode", "Message from bot Luna", "Message from plugin Tarot panel"]));
-    for (const row of container.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of container.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText(/joined the turn/)).toBeTruthy();
     // A plugin's message (conversation.post, an MCP Apps page's ui/message) says it is a plugin's and
     // is never a user bubble.
@@ -1176,7 +1527,7 @@ describe("following the bottom around a waiting card", () => {
 });
 
 describe("the window's title bar over the view (spec §5.5: a covered card counts as hidden)", () => {
-  test("a pending card is marked to pin below the bar; an answered one is not", () => {
+  test("a pending card is marked as waiting; an answered one is not", () => {
     const { container, rerenderWith } = renderView({ items: APPROVAL_PENDING });
     const unit = container.querySelector<HTMLElement>('.cl-conv__unit[data-unit="approval"]')!;
     expect(unit.hasAttribute("data-pending")).toBe(true);
@@ -1195,11 +1546,14 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
     expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
     expect(units.every((u) => u.querySelector(".cl-conv-approval__buttons > [data-open-card]:first-child") !== null)).toBe(true);
+    // It stands after the transcript, at the conversation's end.
+    expect(stack.previousElementSibling?.classList.contains("cl-conv__column")).toBe(true);
+    expect(stack.nextElementSibling).toBeNull();
     // Never drawn twice: no waiting card in the transcript's column.
     expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
   });
 
-  test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {
+  test("a card that starts waiting is brought into view, to the nearest edge", async () => {
     const calls: { el: Element; arg: unknown }[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {
@@ -1323,7 +1677,11 @@ describe("reply files", () => {
 });
 
 test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
-  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const onPin = mock(async (_seq: number, _on: boolean) => undefined);
+  const items = longConversation(4).map((item, i) => (item.kind === "bot" ? { ...item, seq: i } : item));
+  const first = items.findIndex((i) => i.kind === "bot"), second = items.findIndex((i, n) => n > first && i.kind === "user");
+  const last = items.findLastIndex((i, n) => n < second && i.kind === "bot");
+  const props = { items, session: "turn-test", navigateTurns: true, onPin };
   const { container, rerenderWith } = renderView(props);
   const log = screen.getByRole("log");
   expect(container.querySelector(".cl-turns")).toBeNull();
@@ -1339,11 +1697,29 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
   expect(ticks.length).toBe(4);
   expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  // They show near their edge, and while the person scrolls: not at rest, nor as an answer grows.
+  const shown = () => container.querySelector(".cl-turns")!.hasAttribute("data-awake");
+  const box = container.querySelector<HTMLElement>(".cl-conv")!;
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 300 });
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 20 });
+  expect(shown()).toBe(true);
+  fireEvent.pointerLeave(box);
+  expect(shown()).toBe(false);
+  fireEvent.wheel(log);
+  fireEvent.scroll(log);
+  expect(shown()).toBe(true);
   fireEvent.mouseEnter(ticks[0]!);
   expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
   expect(log.scrollTop).toBe(410);
-  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
-  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  // A turn's mark is its answer's pin.
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls).toEqual([[last, true]]);
+  rerenderWith({ ...props, pinned: new Set([last]) });
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("pinned");
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls.at(-1)).toEqual([last, false]);
   rows[0]!.scrollIntoView = mock(() => {});
   fireEvent.click(ticks[0]!);
   expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
@@ -1355,4 +1731,18 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   expect(container.querySelector(".cl-turns__preview")).toBeNull();
   rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
   expect(container.querySelector(".cl-turns")).toBeNull();
+});
+
+test("a finished answer has a pin: pressed it says so by itself, and a refusal stands under the answer in the engine's words", async () => {
+  const items = [{ id: "u1", kind: "user", at: NOW, text: "Which?" }, { id: "b1", kind: "bot", at: NOW, text: "Oak.", seq: 7 }] as never;
+  const onPin = mock(async (_seq: number, _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
+  const { rerenderWith } = renderView({ items, onPin });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pin" })); });
+  expect(onPin.mock.calls).toEqual([[7, true]]);
+  expect(document.querySelector(".cl-conv-bot__note")?.textContent).toContain("Take one off first.");
+  rerenderWith({ items, onPin, pinned: new Set([7]) });
+  expect(screen.getByRole("button", { name: "Unpin" }).getAttribute("aria-pressed")).toBe("true");
+  cleanup();
+  renderView({ items });
+  expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
 });

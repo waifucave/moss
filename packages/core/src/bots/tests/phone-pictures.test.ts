@@ -4,6 +4,7 @@
 // end by the desktop door's own checks, and is named by the phone's next `session.send` as `images`. The desktop's `session.stageImage` is untouched.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { ContractError } from "../../contracts/common";
 import { join } from "node:path";
 import { IROH_MAX_FRAME_BYTES, STAGE_FILE_CHUNK_BYTES, STAGE_IMAGE_MAX_BYTES, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
@@ -11,6 +12,9 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
 import type { StageLimits } from "../staged-files";
 import { boot, removeTemps, tempDir } from "./fixtures";
+import { doored } from "../../links/tests/doored";
+import { KeptThere, type KeptThereOptions } from "../../sessions/kept-there";
+import type { BotRelay } from "../service";
 
 const oldTmp = process.env.MOSS_TMPDIR;
 afterEach(() => {
@@ -34,7 +38,7 @@ const png = (size: number): Uint8Array => {
   return out;
 };
 
-async function setup(o: { limits?: Partial<StageLimits> } = {}) {
+async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; /** What another environment answers. */ ask?: KeptThereOptions["ask"] } = {}) {
   const clock = new FakeClock();
   const userHome = tempDir();
   // A picture is staged in the session's own temp folder: this test's is inside its own temp home.
@@ -43,8 +47,9 @@ async function setup(o: { limits?: Partial<StageLimits> } = {}) {
   const home = join(userHome, ".moss");
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
-  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio" });
-  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
+  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...(o.relay === undefined ? {} : { relay: o.relay }) });
+  const kept = o.ask === undefined ? undefined : new KeptThere({ host: b.host, ask: o.ask, send: (computer, id, input, message) => b.bots.sendUserToSession(computer, id, input, message) });
+  const all = doored(b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(kept === undefined ? {} : { there: kept, composer: { models: async () => ({ models: [] }), commands: () => [] } }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) }), () => kept, phone.mayStart);
   /** Every request a call makes, measured as the phone link would carry it. */
   const frames: number[] = [];
   const call = (method: string, params: unknown, caller: Caller = phone.caller()) => {
@@ -67,6 +72,103 @@ type S = Awaited<ReturnType<typeof setup>>;
 const fail = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => e.message);
 const sentInput = (s: S, id: string) => (s.b.host.history(id, { afterSeq: -1, limit: 200 }).filter((r) => r.type === "input" && r.input.from === "user").at(-1) as { input: { images?: { n: number; path: string }[] } } | undefined)?.input;
 
+describe("a picture for a session another environment keeps", () => {
+  test("from the desktop and from a phone it is staged there, the message names it there, and nothing of it stays here", async () => {
+    const there: { computer: string; id: string; mediaType: string; bytes: number }[] = [];
+    const sent: { computer: string; id: string; images?: unknown }[] = [];
+    const s = await setup({
+      ask: async (computer, call, params) => {
+        expect(call).toBe("picture.put");
+        const p = params as { id: string; mediaType: string; dataBase64: string };
+        there.push({ computer, id: p.id, mediaType: p.mediaType, bytes: Buffer.from(p.dataBase64, "base64").length });
+        return { path: `/laptop/received/${p.id}/images/image_${there.length}.jpg` };
+      },
+      relay: { sendUserToSession: async (computer: string, id: string, p: { message: { images?: unknown } }) => { sent.push({ computer, id, images: p.message.images }); return { seq: 7 }; } } as never,
+    });
+    // As the sessions' sync brings one (a moved session is such a copy too).
+    s.b.host.ingest({ id: "c_there0001", kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: "c_there0001", ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+    expect(s.b.host.runsElsewhere("c_there0001")).toBe(true);
+    const big = jpeg(STAGE_FILE_CHUNK_BYTES + 100);
+    const desk = await s.call("session.stageImage", { id: "c_there0001", mediaType: "image/jpeg", dataBase64: b64(jpeg(200)) }, DESKTOP);
+    const phone = await s.picture("c_there0001", "image/jpeg", big);
+    expect([desk.path, phone.path]).toEqual(["/laptop/received/c_there0001/images/image_1.jpg", "/laptop/received/c_there0001/images/image_2.jpg"]);
+    expect(there).toEqual([{ computer: "Laptop", id: "c_there0001", mediaType: "image/jpeg", bytes: 200 }, { computer: "Laptop", id: "c_there0001", mediaType: "image/jpeg", bytes: big.length }]);
+    for (const [path, caller, id] of [[desk.path, DESKTOP, "m1"], [phone.path, s.phone.caller(), "m2"]] as const) {
+      expect(await s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: id, images: [{ n: 1, path }] } }, caller)).toEqual({ seq: 7 });
+    }
+    expect(sent).toEqual([desk.path, phone.path].map((path) => ({ computer: "Laptop", id: "c_there0001", images: [{ n: 1, path }] })));
+    const kept = join(`${s.home}-received`, "c_there0001", "images");
+    expect(existsSync(kept) ? readdirSync(kept) : []).toEqual([]);
+    // A phone still names only what it staged itself.
+    expect(await fail(s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: "m3", images: [{ n: 1, path: "/laptop/other.jpg" }] } }))).toContain("isn't an image this device staged");
+    await s.b.shutdown();
+  });
+});
+
+describe("a phone's file for a session another environment keeps", () => {
+  const FAR = "c_there0001";
+  const file = async (s: S, name: string, bytes: Uint8Array) => {
+    let r = await s.call("session.stageFile", { id: FAR, name, size: bytes.length, dataBase64: b64(bytes.subarray(0, STAGE_FILE_CHUNK_BYTES)) });
+    for (let at = STAGE_FILE_CHUNK_BYTES; at < bytes.length; at += STAGE_FILE_CHUNK_BYTES) r = await s.call("session.stageFile", { id: FAR, upload: r.upload, offset: at, dataBase64: b64(bytes.subarray(at, at + STAGE_FILE_CHUNK_BYTES)) });
+    return r;
+  };
+  const far = (s: S) => s.b.host.ingest({ id: FAR, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: FAR, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+  const left = (s: S) => (existsSync(join(`${s.home}-received`, FAR)) ? readdirSync(join(`${s.home}-received`, FAR), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name) : []);
+
+  test("goes there whole, the message names it there, and nothing of it stays here", async () => {
+    const there: { computer: string; id: string; name?: string; upload?: string; dataBase64: string; last: boolean }[] = [], sent: unknown[] = [];
+    const s = await setup({
+      ask: async (computer, call, params) => {
+        expect(call).toBe("file.put");
+        const p = params as Omit<(typeof there)[number], "computer">;
+        there.push({ computer, ...p });
+        return { upload: "u1", ...(p.last ? { path: `home/Laptop/.moss-received/${p.id}/sent-1/${there[0]!.name}` } : {}) };
+      },
+      relay: { sendUserToSession: async (computer: string, id: string, p: { message: { files?: unknown } }) => { sent.push([computer, id, p.message.files]); return { seq: 7 }; } } as never,
+    });
+    far(s);
+    const bytes = new Uint8Array(STAGE_FILE_CHUNK_BYTES + 9).fill(65);
+    const r = await file(s, "plan.txt", bytes);
+    const path = `home/Laptop/.moss-received/${FAR}/sent-1/plan.txt`;
+    expect(r).toMatchObject({ done: true, name: "plan.txt", path });
+    expect(there.map((p) => [p.computer, p.id, p.name ?? p.upload, p.last])).toEqual(there.map((_, i) => ["Laptop", FAR, i === 0 ? "plan.txt" : "u1", i === there.length - 1]));
+    expect(b64(Buffer.concat(there.map((p) => Buffer.from(p.dataBase64, "base64"))))).toBe(b64(bytes));
+    expect(left(s)).toEqual([]);
+    const send = (id: string, p: string) => s.call("session.send", { id: FAR, message: { text: "Read [File #1]", clientMessageId: id, files: [{ n: 1, path: p }] } });
+    expect(await fail(send("m0", "home/Laptop/other.txt"))).toContain("isn't one this phone sent");
+    expect(await send("m1", path)).toEqual({ seq: 7 });
+    expect(sent).toEqual([["Laptop", FAR, [{ n: 1, path }]]]);
+    expect(await fail(send("m2", path))).toContain("already sent in another message");
+    await s.b.shutdown();
+  });
+
+  test("that one away: said in its sentence, and nothing is left here", async () => {
+    const s = await setup({ ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); } });
+    far(s);
+    expect(await fail(file(s, "plan.txt", new Uint8Array([65])))).toBe("Laptop can't be reached now.");
+    expect(left(s)).toEqual([]);
+    await s.b.shutdown();
+  });
+});
+
+describe("what a phone's composer offers in a session another environment keeps", () => {
+  const FAR = "c_there0001";
+  const offers = { kind: "coding" as const, pictures: true, pictureChunks: { maxBytes: 1_000, chunkBytes: 100 }, files: { maxBytes: 1_000, perMessage: 4, chunkBytes: 100 }, commands: [], models: [{ id: "acme/one", name: "One", efforts: ["low"] }], model: "acme/one", efforts: ["low"], modes: [{ option: "work-mode", id: "plan", name: "Plan", selected: false }] };
+  const far = (s: S) => s.b.host.ingest({ id: FAR, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: FAR, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+
+  test("its models, modes, pictures and files as that environment has them; that one away, the words alone", async () => {
+    let away = false;
+    const asked: unknown[] = [];
+    const s = await setup({ ask: async (computer, _call, act) => { asked.push([computer, act]); if (away) throw new Error("away"); return offers; } });
+    far(s);
+    expect(await s.call("session.composerOffers", { id: FAR })).toEqual(offers);
+    expect(asked).toEqual([["Laptop", { method: "session.composerOffers", params: { id: FAR }, phone: true, by: { device: (s.phone.caller() as { device: string }).device, client: "ios" } }]]);
+    away = true;
+    expect(await s.call("session.composerOffers", { id: FAR })).toMatchObject({ kind: "coding", pictures: false, models: [] });
+    await s.b.shutdown();
+  });
+});
+
 describe("a picture from a paired phone", () => {
   test("a 4 MiB picture crosses the phone's link in frames under its 1 MiB limit, is staged whole, and is named by the next send; the same picture in one request could not cross", async () => {
     const s = await setup();
@@ -78,8 +180,8 @@ describe("a picture from a paired phone", () => {
     // Eight chunks, each a request the link carries.
     expect(s.frames).toHaveLength(8);
     for (const f of s.frames) expect(f).toBeLessThan(IROH_MAX_FRAME_BYTES);
-    // The bytes are in the session's image folder, as the desktop's door puts them, owner-only.
-    expect(r.path).toBe(join(process.env.MOSS_TMPDIR!, `moss-session-${s.session}`, "images", "image_1.jpg").replace(/^\/var\//, "/private/var/"));
+    // The bytes are in the session's image folder, as the desktop's door puts them (kept with the session, beside the home), owner-only.
+    expect(r.path).toMatch(new RegExp(`\\.moss-received/${s.session}/images/image_1\\.jpg$`));
     expect(Buffer.compare(readFileSync(r.path), Buffer.from(body))).toBe(0);
     if (process.platform !== "win32") expect(statSync(r.path).mode & 0o777).toBe(0o600);
     // Nothing is left half-written, and the ledger holds no upload for it.

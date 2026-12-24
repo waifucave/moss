@@ -182,6 +182,19 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
     public var markdownOnly = false
+    /// The whole bubbles there are of an answer the bot is still writing.
+    public var coming = false
+    /// Its row's own identity, when the answer took the place of its first bubbles: the row, and what stands in it, stay.
+    var row: String?
+    public var rowID: String { row ?? id }
+    /// When it came, or last gained bubbles, while the person was here (seconds, the system's uptime): it moves in (`MessageMotion`).
+    var cameAt: Double?
+    /// How many of its bubbles stood there before that.
+    var stood = 0
+    /// What the thinking bubble said that the first new one was.
+    var became: String?
+    /// The person sent it from this phone, just now.
+    var sent = false
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
@@ -215,7 +228,9 @@ public enum SessionStatus: String, Codable, Sendable { case starting, ready, pro
 public struct SessionWaiting: Codable, Hashable, Sendable {
     public var tasks: Int
     public var children: Int
-    public init(tasks: Int, children: Int) { self.tasks = tasks; self.children = children }
+    /// The app the person is using, which the session waits for: nobody has to answer anything.
+    public var app: String?
+    public init(tasks: Int, children: Int, app: String? = nil) { self.tasks = tasks; self.children = children; self.app = app }
 }
 
 public struct NeedsYou: Codable, Hashable, Sendable {
@@ -233,7 +248,7 @@ public func sessionMotion(status: SessionStatus, waiting: SessionWaiting?) -> Se
     case .stopped, .failed: return .ended
     case .starting, .prompting, .cancelling: return .running
     case .ready, .idle:
-        if let w = waiting, w.tasks + w.children > 0 { return .waiting }
+        if let w = waiting, w.tasks + w.children > 0 || w.app != nil { return .waiting }
         return .still
     }
 }
@@ -260,6 +275,14 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var pinned: Bool?
     public var codingProject: CodingProject?
     public var failure: String?
+    /// A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions.
+    public var sideOf: String?
+    /// The last of its events the person has seen, on any device: what came after it is new. `nil`: never opened, or an older environment.
+    public var seen: Int64?
+    /// A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats.
+    public var chat: Bool { get { chatMark == true } set { chatMark = newValue ? true : nil } }
+    /// Absent on every other session, so a row that says nothing of chats is read as before.
+    private var chatMark: Bool?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -270,18 +293,23 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
-    /// The project the desktop's sidebar groups it under: its root folder's own name.
+    /// What it is called while it has no title.
+    var untitled: String { chat ? "New chat" : "Untitled" }
+    /// What stands beside its environment: its folder, or that it is a chat.
+    var place: String { chat ? "Chat" : project }
+
+    /// The project the desktop's sidebar groups it under: its root folder's own name. A chat has none.
     public var project: String {
-        guard let root, let last = root.split(separator: "/").last else { return "" }
+        guard !chat, let root, let last = root.split(separator: "/").last else { return "" }
         return String(last)
     }
 }
@@ -370,10 +398,14 @@ public enum EngineEvent: Hashable, Sendable {
     case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
+    /// The person moved, pinned or unpinned a bot, here or elsewhere.
+    case botOrderChanged(BotOrder)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
+    case replyBubble(subject: String, text: String, first: Bool)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
@@ -482,11 +514,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var defaultEffort: String?
     /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil, endsOn: String? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf; self.endsOn = endsOn
     }
     /// The same row for the pickers' grouping.
-    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf, endsOn: endsOn) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -524,9 +558,11 @@ public struct StartRequest: Hashable, Sendable {
     public var model: String?
     public var effort: String?
     public var projectName: String?
-    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil) {
+    /// A chat: it gets a folder of its own, so `root` is empty.
+    public var chat = false
+    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil, chat: Bool = false) {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
-        self.projectName = projectName
+        self.projectName = projectName; self.chat = chat
     }
 }
 
@@ -555,10 +591,12 @@ public struct ModelChoice: Identifiable, Hashable, Sendable {
     public var efforts: [String]
     /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil) {
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil, endsOn: String? = nil) {
         self.shortName = shortName
         self.usual = usual
-        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
+        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf; self.endsOn = endsOn
     }
 }
 
@@ -588,6 +626,13 @@ public struct ModelGroup: Identifiable, Hashable, Sendable {
     public var title: String {
         guard let v = base.variantOf, !base.name.localizedCaseInsensitiveContains(v.label) else { return base.name }
         return "\(base.name) \u{00B7} \(ModelGroup.shown(v.label))"
+    }
+    /// The row in a list to pick from: the title, and the day its provider ends the model when that is near.
+    public var row: String {
+        guard let day = base.endsOn, let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return title }
+        var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        style.timeZone = .gmt
+        return "\(title) \u{00B7} ends \(date.formatted(style))"
     }
     public var hasModes: Bool { !modes.isEmpty }
     /// The model is this group's base or one of its modes.
@@ -701,16 +746,18 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
     }
     public var callId: String
     public var questions: [Part]
+    /// The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so.
+    public var canSkip = false
     public var id: String { callId }
     /// The first question's text: what a caption or a log line names the call by.
     public var text: String { questions.first?.text ?? "" }
     /// Whether there is anything to answer. Each answer is keyed by its question's text; two questions with one text share one entry,
     /// which then holds both answers, each under its question's name (`QuestionDraft.answers`).
     public var answerableHere: Bool { !questions.isEmpty }
-    public init(callId: String, questions: [Part]) { self.callId = callId; self.questions = questions }
+    public init(callId: String, questions: [Part], canSkip: Bool = false) { self.callId = callId; self.questions = questions; self.canSkip = canSkip }
     /// A call asking one question.
-    public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-        self.init(callId: callId, questions: [Part(header: header, text: text, options: options, multiSelect: multiSelect)])
+    public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false, canSkip: Bool = false) {
+        self.init(callId: callId, questions: [Part(header: header, text: text, options: options, multiSelect: multiSelect)], canSkip: canSkip)
     }
 }
 

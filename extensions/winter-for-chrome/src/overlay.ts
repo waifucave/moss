@@ -1,4 +1,4 @@
-// Winter for Chrome — the overlay on a tab Winter is driving: a glow around the page, Winter's cursor where it acts,
+// OpenSky for Chrome — the overlay on a tab Winter is driving: a glow around the page, Winter's cursor where it acts,
 // and a small "Winter is working" pill. It is an INDICATOR only: nothing in it takes a pointer event, so every click
 // Winter's engine sends through `Input.*` reaches the page element underneath, and the page cannot use it either. Stop
 // is the extension's toolbar button (a click there while a tab is driven stops Winter), never something in the page,
@@ -23,7 +23,7 @@ export interface OverlayArgs {
 }
 
 /** The pill while a tab waits on the user. */
-export const WAITING_LABEL = "Winter is waiting for you — press Done in Winter, or in Winter's toolbar button";
+export const WAITING_LABEL = "An agent is waiting for you. Press Done in the extension's menu in the toolbar";
 
 export function drawOverlay(a: OverlayArgs): void {
   const TAG = "winter-agent-overlay";
@@ -75,7 +75,7 @@ export function drawOverlay(a: OverlayArgs): void {
     st = { host, glow, cursor, pill };
     w[KEY] = st;
   }
-  st.pill.textContent = a.label ?? "Winter is working — stop it from the toolbar";
+  st.pill.textContent = a.label ?? "An agent is working. Stop it from the toolbar";
   st.glow.style.display = a.waiting === true ? "none" : "";
   if (a.waiting === true) st.cursor.style.display = "none";
   else if (a.cursor !== undefined && Number.isFinite(a.cursor.x) && Number.isFinite(a.cursor.y)) {

@@ -151,6 +151,17 @@ describe("waiting", () => {
   });
 });
 
+test("a connector's work still counts once the agent's process ended, so its session isn't moved meanwhile; a command's doesn't", () => {
+  const { host } = hostOn();
+  host.open({ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio" }, new FakeSessionDriver());
+  host.taskStarted("b_moss", "connector-1", { title: "Video studio", kind: "command", connector: true });
+  host.taskStarted("b_moss", "bash_1");
+  host.tasksGone("b_moss");
+  expect(host.get("b_moss")!.waiting).toEqual({ tasks: 1, children: 0 });
+  host.taskEnded("b_moss", "connector-1");
+  expect(host.get("b_moss")!.waiting).toBeUndefined();
+});
+
 describe("links", () => {
   test("a bot's task to its agent is a spawn, its next message a message, the agent's message and its report to the bot", async () => {
     const { host, links } = hostOn();

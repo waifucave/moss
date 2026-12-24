@@ -31,6 +31,7 @@ import {
   setDescriptionArgs,
   getDescriptionArgs,
   descriptionMatches,
+  principalOwner,
   parseWhoamiSid,
   isTemporaryProfile,
   icaclsDenyArgs,
@@ -656,6 +657,18 @@ describe("the owner-SID description check (Addendum 9)", () => {
     expect(descriptionMatches(null, sid)).toBe(false);
     expect(descriptionMatches("", sid)).toBe(false);
   });
+  test("whose a principal is: a question Windows fails, or an account that names nobody yet, is asked again; one that never says is \"unread\", not another user's", async () => {
+    const sid = "S-1-5-21-2049286435-129160171-2159440921-1001";
+    const answers = (...a: { code: number; out: string }[]) => { let n = 0; return { ask: async () => a[Math.min(n++, a.length - 1)]!, asked: () => n }; };
+    const failed = { code: 1, out: "" }, mine = { code: 0, out: `${sid}\r\n` }, other = { code: 0, out: "S-1-5-21-1-2-3-1002" };
+    const owner = async (a: ReturnType<typeof answers>) => [await principalOwner(a.ask, sid, async () => {}), a.asked()];
+    expect(await owner(answers(mine))).toEqual(["mine", 1]);
+    expect(await owner(answers(other))).toEqual(["another", 1]);
+    expect(await owner(answers(failed, mine))).toEqual(["mine", 2]);
+    expect(await owner(answers({ code: 0, out: "sandbox-runtime sandboxed-child account" }, { code: 0, out: "" }, other))).toEqual(["another", 3]);
+    expect(await owner(answers(failed))).toEqual(["unread", 6]);
+    expect(await owner(answers({ code: 0, out: "sandbox-runtime sandboxed-child account" }))).toEqual(["unread", 6]);
+  });
   test("whoami csv output parses to the SID", () => {
     expect(parseWhoamiSid(`"test-vm\\testuser","${sid}"\r\n`)).toBe(sid);
     expect(parseWhoamiSid("garbage")).toBeNull();
@@ -1121,5 +1134,127 @@ describe("sandbox status from an account that cannot read everything", () => {
     expect(read(null).reason).toBe("the network filters aren't installed");
     expect(read(filtersAsExpected(true)).ready).toBe(true);
     expect(read(filtersAsExpected(true), { exists: false }).reason).toBe("Bash isn't set up yet");
+  });
+});
+
+describe("setup's work on one account's profile (Repair beside bots' commands)", () => {
+  const SID = "S-1-5-21-1-2-3-1007";
+  const ROOT = "C:\\Users\\moss-sb-abcdef-2";
+  const OWN = `${ROOT}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup`;
+  const files = { lock: "2.lock", gen: "2.gen", used: "2.used" };
+
+  /** One account as Windows holds it: its profile (null: none), what is in it and what is denied, its records, and its lock. `between` runs
+   *  after each of setup's own steps: whatever else goes on beside setup, under the same lock. */
+  async function repair(o: { profile?: { folders: string[] } | null; loaded?: number; between?: (w: ReturnType<typeof world>) => void } = {}) {
+    const w = world(o);
+    const { setUpAccountProfile } = await import("../../src/fence/win-sandbox");
+    const answer = await setUpAccountProfile({
+      run: w.run, store: { tryLock: w.tryLock }, files, write: async (p, t) => { w.records.set(p, t); w.steps.push(`write ${p}`); }, newGeneration: async () => "b".repeat(32),
+      sidOf: async () => SID, profileOf: async () => (w.profile === null ? null : ROOT),
+      launcher: "srt-win.exe", systemRoot: "C:\\Windows", principal: "moss-sb-abcdef-2", allowLoopback: true, realUserProfile: "C:\\Users\\sample", commonStartup: "C:\\ProgramData\\Startup",
+      say: (l) => w.said.push(l), sleep: async (ms) => { w.clock += ms; o.between?.(w); }, now: () => w.clock,
+    });
+    return { answer, w };
+  }
+  function world(o: { profile?: { folders: string[] } | null; loaded?: number; between?: (w: any) => void }) {
+    const w = {
+      profile: o.profile === undefined ? { folders: [OWN] } : o.profile, denied: new Set<string>(), loaded: o.loaded ?? 0,
+      records: new Map<string, string>([[files.gen, "a".repeat(32)], [files.used, "a".repeat(32)]]), steps: [] as string[], said: [] as string[], clock: 0, held: false,
+      tryLock: () => { if (w.held) return null; w.held = true; let mine = true; return { release: () => { if (mine) { mine = false; w.held = false; } } }; },
+      /** The reset, as the task runs it: only with the lock, only for an account not new; its remade profile has Windows' default folders and no deny. */
+      reset: () => {
+        const g = w.tryLock();
+        if (g === null) { w.steps.push("reset: in use, left"); return; }
+        if (w.records.get(files.gen) === w.records.get(files.used)) { w.profile = { folders: [] }; w.denied.delete(OWN); w.loaded = 0; w.records.set(files.gen, "c".repeat(32)); w.steps.push("reset: remade"); }
+        g.release();
+      },
+      run: async (argv: readonly string[]) => {
+        const text = argv[0] === "powershell" || argv.includes("-EncodedCommand") ? Buffer.from(argv[argv.length - 1]!, "base64").toString("utf16le") : argv.join(" ");
+        const out = ((): { code: number; out: string } => {
+          if (text.includes("Win32_UserProfile")) { if (w.loaded > 0) { w.loaded--; return { code: 3, out: "" }; } w.profile = null; w.denied.delete(OWN); w.steps.push("delete"); return { code: 0, out: "" }; }
+          if (text.includes("New-Item")) { if (text.includes(OWN)) { if (w.profile === null) return { code: 1, out: "no profile" }; w.profile.folders.push(OWN); } w.steps.push("make"); return { code: 0, out: "" }; }
+          if (argv[0] === "icacls") {
+            if (argv[1] === OWN && !(w.profile?.folders.includes(OWN) ?? false)) return { code: 3, out: `${OWN}: The system cannot find the path specified.` };
+            w.denied.add(argv[1]!); w.steps.push("deny"); return { code: 0, out: "" };
+          }
+          w.profile ??= { folders: [] }; w.steps.push("logon"); return { code: 0, out: "" };
+        })();
+        o.between?.(w);
+        return out;
+      },
+    };
+    return w;
+  }
+
+  test("an account whose own Startup folder is missing gets it, denied to it, and is new", async () => {
+    const { answer, w } = await repair({ profile: { folders: [] } });
+    expect(answer).toEqual({ ok: true, principalSid: SID });
+    expect(w.profile!.folders).toContain(OWN);
+    expect([...w.denied].sort()).toEqual([OWN, "C:\\ProgramData\\Startup", "C:\\Users\\sample\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup"].sort());
+    expect([w.records.get(files.gen), w.records.get(files.used), w.held]).toEqual(["b".repeat(32), "", false]);
+  });
+
+  test("a reset asked for by a command's end leaves the account to setup, during its work and after: the folder stays, and stays denied", async () => {
+    const { answer, w } = await repair({ between: (x) => x.reset() });
+    expect(answer).toEqual({ ok: true, principalSid: SID });
+    expect(w.steps).not.toContain("reset: remade");
+    w.reset();
+    expect([w.profile!.folders.includes(OWN), w.denied.has(OWN), w.records.get(files.gen)]).toEqual([true, true, "b".repeat(32)]);
+  });
+
+  test("a reset already under way is waited for, said once; then setup's work follows it", async () => {
+    let g: { release(): void } | null = null;
+    let left = 3;
+    const w0 = { between: (x: any) => { if (g !== null && --left === 0) { x.profile = { folders: [] }; g.release(); g = null; } } };
+    const { setUpAccountProfile } = await import("../../src/fence/win-sandbox");
+    const w = world(w0);
+    g = w.tryLock();
+    const answer = await setUpAccountProfile({
+      run: w.run, store: { tryLock: w.tryLock }, files, write: async (p, t) => { w.records.set(p, t); }, newGeneration: async () => "b".repeat(32), sidOf: async () => SID, profileOf: async () => ROOT,
+      launcher: "srt-win.exe", systemRoot: "C:\\Windows", principal: "moss-sb-abcdef-2", allowLoopback: true, realUserProfile: "C:\\Users\\sample", commonStartup: "C:\\ProgramData\\Startup",
+      say: (l) => w.said.push(l), sleep: async (ms) => { w.clock += ms; w0.between(w); }, now: () => w.clock,
+    });
+    expect(answer.ok).toBe(true);
+    expect(w.said).toEqual(["a command, or the reset after one, has the account; waiting for it (up to three minutes)"]);
+    expect([w.steps[0], w.denied.has(OWN), w.held]).toEqual(["delete", true, false]);
+  });
+
+  test("a profile a command's leftover still has loaded: the reset gets its turn between two tries, and setup goes on", async () => {
+    const { answer, w } = await repair({ loaded: 50, between: (x) => x.reset() });
+    expect(answer.ok).toBe(true);
+    expect(w.steps).toContain("reset: remade");
+    expect([w.profile!.folders.includes(OWN), w.denied.has(OWN), w.records.get(files.gen), w.held]).toEqual([true, true, "b".repeat(32), false]);
+  });
+
+  test("a setup that ends at any of its steps, by an answer or by a throw, lets the account's lock go", async () => {
+    const { setUpAccountProfile } = await import("../../src/fence/win-sandbox");
+    const whole = (await repair()).w.steps.length;
+    expect(whole).toBeGreaterThan(8);
+    for (const how of ["answer", "throw"] as const) for (let at = 0; at < whole; at++) {
+      const w = world({});
+      let n = 0;
+      const stop = () => { if (n++ === at) { if (how === "throw") throw new Error("ended"); return true; } return false; };
+      const work = setUpAccountProfile({
+        run: async (argv) => (stop() ? { code: 9, out: "" } : w.run(argv)), store: { tryLock: w.tryLock }, files,
+        write: async () => { if (stop()) throw new Error("no room"); }, newGeneration: async () => "b".repeat(32), sidOf: async () => SID, profileOf: async () => ROOT,
+        launcher: "srt-win.exe", systemRoot: "C:\\Windows", principal: "moss-sb-abcdef-2", allowLoopback: true, realUserProfile: "C:\\Users\\sample", commonStartup: "C:\\ProgramData\\Startup",
+        say: () => undefined, sleep: async (ms) => { w.clock += ms; }, now: () => w.clock,
+      });
+      await work.catch(() => undefined);
+      expect([how, at, w.held]).toEqual([how, at, false]);
+    }
+  });
+
+  test("an account held for three minutes is not worked on: setup says who has it", async () => {
+    const w = world({});
+    w.held = true;
+    const { setUpAccountProfile } = await import("../../src/fence/win-sandbox");
+    const answer = await setUpAccountProfile({
+      run: w.run, store: { tryLock: w.tryLock }, files, write: async () => undefined, newGeneration: async () => "b".repeat(32), sidOf: async () => SID, profileOf: async () => ROOT,
+      launcher: "srt-win.exe", systemRoot: "C:\\Windows", principal: "moss-sb-abcdef-2", allowLoopback: true, realUserProfile: "C:\\Users\\sample", commonStartup: "C:\\ProgramData\\Startup",
+      say: () => undefined, sleep: async (ms) => { w.clock += ms; }, now: () => w.clock,
+    });
+    expect(answer).toEqual({ ok: false, reason: "a command, or the reset after one, still has the account" });
+    expect([w.steps, w.clock]).toEqual([[], 180_000]);
   });
 });

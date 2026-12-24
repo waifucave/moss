@@ -38,9 +38,11 @@ interface FakeBridge {
   sent: { bot: string; text: string; images?: readonly string[]; files?: readonly string[] }[];
   stopped: string[];
   dropped: File[][];
+  talked: string[];
 }
 
 function fakeBridge(): FakeBridge {
+  const talked: string[] = [];
   const drafts = new Map<string, string>();
   const sent: FakeBridge["sent"] = [];
   const stopped: string[] = [];
@@ -71,10 +73,11 @@ function fakeBridge(): FakeBridge {
       return files.map((f) => ({ id: `att-${f.name}`, name: f.name, kind: "file" as const }));
     },
     releaseAttachments: () => undefined,
-    talk: () => undefined,
+    talk: (phase: string, bot: string) => { talked.push(`${phase} ${bot}`); },
+    openMicrophoneSettings: async () => { talked.push("settings"); return true; },
   } as unknown as MossBridge;
   (window as unknown as { moss: MossBridge }).moss = bridge;
-  return { bridge, drafts, sent, stopped, dropped };
+  return { bridge, drafts, sent, stopped, dropped, talked };
 }
 
 const botA: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
@@ -102,6 +105,55 @@ describe("the MOSS composer", () => {
     const again = render(view(botA));
     await settle();
     expect((within(again.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement).value).toBe("half a thought for Kite");
+  });
+
+  test("the held microphone names the bot whose conversation it stands in, and why a hold came to nothing shows at that bot's box alone", async () => {
+    const fake = fakeBridge();
+    const said = { ready: true as const, said: { bot: "kite", why: "Nothing was heard.", n: 1 } };
+    const r = render(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
+    await settle();
+    const mic = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(mic);
+    fireEvent.pointerUp(mic);
+    expect(fake.talked).toEqual(["down kite", "up kite"]);
+    expect(within(r.container).getByRole("status").textContent).toBe("Nothing was heard.");
+    // The system lets MOSS have no microphone: its own page of that is one press away.
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const, said: { bot: "kite", why: "MOSS may not use the microphone.", settings: "microphone" as const, n: 2 } } }));
+    fireEvent.click(within(within(r.container).getByRole("status")).getByRole("button"));
+    expect(fake.talked.at(-1)).toBe("settings");
+    // Nobody writes it down: MOSS's own Voice page is.
+    let opened = 0;
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, onVoiceSettings: () => { opened++; }, talk: { ready: true as const, said: { bot: "kite", why: "Pick who writes down what you say.", settings: "voice" as const, n: 3 } } }));
+    fireEvent.click(within(within(r.container).getByRole("status")).getByRole("button", { name: "Open Settings" }));
+    expect(opened).toBe(1);
+    // With no voice plugin on it stands dimmed: a press says why and holds nothing.
+    const before = fake.talked.length;
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: false as const, why: "No voice plugin is on." } }));
+    const dim = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(dim);
+    fireEvent.pointerUp(dim);
+    fireEvent.click(dim);
+    expect(within(r.container).getByRole("status").textContent).toBe("No voice plugin is on.");
+    expect(fake.talked.length).toBe(before);
+    r.rerender(h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
+    await settle();
+    expect(within(r.container).queryByRole("status")).toBeNull();
+  });
+
+  test("words that were said and not sent stand in the box, once, after what is there", async () => {
+    fakeBridge();
+    const said = (n: number) => ({ ready: true as const, said: { bot: "kite", why: "The engine didn't take the message. Your words are in the box.", words: "Book the table.", n } });
+    const at = (n: number) => h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: said(n) });
+    const r = render(at(1));
+    await settle();
+    const box = () => within(r.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement;
+    expect(box().value).toBe("Book the table.");
+    r.rerender(at(1));
+    await settle();
+    expect(box().value).toBe("Book the table.");
+    r.rerender(at(2));
+    await settle();
+    expect(box().value).toBe("Book the table. Book the table.");
   });
 
   test("Enter sends; Alt+Enter starts a new line instead", async () => {

@@ -35,8 +35,10 @@
 // map to `turn_started` and `turn_completed`; `driver` records are the runtime's own events (tool calls, text,
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
+import type { ProjectStore } from "../projects/store";
+import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -54,6 +56,8 @@ export type UserInput = {
   images?: { n: number; path: string }[];
   /** Other attachments, as folder-tree paths (§8.5). */
   files?: { n: number; path: string }[];
+  /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
+  spoken?: SpokenWords;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
    *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
   relayed?: { by: string; signed: boolean };
@@ -79,7 +83,8 @@ type DeliveredBody =
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }
-  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number } }
+  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
+      /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
@@ -175,6 +180,8 @@ export interface SessionSpec {
   /** The session's own approval level (`SessionView.level`), recorded when an agent or coding session is first made: its computer's
    *  level then, or its parent's. A later open of the same session never changes it; `update` does. */
   level?: string;
+  /** A chat (`SessionView.chat`), recorded when the session is first made. */
+  chat?: SessionView["chat"];
 }
 
 export interface TurnEnd {
@@ -198,6 +205,9 @@ export interface TurnControl {
    *  (before the first `onFold`, or after the driver unsubscribed and before the turn ends) is held and handed to the next
    *  listener, or put back in line when the turn ends; it is never dropped. */
   onFold(fn: (input: TurnInput) => void): Unsubscribe;
+  /** For a driver that keeps its notes (`SessionDriver.keepsNotes`): those that waited for this turn, asked for as its input goes to the
+   *  agent. Those of a turn that never asked wait for the next one. */
+  takeNotes?(): TurnInput[];
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
   /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
@@ -206,12 +216,17 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
+  written?(tokens: number): void;
 }
 
 /** Runs one session's turns. */
 export interface SessionDriver {
   /** True where input can join a running turn after its next tool call (the embedded runtime); false for ACP agents. */
   readonly canFold: boolean;
+  /** For a driver that can't fold: whether a note waits for the session's next turn and goes to the agent with that turn's input
+   *  (`TurnControl.takeNotes`). Without it a note is dropped, recorded so. */
+  keepsNotes?(): boolean;
   /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then the folds a turn
    *  didn't take go back in line however it ends, and its starting input too when the turn was cut off (`interrupted`: a
    *  release, an engine stop, the lease going, the person's new message, a restart that finds the turn cut off), first, each
@@ -245,8 +260,11 @@ export interface SessionDriver {
    *  user's message or interrupt, which abort it. A driver without it (an ACP agent, which compacts itself) is never
    *  asked. While a turn runs a driver may compact on its own when the context fills, and says so with `compaction`
    *  records (`{ type: "compaction", phase: "started" | "ended", reason: "full" }`). */
-  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
+
+/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known. */
+export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown }
 
 /** Why a session compacts (§6.3): `cache`, just before the cached prompt expires; `full`, the context window is full;
  *  `user`, the user's `session.compact`. */
@@ -270,6 +288,8 @@ export type SessionRecord = SessionRecordBody & {
 };
 
 export interface SessionHost {
+  /** The plugins the person turned off for a session. */
+  pluginsOff?(id: string): readonly string[];
   importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void;
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   /** A freshly minted project member. Prepare its initial files before publishing it. */
@@ -277,7 +297,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string }): SessionView;
+  update?(id: string, patch: { level?: string | null; model?: string; effort?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first
@@ -299,13 +319,22 @@ export interface SessionHost {
   /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,
    *  never in the copy; refused when that computer can't be reached. */
   stop(id: string, reason?: string): Promise<void>;
+  /** Puts a session kept here into a project, or takes it out. */
+  setProject?(id: string, project: { id: string; name: string } | undefined): void;
+  /** Whether this environment keeps the session: its log is the one that goes on. */
+  keptHere?(id: string): boolean;
   /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
   projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
   finishProject?(lead: string): Promise<void>;
+  /** What the person says about their projects (projects/store.ts). */
+  readonly projects?: ProjectStore;
+  /** The icons the person chose for their sessions. */
+  readonly icons?: SessionIcons;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;
   watch(fn: (view: SessionView) => void): Unsubscribe;
 }
 
-/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, or its outside client's going. */
-export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user"]);
+/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, its outside client's going, or the end of a
+ *  coding routine's run. */
+export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user", "the run ended"]);

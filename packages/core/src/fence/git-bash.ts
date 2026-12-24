@@ -9,6 +9,7 @@
 // A place that holds no `bin\bash.exe` is passed over, so a stale setting or registry entry never hides a working install.
 // Only Windows reads any of this; elsewhere nothing here is called.
 import { existsSync, statSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { join, win32 } from "node:path";
 import { blocking } from "../loop-watch";
 import { registryValue } from "../platform/win-registry";
@@ -89,6 +90,56 @@ export function gitBashSourcesFor(home?: string): GitBashSources {
 /** The sources of this computer, with the process's own MOSS home: what a call with the process's own environment reads. */
 export const LIVE_GIT_BASH_SOURCES: GitBashSources = gitBashSourcesFor();
 
+// ── what was there at the last look ──
+// Whether a shell's file is there hardly ever changes while the engine runs, and asking can wait for seconds while Windows holds the disk (the engine's main thread
+// stood still for 8.1 s in it). So the answer is the last look's, with a new look beside it off the main thread; a command that really starts looks anew first
+// (`lookAtShells`), off the main thread too.
+const lastLook = new Map<string, { began: number; is: boolean }>();
+const looking = new Map<string, number>();
+let lookNo = 0;
+
+/** Looks whether `path` is there, off the main thread, and keeps the answer, unless a look that began after it has answered already. */
+async function lookAt(path: string, there: (path: string) => Promise<boolean> = onDisk): Promise<void> {
+  const began = ++lookNo;
+  looking.set(path, (looking.get(path) ?? 0) + 1);
+  try {
+    const is = await there(path);
+    if (began > (lastLook.get(path)?.began ?? 0)) lastLook.set(path, { began, is });
+  } finally {
+    const left = looking.get(path)! - 1;
+    if (left === 0) looking.delete(path); else looking.set(path, left);
+  }
+}
+const onDisk = (path: string): Promise<boolean> => access(path).then(() => true, () => false);
+
+/** Whether `path` is there, as the last look found it; a new look goes beside the answer (one at a time). Only a path never looked at is asked in place. */
+export function thereAtLastLook(path: string, there?: (path: string) => Promise<boolean>): boolean {
+  const known = lastLook.get(path);
+  if (known === undefined) { const is = existsSync(path); lastLook.set(path, { began: ++lookNo, is }); return is; }
+  if (!looking.has(path)) void lookAt(path, there);
+  return known.is;
+}
+
+/** Every place a shell may be in (`findGitBash`'s, and Windows PowerShell's), looked at anew off the main thread: a command's start waits for it, and
+ *  never takes the answer of a look that began before it. */
+export async function lookAtShells(env: Readonly<Record<string, string | undefined>>, sources: GitBashSources, there?: (path: string) => Promise<boolean>): Promise<void> {
+  const places: string[] = [];
+  findGitBash(env, (p) => { places.push(p); return false; }, sources);
+  const ps = powershellPath(env);
+  if (ps !== null) places.push(ps);
+  await Promise.all(places.map((p) => lookAt(p, there)));
+}
+
+/** `lookAtShells` for a command this process starts on Windows; at once elsewhere, where neither shell is looked for. */
+export function lookAtShellsHere(home?: string): Promise<void> {
+  return process.platform === "win32" ? lookAtShells(process.env, gitBashSourcesFor(home)) : Promise.resolve();
+}
+
+/** Windows PowerShell in System32, never found through PATH. */
+export function powershellPath(env: Readonly<Record<string, string | undefined>>): string | null {
+  return env.SystemRoot ? win32.join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
+}
+
 // ── the lookup ────────────────────────────────────────────────────────────────────────────────────────────────────
 /** `bash.exe` of a place named as a file or as Git's folder: the file itself when it is named `bash.exe`, else the folder's
  *  `bin\bash.exe`. Either way it sits in a `bin` folder of an install folder that is not a drive's root: the fence reads
@@ -105,7 +156,7 @@ function bashAt(place: string, exists: (p: string) => boolean): string | undefin
 /** Where Git for Windows' bash is (see the top of this file), or null. `env` is what `%ProgramFiles%` and the rest are read from. */
 export function findGitBash(
   env: Readonly<Record<string, string | undefined>> = process.env,
-  exists: (path: string) => boolean = existsSync,
+  exists: (path: string) => boolean = thereAtLastLook,
   sources: GitBashSources = env === process.env && process.platform === "win32" ? LIVE_GIT_BASH_SOURCES : NO_GIT_BASH_SOURCES,
 ): string | null {
   // The setting comes read by `gitBashPathFrom` (settings.ts, the one reader: trimmed, blank is unset).

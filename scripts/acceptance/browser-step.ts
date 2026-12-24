@@ -6,7 +6,7 @@
 // resolves to a public-kind address and is dialled to this server, so the network filter judges it as any web address.
 // Loopback itself stays refused to a bot's tab, and a row below holds that.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cpus, loadavg } from "node:os";
 import { callTurn, pluginsListing, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
@@ -169,6 +169,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   if (!paths.includes("/") || !paths.includes("/second")) fail(`the fixture saw ${paths.join(", ") || "nothing"}: the page was not loaded by the app's browser`);
   if (!fixture.seen.some((s) => /Chrome|Electron/.test(s.agent))) fail(`no request came from a browser (${fixture.seen.map((s) => s.agent.slice(0, 30)).join(" | ")})`);
   lines.push(`the fixture saw ${paths.length} request(s) from the browser`);
+  // A page that doesn't load: the bot is told so with the reason, at the opening and when it reads the tab again, never handed an empty page; then the site that is there.
+  const nowhere = await jsCall(`try { await fixtureTab.goto("http://nowhere.invalid/"); nodeRepl.write("LOADED"); } catch (e) { nodeRepl.write("SAID:" + e.message); }\ntry { nodeRepl.write("READ:" + await fixtureTab.snapshot()); } catch (e) { nodeRepl.write("AGAIN:" + e.message); }\nawait fixtureTab.goto(${JSON.stringify(`${fixture.url}second`)}); nodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("a page that doesn't load", nowhere);
+  if (nowhere.isError || !/SAID:The page http:\/\/nowhere\.invalid\/ didn't load: ERR_NAME_NOT_RESOLVED/.test(nowhere.text) || !/AGAIN:The page http:\/\/nowhere\.invalid\/ didn't load/.test(nowhere.text) || !/Browser fixture second page/.test(nowhere.text)) fail(`a page that doesn't load: ${nowhere.text.slice(0, 500)}`);
+  lines.push(`a page that doesn't load is told with its reason (${/ERR_\w+/.exec(nowhere.text)?.[0]})`);
   // 6. Loopback, by the tab's owner (browser/network.ts): refused to a bot's tab, whatever the name; a code session's tab
   //    reaches it (its dev servers, SESSION_POLICY), as the filter's rule says.
   const before = fixture.seen.length;
@@ -340,6 +345,22 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     gitIn("commit", "-q", "-m", "the first commit");
     writeFileSync(join(work, "notes.txt"), "first line\nSECOND LINE, changed\n");
     writeFileSync(join(work, "fresh.txt"), "a new file\n");
+    // Where a session starts: the folder as the start page asks for it, and a session in a worktree of its own, whose row says so
+    // while the folder's own work stays where it is. Before the folder's own session, which later rows take as the newest.
+    const place = await ctx.rpc.request<{ git?: { branch?: string } }>("agent.folders", { computer: computerName, root: `home/${computerName}/diff-work` });
+    if (place.git?.branch !== "main") fail(`agent.folders gave ${JSON.stringify(place).slice(0, 300)} for the diff folder`);
+    const own = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work`, worktree: {} }, 60_000)).session;
+    const ownRow = async () => (await ctx.rpc.request<{ session: { root?: string; branch?: string; worktree?: boolean } }>("session.get", { id: own })).session;
+    let placed = await ownRow();
+    for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
+    if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
+    // The last commit's text, with the line ends the person's own git writes there (Git for Windows: \r\n), and nothing in it read as changed.
+    const ownNotes = readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8");
+    if (ownNotes.replaceAll("\r\n", "\n") !== "first line\nsecond line\n") fail(`the worktree isn't the last commit's files: notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))}`);
+    const ownChanges = (await ctx.rpc.request<{ files: { path: string; added: number; removed: number }[] }>("session.diff", { id: own })).files;
+    if (ownChanges.length > 0) fail(`a worktree nobody touched reads as changed: ${JSON.stringify(ownChanges.map((f) => [f.path, f.added, f.removed])).slice(0, 300)} (notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))})`);
+    await ctx.rpc.request("session.stop", { id: own });
+    lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     const coding = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work` }, 60_000)).session;
     const diffLayer = await openLayer("moss/panel-diff");
     try {
@@ -600,7 +621,7 @@ async function f5Clause(ctx: ExampleCtx, session: string, fixture: BrowserFixtur
 
 
 
-export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header)";
+export const DEVICE_STEP = "a code session's Browser panel, with Phone picked in its device menu, shows its page as a phone's (the page reads a mobile user agent with Android, touch points, client hints mobile with platform Android, and the server sees a mobile User-Agent, with Sec-CH-UA-Mobile ?1 where the browser sends that header at all), and Fit puts the desktop's values back (no Mobile, no touch points, mobile false, the desktop's own header); a part of the page the person points at stands in the message box with its picture, nothing sent";
 
 /** The device row: the person's own presses in the window (the panel's device menu), and the page read through the session's
  *  own js tool on the built-in browser, so what is read is what the page itself reports and what the server saw. Nothing here sets the preview. */
@@ -710,5 +731,84 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   const fit = await reloadUntil("the page reading as a desktop again", (page) => /mobile-token=false android=false touch-points=0 hints-mobile=false/.test(page));
   const seenFit = lastDevice();
   if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
-  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)})`;
+
+  // The person points at the page's heading: a press in its picture, and what was pressed is in the message box, with its picture. Nothing
+  // is sent, the page got no press, and the session's tab is still its agent's.
+  const asked = ctx.requests().length;
+  await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");
+  const layer = await until("the page's picture to point in", 20_000, () => inPanel<string>("(() => { const l = document.querySelector('.cl-browser__point'), i = l?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? i.naturalWidth + ' px wide' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
+  // The page begins with its heading: the picture fills the frame at the page's own size.
+  await until("a press on the page's heading in its picture", 20_000, async () => {
+    for (const d of await treeDocs(cdp)) {
+      const r = await cdp.evaluate(d.session, "(() => { const r = document.querySelector('.cl-browser__point')?.getBoundingClientRect(); return r ? { x: r.x, y: r.y } : null; })()").catch(() => null) as { x: number; y: number } | null;
+      if (r === null) continue;
+      await cdp.click(d.session, r.x + 60, r.y + 40);
+      return true;
+    }
+    return undefined;
+  });
+  const chip = await until("the part in the message box, with its picture", 20_000, () => inPanel<string>("(() => { const c = document.querySelector('.cl-composer__attachment[data-kind=part]'), i = c?.querySelector('img'); return i && i.complete && i.naturalWidth > 0 ? c.innerText.replace(/\\s+/g, ' ') + ' (' + i.naturalWidth + ' by ' + i.naturalHeight + ')' : null; })()"), async () => `the panel said ${await inPanel<string>("document.querySelector('.cl-browser__error')?.innerText")}`);
+  if (!chip.includes("Browser fixture device page") || !chip.includes("127.0.0.1")) fail(`the part in the message box isn't the page's heading with its page: ${chip}`);
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-browser__give-back')")) === true) fail("pointing at the page took its tab over");
+  const sent = ctx.requests().slice(asked).filter((r) => r.tools.length > 0);
+  if (sent.length > 0) fail(`pointing at a part of the page sent something: ${sent.length} turn(s), the last ${JSON.stringify(sent.at(-1)!.lastUserText.slice(-120))}`);
+  await press("the part's cross", ".cl-composer__attachment[data-kind=part] .cl-composer__remove");
+  return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)}); pointed at in its picture (${layer}): ${chip} in the message box`;
+}
+
+/** What the panel shows live floats (row 48 of the owner's list), with the pages in the background host: the person's own presses in the
+ *  window. The sign in the panel's row makes the small window with the page's picture in it; a press on the picture leads back to the panel's
+ *  tab and ends it; the cross ends it. A headless run's window is never shown: what its page drew is read from its canvas. */
+export async function floatingPictureStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture): Promise<string> {
+  const { cdp } = ctx;
+  if ((await pluginsListing(ctx, "js").catch(() => [])).length === 0) return "not run: no OpenSky plugin lists js in this run";
+  const opened = await callTurn(ctx, session, "js", { code: `const floated = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(fixture.url)}); for (const t of await cua.listTabs()) { if (t.id !== floated.id) await (await cua.getTab(t.id)).close(); } nodeRepl.write("open");` });
+  if (opened.result.isError) fail(`the page to float: ${opened.result.text.slice(0, 300)}`);
+  const inPanel = async <T>(js: string): Promise<T | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const v = await cdp.evaluate(d.session, js).catch(() => undefined);
+      if (v !== null && v !== undefined && v !== false) return v as T;
+    }
+    return undefined;
+  };
+  const press = async (what: string, selector: string, text?: string, ms = 20_000) => {
+    const at = await until(what, ms, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    }, () => dumpFrames(cdp));
+    await cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(700);
+  };
+  /** The small window's page, while there is one (a page that closed stays in the client's own list, so the browser is asked). */
+  const small = async (): Promise<string | undefined> => {
+    const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string; url: string }[] }>("Target.getTargets");
+    const id = targetInfos.find((t) => t.url.endsWith("/float.html"))?.targetId;
+    return id === undefined ? undefined : [...cdp.frames.values()].find((f) => f.targetId === id)?.session;
+  };
+  await toCodingSession(cdp, session, press);
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')")) === undefined) {
+    if ((await inPanel<boolean>("!!document.querySelector('button.cl-panel-toggle[aria-label=Browser]')")) === undefined) await press("the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+    await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser]");
+  }
+  const float = async (): Promise<{ session: string; size: string }> => {
+    await press("the sign that floats the page", "[data-panel-float]:not(:disabled):not([aria-pressed=true])", undefined, 45_000);
+    const s = await until("the small window's page", 30_000, async () => small(), async () => `the panel says ${JSON.stringify(await inPanel("document.querySelector('.cl-panel-tabs__problem')?.textContent"))}`);
+    // The page is a white ground with words: its middle column holds light and dark, which an empty canvas doesn't.
+    const size = await until("the page's picture drawn in the small window", 30_000, async () => (await cdp.evaluate(s!, `(() => { const c = document.getElementById("picture"); if (c.width < 50 || c.height < 50) return null; const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let light = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 230) light++; else if (d[i] < 90) dark++; } return light > 100 && dark > 5 ? c.width + "x" + c.height : null; })()`).catch(() => undefined)) as string | undefined ?? undefined);
+    return { session: s!, size: size! };
+  };
+  const pressIn = async (s: string, selector: string) => { const c = await cdp.centerOf(s, selector) ?? fail(`no ${selector} in the small window`); await cdp.click(s, c.x, c.y); };
+  const gone = (what: string) => until(what, 15_000, async () => ((await small()) === undefined ? true : undefined));
+  const first = await float();
+  await pressIn(first.session, "#back");
+  await gone("the small window gone after a press on its picture");
+  if ((await until("the panel back at the page", 15_000, async () => inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')"))) !== true) fail("the panel doesn't show the page after the press");
+  const second = await float();
+  await pressIn(second.session, "#close");
+  await gone("the small window gone after its cross");
+  await until("the sign ready again", 10_000, async () => inPanel<boolean>("!!document.querySelector('[data-panel-float]:not(:disabled):not([aria-pressed=true])')"));
+  return `the page floated twice (${first.size}); a press on it led back to the panel, its cross ended it`;
 }

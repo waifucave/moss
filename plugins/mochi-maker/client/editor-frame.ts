@@ -53,6 +53,7 @@ export function domFrameHost(doc: Document = document): FrameHost {
   return {
     create(parent) {
       const iframe = doc.createElement("iframe");
+      iframe.setAttribute("aria-label", "Editor");
       iframe.style.cssText = "border:0;width:100%;height:100%;display:block";
       (parent as HTMLElement).append(iframe);
       const win = iframe.contentWindow as (Window & FrameWindow) | null;

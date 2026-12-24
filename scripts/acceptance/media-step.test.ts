@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { MEDIA_STEPS, SAVE_GUARD_SENTENCE, compareEcproj, footageItems, compareProjects, describeDiff, jsonDiff, sniffKey, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
-  test("eight rows, each named for the plugin, four for Video and four for Motion", () => {
-    expect(MEDIA_STEPS).toHaveLength(9);
+  test("ten rows, each named for the plugin: Video's, Motion's and the save key in both", () => {
+    expect(MEDIA_STEPS).toHaveLength(10);
     expect(MEDIA_STEPS.slice(5).every((s) => /Motion/.test(s))).toBe(true);
     for (const s of MEDIA_STEPS) expect(s).toStartWith("media: ");
   });

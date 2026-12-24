@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { AgentJob } from "../platform/win-job";
 import { noteSpawned } from "../auth/moss-caller";
-import { findGitBash, type GitBashSources } from "./git-bash";
+import { findGitBash, lookAtShellsHere, thereAtLastLook, type GitBashSources } from "./git-bash";
 import type { Caller, Os } from "@waifucave/moss-protocol";
 import { blocking, point } from "../loop-watch";
 
@@ -101,6 +101,8 @@ export type FencedRunResult =
 export interface FencedSpawner {
   /** False while no fenced process can be started on this OS: `run` refuses every call. */
   readonly available: boolean;
+  /** Looks whether one can be, off the event loop, so that `available` answers without a wait for the disk. Windows only: elsewhere nothing is read. */
+  look?(): Promise<void>;
   run(run: FencedRun): Promise<FencedRunResult>;
   /** The second line behind each run's git-key revert (#321's review): the watched git config files the session's
    *  runs touched are looked at again, and a risky key set since the last look is reverted the same way. INT calls it
@@ -142,14 +144,15 @@ export function hookSpawner(os: Os, fenced: FencedSpawner = FENCED_SPAWN_NOT_YET
 /** Windows: Git Bash by the one lookup (`findGitBash`: the setting `gitBashPath`, the two standard installs, the registry's
  *  install folder, Scoop), for hooks written for Claude Code; never found through PATH, which a bot's Bash could change.
  *  Else `cmd` (the controller's ruling). */
-export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = existsSync, sources?: GitBashSources): { shell: RunShell; argv: (command: string) => string[] } {
+export function windowsHookShell(env: Readonly<Record<string, string | undefined>> = process.env, exists: (path: string) => boolean = thereAtLastLook, sources?: GitBashSources): { shell: RunShell; argv: (command: string) => string[] } {
   const bash = findGitBash(env, exists, sources);
   if (bash) return { shell: "git-bash", argv: (command) => [bash, "-c", command] };
   const cmd = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "cmd.exe") : "cmd.exe";
   return { shell: "cmd", argv: (command) => [cmd, "/d", "/s", "/c", `"${command}"`] };
 }
 
-function runAsUser(r: FencedRun): Promise<FencedRunResult> {
+async function runAsUser(r: FencedRun): Promise<FencedRunResult> {
+  await lookAtShellsHere();
   const winShell = process.platform === "win32" ? windowsHookShell() : null;
   return runCommand(r, winShell ? { shell: winShell.shell, argv: winShell.argv(r.command) } : { shell: "sh", argv: ["/bin/sh", "-c", r.command] });
 }

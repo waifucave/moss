@@ -437,6 +437,7 @@ public actor CoreEngineClient: EngineClient {
         case .botChanged(let b):
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
+        case .botOrderChanged(let o): emit(.botOrderChanged(o))
         case .botSummaryChanged(let s):
             emit(.botSummaryChanged(s))
         case .sessionChanged(let r):
@@ -501,6 +502,8 @@ public actor CoreEngineClient: EngineClient {
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
+        case .replyBubble(let text, let first):
+            emit(.replyBubble(subject: session, text: text, first: first))
         case .turnEnded:
             emit(.statusLine(subject: session, line: nil))
             // Older hosts have no activity feed. Only use the numbered end event
@@ -586,6 +589,7 @@ public actor CoreEngineClient: EngineClient {
             if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
             if out.role == .user { out.delivery = marks.mark(item.seq) }
+            if out.delivery == .takenBack { return nil }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
         }
@@ -1115,10 +1119,14 @@ public actor CoreEngineClient: EngineClient {
         let beforeSeq = before == nil ? nil : oldestSeq[session]
         if before != nil, beforeSeq == nil { return MessagePage(session: session, messages: [], hasMore: false) }
         let n = UInt32(max(1, min(limit, 500)))
-        let p: LinkPage
+        var p: LinkPage
         if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
         let sid = p.session
-        if bot != nil, sid != session { await follow(c, sid) }
+        if let bot, sid != session {
+            await follow(c, sid)
+            // Its session was known only now: read once more behind the follow, so nothing falls between here either.
+            if before == nil { p = try await c.conversation(bot: bot, beforeSeq: nil, limit: n) }
+        }
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
         if let low = placed.min() {
@@ -1177,7 +1185,10 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    public func botOrder() async throws -> BotOrder? { try await link().botOrder() }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { try await link().setBotOrder(order) }
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
+    public func markSeen(session: String, upTo: Int64) async throws { try await link().markSeen(session: session, upTo: upTo) }
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }
     public func noticesSeen(id: String?) async throws { try await link().noticesSeen(id: id) }
@@ -1258,12 +1269,22 @@ public actor CoreEngineClient: EngineClient {
     public func organize(session: String, edit: SessionEdit) async throws {
         try await link().organize(session: session, edit: edit)
     }
+    public func options(session: String) async throws -> SessionOptions { try await link().options(session: session) }
+    public func setOption(session: String, _ change: SessionOption) async throws {
+        try await link().setOption(session: session, change)
+    }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 
     // MARK: Sending
 
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false)
+    }
+    public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: true)
+    }
+    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws {
         let c = try await link()
         // The engine takes an attachment only where its token is in the text (`[Image #n]`, `[File #n]`); the core signs
         // the text as sent, tokens included.
@@ -1272,7 +1293,50 @@ public actor CoreEngineClient: EngineClient {
         for n in files.indices where !body.contains("[File #\(n + 1)]") { body += " [File #\(n + 1)]" }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
-        _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files)
+        _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
+    }
+
+    // MARK: The message box
+
+    private func boxCall(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do { return Data(try await c.hostCall(method: method, params: body).utf8) } catch let e as LinkError where e.isNotOffered { throw MessageBoxNotOffered() }
+    }
+
+    public func messageBox(session: String) async throws -> MessageBox {
+        struct Context: Decodable { let used: Double? }
+        let c = try await link()
+        var box = try JSONDecoder().decode(MessageBox.self, from: try await boxCall("session.offers", ["id": session], c))
+        // Only for the hint that there is little room left: without it the box is whole.
+        if box.compacts, let full = try? await boxCall("session.context", ["id": session], c) { box.used = (try? JSONDecoder().decode(Context?.self, from: full))??.used }
+        return box
+    }
+
+    @discardableResult
+    public func act(session: String, _ act: BoxAct) async throws -> String? {
+        struct Answer: Decodable { let text: String?; let id: String? }
+        let c = try await link()
+        // A side chat whose answer never came is looked for among the session's own: never begun twice.
+        func beside() async throws -> [String] { try await c.sessions().filter { $0.sideOf == session }.map(\.id) }
+        let before = act == .sideChat ? try await beside() : []
+        let method: String, more: [String: Any]
+        switch act {
+        case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
+        case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
+        case .compact: (method, more) = ("session.compact", [:])
+        case .sideChat: (method, more) = ("session.sideChat", [:])
+        }
+        let data: Data
+        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        catch LinkError.timeout(let why) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            if act == .compact { return nil }
+            let made = act == .sideChat ? try await beside().filter { !before.contains($0) } : []
+            if made.count == 1 { return made[0] }
+            throw LinkError.timeout(why)
+        }
+        let answer = try JSONDecoder().decode(Answer.self, from: data)
+        return answer.text ?? answer.id
     }
 
     public func stop(session: String) async throws { try await link().stop(session: session) }
@@ -1365,7 +1429,7 @@ public actor CoreEngineClient: EngineClient {
         if r.computer.isEmpty { r.computer = computer?.name ?? "" }
         let c = try await link()
         // An earlier start of the same folder whose answer never came: looked for first, never a second session blindly.
-        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName }) {
+        if let i = unsureStarts.firstIndex(where: { $0.request.computer == r.computer && $0.request.root == r.root && $0.request.backend == r.backend && $0.request.projectName == r.projectName && $0.request.chat == r.chat }) {
             let u = unsureStarts[i]
             let rows = try await c.sessions()
             if let made = Self.started(u.request, in: rows, before: u.before, since: u.at) { unsureStarts.remove(at: i); return made }
@@ -1390,7 +1454,7 @@ public actor CoreEngineClient: EngineClient {
     /// A session this request made: new since `before`, in its folder with its agent, started at or after the call (a minute's skew).
     static func started(_ r: StartRequest, in rows: [SessionRow], before: Set<String>, since: Int64) -> String? {
         rows.first { row in
-            guard !before.contains(row.id), row.computer == r.computer, row.root == r.root,
+            guard row.sideOf == nil, !before.contains(row.id), row.computer == r.computer, row.chat == r.chat, r.chat || row.root == r.root,
                   row.backend == r.backend, row.startedAt >= since - 60_000 else { return false }
             if let name = r.projectName { return row.isProjectLead && row.codingProject?.name == name }
             return row.codingProject == nil

@@ -2,9 +2,10 @@
 import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ConversationEntry } from "../client/entry";
+import type { PluginApi } from "@waifucave/moss-plugin-sdk";
+import { ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
 import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
 
@@ -78,6 +79,7 @@ describe("project", () => {
     const waiting = project(pending);
     expect((waiting.items[0] as ToolItem).call).toMatchObject({ status: "waiting", detail: "git push" });
     expect(waiting.items[1]).toMatchObject({ kind: "approval", cardId: "card-1", state: "pending", computer: "Studio", cardKind: "tool" });
+    expect(waiting.items[1]).not.toHaveProperty("away");
     expect(waiting.turn).toEqual({ running: true, phase: "waiting", startedAt: pending[0]!.ts as number });
     const approved = project([...pending, ev("card_resolved", { id: "card-1", outcome: "approved", device: "dev_iphone" })], { name: () => "iPhone" });
     expect((approved.items[0] as ToolItem).call.status).toBe("running");
@@ -192,23 +194,26 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
+      ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
+      "session.organize": () => ({ ok: true }),
+      ...extra.calls,
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
       sessions: {
-        list: async () => [],
+        list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
-        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot") }) as never,
+        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
-        follow: (_s, l) => {
+        follow: extra.follow ?? ((_s, l) => {
           listener = l;
           return () => (listener = undefined);
-        },
+        }),
       },
     });
     const runtime = runtimeWith({
@@ -231,6 +236,156 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("a coding session's agent is named after what it works on, a bot's after what it is", async () => {
+    const liveHistory = async () => ({ events: [ev("agent_message", { agent: "agent-1", text: "Halfway." })], hasMore: false });
+    const agent = { id: "agent-1", kind: "agent", backend: "Codex", title: "The orders page" };
+    for (const [own, name] of [[{ id: "s_alpha", kind: "coding" }, "The orders page"], [{ id: "s_alpha", kind: "bot", bot: "alpha" }, "Codex"]] as const) {
+      mount({ kind: own.kind, liveHistory, sessions: [own, agent] });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: `Message from agent ${name}` })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector's step has the connector's own picture, the drawing when it has none or it doesn't load; asked only for a session with such a step", async () => {
+    const { tried, stop } = picturesTried();
+    const step = (callId: string, name: string) => [ev("tool_call", { callId, name, argsJson: "{}" }), ev("tool_result", { callId, output: "ok" })];
+    const events = [ev("user_message", { text: "go" }), ...step("c1", "mcp__mcp-notes-notes__search"), ev("assistant_message", { text: "One." }), ...step("c2", "mcp__mcp-plain-plain__search"), ev("assistant_message", { text: "Two." }), ...step("c3", "Bash"), ...step("c4", "mcp__mcp-other-other__search"), ev("assistant_message", { text: "Three." })];
+    const calls = { "session.pins": () => ({ pins: [] }), "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true, servers: ["mcp-notes-notes"] }, { plugin: "mcp-other", name: "Other", needSignIn: false, icon: true, servers: ["mcp-other-other"] }, { plugin: "mcp-plain", name: "Plain", needSignIn: false, servers: ["mcp-plain-plain"] }] }) } as never;
+    const { core } = mount({ kind: "coding", calls, liveHistory: async () => ({ events, hasMore: false }), props: { sessionKind: "coding" } });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector(".cl-conv-tools__connector");
+    if (img !== null) fireEvent.error(img);
+    // One step of three: the second's connector has none, and a run of several tools is no one connector's.
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-conv-tools__summary .cl-conv-tools__icon")].map((m) => m.querySelector("svg") !== null)).toEqual([true, true, true]);
+    expect(core.calls.filter((c) => c.method === "session.connectors").map((c) => c.params)).toEqual([{ id: "s_alpha" }]);
+    cleanup();
+    const plain = mount({ kind: "coding", calls, props: { sessionKind: "coding" } });
+    await act(() => settle());
+    expect(plain.core.calls.some((c) => c.method === "session.connectors")).toBe(false);
+  });
+
+  test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
+    let pins: number[] = [];
+    const calls = { "session.pins": () => ({ pins: pins.map((seq) => ({ seq, at: 1, text: "x" })) }), "session.pin": ({ seq, on }: { seq: number; on: boolean }) => { pins = on ? [...pins, seq] : pins.filter((p) => p !== seq); return { ok: true }; } } as never;
+    const { core } = mount({ kind: "coding", calls });
+    await act(() => settle());
+    const button = () => document.querySelector<HTMLButtonElement>("[data-pin]");
+    const press = async () => { await act(async () => { button()!.click(); await settle(); }); };
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    await press();
+    expect([pins.length, button()!.getAttribute("aria-pressed")]).toEqual([1, "true"]);
+    pins = [];
+    await act(async () => { core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", pins: 5 } }); await settle(); });
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    for (const other of [{ kind: "bot" }, { kind: "coding", props: { sendOnTo: "s_main" } }]) {
+      cleanup();
+      mount({ ...other, calls });
+      await act(() => settle());
+      expect(button()).toBeNull();
+    }
+  });
+
+  test("how far a session was seen is the engine's to keep: the line stands after it, the end is said once it was looked at, and another device's reading takes the line away; a bot's has none", async () => {
+    const focus = spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      const history = [ev("user_message", { text: "go" }), ev("assistant_message", { text: "One." }), ev("user_message", { text: "on" }), ev("assistant_message", { text: "Two." })];
+      const seqs = history.map((e) => e.seq as number);
+      const calls = { "session.read": () => ({ ok: true }) } as never;
+      const liveHistory = async () => ({ events: history, hasMore: false });
+      const line = () => document.querySelector(".cl-conv-new")?.nextElementSibling?.textContent ?? null;
+      const { core } = mount({ kind: "coding", seen: seqs[1]!, liveHistory, calls });
+      await act(() => settle());
+      expect(line()).toContain("Two.");
+      const read = () => core.calls.filter((c) => (c.method as string) === "session.read").map((c) => c.params);
+      expect(read()).toEqual([]);
+      focus.mockReturnValue(true);
+      await act(async () => { fireEvent.focus(window); await settle(); });
+      expect([read(), line()]).toEqual([[{ id: "s_alpha", upTo: seqs[3] }], expect.stringContaining("Two.")]);
+      cleanup();
+      focus.mockReturnValue(false);
+      const other = mount({ kind: "coding", seen: seqs[1]!, liveHistory, calls }).core;
+      await act(() => settle());
+      expect(line()).toContain("Two.");
+      await act(async () => { other.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", seen: seqs[3] } }); await settle(); });
+      expect(line()).toBeNull();
+      cleanup();
+      mount({ kind: "bot", seen: seqs[1]!, liveHistory, calls });
+      await act(() => settle());
+      expect([line(), document.querySelector(".cl-conv") !== null]).toEqual([null, true]);
+    } finally { focus.mockRestore(); }
+  });
+
+  test("a chat shows a turn's work as one line and its answer; Ctrl+O shows every step, and the short view again", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the sum." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: JSON.stringify({ command: "bun sum" }) }), ev("tool_result", { callId: "a2", output: "108" }), ev("assistant_message", { text: "It is 108." })];
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events: history, hasMore: false }) });
+    await act(() => settle());
+    await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", chat: {} } }));
+    await act(() => settle());
+    const says = () => ["3 pass", "Now the sum.", "It is 108."].map((t) => document.querySelector(".cl-conv__column")!.textContent!.includes(t));
+    const press = async () => { fireEvent.keyDown(document.body, { key: "o", ctrlKey: true }); await act(() => settle()); };
+    expect(says()).toEqual([false, false, true]);
+    await press();
+    expect(says()).toEqual([true, true, true]);
+    await press();
+    expect(says()).toEqual([false, false, true]);
+    expect(core.calls.filter((c) => c.method === "session.organize").map((c) => (c.params as { edit: unknown }).edit)).toEqual([{ transcript: "all" }, { transcript: "short" }]);
+  });
+
+  test("how much of its work it shows is the session's own: read with it, changed by Ctrl+O and kept, and followed when it is changed elsewhere; a bot's has no such key", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the docs." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "a2", output: "" }), ev("assistant_message", { text: "Done." })];
+    const liveHistory = async () => ({ events: history, hasMore: false });
+    const { core } = mount({ kind: "coding", liveHistory });
+    await act(() => settle());
+    const text = () => document.querySelector(".cl-conv__column")!.textContent!;
+    const says = () => [text().includes("3 pass"), text().includes("Now the docs.")];
+    const edits = () => core.calls.filter((c) => c.method === "session.organize").map((c) => (c.params as { edit: unknown }).edit);
+    const press = async (key: Record<string, unknown>, on: Element = document.body) => { fireEvent.keyDown(on, { key: "o", ctrlKey: true, ...key }); await act(() => settle()); };
+    expect(says()).toEqual([false, true]);
+    await press({});
+    expect(says()).toEqual([true, true]);
+    await press({});
+    expect(says()).toEqual([false, false]);
+    await press({});
+    expect(says()).toEqual([false, true]);
+    expect(edits()).toEqual([{ transcript: "all" }, { transcript: "short" }, { transcript: "standard" }]);
+    for (const other of [{ metaKey: true }, { shiftKey: true }, { ctrlKey: false }]) await press(other);
+    const terminal = document.createElement("div");
+    terminal.dataset.view = "terminal";
+    document.body.append(terminal);
+    await press({}, terminal);
+    terminal.remove();
+    expect(edits()).toHaveLength(3);
+    await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", transcript: "short" } }));
+    expect(says()).toEqual([false, false]);
+    // A press stands until the engine has answered, whatever a working session says of itself meanwhile; a refused one leaves what the session has.
+    let answer: { ok: () => void; no: () => void } | undefined;
+    core.call = ((method: string) => (method === "session.organize" ? new Promise((ok, no) => (answer = { ok: () => ok({ ok: true }), no: () => no(new Error("refused")) })) : Promise.resolve(undefined))) as never;
+    const working = () => act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "working", transcript: "short" } }));
+    await press({});
+    await working();
+    expect(says()).toEqual([false, true]);
+    await act(async () => { answer!.ok(); await settle(); });
+    expect(says()).toEqual([false, true]);
+    await press({});
+    await act(async () => { answer!.no(); await settle(); });
+    expect(says()).toEqual([false, true]);
+    cleanup();
+    const bot = mount({ liveHistory });
+    await act(() => settle());
+    await press({});
+    expect(bot.core.calls.filter((c) => c.method === "session.organize")).toEqual([]);
+  });
 
   test("a live agent that crashed or needs to sign in reads its end word, not Done; an idle one without a failure reads Finished", async () => {
     const history = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "a1", name: "Agent", argsJson: JSON.stringify({ description: "lint" }) })];
@@ -264,6 +419,29 @@ describe("the conversation entry", () => {
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "conversation.messageAction").map((c) => c.params)).toEqual([{ entry: "alpha#pin", session: "s_alpha", seq: reply }]);
     expect(screen.getByText("Pinned.")).toBeTruthy();
+  });
+
+  test("a file a coding session's conversation names: opened by its entry or its path; why it can't be now is said, one that is gone greys", async () => {
+    const shown = ev("reply_files", { files: [{ n: 1, name: "chair.obj", kind: "file", state: "ok" }] });
+    const events = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "r1", name: "Read", argsJson: JSON.stringify({ file_path: "/Users/me/left.txt" }) }), ev("tool_result", { callId: "r1", output: "ok" }), shown, ev("turn_completed", { stopReason: "end_turn" })];
+    const away = "chair.obj is on Studio, which can't be reached now. Try again when it is back.";
+    let answer: object = { name: "chair.obj", why: away };
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events, hasMore: false }), file: (p) => (p.action === "stat" ? { name: "chair.obj", exists: true } : answer) });
+    await act(() => settle());
+    const chip = () => screen.getByRole("button", { name: /chair\.obj/ }) as HTMLButtonElement;
+    const press = async (b: HTMLElement) => { await act(async () => void fireEvent.click(b)); await act(() => settle()); };
+    await press(chip());
+    expect(core.calls.filter((c) => c.method === "session.replyFileOpen").map((c) => c.params)).toEqual([{ id: "s_alpha", seq: shown.seq, n: 1, action: "stat" }, { id: "s_alpha", seq: shown.seq, n: 1, action: "open" }]);
+    expect([document.querySelector(".cl-conv__notice")?.textContent, chip().disabled]).toEqual([away, false]);
+    answer = { name: "chair.obj", exists: false };
+    await press(chip());
+    expect(chip().disabled).toBe(true);
+    // A tool's file, by its path.
+    await press(document.querySelector<HTMLElement>(".cl-conv-tools__summary")!);
+    const path = document.querySelector<HTMLElement>(".cl-conv-call__path");
+    if (path !== null) await press(path);
+    expect([path !== null, core.calls.at(-1)?.params]).toEqual([true, { id: "s_alpha", path: "/Users/me/left.txt", action: "open" }]);
+    expect(document.querySelector(".cl-conv__notice")?.textContent).toBe("That file isn't there any more.");
   });
 
   test("the theme's conversation.extra.inline sets a reply's add-ons in its actions row, unless a plugin draws the reply", async () => {
@@ -337,6 +515,34 @@ describe("the conversation entry", () => {
       await Bun.sleep(40); // the frame the followed events wait for
     });
     expect(screen.getByText("One more thing")).toBeTruthy();
+  });
+
+  test("what is written after the history is read and before the stream is open is shown: the stream goes on from the history's last event", async () => {
+    // The log as the engine holds it, and a stream that opens a moment late: it gives what came after the number it was asked from, then what comes.
+    const log = [ev("user_message", { text: "Say hello" }), ev("turn_started")];
+    const asked: unknown[] = [];
+    mount({
+      liveHistory: async () => ({ events: [...log], hasMore: false }),
+      follow: (_s, l, o) => {
+        asked.push(o);
+        log.push(ev("assistant_message", { text: "Hello from the gap" }), ev("turn_completed", { stopReason: "end_turn" }));
+        for (const e of log) if (o?.since !== undefined && (e.seq as number) > o.since) l(e as never);
+        return () => undefined;
+      },
+    });
+    await act(async () => { await settle(); await Bun.sleep(40); });
+    expect(asked).toEqual([{ since: log[1]!.seq }]);
+    expect(screen.getByText("Hello from the gap")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("thinking");
+    expect(screen.getAllByText("Say hello").length).toBe(1);
+  });
+
+  test("where the stream goes on from: the log's own last number, never one a set-aside event is shown under; a history that can't be read still leaves the stream", async () => {
+    expect([followedFrom([]), followedFrom([{ seq: 3 }, { seq: 2 ** 50 + 7 }]), followedFrom([{ seq: 4 }, {}, { seq: 9 }])]).toEqual([-1, 3, 9]);
+    const asked: unknown[][] = [];
+    mount({ liveHistory: async () => { throw new Error("not now"); }, follow: (...args) => { asked.push(args.slice(2)); return () => undefined; } });
+    await act(() => settle());
+    expect(asked).toEqual([[]]);
   });
 
   test("a streamed reply's words come in once a frame: one draw of the transcript per frame, however many words came", async () => {
@@ -437,6 +643,21 @@ describe("the conversation entry", () => {
     expect(screen.queryByRole("button", { name: "Show later messages" })).toBeNull();
   });
 
+  test("archived: however soon a page is drawn after it came, the next one is asked for", async () => {
+    // The drawing falls a step later each time: before, between and after what the entry does with the page.
+    for (let steps = 0; steps < 24; steps++) {
+      let came = () => {};
+      const { core } = mount({ archived: true, history: (p) => (p.cursor === undefined ? new Promise((ok) => (came = () => ok(paged(p)))) : paged(p)) as never });
+      await act(async () => {
+        came();
+        for (let i = 0; i < steps; i++) await undefined;
+      });
+      await act(() => settle());
+      expect([steps, ...cursors(core)]).toEqual([steps, "start", "p2", "p3"]);
+      cleanup();
+    }
+  });
+
   test("archived: a long session opens at its start and reads the next page as the reader nears the end", async () => {
     // A tall transcript in a short view, growing by a page's height with each page read: nothing more is read until
     // the reader scrolls down.
@@ -471,5 +692,75 @@ describe("the conversation entry", () => {
         else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k];
       }
     }
+  });
+});
+
+describe("a reply's own ways on", () => {
+  const WORDS = "Oak, because it lasts.";
+  const events = (running = false) => {
+    seq = 0;
+    return [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("turn_completed", { stopReason: "end_turn" }),
+      ...(running ? [ev("user_message", { text: "And the legs?" }), ev("turn_started"), ev("assistant_message", { text: "Ash." }), ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("assistant_message", { text: "Ash again." })] : [])];
+  };
+  async function draw(props: Record<string, unknown>, o: { running?: boolean; refuse?: string } = {}) {
+    const sent: unknown[] = [];
+    const api = fakeApi({ sessions: { history: async () => ({ events: events(o.running), hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }), watch: () => () => undefined } as unknown as PluginApi["sessions"] });
+    const runtime = runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding", userSend: () => (to: unknown, message: unknown) => { sent.push([to, message]); if (o.refuse !== undefined) throw new Error(o.refuse); } } as never);
+    render(<TestLayer runtime={runtime}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", ...props } as never} /></TestLayer>);
+    await act(() => settle(20));
+    return sent;
+  }
+  const names = () => [...document.querySelectorAll("[data-beside]")].map((b) => b.getAttribute("aria-label"));
+
+  test("a side chat about it and a new session from it, by its words and its place; neither where the shell gives none", async () => {
+    const did: unknown[] = [];
+    await draw({ onSideChat: (about: string) => did.push(about), onBranch: (at: number) => did.push(at), branchFrom: "answer" });
+    expect(names()).toEqual(["Go on from here in a new session", "Ask about this in a side chat"]);
+    for (const b of document.querySelectorAll<HTMLElement>("[data-beside]")) fireEvent.click(b);
+    expect(did).toEqual([3, WORDS]);
+    cleanup();
+    await draw({});
+    expect(names()).toEqual([]);
+  });
+
+  test("while a turn runs only the finished answers can be gone on from; an agent that goes on from its last answer offers that one", async () => {
+    const branches = () => document.querySelectorAll('[data-beside="branch"]').length;
+    await draw({ onBranch: () => {}, branchFrom: "answer" }, { running: true });
+    expect(branches()).toBe(1);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" }, { running: true });
+    expect(branches()).toBe(0);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" });
+    expect(branches()).toBe(1);
+  });
+
+  test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    expect(sent).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: WORDS }]]);
+    expect(screen.getByRole("button", { name: "Sent to the main conversation" })).toBeTruthy();
+    cleanup();
+    await draw({ sendOnTo: "main" }, { refuse: "not sent: the engine said: Laptop is off." });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(document.querySelector(".cl-conv-bot__note")?.textContent).toBe("Laptop is off.");
+  });
+
+  test("words marked in a side chat can be sent alone", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    const words = [...document.querySelectorAll(".cl-conv-md p")].at(-1)!.firstChild!;
+    await act(async () => {
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 3);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      await settle(5);
+    });
+    await act(async () => { fireEvent.click(document.querySelector(".cl-conv-marked button")!); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: "Oak" }]]);
+    getSelection()!.removeAllRanges();
   });
 });

@@ -119,6 +119,20 @@
         "observedAt": "2026-09-05T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -336,6 +350,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -553,6 +581,13 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -652,6 +687,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -751,6 +800,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -961,6 +1024,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -1153,7 +1230,14 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -1285,7 +1369,14 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gpt-6.2-sol-fast",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol` (this row's faster mode: the replacement's own)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -1429,7 +1520,14 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -1558,6 +1656,20 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -2246,6 +2358,20 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -2599,12 +2725,20 @@
         "value": {
           "inputPerMTokUsd": 2.5,
           "outputPerMTokUsd": 15,
-          "cacheReadPerMTokUsd": 0.25
+          "cacheReadPerMTokUsd": 0.25,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 5,
+              "outputPerMTokUsd": 22.5,
+              "cacheReadPerMTokUsd": 0.5
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.4",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.4 and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $2.50 / $15, cached $0.25; above 272K input tokens $5 / $22.50 / $0.50.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -3358,6 +3492,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -3508,12 +3656,19 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 30,
-          "outputPerMTokUsd": 180
+          "outputPerMTokUsd": 180,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 60,
+              "outputPerMTokUsd": 270
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.4-pro",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.4-pro and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $30 / $180, no cached rate; above 272K input tokens $60 / $270.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -3684,12 +3839,20 @@
         "value": {
           "inputPerMTokUsd": 5,
           "outputPerMTokUsd": 30,
-          "cacheReadPerMTokUsd": 0.5
+          "cacheReadPerMTokUsd": 0.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 10,
+              "outputPerMTokUsd": 45,
+              "cacheReadPerMTokUsd": 1
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.5",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.5 and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $5 / $30, cached $0.50; above 272K input tokens $10 / $45 / $1.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4038,12 +4201,19 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 30,
-          "outputPerMTokUsd": 180
+          "outputPerMTokUsd": 180,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 60,
+              "outputPerMTokUsd": 270
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.5-pro",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.5-pro and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $30 / $180, no cached rate; above 272K input tokens $60 / $270.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4197,15 +4367,24 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 4,
-          "outputPerMTokUsd": 20,
-          "cacheReadPerMTokUsd": 0.4,
-          "cacheWritePerMTokUsd": 5
+          "inputPerMTokUsd": 5,
+          "outputPerMTokUsd": 30,
+          "cacheReadPerMTokUsd": 0.5,
+          "cacheWritePerMTokUsd": 6.25,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 10,
+              "outputPerMTokUsd": 45,
+              "cacheReadPerMTokUsd": 1,
+              "cacheWritePerMTokUsd": 12.5
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6 — gpt-5.6 standard short-context USD/MTok table: input $4, output $20, cached input $0.4; cache writes 1.25x input = $5. - Prompts with >272K input tokens are priced at 2x input and 1.5x output for the full request.",
-        "confidence": "inferred",
-        "observedAt": "2026-09-25T10:21:48Z"
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6 and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: input $5, output $30, cached input $0.50, cache writes $6.25; above 272K input tokens $10 / $45 / $1 / $12.50 for the whole request. (It was $4 / $20 when read 2026-09-25.)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4362,12 +4541,21 @@
           "inputPerMTokUsd": 0.2,
           "outputPerMTokUsd": 1.2,
           "cacheReadPerMTokUsd": 0.02,
-          "cacheWritePerMTokUsd": 0.25
+          "cacheWritePerMTokUsd": 0.25,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 0.4,
+              "outputPerMTokUsd": 1.8,
+              "cacheReadPerMTokUsd": 0.04,
+              "cacheWritePerMTokUsd": 0.5
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-luna — gpt-5.6-luna standard short-context USD/MTok table: input $0.2, output $1.2, cached input $0.02; cache writes 1.25x input = $0.25. - Prompts with >272K input tokens are priced at 2x input and 1.5x output for the full request.",
-        "confidence": "inferred",
-        "observedAt": "2026-09-25T10:21:48Z"
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-luna and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $0.20 / $1.20, cached $0.02, cache writes $0.25; above 272K input tokens $0.40 / $1.80 / $0.04 / $0.50 for the whole request.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4534,12 +4722,21 @@
           "inputPerMTokUsd": 0.4,
           "outputPerMTokUsd": 2.4,
           "cacheReadPerMTokUsd": 0.04,
-          "cacheWritePerMTokUsd": 0.5
+          "cacheWritePerMTokUsd": 0.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 0.8,
+              "outputPerMTokUsd": 3.6,
+              "cacheReadPerMTokUsd": 0.08,
+              "cacheWritePerMTokUsd": 1
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
-        "observedAt": "2026-12-10T00:00:00Z",
-        "confidence": "declared"
+        "sourceRef": "https://developers.openai.com/api/docs/pricing?latest-pricing=fast (read 2026-12-23), Fast table: gpt-5.6-luna $0.40 / $2.40, cached $0.04, cache writes $0.50; long context $0.80 / $3.60 / $0.08 / $1.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4705,15 +4902,24 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 4,
-          "outputPerMTokUsd": 20,
-          "cacheReadPerMTokUsd": 0.4,
-          "cacheWritePerMTokUsd": 5
+          "inputPerMTokUsd": 5,
+          "outputPerMTokUsd": 30,
+          "cacheReadPerMTokUsd": 0.5,
+          "cacheWritePerMTokUsd": 6.25,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 10,
+              "outputPerMTokUsd": 45,
+              "cacheReadPerMTokUsd": 1,
+              "cacheWritePerMTokUsd": 12.5
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-sol — gpt-5.6-sol standard short-context USD/MTok table: input $4, output $20, cached input $0.4; cache writes 1.25x input = $5. - Prompts with >272K input tokens are priced at 2x input and 1.5x output for the full request.",
-        "confidence": "inferred",
-        "observedAt": "2026-09-25T10:21:48Z"
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-sol and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: input $5, output $30, cached input $0.50, cache writes $6.25; above 272K input tokens $10 / $45 / $1 / $12.50 for the whole request. (It was $4 / $20 when read 2026-09-25.)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -4880,12 +5086,21 @@
           "inputPerMTokUsd": 10,
           "outputPerMTokUsd": 60,
           "cacheReadPerMTokUsd": 1,
-          "cacheWritePerMTokUsd": 10
+          "cacheWritePerMTokUsd": 12.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 20,
+              "outputPerMTokUsd": 90,
+              "cacheReadPerMTokUsd": 2,
+              "cacheWritePerMTokUsd": 25
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
-        "observedAt": "2026-12-10T00:00:00Z",
-        "confidence": "declared"
+        "sourceRef": "https://developers.openai.com/api/docs/pricing?latest-pricing=fast (read 2026-12-23), Fast table: gpt-5.6-sol $10 / $60, cached $1, cache writes $12.50; long context $20 / $90 / $2 / $25.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -5054,12 +5269,21 @@
           "inputPerMTokUsd": 2,
           "outputPerMTokUsd": 12,
           "cacheReadPerMTokUsd": 0.2,
-          "cacheWritePerMTokUsd": 2.5
+          "cacheWritePerMTokUsd": 2.5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 4,
+              "outputPerMTokUsd": 18,
+              "cacheReadPerMTokUsd": 0.4,
+              "cacheWritePerMTokUsd": 5
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-terra — gpt-5.6-terra standard short-context USD/MTok table: input $2, output $12, cached input $0.2; cache writes 1.25x input = $2.5. - Prompts with >272K input tokens are priced at 2x input and 1.5x output for the full request.",
-        "confidence": "inferred",
-        "observedAt": "2026-09-25T10:21:48Z"
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-5.6-terra and https://developers.openai.com/api/docs/pricing (read 2026-12-23), Standard: $2 / $12, cached $0.20, cache writes $2.50; above 272K input tokens $4 / $18 / $0.40 / $5 for the whole request.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -5226,12 +5450,21 @@
           "inputPerMTokUsd": 4,
           "outputPerMTokUsd": 24,
           "cacheReadPerMTokUsd": 0.4,
-          "cacheWritePerMTokUsd": 5
+          "cacheWritePerMTokUsd": 5,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 8,
+              "outputPerMTokUsd": 36,
+              "cacheReadPerMTokUsd": 0.8,
+              "cacheWritePerMTokUsd": 10
+            }
+          ]
         },
         "source": "official-doc",
-        "sourceRef": "https://developers.openai.com/api/docs/guides/fast-mode (read 2026-12-10): \"To opt in to Fast mode for an individual request, set the `service_tier` parameter to `fast`\" (Responses and Chat Completions; a ramp-limited request may be served at standard and answers `service_tier: \"default\"`); https://developers.openai.com/api/docs/guides/ultrafast-mode: \"Set `model` to `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-astra`, or `gpt-6.1-sol`\" with `service_tier: \"ultrafast\"` (Responses API). Prices: https://developers.openai.com/api/docs/pricing?latest-pricing=fast, short-context input / cached / output per 1M; Ultrafast GPT-6.2 at the promotion rate (3x Standard through 2027-02-28, 6x from 2027-03-01). Cache writes and long-context tiers are the base row's rates times the mode's input multiplier (the page lists short context only).",
-        "observedAt": "2026-12-10T00:00:00Z",
-        "confidence": "declared"
+        "sourceRef": "https://developers.openai.com/api/docs/pricing?latest-pricing=fast (read 2026-12-23), Fast table: gpt-5.6-terra $4 / $24, cached $0.40, cache writes $5; long context $8 / $36 / $0.80 / $10.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -9076,6 +9309,431 @@
       "strength": "strong"
     },
     {
+      "key": "openai/gpt-6.3-astra",
+      "providerId": "openai",
+      "upstreamId": "gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"1,050,000 context window\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Maximum input tokens: 922,000\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"128,000 max output tokens\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Input modalities: text, image, audio\" (read 2026-12-23); audio is not carried (see the row note).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Output modalities: text\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — function_calling under supported features; https://developers.openai.com/api/docs/guides/reasoning — \"Use the Responses API for function calling\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — Responses tools: web_search, video_read, file_search, image_generation, code_interpreter, hosted_shell, apply_patch, skills, computer_use, mcp, tool_search (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — structured_outputs under supported features (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — prompt_caching under supported features (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"For a fixed reasoning effort, choose `low`, `medium`, `high`, `xhigh`, or `max`\" (read 2026-12-23); https://developers.openai.com/api/docs/guides/reasoning — \"When you omit effort in either API, the model defaults to `medium`\". `none` and `minimal` are not in the list.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "opaque-provider-state",
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1 — the Responses surface returns a readable summary, never the raw chain",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "concise",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1 — the Responses surface's summary control and its current values `auto`/`concise`/`detailed`; the deprecated `generate_summary` alias is deliberately not listed.",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "completionEvent": {
+          "value": "response.completed",
+          "source": "upstream-static",
+          "sourceRef": "Norma packages/core/src/providers/responses-sse.ts — encrypted_content is preserved VERBATIM off the completion event",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "openai/gpt-6.3-astra"
+          ],
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. This key shares NO domain with any other model (not even openai/gpt-6.2-astra).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"On supported GPT-6 and later models, you can update reasoning effort and response format in standard, single-agent mode\" (read 2026-12-23). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 8,
+          "outputPerMTokUsd": 40,
+          "cacheReadPerMTokUsd": 0.4,
+          "cacheWritePerMTokUsd": 10,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 16,
+              "outputPerMTokUsd": 60,
+              "cacheReadPerMTokUsd": 0.8,
+              "cacheWritePerMTokUsd": 20
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — Standard short-context USD/MTok: input $8, cached input $0.4, cache writes $10 (30 minutes; 12 hours is $20), output $40. \"Above 272,000 input tokens, long-context rates apply to the entire request\": input $16, cached $0.80, cache writes $20, output $60. Same figures on https://developers.openai.com/api/docs/pricing (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "prediction"
+      ],
+      "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"A supplied prompt_cache_key, which separates cache reuse between groups of requests and helps optimize cache routing on models before GPT-5.6\" — on GPT-5.6+ (this model) routing is automatic and the key is kept for separate cache accounting (read 2026-10-07). INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — tool_search, gpt-5.4 and later; its examples run gpt-6.3-astra; https://developers.openai.com/api/docs/models/gpt-6.3-astra lists tool_search (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.3-astra",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "openai/gpt-6.3-astra-fast",
+      "providerId": "openai",
+      "upstreamId": "gpt-6.3-astra-fast",
+      "displayName": "GPT-6.3 Astra (fast)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"1,050,000 context window\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Maximum input tokens: 922,000\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"128,000 max output tokens\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Input modalities: text, image, audio\" (read 2026-12-23); audio is not carried (see the row note).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"Output modalities: text\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — function_calling under supported features; https://developers.openai.com/api/docs/guides/reasoning — \"Use the Responses API for function calling\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — Responses tools: web_search, video_read, file_search, image_generation, code_interpreter, hosted_shell, apply_patch, skills, computer_use, mcp, tool_search (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — structured_outputs under supported features (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — prompt_caching under supported features (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"For a fixed reasoning effort, choose `low`, `medium`, `high`, `xhigh`, or `max`\" (read 2026-12-23); https://developers.openai.com/api/docs/guides/reasoning — \"When you omit effort in either API, the model defaults to `medium`\". `none` and `minimal` are not in the list.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "opaque-provider-state",
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1 — the Responses surface returns a readable summary, never the raw chain",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "concise",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1 — the Responses surface's summary control and its current values `auto`/`concise`/`detailed`; the deprecated `generate_summary` alias is deliberately not listed.",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "completionEvent": {
+          "value": "response.completed",
+          "source": "upstream-static",
+          "sourceRef": "Norma packages/core/src/providers/responses-sse.ts — encrypted_content is preserved VERBATIM off the completion event",
+          "confidence": "declared",
+          "observedAt": "2026-09-06T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "openai/gpt-6.3-astra",
+            "openai/gpt-6.3-astra-fast"
+          ],
+          "source": "official-doc",
+          "sourceRef": "continuity report §5.1/§5.3 for own-state acceptance — the Responses surface replays its own completed `reasoning.encrypted_content` items to the same model. This key shares NO domain with any other model (not even openai/gpt-6.2-astra). A faster mode of the base row runs the SAME model id on the wire, so the two rows share this domain.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "item": "configuration_update"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://developers.openai.com/api/docs/guides/reasoning — \"On supported GPT-6 and later models, you can update reasoning effort and response format in standard, single-agent mode\" (read 2026-12-23). NOT set on the codex-oauth row (probe-gated there, as on every codex row).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 16,
+          "outputPerMTokUsd": 80,
+          "cacheReadPerMTokUsd": 0.8,
+          "cacheWritePerMTokUsd": 20,
+          "longContextTiers": [
+            {
+              "minPromptTokens": 272001,
+              "inputPerMTokUsd": 32,
+              "outputPerMTokUsd": 120,
+              "cacheReadPerMTokUsd": 1.6,
+              "cacheWritePerMTokUsd": 40
+            }
+          ]
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"GPT-6.3 Astra supports Fast mode but doesn't support Ultrafast mode\"; \"Fast mode costs twice the Standard rate for the same context length\"; https://developers.openai.com/api/docs/guides/fast-mode — set `service_tier` to `fast` (read 2026-12-23). https://developers.openai.com/api/docs/pricing, Fast table: $16 / $80, cached $0.80, cache writes $20; long context $32 / $120, $1.60, $40.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "prediction"
+      ],
+      "status": "candidate",
+      "promptCacheKey": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/prompt-caching — the Responses API takes prompt_cache_key: \"A supplied prompt_cache_key, which separates cache reuse between groups of requests and helps optimize cache routing on models before GPT-5.6\" — on GPT-5.6+ (this model) routing is automatic and the key is kept for separate cache accounting (read 2026-10-07). INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "clientToolSearch": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — tool_search, gpt-5.4 and later; its examples run gpt-6.3-astra; https://developers.openai.com/api/docs/models/gpt-6.3-astra lists tool_search (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "additionalToolsItem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/tools-tool-search — \"you can use an additional_tools input item to make tools available at a specific point in the conversation\" (read 2026-10-07). The page names no model list, so it is set on the rows the same page documents tool_search for (GPT-5.4 and later), as on openai/gpt-6-sol. INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "allowedToolsChoice": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — tool_choice {\"type\":\"allowed_tools\",\"mode\":\"auto\"|\"required\",\"tools\":[…]}: \"make only a subset of tools available across model requests, but not modify the list of tools you pass in, so you can maximize savings from prompt caching\" (read 2026-10-07). No model list on the page; set on the same GPT-5.4+ rows. INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/guides/function-calling — \"On supported models beginning with GPT-5, functions can be called in parallel when built-in tools are also available … You can prevent this by setting parallel_tool_calls to false\" (read 2026-10-07); the Responses adapter already sends parallel_tool_calls: true unless this is false. INFERRED for gpt-6.3-astra-fast: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-10-07T09:00:00Z"
+      },
+      "variant": {
+        "value": {
+          "of": "gpt-6.3-astra",
+          "label": "fast",
+          "field": "service_tier",
+          "value": "fast"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/models/gpt-6.3-astra — \"GPT-6.3 Astra supports Fast mode but doesn't support Ultrafast mode\"; \"Fast mode costs twice the Standard rate for the same context length\"; https://developers.openai.com/api/docs/guides/fast-mode — set `service_tier` to `fast` (read 2026-12-23).",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "declared"
+      },
+      "canonicalModelId": "gpt-6.3-astra",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
       "key": "openai/o3",
       "providerId": "openai",
       "upstreamId": "o3",
@@ -9215,7 +9873,14 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "promptCacheKey": {
         "value": true,
         "source": "official-doc",
@@ -9368,7 +10033,14 @@
         "confidence": "declared"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gpt-6.2-sol-fast",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol` (this row's faster mode: the replacement's own)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "promptCacheKey": {
         "value": true,
         "source": "official-doc",
@@ -9505,6 +10177,13 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -9660,6 +10339,13 @@
         "observedAt": "2026-09-05T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-terra",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-terra`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,

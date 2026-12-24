@@ -10,12 +10,12 @@ import { SettingsList } from "../../src/settings-list/service";
 const SELF = "a".repeat(32), BETA = "b".repeat(32);
 type Row = { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string };
 
-function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[] } = {}) {
+function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[]; os?: "macos" | "windows"; more?: Partial<SettingsSources> } = {}) {
   const requests: [string, unknown][] = [];
   const sources: SettingsSources = {
-    self: () => ({ name: "Studio", device: SELF, os: "macos", level: "ask-risky" }), mainName: () => "Studio",
+    self: () => ({ name: "Studio", device: SELF, os: o.os ?? "macos", level: "ask-risky" }), mainName: () => "Studio",
     call: async () => ({}), setLevel: async () => {}, attach: () => undefined, setAttach: async () => {}, pluginsWithSettings: () => [], storedKeys: async () => [], botsHere: async () => [],
-    apps: () => rows, setApp: (row, answer) => { rows.find((r) => r.row === row)!.answer = answer; }, appIcon: (row) => (row === "opensky:com.apple.TextEdit" ? "aWNvbg==" : null),
+    apps: () => rows, setApp: (row, answer) => { rows.find((r) => r.row === row)!.answer = answer; }, appIcon: (row) => (row === "opensky:com.apple.TextEdit" ? "aWNvbg==" : null), ...o.more,
   };
   const events: string[][] = [];
   const list = new SettingsList({
@@ -41,6 +41,22 @@ describe("the apps in the settings list", () => {
       ["opensky:foreground", "Your mouse and keyboard", "ask"], ["opensky:browser-extension", "Your own browser", "refuse"], ["opensky:com.apple.TextEdit", "TextEdit", "always"],
     ]);
     expect(shown[0]).toMatchObject({ kind: "choice", belongs: "computer", change: "yes", apps: ["moss", "moss-code"], choices: [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }] });
+  });
+
+  test("connecting their browser is one switch there, from any device; once on, a line says what is left or that it is connected", async () => {
+    const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
+    const set: boolean[] = [];
+    const w = world([], { more: { ownBrowser: async () => own, setOwnBrowser: async (on) => { set.push(on); own.on = on; } } });
+    expect((await w.shown()).map((e) => [e.id, e.title, e.kind, e.value, e.change])).toEqual([["opensky:connect", "Connect Chrome", "toggle", false, "yes"]]);
+    await w.list.set({ kind: "phone", device: BETA } as never, { computer: "Studio", id: "opensky:connect", value: true });
+    expect(set).toEqual([true]);
+    expect((await w.shown())[1]).toMatchObject({ title: "OpenSky for Chrome", kind: "state", value: "Waiting: add it in Chrome on Studio" });
+    const review = { ...own, review: true };
+    const reviewed = await world([], { more: { ownBrowser: async () => review, setOwnBrowser: async () => {} } }).shown();
+    expect([reviewed[0]!.help, reviewed[1]!.value]).toEqual([expect.stringContaining("is being reviewed"), "The extension is being reviewed"]);
+    own.connected = true;
+    expect((await w.shown())[1]!.value).toBe("Connected");
+    expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
   });
 
   test("a row's own line stands behind its question mark", async () => {
@@ -98,4 +114,29 @@ test("MOSS asked in a chat to always allow an app asks the person on a card firs
   expect(asked.map((r) => (r.fields.title as { text: string }).text)).toEqual(["Always allow this app?", "Always allow this app?"]);
   expect((await to("refuse")).isError).toBe(false);
   expect(asked).toHaveLength(2);
+});
+
+test("MOSS asked in a chat to connect the person's browser asks them on a card first; taking it back doesn't", async () => {
+  const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
+  const w = world([], { more: { ownBrowser: async () => own, setOwnBrowser: async (on) => { own.on = on; } } });
+  const asked: ApprovalRequest[] = [];
+  let yes = false;
+  const set = settingsTools({
+    list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return yes; },
+  }).find((t) => t.name === "SettingsSet")!;
+  expect((await set.run({ id: "opensky:connect", value: true })).isError).toBe(true);
+  expect(own.on).toBe(false);
+  yes = true;
+  expect((await set.run({ id: "opensky:connect", value: true })).isError).toBe(false);
+  expect(own.on).toBe(true);
+  expect((await set.run({ id: "opensky:connect", value: false })).isError).toBe(false);
+  expect(asked.map((r) => (r.fields.title as { text: string }).text)).toEqual(["Connect this browser?", "Connect this browser?"]);
+});
+
+test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {
+  const key = async (os: "macos" | "windows") => { const w = world([], { os }); return (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "ui.newSessionKey")!; };
+  const [mac, windows] = [await key("macos"), await key("windows")];
+  expect([mac.value, mac.help]).toEqual(["off", "Hold Command, Option and Shift and press the letter, wherever you are. MOSS Code opens on a new session. A Mac doesn't say when another program has the same key; then both hear it."]);
+  expect([windows.value, windows.help]).toEqual(["N", "Hold Ctrl, Alt and Shift and press the letter, wherever you are. MOSS Code opens on a new session."]);
 });

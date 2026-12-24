@@ -27,6 +27,8 @@ export interface DiffFile {
   /** Too big to draw here; it opens in the editor instead. */
   tooLarge?: boolean;
   binary?: boolean;
+  /** Said beside its name when its lines aren't all here (one turn's: they weren't kept). */
+  note?: string;
   /** Changes whenever the file's changes do. */
   mark?: string;
   /** The person marked these very changes as seen. */
@@ -40,6 +42,12 @@ export interface DiffPanelProps {
   layout: DiffLayout;
   /** Files drawn open at first. */
   initialOpen?: string[];
+  /** The file scrolled to when the panel is drawn. */
+  inSight?: string;
+  /** The file picked from the list in the head: it opens and comes into sight. A new object for each pick. */
+  goTo?: { path: string };
+  /** A line above the list: files asked for that aren't among the changes. */
+  without?: string;
   /** Open the file itself (in the files panel or an editor). */
   onOpenFile?: (path: string) => void;
   /** Marks a file's changes as seen, or takes that back. */
@@ -59,4 +67,6 @@ export interface DiffTitleProps {
   /** Other targets to compare against: the last commit, a branch. */
   targets?: string[];
   onTarget?: (target: string) => void;
+  /** What the comparison is of, in its tooltip. */
+  what?: string;
 }

@@ -5,9 +5,10 @@
 //
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
-import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { NOW } from "./clock";
+import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
-import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
+import type { CodeRoutineView, CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -20,12 +21,13 @@ import characterManifest from "../../character/moss.json";
 import * as characterClient from "../../character/client/index";
 import composerManifest from "../../composer/moss.json";
 import * as composerClient from "../../composer/client/index";
+import { SampleMicrophone } from "../../canvas/gallery/microphone";
 import { MODELS } from "../../composer/gallery/stories";
 import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { SEALED_CARDS } from "../../conversation/gallery/fixtures";
+import { ACCESS_CARDS, APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -40,10 +42,11 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
-import { SESSION as SESSION_COLUMN } from "../../panel/gallery/fixtures";
+import { CHAT_FILES, FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
+import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
-import { ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
+import { CONNECTORS, ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
 import settingsManifest from "../../settings/moss.json";
 import * as settingsClient from "../../settings/client/index";
 import { LOG_LINES, VALUES as SETTINGS } from "../../settings/gallery/fixtures";
@@ -75,6 +78,8 @@ const PARTS: { dir: string; manifest: Manifest; client: Record<string, unknown> 
   { dir: "settings", manifest: settingsManifest as Manifest, client: settingsClient },
   { dir: "plugin-index", manifest: pluginIndexManifest as Manifest, client: pluginIndexClient },
   { dir: "archive", manifest: archiveManifest as Manifest, client: archiveClient },
+  // The voice plugin's microphone, which every session's box has in the app, and its button under an answer; the sample only draws them.
+  { dir: "voice", manifest: { contributes: { ui: [{ spot: "composer.action", key: "voice", id: "talk", component: "TalkButton" }, { spot: "conversation.message.action", id: "speak", title: "Speak", icon: "assets/speak.svg", call: "speak", on: "assistant" }] } }, client: { TalkButton: SampleMicrophone } },
 ];
 
 /** A `ui` entry's own keys; the rest are its spot's fields (title, icon, opens…). */
@@ -106,6 +111,11 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
   entries: entriesOf(`moss/${p.dir}`, p.manifest),
   client: p.client,
 }));
+
+/** The library's sample files, at the world's own time. */
+const LIBRARY = [...LIBRARY_FILES, ...CHAT_FILES].map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
+/** A world with chats has what they made in the library too. */
+export const WITH_CHAT_FILES: Handlers = { "library.list": ({ query }) => ({ items: LIBRARY.filter((f) => !query || f.name.includes(query)).sort((a, b) => b.at - a.at), more: false, asking: false }) };
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -164,8 +174,7 @@ const fail = (message: string, method?: string): Promise<never> => track(new Pro
 // The data
 // -------------------------------------------------------------------------------------------------
 
-/** Thursday, November 5, 2026, 16:30 UTC: every fixture's clock. */
-export const NOW = Date.UTC(2026, 10, 5, 16, 30);
+export { NOW };
 
 const bot = (id: string, name: string, extra: Partial<BotView> = {}): BotView => ({ id, name, model: "openai/gpt-6", effort: "medium", userLayer: [], state: "idle", computer: "Studio", mainSession: `s_${id}`, ...extra });
 
@@ -186,7 +195,7 @@ export const SESSIONS: SessionView[] = [
   session("agent-export", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "CSV export dates", status: "prompting", model: "openai/gpt-6", effort: "medium", root: "home/Studio/projects/garden-planner" }),
   session("task-digest", { kind: "side-thread", parent: "s_alpha", bot: "alpha", title: "Weekly digest" }),
   session("agent-lint", { parent: "s_alpha", bot: "alpha", backend: "OpenCode", computer: "Laptop", title: "Lint warnings", status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, status: "idle", model: "openai/gpt-6", effort: "high" }),
+  session("session-panels", { kind: "coding", backend: "Codex", title: "Panel host split", root: ROOT, branch: "lane/f-m1", changes: 9, added: 2_844, removed: 365, waiting: { tasks: 1, children: 0 }, subagents: [], status: "idle", model: "openai/gpt-6", effort: "high" }),
   session("session-hub", { kind: "coding", backend: "Codex", title: "Hub migrations", root: ROOT, needsYou: { cards: 1, questions: 0 }, model: "openai/gpt-6", effort: "high" }),
   session("session-docs", { kind: "coding", backend: "Claude Code", title: "Plugin index README", root: ROOT, model: "openai/gpt-6", effort: "high" }),
   session("session-spread", { kind: "coding", backend: "Codex", computer: "Laptop", title: "Three-card spread", root: "home/Laptop/code/tarot-panel", model: "openai/gpt-6", effort: "high" }),
@@ -206,14 +215,16 @@ const DEVICES: DeviceView[] = SETTINGS.devices.map((d, i) =>
 );
 
 const SOURCE_OF: Record<string, PluginSummary["source"]> = { Bundled: "bundled", "From the plugin index": "index" };
-const dataPlugin = (id: string, name: string, source: PluginSummary["source"]): PluginSummary => pluginSummary(id, name, { source, class: "data" });
+const dataPlugin = (id: string, name: string, source: PluginSummary["source"], labels: string[]): PluginSummary => pluginSummary(id, name, { source, class: "data", labels });
+/** What the ones Settings lists too bring. */
+const BRINGS: Record<string, string[]> = { moss: ["Tools", "Skills", "Theme", "Settings section"], "tarot-panel": ["Tools", "Panel"], "story-mode": ["Panel"] };
 const PLUGINS: PluginSummary[] = [
-  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local" })),
+  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local", ...(BRINGS[p.id] !== undefined ? { labels: BRINGS[p.id]! } : {}) })),
   // The bot, the avatar packs and the theme the bot editor's screen shows.
-  dataPlugin("alpha", "Alpha", "bundled"),
-  dataPlugin("chibi-pack", "Chibi pack", "index"),
-  dataPlugin("paper-dolls", "Paper dolls", "index"),
-  dataPlugin("midnight", "Midnight", "index"),
+  dataPlugin("alpha", "Alpha", "bundled", ["Tools", "App page"]),
+  dataPlugin("chibi-pack", "Chibi pack", "index", ["Bot"]),
+  dataPlugin("paper-dolls", "Paper dolls", "index", ["Skills"]),
+  dataPlugin("midnight", "Midnight", "index", ["Theme"]),
 ];
 const CAPABILITIES: Record<string, { capabilities: string[]; networkHosts: string[] }> = {
   moss: { capabilities: ["conversation.read", "bots.read", "approvals", "files", "terminal"], networkHosts: [] },
@@ -234,7 +245,10 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
   for (const it of items) {
     switch (it.kind) {
       case "user":
-        push("user_message", it.at, { text: it.text, ...(it.device ? { device: it.device.id } : {}) });
+        push("user_message", it.at, {
+          text: it.text, ...(it.device ? { device: it.device.id } : {}),
+          ...(it.attachments ? { files: it.attachments.filter((a) => a.kind === "file").map(({ n, path }) => ({ n, path })), images: it.attachments.filter((a) => a.kind === "image").map(({ n, path }) => ({ n, path })) } : {}),
+        });
         break;
       case "bot":
         push("assistant_message", it.at, { text: it.text });
@@ -244,13 +258,22 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         break;
       case "tool": {
         const c = it.call;
-        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ command: c.detail }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
-        if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
+        if (c.started !== undefined) {
+          push("tool_call", it.at, { callId: c.callId, name: c.name, argsJson: JSON.stringify({ role: c.started.title }) });
+          if (c.started.session !== undefined) push("tool_result", it.at, { callId: c.callId, output: JSON.stringify({ member: c.started.session }), isError: false });
+          break;
+        }
+        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
+        if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
+        if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
         break;
       }
       case "approval":
-        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
+        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", ...(it.access ? { access: it.access } : {}), computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
+        break;
+      case "question":
+        push("question_asked", it.at, { callId: it.callId, questions: it.questions });
         break;
       case "note":
         push("note", it.at, { text: it.text, ...(it.from?.kind === "plugin" ? { from: { kind: "plugin", pluginId: it.from.id } } : {}) });
@@ -261,7 +284,7 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         else push("plugin_message", it.at, { from: { pluginId: it.from.id }, text: it.text });
         break;
       case "task-notification":
-        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
+        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.durationMs === undefined ? {} : { tookMs: it.durationMs }), ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
         break;
       default:
         break;
@@ -287,8 +310,12 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
 export interface WorldOptions {
   /** Each session's transcript, and whether its turn is still going. */
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
+  /** What the sessions' agent (Codex) can do beside a session, as `agent.backends` says it: with none the window offers neither. */
+  beside?: { branches: "answer" | "end"; sideChats?: true; /** Which agent: Codex, or this one. */ id?: string };
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** What each of these sessions waits for, instead of its usual. */
+  waiting?: Record<string, SessionView["waiting"]>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -304,7 +331,26 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** The models the box offers, instead of the usual four. */
+  models?: { id: string; label: string; provider?: string; signedIn?: boolean; efforts?: readonly string[] }[];
+  /** What the core answers in this world alone, by method. */
+  answers?: Handlers;
+  /** The files of the changes panel, instead of the usual ones. */
+  changes?: typeof FILES;
+  /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
+  keepsTurns?: boolean;
+  /** The pinned answers of the session shown, by how they begin. */
+  pins?: string[];
+  /** What the light model suggests to write next. */
+  nextMessages?: string[];
+  /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
+  comes?: { session: string; items: number };
   /** Plugins beyond MOSS's own: their entries and components. */
+  /** The projects the core lists, and what one of them could hand over first. */
+  projects?: readonly ProjectView[];
+  /** The coding routines the core lists. */
+  routines?: readonly CodeRoutineView[];
+  suggestions?: readonly { title: string; text: string }[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
 
@@ -341,6 +387,7 @@ const coreHandlers: Handlers = {
       : [],
   }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
+  "plugin.connector.list": () => ({ connectors: CONNECTORS }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
   "ui.settings": () => ({ picks: [], lists: [], language: "en-US", globalTheme: "moss/base-theme#base" }),
@@ -358,8 +405,8 @@ const coreHandlers: Handlers = {
   "session.interrupt": () => ({ ok: true }),
   "session.stop": () => ({ ok: true }),
   "session.setModel": () => ({ ok: true }),
-  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}) })) } : null),
-  "session.diff": () => ({ base: "main", target: "working tree", targets: ["last commit"], files: FILES, notice: "Large files start folded. Open one to see it whole." }),
+  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, repository: "acme/moss", added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}), ...(p.linkedBy === undefined ? {} : { linked: true }) })) } : null),
+  "session.diff": () => ({ base: "main", target: "working tree", targets: ["last commit"], files: FILES }),
   "session.diffLines": ({ from, to }: { from: number; to: number }) => ({ lines: Array.from({ length: Math.min(to, 400) - from + 1 }, (_, i) => `// line ${from + i}`), total: 400 }),
   "session.markSeen": () => ({ ok: true }),
   "session.branches": () => ({ current: "main", branches: [{ name: "main" }, { name: "settings-form" }, { name: "hub-staging", elsewhere: true }, { name: "docs", remote: true }] }),
@@ -369,25 +416,53 @@ const coreHandlers: Handlers = {
     id === "s_alpha"
       ? { items: [{ id: "b1", name: "This week in the moss repo", kind: "page" }, { id: "b2", name: "garden-beds.csv", kind: "file" }], more: 0 }
       : { items: SESSION_COLUMN.outputs?.items ?? [], more: SESSION_COLUMN.outputs?.more ?? 0 },
+  "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }),
   "session.context": ({ id }) => (id === "s_alpha" ? { used: 0.31, tokens: 62_000, window: 200_000 } : { used: 0.14, tokens: 28_000, window: 200_000 }),
-  "session.connectors": () => ({ total: 7, needSignIn: 2 }),
+  "session.connectors": () => ({ total: 7, needSignIn: 1, items: SESSION_COLUMN.connectors?.items ?? [] }),
+  "session.outputOpen": () => ({ ok: true }),
+  "session.tasks": ({ id }) => (id === "session-panels" ? { tasks: TASKS.map((t) => ({ id: t.id, kind: t.command ? "command" : "agent", title: t.title, state: t.status === "completed" ? "done" : t.status === "failed" ? "failed" : "running", startedAt: t.startedAt!, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed ?? 0, canStop: t.canStop === true, ...(t.session === undefined ? {} : { session: t.session }), steps: t.steps === true, output: t.output === true, ...(t.server ? { server: { url: t.server.url, computer: "Studio" } } : {}) })), running: 4, finished: 3 }
+    : { tasks: TASK_INSIDE.tasks.map((t) => ({ id: t.id, kind: "command" as const, title: t.title, state: "running" as const, startedAt: t.startedAt!, failed: 0, canStop: true })), running: 1, finished: 0 }),
+  "session.taskSteps": () => ({ steps: TASK_INSIDE.steps, more: TASK_INSIDE.more }),
+  "session.taskOutput": () => ({ text: "", cut: false }),
+  "session.servers": () => ({ servers: [
+    { url: "http://localhost:3000/", computer: "Laptop", title: "bun run storybook" },
+    { url: "http://localhost:5173/", computer: "Studio", title: "bun run dev" },
+    { url: "http://localhost:8787/", computer: "Studio", title: "wrangler" },
+  ] }),
   "models.list": () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, ...(m.detail ? { provider: m.detail } : {}), efforts: MODELS.efforts ?? [] })) as never }),
   "archive.list": ({ query }) => {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  // (Asked for one session, the same files are its own.)
+  "library.list": ({ query, kinds, from, limit }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))).slice(0, limit), more: false, asking: false }),
+  "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
+  "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
+
+/** What a world's session still has to say (`comes`), said now. */
+export const arrivals = new WeakMap<object, () => void>();
 
 /** A world's runtime: the bundled parts plus any extra plugins, over the mock core and API. */
 const TOKENS = {};
 
 export function world(options: WorldOptions = {}): UiRuntime {
   const transcripts = options.transcripts ?? {};
-  const events = (id: string) => {
+  const all = (id: string) => {
     const t = transcripts[id];
     return t ? toEvents(t.items, t.running) : [];
   };
+  /** How many of a session's events are there when it opens. */
+  const cut = (id: string) => {
+    const t = transcripts[id];
+    if (t === undefined || options.comes?.session !== id) return Infinity;
+    const items = t.items.slice(0, -options.comes.items);
+    // Without the word that ends a finished turn.
+    return toEvents(items, t.running).length - (t.running ? 0 : 1);
+  };
+  const events = (id: string) => all(id).slice(0, cut(id));
+  const follows = new Map<string, (e: CoreEvent) => void>();
   let cards = options.cards ?? [];
   const listeners = new Set<() => void>();
   const raise = (id: string) => {
@@ -397,13 +472,36 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
 
+  const answers: Handlers = {
+    "coderoutines.list": () => ({ routines: options.routines ?? [] }),
+    "projects.list": () => ({ projects: options.projects ?? [] }),
+    "projects.get": ({ id }) => ({ project: options.projects?.find((p) => p.id === id), sessions: sessions.filter((s) => s.project?.id === id && s.id !== id), suggestions: options.suggestions ?? [] }),
+  };
+  /** The lines of the calls' edits, as this world's changes have them. */
+  const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
+    .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
   const core: CoreClient = {
     call(method, params) {
+      if (method === "session.organize") {
+        // What the person set of a session holds in this world too, and is told like the core tells it.
+        const { id, edit } = params as { id: string; edit: { transcript?: "short" | "standard" | "all" } };
+        const at = sessions.findIndex((s) => s.id === id);
+        if (at < 0) return fail("no session", method);
+        sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "standard" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
+        for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
+        return later({ ok: true }, method) as never;
+      }
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
-        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+        : method === "agent.backends" && options.beside !== undefined
+          ? () => ({ backends: [{ id: "Codex", name: options.beside!.id ?? "Codex", computers: [], ...options.beside }] })
+        : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
+        : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
+        : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
+        : answers[method] ?? options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
@@ -468,7 +566,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
               watch: () => () => undefined,
               history: (id: string) => later({ events: events(id), hasMore: false }),
-              follow: () => () => undefined,
+              follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },
           }
         : {}),
@@ -540,7 +638,9 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: SEALED_CARDS }).sealedText!;
+  const mock = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! }, access: ACCESS_CARDS });
+  const said = mock.sealedText!;
+  const sealedText = (id: string, element: string) => (id === REMOVAL_CARD_ID && element === "button:approve" ? "Remove" : id === REMOVAL_CARD_ID && element === "button:deny" ? "Keep it" : said(id, element));
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -549,7 +649,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     },
   };
 
-  return runtimeWith({
+  const runtime = runtimeWith({
     spot: catalogSpot,
     entries: plugins.flatMap((p) => p.entries),
     component: (pluginId, name) => plugins.find((p) => p.pluginId === pluginId)?.client[name] as EntryComponent | undefined,
@@ -557,15 +657,36 @@ export function world(options: WorldOptions = {}): UiRuntime {
     sessionKind: (id) => sessions.find((s) => s.id === id)?.kind,
     api,
     core: () => core,
+    // The models a session's box knows by name.
+    composerHost: () => ({ models: async () => ({ models: options.models ?? MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    sealedIcon: mock.sealedIcon!,
+    titledCards: [REMOVAL_CARD_ID],
     ...(options.sendRefusedBecause !== undefined
       ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
       : {}),
     os: "macos",
   });
+  arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
+  return runtime;
 }
+
+/** The push's card once more, under the search window: every world on the page shares its cards by id, and the conversation's gallery holds that one with no session. */
+export const SEARCH_CARD = "card-push-search";
+
+/** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */
+const REMOVAL_CARD_ID = "card-device-away";
+const REMOVAL_CARD = {
+  [REMOVAL_CARD_ID]: {
+    title: "Remove this device?",
+    what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+    detail: "The device: Laptop\nWhat it is: Environment",
+  },
+};
+export const removalCard = (): CardMeta =>
+  card(REMOVAL_CARD_ID, { kind: "change", origin: "user", subject: "device-revoke", issuedAt: NOW, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] });
 
 /** A card waiting in a session, as plugins hear of it. */
 export const waitingCard = (id: string, session?: string): CardMeta =>

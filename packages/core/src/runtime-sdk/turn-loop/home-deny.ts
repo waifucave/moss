@@ -133,28 +133,31 @@ export function homeWriteExcept(home: string, keep: readonly string[], platform:
   const kept = [...new Set(keep.map((k) => resolve(k)))]
     .filter((k) => strictlyInside(k, root))
     .filter((k) => !named.some((n) => n === k || strictlyInside(k, n) || strictlyInside(n, k)));
-  const out: string[] = [];
-  if (kept.length === 0) out.push(escapeSandboxGlobPath(root));
-  else {
-    // Each folder on the way, with the names in it that lead on toward a kept place.
-    const way = new Map<string, Set<string>>();
-    for (const k of kept) {
-      const segs = relative(root, k).split(sep);
-      let dir = root;
-      for (const seg of segs) {
-        const names = way.get(dir) ?? new Set<string>();
-        names.add(seg);
-        way.set(dir, names);
-        dir = join(dir, seg);
-      }
-    }
-    // A kept place that is itself on the way to another (a scratch holding nothing kept): its whole name stays kept.
-    for (const [dir, names] of way) {
-      if (kept.includes(dir)) continue;
-      out.push(...patternsOtherThan(dir, [...names], platform));
+  return [...new Set([...everythingBut(root, kept, platform), ...named.map(escapeSandboxGlobPath)])];
+}
+
+/** All of `root` but the `kept` places in it, in the pattern form: in each folder on the way to one, every name but those that lead
+ *  on. The folders on the way are themselves in no pattern. No kept place: `root` whole. */
+export function everythingBut(root: string, kept: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
+  if (kept.length === 0) return [escapeSandboxGlobPath(root)];
+  // Each folder on the way, with the names in it that lead on toward a kept place.
+  const way = new Map<string, Set<string>>();
+  for (const k of kept) {
+    const segs = relative(root, k).split(sep);
+    let dir = root;
+    for (const seg of segs) {
+      const names = way.get(dir) ?? new Set<string>();
+      names.add(seg);
+      way.set(dir, names);
+      dir = join(dir, seg);
     }
   }
-  out.push(...named.map(escapeSandboxGlobPath));
+  const out: string[] = [];
+  for (const [dir, names] of way) {
+    // Inside a kept place, or a kept place itself that is on the way to another: its whole name stays kept.
+    if (kept.some((k) => dir === k || strictlyInside(dir, k))) continue;
+    out.push(...patternsOtherThan(dir, [...names], platform));
+  }
   return [...new Set(out)];
 }
 
@@ -194,7 +197,8 @@ export function patternsOtherThan(dir: string, names: readonly string[], platfor
     const cls = classOf([...ALNUM].filter((c) => !taken.has(c)));
     if (cls !== "") out.push(`${spelled}[${cls}]*`);
     for (const c of [".", "-"]) if (!taken.has(c)) out.push(`${spelled}${c}*`);
-    if (prefix !== "" && !t.end) out.push(spelled);
+    // (`.` and `..` are no names: a kept name that starts with a dot would close the folder itself.)
+    if (prefix !== "" && prefix !== "." && prefix !== ".." && !t.end) out.push(spelled);
     for (const [c, n] of t.next) visit(prefix + c, n);
   };
   visit("", trie);

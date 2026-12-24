@@ -306,20 +306,30 @@ describe("the outbox for other environments' sessions", () => {
 
   test("a stop to an environment that stays off is refused at the window's end, saying the session may still be running there; a stop carries the copy's length", async () => {
     const seen: (number | undefined)[] = [];
-    let open = false;
+    let open = false, tries = 0;
+    // The outbox's clock is this row's own: the window ends when the row says so, however busy the machine is.
+    let now = 1_000;
+    const WINDOW = 60_000;
     const send: DeliverySender = {
       deliver: async () => ({ disposition: "turn", seq: 1 }),
-      stop: async (_c, _s, _r, o) => { if (!open) throw new ContractError("offline", "away"); seen.push(o.seenSeq); return { stopped: true }; },
+      stop: async (_c, _s, _r, o) => { tries++; if (!open) throw new ContractError("offline", "away"); seen.push(o.seenSeq); return { stopped: true }; },
     };
     const told: string[] = [];
-    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, answerWaitMs: 50, retryFirstMs: 20, offlineWindowMs: 200 });
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => now, send, answerWaitMs: 50, retryFirstMs: 20, retryMaxMs: 20, offlineWindowMs: WINDOW });
     stops.push(() => outbox.close());
     outbox.attach({ onUndeliverable: (e, why) => told.push(`${e.kind} ${why}`) });
-    const at = Date.now();
-    const err = await outbox.stop("Studio", "a_old", "stopped", { seenSeq: 4 }).catch((e: unknown) => e);
+    let answered = false;
+    const stopping = outbox.stop("Studio", "a_old", "stopped", { seenSeq: 4 }).catch((e: unknown) => e).finally(() => { answered = true; });
+    await until("the stop is tried and tried again", () => tries >= 2);
+    // A moment before the window's end it is still tried, and nobody is told anything.
+    now += WINDOW - 1;
+    const soFar = tries;
+    await until("tried again inside the window", () => tries >= soFar + 2);
+    expect([answered, outbox.waiting, told]).toEqual([false, 1, []]);
+    now += 1;
+    const err = await stopping;
     expect(isContractError(err, "computer_offline")).toBe(true);
     expect((err as Error).message).toBe("Not delivered: Studio is off, so a_old wasn't stopped and may still be running there");
-    expect(Date.now() - at).toBeLessThan(2_000);
     expect(outbox.waiting).toBe(0);
     // Its sender heard it: nothing said again.
     expect(told).toEqual([]);
@@ -328,6 +338,69 @@ describe("the outbox for other environments' sessions", () => {
     await Bun.sleep(50);
     expect(await outbox.stop("Studio", "a_new", "stopped", { seenSeq: 9 })).toEqual({ stopped: true });
     expect(seen).toEqual([9]);
+  });
+
+  test("a stop whose window went by before it was tried (a slow drive) is tried once: off is said as off, and one that is on stops it", async () => {
+    // Every look at the clock is past the window already.
+    let now = 0, off = true, tries = 0;
+    const send: DeliverySender = {
+      deliver: async () => ({ disposition: "turn", seq: 1 }),
+      stop: async () => { tries++; if (off) throw new ContractError("offline", "away"); return { stopped: true }; },
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => (now += 400), send, answerWaitMs: 2_000, retryFirstMs: 20, retryMaxMs: 20, offlineWindowMs: 300 });
+    stops.push(() => outbox.close());
+    const err = await outbox.stop("Studio", "a_one", "stopped").catch((e: unknown) => e) as ContractError;
+    expect([err.code, err.message]).toEqual(["computer_offline", "Not delivered: Studio is off, so a_one wasn't stopped and may still be running there"]);
+    expect([tries > 0, outbox.waiting]).toEqual([true, 0]);
+    off = false;
+    expect(await outbox.stop("Studio", "a_two", "stopped")).toEqual({ stopped: true });
+  });
+
+  test("a stop whose try is still out when its answer is due hears what comes of it: off is said as off, and nothing is left", async () => {
+    const out = Promise.withResolvers<{ stopped: boolean }>();
+    let tries = 0;
+    const told: string[] = [];
+    const send: DeliverySender = { deliver: async () => ({ disposition: "turn", seq: 1 }), stop: () => { tries++; return out.promise; } };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, answerWaitMs: 20, retryFirstMs: 10_000, offlineWindowMs: 60 });
+    stops.push(() => outbox.close());
+    outbox.attach({ onUndeliverable: (e, why) => told.push(`${e.kind} ${why}`) });
+    const stopping = outbox.stop("Studio", "a_one", "stopped").catch((e: unknown) => e);
+    // Its answer was due after 140 ms.
+    await Bun.sleep(300);
+    out.reject(new ContractError("offline", "away"));
+    const err = await stopping as ContractError;
+    expect([err.code, err.message]).toEqual(["computer_offline", "Not delivered: Studio is off, so a_one wasn't stopped and may still be running there"]);
+    expect([tries, outbox.waiting, told]).toEqual([1, 0, []]);
+  });
+
+  test("a stop behind another delivery whose answer is due hears that its environment is off as soon as that one finds it out", async () => {
+    const out = Promise.withResolvers<never>();
+    let stopTries = 0;
+    const send: DeliverySender = { deliver: () => out.promise, stop: async () => { stopTries++; throw new ContractError("offline", "away"); } };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, answerWaitMs: 20, retryFirstMs: 10_000, offlineWindowMs: 60 });
+    stops.push(() => outbox.close());
+    const message = outbox.deliver("Studio", "c_studio1", msg("first")).catch((e: unknown) => e);
+    const stopping = outbox.stop("Studio", "a_one", "stopped").catch((e: unknown) => e);
+    await Bun.sleep(300);
+    out.reject(new ContractError("offline", "away"));
+    const err = await stopping as ContractError;
+    expect([err.code, err.message, stopTries]).toEqual(["computer_offline", "Not delivered: Studio is off, so a_one wasn't stopped and may still be running there", 0]);
+    await message;
+  });
+
+  test("a stop from before a start, asked longer ago than the window, is never sent", async () => {
+    const dir = tempDir();
+    let tries = 0;
+    const first = new LinkOutbox({ dir, now: () => 1_000, send: { deliver: async () => ({ disposition: "turn", seq: 1 }), stop: () => new Promise(() => undefined) }, offlineWindowMs: 300 });
+    void first.stop("Studio", "a_one", "stopped").catch(() => undefined);
+    await until("written", () => entries(dir).length === 1);
+    const told: string[] = [];
+    const again = new LinkOutbox({ dir, now: () => 60_000, send: { deliver: async () => ({ disposition: "turn", seq: 1 }), stop: async () => { tries++; return { stopped: true }; } }, offlineWindowMs: 300 });
+    stops.push(() => again.close(), () => first.close());
+    again.attach({ onUndeliverable: (e, why) => told.push(`${e.kind} ${e.session} ${why}`) });
+    await until("given up", () => again.waiting === 0);
+    expect([tries, told.length]).toEqual([0, 1]);
+    expect(told[0]).toBe("stop a_one Studio didn't take the stop in time");
   });
 
   test("a full outbox answers a new message busy at once (its sender tries again later) and writes nothing", async () => {

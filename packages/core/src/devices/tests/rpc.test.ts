@@ -26,7 +26,7 @@ import { PairingService } from "../../links/pairing";
 import { peerCall } from "../../links/peer-call";
 import { answerKeyStatement, FileDeviceRegistry } from "../registry";
 import { deviceProofVerifier } from "../../contracts/approval-broker";
-import { brokerCardOpener, devicesEvents, devicesMethods, type CardOpener, type MethodError } from "../rpc";
+import { REVOKE_WORDS, brokerCardOpener, devicesEvents, devicesMethods, type CardOpener, type MethodError } from "../rpc";
 import { openOnBroker } from "../../ipc/device-links";
 
 const clock = new SystemClock();
@@ -55,7 +55,8 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   // Who is a computer comes from this registry's kind recorded at pairing, and a device's own signature from its answer key.
   const brokerClock = new FakeClock();
   const broker = new FakeApprovalBroker({ clock: brokerClock, verify: deviceProofVerifier(registry), deviceKind: (id) => registry.get(id)?.kind });
-  const transport = { links: () => [], watch: () => () => undefined, connect: () => Promise.reject(new Error("no links in this test")) };
+  const upNow = new Set<string>();
+  const transport = { links: () => [...upNow].map((peer) => ({ peer, up: true as const, path: "lan" as const })), watch: () => () => undefined, connect: () => Promise.reject(new Error("no links in this test")) };
   const methods = devicesMethods({
     registry, pairing, transport, clock: clk, openCard: over?.openCard ?? brokerCardOpener(broker), revoke: { store },
     ...(over?.personAt ? { personAt: over.personAt } : {}), ...(over?.terminalChanges ? { terminalChanges: over.terminalChanges } : {}), ...(over?.log ? { log: over.log } : {}),
@@ -63,7 +64,7 @@ async function computer(net: MemoryNetwork, name: string, ttlMs?: number, selfOv
   const events: { type: string; step?: string; reason?: string; peerName?: string }[] = [];
   stops.push(devicesEvents({ registry, transport, pairing, clock: clk }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
-  return { name, key, registry, pairing, broker, brokerClock, call, events };
+  return { name, key, registry, pairing, broker, brokerClock, call, events, upNow };
 }
 
 // Lane XC: a pairing or a removal from a terminal while one of the person's apps or phones is connected also needs the
@@ -94,6 +95,9 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
     const rm = (await a.call("device.revoke", { id: b.key.id }, terminal)) as { applied: boolean; card?: string };
     expect(rm.applied).toBe(false);
     expect(a.broker.cards().find((c) => c.id === rm.card)?.change).toBe("device-revoke");
+    // In the words of the button that raised it; the device's name stands on its row, never in the question.
+    const asked = a.broker.cards().find((c) => c.id === rm.card)!;
+    expect([asked.fields.title, asked.options]).toEqual([{ type: "text", text: "Remove this device?" }, [{ id: "approve", kind: "approve", label: "Remove" }, { id: "deny", kind: "deny", label: "Keep it" }]]);
     expect(a.registry.get(b.key.id)?.revokedAt).toBeUndefined();
     // A wrong word from the terminal ends a pairing with no card.
     const v2 = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
@@ -193,6 +197,28 @@ describe("devices methods", () => {
 });
 
 describe("the card that removes a device is never the removed device's", () => {
+  test("its card says what will happen: access ends at once, a computer's copies of the keys go at once or when it is next online, and what to do if it is lost; a phone holds none", async () => {
+    const net = new MemoryNetwork();
+    const a = await computer(net, "Studio");
+    const b = await computer(net, "Laptop");
+    const { view, joined } = await showWords(a, b);
+    await b.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
+    await a.call("device.pair.confirm", { pairingId: view.pairingId, words: joined.words! }, terminal);
+    await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
+    const said = async (id: string) => {
+      const res = (await a.call("device.revoke", { id }, app)) as { card: string };
+      const card = JSON.stringify(a.broker.cards().find((c) => c.id === res.card)!);
+      return (Object.keys(REVOKE_WORDS) as (keyof typeof REVOKE_WORDS)[]).filter((k) => card.includes(JSON.stringify(REVOKE_WORDS[k])));
+    };
+    a.upNow.add(b.key.id);
+    expect(await said(b.key.id)).toEqual(["on"]);
+    a.upNow.delete(b.key.id);
+    expect(await said(b.key.id)).toEqual(["off"]);
+    const phone = await makeFakePhone();
+    await a.registry.add({ id: phone.id, name: "Pocket", kind: "phone", runsCore: false, publicKey: phone.publicKey, answerKey: phone.answerKey, app: "moss" }, { via: "account", account: "acct_1" });
+    expect(await said(phone.id)).toEqual(["noKeys"]);
+  });
+
   test("a revoke from the app raises a card about that device: it can't answer it (not by its link, not relayed), another device's yes revokes at once", async () => {
     const net = new MemoryNetwork();
     const a = await computer(net, "Studio");
@@ -292,7 +318,7 @@ describe("the card that removes a device is never the removed device's", () => {
     };
     expect(await rowsOf(A.id)).toContainEqual({ label: "The app", value: "MOSS Code" });
     expect(await rowsOf(B.id)).toContainEqual({ label: "The app", value: "MOSS" });
-    expect((await rowsOf(bare.id)).map((r) => r.label)).toEqual(["The device", "What it is"]);
+    expect(await rowsOf(bare.id)).toMatchObject([{ label: "The device" }, { label: "What it is", value: "Phone" }]);
   });
 
   test("a card is raised for a phone-kind caller only with that phone as its asker; a caller no link authenticated (the app) names none", async () => {
@@ -564,7 +590,7 @@ describe("pairing's edges", () => {
         const rows = fields["detail"]!.rows!;
         expect(rows.map((r) => r.label)).toEqual(["The name it gives itself", "What it says it is", "It would join"]);
         expect(rows[0]!.value).toBe(name);
-        expect(rows[1]!.value).toBe("desktop");
+        expect(rows[1]!.value).toBe("Environment"); // the word the list of devices says
         expect(rows[2]!.value).toBe("Studio");
         // Everywhere else on the card (the title, the sentence, the other rows, their labels) none of the name's words appear.
         const elsewhere = JSON.stringify([fields["title"], fields["what"], rows.slice(1), rows.map((r) => r.label)]);

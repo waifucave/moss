@@ -29,12 +29,20 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   expect(pair.status).toBe("registered");
   expect((await store.list())[0]?.synced).toBe(false);
   const send = () => alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "private preview");
+  const standing = () => alerts.standing({ kind: "message", bot: "alpha", session: "b_alpha" });
+  expect(standing()).toBe("ready");
+  expect(alerts.standing({ kind: "message", session: "s_1", sessionKind: "coding" })).toBe("none");
   for (const key of ["enabled", "message", "bot.alpha", "session.b_alpha"]) {
     prefs[key] = false;
+    expect(standing()).toBe("off");
     await send();
     delete prefs[key];
   }
+  prefs.approvals = false;
+  await alerts.notify({ kind: "card", bot: "alpha", session: "b_alpha" });
+  delete prefs.approvals;
   desktop = true;
+  expect(standing()).toBe("front");
   await send();
   desktop = false;
   await alerts.state(id, { v: 1, front: true });
@@ -53,11 +61,13 @@ test("front suppresses replies, away resumes them, and unpair retires both key a
   };
   if (!("key" in pair) || !pair.key) throw new Error("no key");
   const old = pair.key;
-  expect(open(old)).toMatchObject({ body: "private preview", bot: "alpha" });
+  expect(open(old)).toMatchObject({ title: "MOSS", body: "private preview", bot: "alpha" });
+  await alerts.notify({ kind: "message", bot: "alpha", session: "b_alpha" }, "its own words", "Agent · Panels");
+  expect(open(old)).toMatchObject({ title: "Agent · Panels", body: "its own words" });
   phone.revokedAt = now;
   await alerts.remove(id);
   await send();
-  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, "POST /v1/notify", "DELETE /v1/targets/phone/" + id]);
+  expect(requests).toEqual(["PUT /v1/targets/phone/" + id, "POST /v1/notify", "POST /v1/notify", "DELETE /v1/targets/phone/" + id]);
   expect(await store.list()).toHaveLength(0);
   delete phone.revokedAt;
   await alerts.state(id, input);

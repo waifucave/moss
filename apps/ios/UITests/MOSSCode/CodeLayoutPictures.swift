@@ -106,6 +106,28 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("layout-session-menu", when: item("Copy session ID"))
     }
 
+    /// A chat's menu: no changes to a project in it.
+    func testChat() throws {
+        try launch("session", session: "chat1", scenario: "chats")
+        app.buttons["session-more"].tap()
+        try capture("chats-menu", when: item("Copy session ID"))
+        XCTAssertTrue(item("Files").exists)
+        XCTAssertFalse(item("Changes").exists)
+    }
+
+    /// Where a new one begins: in a chat, where the person was last, or in a folder.
+    func testChatChoice() throws {
+        app.launchArguments = ["-screen", "home", "-scenario", "chats", "-stillMotion"]
+        app.launch()
+        let place = app.buttons["start-in"]
+        try ready(place)
+        place.tap()
+        try capture("chats-choose", when: identified("start-chat"))
+        app.buttons["home/Studio/website"].firstMatch.tap()
+        try ready(app.buttons["Folder, home/Studio/website"])
+        XCTAssertFalse(place.exists)
+    }
+
     func testChanges() throws {
         try launch("session")
         app.buttons["session-more"].tap()
@@ -127,6 +149,14 @@ final class CodeLayoutPictures: XCTestCase {
         try capture("layout-files", when: item("Retry.swift"))
         item("Retry.swift").tap()
         try ready(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH %@", "Retry.swift")).firstMatch)
+    }
+
+    func testOptions() throws {
+        try launch("session")
+        app.buttons["session-more"].tap()
+        item("Options").tap()
+        try capture("layout-options", when: identified("session-awake"))
+        XCTAssertTrue(identified("connector-calendar").exists)
     }
 
     func testProjects() throws {
@@ -164,5 +194,19 @@ final class CodeLayoutPictures: XCTestCase {
         try focus()
         app.buttons["Add to message"].tap()
         try capture("composer-plus", when: item("Photos"))
+    }
+
+    /// The model menu with the models of today: each family's current ones, and the older ones under Other models.
+    func testModelMenu() throws {
+        try launch("session", session: "c2", scenario: "newModels")
+        try focus()
+        app.buttons["composer-model"].tap()
+        try ready(identified("composer-effort-title"))
+        identified("composer-effort-title").tap()
+        try ready(identified("composer-model-sheet"))
+        identified("composer-sheet-model").tap()
+        try capture("model-menu", when: item("Claude Sonnet 5.6"))
+        item("Other models").tap()
+        try capture("model-menu-other", when: item("Claude Sonnet 5.5"))
     }
 }

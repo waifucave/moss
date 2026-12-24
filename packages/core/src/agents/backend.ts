@@ -103,7 +103,18 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 export interface AcpStartSpec extends AgentStartSpec {
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
+  /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
+  begunAnew?: () => void;
+  /** Each agent session this start runs on, also those it changes to later (the local model's): they go when the conversation is deleted. */
+  began?: (agentSession: string) => void;
+  /** The conversation goes on with this saved session from now on (one begun on the local model, once its own model answers). */
+  goesOnWith?: (agentSession: string) => void;
+  /** The session is a chat (`agents/chat.ts`): what it may reach. */
+  chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;
+  /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
+   *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
+  memory?: string;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */
@@ -497,6 +508,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       clock: this.#opts.clock,
       process: proc,
       cwd: spec.root,
+      ...(spec.folders === undefined ? {} : { folders: spec.folders }),
       // Codex takes our server from its config alone (`CODEX_CONFIG`, above): a server handed in at `session/new` cannot carry `omit_tools_from`,
       // and one of the same name there takes the config's entry's place, which leaves our tools deferred behind `tool_search` (measured:
       // codex-measure's every working row hands it in the config only, and the proof's first Codex run saw no tool of ours declared).
@@ -506,6 +518,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
       ...(meta ? { meta } : {}),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
+      ...(spec.fork === undefined ? {} : { fork: spec.fork }),
       ...(spec.model === undefined ? {} : { model: spec.model }),
       ...(spec.effort === undefined ? {} : { effort: spec.effort }),
       ...(wire.tap ? { tap: wire.tap } : {}),

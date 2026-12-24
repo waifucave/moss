@@ -6,6 +6,7 @@
 // (`frame.*`) come from the window, never a theme. Pure apart from reading theme files.
 import { readFileSync } from "node:fs";
 import { TOKENS, ThemeSchema, resolveShell, resolveTokens, themeTokensFor, type Appearance, type Theme, type TokenLayer, type TokenValue } from "@waifucave/moss-plugin-sdk";
+import { codeLookTokens } from "@waifucave/moss-protocol";
 import type { UiPlugin } from "./model";
 import { pluginFile } from "./files";
 import { cleanCss, namePrefix, renameFontValue } from "./css";
@@ -32,6 +33,9 @@ export function partSelector(mount: string): string {
 export interface ThemeChoices {
   baseTheme?: string;
   globalTheme?: string;
+  /** The person's colours and font for code (protocol's `code-look.ts`), over the theme. */
+  codeTheme?: string;
+  codeFont?: string;
   /** The user's own overrides: tokens, and CSS the cleaner keeps to the app (it may load nothing). */
   overrides?: { tokens?: Readonly<Record<string, string | number>>; css?: string };
 }
@@ -169,6 +173,8 @@ export interface PartTheme {
 export function tokenLayers(store: ThemeStore, input: PartTheme): TokenLayer[] {
   const layers: TokenLayer[] = [];
   for (const t of stackThemes(store, input)) layers.push(store.prepared(t.plugin, t.theme));
+  const code = codeLookTokens(input.choices, input.appearance === "dark", () => String(resolveTokens(input.appearance, layers)["color.text"]));
+  if (Object.keys(code).length > 0) layers.push({ tokens: code });
   const overrides = input.choices.overrides?.tokens;
   if (overrides !== undefined) layers.push({ tokens: { ...overrides } });
   return layers;

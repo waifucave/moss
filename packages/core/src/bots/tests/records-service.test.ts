@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_ARCHIVE_DIR, MAKE_BOT_TOOL, type Caller } from "@waifucave/moss-protocol";
+import { BOT_ARCHIVE_DIR, EDIT_BOT_TOOL, MAKE_BOT_TOOL, type Caller } from "@waifucave/moss-protocol";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -15,7 +15,6 @@ import { projectRecords } from "../../sessions/wire";
 import { activitySubjectOf, botHasCodingWork } from "../activity";
 import { instructionsFile, recordFile } from "../records";
 import { withBotReplies } from "../basic-replies";
-import { EDIT_BOT_INSTRUCTIONS_TOOL } from "../records-tools";
 import { botSource, DEFAULT_BOT_SOURCE } from "../source";
 import { boot, removeTemps, tempDir } from "./fixtures";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
@@ -78,6 +77,40 @@ describe("a scratch folder a bot made", () => {
     const b = await recordsBoot(home);
     const call = methods(b);
     expect(((await call("bot.create", { name: "Nova" })).bot as { id: string }).id).toBe("nova-2");
+    await b.shutdown();
+  });
+});
+
+describe("the person's own order of their bots", () => {
+  test("is kept as set, told to whoever listens, and is still so after a restart; a deleted bot's place goes with it", async () => {
+    const home = tempDir();
+    let b = await recordsBoot(home);
+    let call = methods(b);
+    for (const name of ["Nova", "Fig", "Wren"]) await call("bot.create", { name });
+    expect(await call("bot.order", {})).toEqual({ order: { pinned: [] } });
+    const heard: unknown[] = [];
+    b.bots.onEvent((e) => { if (e.type === "bot_order_changed") heard.push(e.order); });
+    const order = { pinned: ["wren"], others: ["fig", "nova"] };
+    // Each bot once, a pinned one among the pinned.
+    expect(await call("bot.setOrder", { order: { pinned: ["wren", "wren"], others: ["fig", "wren", "nova", "fig"] } })).toEqual({ order });
+    await call("bot.setOrder", { order });
+    expect(heard).toEqual([order]);
+    await expect(call("bot.setOrder", { order: { pinned: [] } }, { kind: "session", sessionId: "b_nova", sessionKind: "bot", bot: "nova" } as Caller)).rejects.toThrow();
+    await b.shutdown();
+    b = await recordsBoot(home);
+    call = methods(b);
+    expect(await call("bot.order", {})).toEqual({ order });
+    await b.bots.deleteBot("fig");
+    expect(await call("bot.order", {})).toEqual({ order: { pinned: ["wren"], others: ["nova"] } });
+    await b.shutdown();
+  });
+
+  test("a file that can't be read is as if nothing was kept", async () => {
+    const home = tempDir();
+    const b = await recordsBoot(home);
+    await methods(b)("bot.setOrder", { order: { pinned: ["nova"] } });
+    writeFileSync(join(home, "transcripts", "bot-order.json"), "{");
+    expect(await methods(b)("bot.order", {})).toEqual({ order: { pinned: [] } });
     await b.shutdown();
   });
 });
@@ -310,7 +343,7 @@ describe("a bot as engine data", () => {
     const b = await recordsBoot(home, clock, broker);
     await b.bots.createBot({ name: "Alpha", instructions: "a1" }, { kind: "user" });
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
-    const edit = (session: string) => b.side.tools(session).find((t) => t.name === EDIT_BOT_INSTRUCTIONS_TOOL)!;
+    const edit = (session: string) => b.side.tools(session).find((t) => t.name === EDIT_BOT_TOOL)!;
     const pending = edit("b_alpha").run({ bot: "luna", instructions: "l2, by Alpha" });
     const card = await press(broker, clock, "approve");
     expect(JSON.stringify(card.fields)).toContain("l2, by Alpha");
@@ -430,7 +463,7 @@ describe("the instructions file is the bot's to write, so the core reads it as u
 });
 
 describe("read-only is absolute", () => {
-  test("at the read-only level neither MakeBot nor EditBotInstructions runs, and no card is raised", async () => {
+  test("at the read-only level neither MakeBot nor EditBot runs, and no card is raised", async () => {
     const clock = new FakeClock();
     const broker = new FakeApprovalBroker({ clock });
     const b = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", approvals: broker, levelOf: () => "read-only" });
@@ -438,7 +471,7 @@ describe("read-only is absolute", () => {
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
     const tools = b.side.tools("b_alpha");
     expect(await tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(await tools.find((t) => t.name === EDIT_BOT_INSTRUCTIONS_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
+    expect(await tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
     expect(broker.cards()).toEqual([]);
     expect(b.bots.records!.instructions("luna")).toBe("l1");
     await b.shutdown();

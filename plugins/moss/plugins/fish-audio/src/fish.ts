@@ -1,5 +1,5 @@
-// A client for Fish Audio's REST API (https://docs.fish.audio, read November 5, 2026): text-to-speech, speech-to-text
-// and the voice library. Spec §6.6: Alpha ships with a Fish Audio voice, `s2.1-pro-free` by default with `s2.1-pro`
+// A client for Fish Audio's REST API (https://docs.fish.audio, read November 5, 2026): text-to-speech and the voice
+// library. Listening is the SDK's call (`../host/index.ts`). Spec §6.6: Alpha ships with a Fish Audio voice, `s2.1-pro-free` by default with `s2.1-pro`
 // one switch away; without a key, Alpha is text-only. Spike S4 measures the free model (`s4.ts`).
 //
 // The client never holds a key. Every request goes through the `fetch` it is given: in the plugin host that is the
@@ -14,16 +14,12 @@
 // * `s2.1-pro-free` costs nothing, under fair-use limits Fish doesn't state, with "No TTFA or DPA guarantees".
 // * The audio streams back (`Transfer-Encoding: chunked`) in the format asked for: raw 16-bit mono `pcm` at 8, 16, 24,
 //   32 or 44.1 kHz (24 kHz is `voice.play`'s `pcm16-24k`), `wav`, `mp3` at 32 or 44.1 kHz, or `opus` at 48 kHz.
-// * `POST /v1/asr`, multipart, model in a `model` header (`transcribe-1`, or `transcribe-1-pro` for recordings); a
-//   missing or unknown model runs and bills as `transcribe-1`. Raw headerless PCM is refused, so PCM goes as WAV.
 // * Errors are JSON `{ status, message }` (speech-to-text's newer errors add `code` and `request_id`); some from the
 //   network edge have no body. 429 means the account's concurrent requests are all in use (5 on the starter tier) and
 //   comes with no `Retry-After`; it and 5xx are retried with backoff. 401, 402 and 4xx are not. A retry after a 5xx or
 //   a dropped connection can bill a paid speech twice, if Fish did the work before it failed; that is accepted, since
 //   the free model costs nothing and a reply that never speaks costs more. The errors for 401 and 403 are fixed texts,
 //   never Fish's body, which could echo the key.
-import { pcm16ToWav, sniffAudio } from "./audio";
-
 export const FISH_ORIGIN = "https://api.fish.audio";
 export const FISH_HOST = "api.fish.audio";
 
@@ -31,11 +27,6 @@ export const TTS_MODELS = ["s2.1-pro-free", "s2.1-pro", "s2-pro", "drama-3", "s1
 export type TtsModel = (typeof TTS_MODELS)[number];
 /** Spec §6.6: Alpha's default. */
 export const FREE_TTS_MODEL: TtsModel = "s2.1-pro-free";
-
-export const ASR_MODELS = ["transcribe-1", "transcribe-1-pro"] as const;
-export type AsrModel = (typeof ASR_MODELS)[number];
-/** Push-to-talk is short speech, which `transcribe-1` is documented for. */
-export const DEFAULT_ASR_MODEL: AsrModel = "transcribe-1";
 
 export const TTS_FORMATS = ["pcm", "wav", "mp3", "opus"] as const;
 export type TtsFormat = (typeof TTS_FORMATS)[number];
@@ -51,8 +42,6 @@ export type Latency = (typeof LATENCIES)[number];
 
 /** The longest text one request speaks; a bot's reply is split into sentences before it is spoken. */
 export const TEXT_MAX_CHARS = 20_000;
-/** `transcribe-1` takes up to 50 MiB, and asks for compressed audio under 25 MiB. */
-export const ASR_MAX_BYTES = 50 * 1024 * 1024;
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -205,28 +194,6 @@ export interface Speech {
   chunks: AsyncIterable<Uint8Array>;
 }
 
-export interface TranscribeRequest {
-  audio: Uint8Array;
-  /** `pcm16-16k` is the app's push-to-talk recording, wrapped in WAV before it goes. */
-  format: "pcm16-16k" | "wav" | "mp3" | "ogg" | "flac";
-  model?: AsrModel;
-  /** A lowercase ISO 639-1 code (`en`); Fish detects the language either way. */
-  language?: string;
-  /** Word timings in `segments`; off by default, as Fish's is. */
-  timestamps?: boolean;
-  signal?: AbortSignal;
-}
-
-export interface Transcript {
-  text: string;
-  /** Seconds, silence included. */
-  duration: number;
-  segments: { text: string; start: number; end: number }[];
-  language?: string;
-  languageCode?: string;
-  requestId?: string;
-}
-
 export interface FishVoice {
   id: string;
   title: string;
@@ -252,7 +219,6 @@ export interface VoicesQuery {
 }
 
 const LANGUAGE_TAG_RE = /^[A-Za-z0-9_-]{1,35}$/;
-const ISO_639_1_RE = /^[a-z]{2}$/;
 
 function invalid(message: string): FishError {
   return new FishError("invalid_request", message);
@@ -332,41 +298,6 @@ export class FishAudioClient {
     const headersMs = this.#timer.now() - startedAt;
     if (res.body === null) throw new FishError("bad_response", "Fish Audio sent no audio");
     return { model, format, sampleRate, startedAt, headersMs, chunks: readChunks(res.body, req.signal) };
-  }
-
-  /** Speech-to-text for one recording. */
-  async transcribe(req: TranscribeRequest): Promise<Transcript> {
-    const model = req.model ?? DEFAULT_ASR_MODEL;
-    if (!(ASR_MODELS as readonly string[]).includes(model)) throw invalid(`"${String(model)}" isn't a Fish Audio speech-to-text model; Fish would bill it as transcribe-1`);
-    if (!(req.audio instanceof Uint8Array) || req.audio.length === 0) throw invalid("there is no audio to transcribe");
-    if (req.language !== undefined && !ISO_639_1_RE.test(req.language)) throw invalid("a language is a lowercase ISO 639-1 code, such as en");
-    const audio = req.format === "pcm16-16k" ? pcm16ToWav(req.audio, 16_000) : req.audio;
-    if (audio.length > ASR_MAX_BYTES) throw new FishError("too_large", `one recording is at most ${ASR_MAX_BYTES} bytes`);
-    const kind = sniffAudio(audio);
-    if (kind === "unknown") throw invalid("the audio isn't WAV, MP3, Ogg or FLAC");
-    const form = new FormData();
-    form.append("audio", new Blob([audio as Uint8Array<ArrayBuffer>], { type: `audio/${kind === "mp3" ? "mpeg" : kind}` }), `audio.${kind}`);
-    if (req.language !== undefined) form.append("language", req.language);
-    form.append("ignore_timestamps", req.timestamps ? "false" : "true");
-    const res = await this.#send("/v1/asr", { method: "POST", headers: { model }, body: form }, req.signal);
-    let raw: Record<string, unknown>;
-    try {
-      raw = (await res.json()) as Record<string, unknown>;
-    } catch {
-      throw new FishError("bad_response", "Fish Audio's transcript isn't JSON");
-    }
-    if (typeof raw.text !== "string" || typeof raw.duration !== "number") throw new FishError("bad_response", "Fish Audio's transcript has no text or duration");
-    const segments = Array.isArray(raw.segments)
-      ? raw.segments.filter((s): s is { text: string; start: number; end: number } => typeof s === "object" && s !== null && typeof s.text === "string" && typeof s.start === "number" && typeof s.end === "number")
-      : [];
-    return {
-      text: raw.text,
-      duration: raw.duration,
-      segments: segments.map((s) => ({ text: s.text, start: s.start, end: s.end })),
-      ...(typeof raw.language === "string" ? { language: raw.language } : {}),
-      ...(typeof raw.language_code === "string" ? { languageCode: raw.language_code } : {}),
-      ...(typeof raw.request_id === "string" ? { requestId: raw.request_id } : {}),
-    };
   }
 
   /** A page of Fish's voice library. */

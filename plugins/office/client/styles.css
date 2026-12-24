@@ -33,40 +33,13 @@
 .office__progress { display: flex; flex-direction: column; gap: 4px; }
 .office__progress progress { width: 100%; }
 
-.office__bar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--moss-space-xs, 4px) var(--moss-space-s, 8px);
-  padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px);
-  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
-}
-.office__file { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 120px; }
 .office__name { overflow: hidden; text-overflow: clip; white-space: nowrap; font-weight: 600; margin: 0; }
-.office__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.7; }
-.office__actions { display: flex; gap: 4px; flex: none; }
-.office__actions button {
-  display: grid;
-  place-items: center;
-  width: var(--moss-control-button-height, 28px);
-  height: var(--moss-control-button-height, 28px);
-  padding: 0;
-  border: none;
-  border-radius: var(--moss-control-toolbar-radius, 8px);
-  color: var(--moss-color-text-secondary, currentColor);
-}
-.office__actions button:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color, currentColor); outline-offset: 1px; }
-.office__bar .office__name {
-  animation: office-file-fade linear both;
-  animation-timeline: scroll(self inline);
-}
-@keyframes office-file-fade {
-  from, to { mask-image: linear-gradient(to right, currentColor calc(100% - 24px), transparent); }
-}
 .office__note { flex: 1 1 100%; margin: 0; color: var(--moss-color-text-muted, #666); font-size: var(--moss-font-size-caption, 12px); }
 .office__note--error, .office__line--error { color: #b3261e; }
 .office__line { margin: 0; padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); color: var(--moss-color-text-muted, #666); }
+/* A file that couldn't be shown in the library: what is said, and the way to try again. */
+.office__unshown { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.office__unshown .office__primary { height: 28px; margin: 0 var(--moss-space-s, 8px); padding: 0 12px; border: 0; border-radius: var(--moss-control-toolbar-radius, 8px); background: var(--moss-color-control, #f0f0f0); font-weight: 400; }
 
 .office__held {
   flex: none;
@@ -85,69 +58,12 @@
 
 .office__preview { padding: var(--moss-space-m, 16px); display: flex; flex-direction: column; gap: var(--moss-space-s, 8px); align-items: flex-start; }
 
-/* Sheets' MOSS toolbar (client/toolbar.tsx): MOSS's toolbar and button metrics (docs/brand.md, rule 7), its state fills,
-   its focus ring and its bar icons. */
-.office__toolbar {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  min-height: var(--moss-control-toolbar-height, 45px);
-  box-sizing: border-box;
-  padding: 0 var(--moss-control-toolbar-padding, 8px);
-  border-bottom: 1px solid var(--moss-color-hairline);
-}
-.office__group { display: flex; gap: 2px; }
-.office__group + .office__group { padding-left: 4px; border-left: 1px solid var(--moss-color-hairline); }
-.office .office__tool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--moss-control-button-height, 28px);
-  height: var(--moss-control-button-height, 28px);
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--moss-control-toolbar-radius, 8px);
-  background: transparent;
-  color: var(--moss-color-text-secondary);
-}
-.office .office__tool:hover { background: var(--moss-state-hover-background); color: var(--moss-state-hover-text); }
-.office .office__tool:active { background: var(--moss-state-pressed-background); color: var(--moss-state-pressed-text); }
-.office .office__tool:focus-visible { outline: var(--moss-focus-ring-width, 2px) solid var(--moss-focus-ring-color); outline-offset: var(--moss-focus-ring-offset, 1px); }
-.office__tool svg { width: var(--moss-icon-size-bar, 18px); height: var(--moss-icon-size-bar, 18px); }
-.office .office__tool[data-menu] { gap: 1px; padding: 0 2px 0 6px; }
-.office__tool .office__caret { width: 12px; height: 12px; opacity: 0.7; }
-.office__tooltext { font-size: var(--moss-font-size-caption, 12px); font-weight: 600; font-variant-numeric: tabular-nums; }
-.office__toolbar .office__note { flex: 1 1 100%; }
-/* With MOSS's toolbar the toolbar is the panel's one bar: one row, the file's name first (fading out when it can't fit, as
-   the shell's tabs do), then Save and the commands; what doesn't fit is in More. Notes below. */
-.office__bar--toolbar { padding: 0; gap: 0; border-bottom: 0; }
-.office__bar--toolbar > .office__note, .office__bar--toolbar > .office__primary { margin: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); }
-.office__bar--toolbar > .office__toolbar { flex: 1 1 100%; gap: 2px; }
-.office__toolbar-name { display: flex; flex: 1 1 96px; min-width: 0; margin-right: 4px; }
-.office__toolbar-name .office__file { flex: 1 1 auto; min-width: 0; }
-.office__toolbar-name .office__name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: clip; }
-.office__name[data-fade] {
-  -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-  mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-}
-.office .office__tool--text { padding: 0 var(--moss-control-button-padding, 8px); }
-.office__tool--text .office__tooltext { font-size: var(--moss-font-size-body, 13px); font-weight: 500; }
-/* The cell's own font name and size: plain weight; a long name keeps 112px and fades at its end (the shell's rule, no "…"). */
-.office .office__tool--value .office__tooltext { display: block; max-width: 112px; overflow: hidden; white-space: nowrap; font-weight: 400; }
-.office__tool--value .office__tooltext[data-fade] {
-  -webkit-mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-  mask-image: linear-gradient(to left, transparent, var(--moss-color-text) 24px);
-}
-.office .office__tool[data-group-start] { position: relative; margin-left: 9px; }
-.office .office__tool[data-group-start]::before {
-  content: "";
-  position: absolute;
-  left: -6px;
-  top: 25%;
-  height: 50%;
-  border-left: 1px solid var(--moss-color-hairline);
-}
-.office .office__tool[aria-pressed="true"] { background: var(--moss-state-selected-background); color: var(--moss-state-selected-text); }
-.office .office__tool:disabled { opacity: 0.45; }
+/* The canvas and, in the Quiet style, the strip that rests on it (client/quiet-bar.tsx) with the panel's words under it. */
+.office__work { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.office__work[data-shown="false"] { flex-grow: 0; }
+.office__said { position: absolute; z-index: 1; top: 56px; left: 16px; max-width: min(420px, calc(100% - 32px)); }
+.office__word { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); overflow-wrap: anywhere; }
+.office__word .office__note { flex: none; }
+.office__word .office__primary { height: 28px; padding: 0 12px; border: 0; border-radius: var(--moss-control-toolbar-radius, 8px); background: var(--moss-color-control, #f0f0f0); }
+.office__word[data-passing] { animation: office-word-pass 4s ease-in both; }
+@keyframes office-word-pass { 0%, 92% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }

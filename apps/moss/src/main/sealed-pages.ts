@@ -711,14 +711,14 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
-  // "More options" (a closed `details`: opening it starts the page's wait over, as "show everything" does).
+  // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined && input.notHere === undefined) {
     const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
     const { shown, more } = splitOptions(offered);
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}${shown.map((o) => button(o, false)).join("\n")}</div>
+<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>
 </main>`, "seal-own", true, script);
   }
@@ -871,7 +871,7 @@ body {
 .list, .rows { margin: 0; padding-inline-start: 1.2em }
 .ask { margin: 0; font-weight: 600 }
 .ask .note.also { display: block; margin-top: 2px }
-dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
 dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 .ask .target { font-weight: 700 }

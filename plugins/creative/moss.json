@@ -67,7 +67,7 @@
       "creative": {
         "type": "host",
         "tools": {
-          "*": "preload"
+          "*": "on-demand"
         },
         "instructions": "host/instructions.md",
         "readOnly": [
@@ -167,6 +167,66 @@
           "tiff"
         ],
         "component": "LibraryOpen"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-pdf",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-vector",
+        "extensions": [
+          "ai",
+          "eps",
+          "vectorcraft"
+        ],
+        "component": "VectorView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "component": "DesignView"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-vector",
+        "title": "Vector",
+        "extensions": [
+          "svg",
+          "ai",
+          "eps",
+          "vectorcraft"
+        ],
+        "makes": "svg",
+        "component": "VectorEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-design",
+        "title": "Design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "makes": "figcraft",
+        "component": "DesignEdit"
+      },
+      {
+        "spot": "file.edit",
+        "id": "edit-pdf",
+        "title": "PDF",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfEdit"
       }
     ]
   }

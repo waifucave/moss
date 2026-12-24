@@ -53,8 +53,13 @@ describe("the diff panel", () => {
     expect(screen.getByLabelText("Comparing main with working tree")).toBeTruthy();
     fireEvent.change(screen.getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
     expect(onTarget).toHaveBeenCalledWith("last commit");
-    fireEvent.click(screen.getByRole("radio", { name: "Split" }));
+    // The layout stands behind the head's "...".
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }));
+    expect(screen.getByRole("menuitemradio", { name: "Unified" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Split" }));
     expect(onChange).toHaveBeenCalledWith("split");
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   test("a file opens in its own view", () => {
@@ -62,6 +67,21 @@ describe("the diff panel", () => {
     render(<DiffPanel files={FILES} layout="unified" onOpenFile={onOpenFile} />);
     fireEvent.click(screen.getByRole("button", { name: `Open ${first.path}` }));
     expect(onOpenFile).toHaveBeenCalledWith(first.path);
+  });
+
+  test("a file's \"...\" opens it, marks it as seen or takes that back, and copies its path; a deleted one has nothing to open", () => {
+    const onOpenFile = mock((_p: string) => undefined);
+    const onSeen = mock((_f: { path: string }, _s: boolean) => undefined);
+    const gone = FILES.find((f) => f.status === "deleted")!;
+    render(<DiffPanel files={[{ ...first, mark: "m1" }, { ...gone, mark: "m2", seen: true }]} layout="unified" onOpenFile={onOpenFile} onSeen={onSeen} />);
+    const menu = (path: string) => { fireEvent.click(screen.getByRole("button", { name: `More for ${path}` })); return within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent); };
+    expect(menu(first.path)).toEqual(["Open file", "Mark as seen", "Copy path"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open file" }));
+    expect(onOpenFile).toHaveBeenCalledWith(first.path);
+    menu(first.path);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as seen" }));
+    expect(onSeen.mock.calls.map(([f, s]) => [f.path, s])).toEqual([[first.path, true]]);
+    expect(menu(gone.path)).toEqual(["Mark as not seen", "Copy path"]);
   });
 });
 

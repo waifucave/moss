@@ -151,7 +151,7 @@ async function connectApp(): Promise<App> {
   return conn;
 }
 
-const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+const fakeAgent = (id = "fake-agent") => new FakeAgentBackend({ id, clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 async function boot(): Promise<void> {
   daemon = await startDaemon({
@@ -169,7 +169,7 @@ async function boot(): Promise<void> {
         composerModels: async () => ({ models: [] }) },
       // A scripted agent backend for the sessions `/agentcoding` starts (the engine's own agent manager runs them, so a session has
       // its own approval level and `session.setLevel` is the real door); the bots and `/coding` keep the echo driver.
-      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent()] },
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ fakeAgent("moss-code")] },
     },
   });
   await daemon.mossParts.ready;

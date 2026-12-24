@@ -6,8 +6,8 @@
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { IconStart } from "./icons";
+import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { IconArchive, IconLibrary, IconProject, IconRoutine, IconOwnPanel, IconPlugin, IconStart } from "./icons";
 import { Name, TabPill } from "./TabPill";
 import { S } from "./strings";
 
@@ -46,6 +46,8 @@ export interface OpenTab {
   environment?: string;
   mark?: TabMark | undefined;
   mood?: ShardMood | undefined;
+  /** Its own picture in the shard's place (a project's). */
+  picture?: ReactNode;
 }
 
 export interface SessionTabsProps {
@@ -63,20 +65,41 @@ export interface SessionTabsProps {
   selected?: string | undefined;
   /** The fixed first tab is the selected one (the start page shows). */
   startSelected: boolean;
-  /** A page that is no session (Plugins, the archive, an app): its name, shown as one more selected tab with no close. */
+  /** A page that is no session (Plugins, the archive, an app): its name, shown as one more selected tab. */
   page?: string | undefined;
+  /** That page's route: it decides the picture its tab wears. */
+  pageRoute?: string | undefined;
+  /** Closes that page: the window goes back to the session it came from. */
+  onClosePage?(): void;
   onStart(): void;
   onSelect(id: string): void;
   onClose(id: string): void;
 }
 
-export function SessionTabs({ tabs, single = false, selected, startSelected, page, onStart, onSelect, onClose, onOpenWindow, onDropOut, onMenu }: SessionTabsProps) {
+/** The picture of a page's tab: a new session wears the shard its tab will wear once it runs. */
+function pageMark(route: string | undefined) {
+  if (route === "new") return <SessionShard size={16} className="cl-tab__shard" />;
+  if (route === "plugins") return <IconPlugin />;
+  if (route === "archive") return <IconArchive />;
+  if (route === "projects") return <IconProject />;
+  if (route === "routines") return <IconRoutine />;
+  if (route === "library") return <IconLibrary />;
+  return <IconOwnPanel />;
+}
+
+/** Whether `n` tabs that don't fit a row of `room` px at their usual least width (120, 2 between them) all fit at 88. A row that is full at one of
+ *  the two is as wide at the other, so the answer holds once it is given. */
+export const tightTabs = (room: number, n: number): boolean => n * 122 - 2 > room && n * 90 - 2 <= room;
+
+export function SessionTabs({ tabs, single = false, selected, startSelected, page, pageRoute, onClosePage, onStart, onSelect, onClose, onOpenWindow, onDropOut, onMenu }: SessionTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // Which edge has tabs cut off past it: the strip fades there, so a cut tab reads as "more this way".
   const [more, setMore] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const [tight, setTight] = useState(false);
   const measure = () => {
     const box = scroller.current;
     if (box === null) return;
+    setTight(tightTabs(box.clientWidth, tabs.length + (page === undefined ? 0 : 1)));
     const left = box.scrollLeft > 1;
     const right = box.scrollLeft + box.clientWidth < box.scrollWidth - 1;
     setMore((m) => (m.left === left && m.right === right ? m : { left, right }));
@@ -113,7 +136,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
           <IconStart />
         </button>
       )}
-      <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
+      <div className="cl-tabs__scroll" ref={scroller} role="presentation" data-tight={tight || undefined} data-more-left={more.left || undefined} data-more-right={more.right || undefined} onWheel={onWheel} onScroll={measure}>
         {tabs.map((t) => {
           const on = t.id === selected;
           const attention: ShardAttention | undefined = t.mark !== undefined && t.mark !== "running" ? t.mark : undefined;
@@ -126,7 +149,7 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
               title={t.title}
               others={titles}
               selected={on}
-              lead={<><SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
+              lead={<>{t.picture !== undefined ? <>{t.picture}{t.mark !== undefined && <span className="cl-tab__dot" data-status={t.mark} role="img" aria-label={label} title={label} />}</> : <SessionShard mood={mood} attention={attention} size={16} label={label} title={label} className="cl-tab__shard" />}{t.environment && <small className="cl-tab__environment" title={t.environment}><Name title={t.environment} others={[]} className="cl-tab__title" /></small>}</>}
               closeLabel={S.close(t.title)}
               onSelect={() => onSelect(t.id)}
               {...(single ? {} : { onClose: () => onClose(t.id) })}
@@ -163,7 +186,13 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
             />
           );
         })}
-        {page !== undefined && <TabPill row="session" title={page} others={titles} selected closeLabel="" onSelect={() => undefined} outer={{ "data-page": "" }} />}
+        {page !== undefined && <TabPill row="session" title={page} others={titles} selected lead={pageMark(pageRoute)} closeLabel={S.close(page)} onSelect={() => undefined}
+          {...(onClosePage !== undefined && !single ? { onClose: onClosePage } : {})}
+          outer={{
+            "data-page": "",
+            onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
+            onAuxClick: (e) => { if (e.button === 1 && !single && onClosePage !== undefined) { e.preventDefault(); onClosePage(); } },
+          }} />}
       </div>
     </div>
   );

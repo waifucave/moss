@@ -1,7 +1,7 @@
 /* The window frame. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts), or the moss plugin's own (`--moss-plugin-moss-*`). Sizes follow the
    reference app's (as measured for lane G's base theme): a 45 px title bar, toggles 28 px square and 32
-   apart, a panel taking three fifths beside the conversation's two.
+   apart, a panel as wide as the conversation beside it.
 
    The window root paints nothing, so the window's material shows through the sidebar (a tint over it, or
    a solid colour where there is no material); the main column and the panel paint the surface. */
@@ -14,7 +14,8 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  overflow: hidden;
+  /* Never scrolled, not even by a focus that lands past its edge (`hidden` would let it). */
+  overflow: clip;
   background: transparent;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
@@ -30,7 +31,7 @@
 }
 
 .cl-window[data-panel="open"] {
-  grid-template-columns: auto minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: auto minmax(360px, 1fr) minmax(0, 1fr);
 }
 
 .cl-window button {
@@ -45,17 +46,17 @@
   background: var(--moss-plugin-moss-sidebar-solid);
 }
 
+/* Quiet words on glass stand on whatever desktop shows through: a step nearer the text's colour, so they read at 4.5:1 over a red and a bright
+   one in both schemes (measured in a real window: apps/desktop/scripts/glass-probe.ts). */
+.cl-window[data-translucent] {
+  --cl-quiet-on-glass: color-mix(in srgb, var(--moss-color-text-muted) 72%, var(--moss-color-text));
+}
+
 .cl-window[data-translucent] .cl-window__sidebar {
+  --moss-color-text-muted: var(--cl-quiet-on-glass);
   --cl-solid: var(--moss-plugin-moss-sidebar-solid);
   --cl-tint: var(--moss-plugin-moss-sidebar-tint);
-  /* The desktop shows softly at the top and is gone by the first folder: the system's material behind, the sidebar's own ground over
-     it, thin at the top edge and whole from 300 px down, so the rows below always stand on one plain colour. */
-  --cl-material-fill: linear-gradient(to bottom,
-    color-mix(in srgb, var(--cl-solid) 30%, transparent),
-    color-mix(in srgb, var(--cl-solid) 58%, transparent) 44px,
-    color-mix(in srgb, var(--cl-solid) 84%, transparent) 120px,
-    color-mix(in srgb, var(--cl-solid) 95%, transparent) 200px,
-    var(--cl-solid) 300px);
+  /* Glass over its whole height: the system's own material behind (vibrancy, acrylic), the sidebar's ground over it as a tint. */
   background: var(--cl-material-fill);
 }
 
@@ -89,12 +90,25 @@
   padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
+  /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
+     layer (`.cl-title-tone`, which takes the last of it away) is not drawn in this window. */
   --cl-solid: var(--moss-color-surface);
   --cl-tint: var(--moss-plugin-moss-bar-tint);
-  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-softness: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-colour: 1;
   background: var(--cl-material-fill);
   backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
+}
+
+/* The page a session is started from has no line under the bar. */
+.cl-window[data-plain-bar] .cl-window__bar {
+  border-bottom-color: transparent;
+}
+
+/* Windows and Linux put the window's own buttons at this end: whatever is the last row up there leaves them their room. */
+.cl-window:not([data-panel]) .cl-window__bar {
+  padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
 }
 
 .cl-window__bar button {
@@ -165,6 +179,11 @@ button.cl-window__title:hover {
   flex: 0 1 auto;
 }
 
+/* Saying nothing it takes no gap either: the line's last button stands where a session's last button does. */
+.cl-window__page-bar + .cl-window__note:empty {
+  margin-left: calc(-1 * var(--moss-space-s));
+}
+
 .cl-window__toggles {
   display: flex;
   flex: none;
@@ -223,7 +242,8 @@ button.cl-window__title:hover {
    for hover and selected. Between two pills, a separator (the line: `line.width` of `color.hairline`), hidden beside a selected or
    hovered pill as a browser's tabs do. */
 .cl-tab {
-  --moss-shard-ring: var(--moss-color-surface);
+  /* The bar and a pill are seen through: a mark's gap is cut from the shard, never painted. */
+  --moss-shard-ring: transparent;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -255,14 +275,12 @@ button.cl-window__title:hover {
 }
 
 .cl-tab:hover {
-  --moss-shard-ring: var(--moss-state-hover-background);
   background: var(--moss-state-hover-background);
   color: var(--moss-state-hover-text);
 }
 
 .cl-tab[data-selected],
 .cl-tab[data-active] {
-  --moss-shard-ring: var(--moss-state-selected-background);
   background: var(--moss-state-selected-background);
   color: var(--moss-state-selected-text);
 }
@@ -314,7 +332,6 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab[data-page] .cl-tab__main {
-  padding-right: var(--moss-control-tab-padding);
   cursor: default;
 }
 
@@ -408,7 +425,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   max-width: 9ch;
   min-width: 0;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-tab__shard {
@@ -429,7 +446,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab__dot[data-status="needs-you"] {
-  background: var(--moss-color-attention-text);
+  background: var(--moss-color-attention);
 }
 
 /* Stalled is a ring, failed a filled dot: the same family, never the same mark as needs-you (the sidebar's row says it the same way). */
@@ -466,6 +483,20 @@ button.cl-tab--start[data-selected] {
 .cl-tab[data-selected] .cl-tab__close,
 .cl-tab[data-active] .cl-tab__close {
   visibility: visible;
+}
+
+/* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
+   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it (only the open one ever shows a cross). */
+.cl-tabs__scroll[data-tight] > .cl-tab {
+  min-width: 88px;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__close {
+  display: none;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__main {
+  padding-right: 6px;
 }
 
 /* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
@@ -521,21 +552,30 @@ button.cl-tab--start[data-selected] {
   padding-top: var(--moss-plugin-moss-bar-height);
 }
 
-/* The session column scrolls under the bar too: its cards start 12 px below it. */
+/* The session column scrolls under the bar too: it starts 4 px below it. */
 .cl-window__side {
   box-sizing: border-box;
   flex: none;
-  width: 293px;
+  width: 320px;
   min-height: 0;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-m)) var(--moss-space-s) var(--moss-space-m);
+  padding: calc(var(--moss-plugin-moss-bar-height) + 4px) 14px var(--moss-space-m) 9px;
+  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow-y: auto;
+}
+
+/* A length worked out once, where it is set: as plain text it would be worked out anew inside the transcript, whose own container is narrower, and the
+   text would stand to the right of the box by the difference. */
+@property --cl-axis-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
 }
 
 /* With the session column showing, the bot tab's reading column and composer move right, toward the main
    column's middle (where they sit without it), but only as far as keeps the 768 px composer 24 px clear
-   of the column: the shift is the room left over, 0 to the column's 293 px (100cqi is the main column). */
+   of the column: the shift is the room left over, 0 to the column's 320 px (100cqi is the main column). */
 .cl-window[data-side="open"] .cl-window__content {
-  --cl-axis-shift: clamp(0px, 100cqi - 293px - 768px - 2 * var(--moss-space-xl), 293px);
+  --cl-axis-shift: clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px);
 }
 
 /* A narrow window keeps the conversation readable: the session column gives way first, and the shift
@@ -563,7 +603,8 @@ button.cl-tab--start[data-selected] {
 /* Dialogs cover the window, but never a card: the frame opens none while a card this window will draw
    waits and closes any that is open when one arrives (`cardPending`). The layer stays inside the window.
    It never drags the window (the bar's and sidebar's drag areas would otherwise take clicks through it),
-   and the dialog starts below the title bar's height, clear of the window's own controls. */
+   and the dialog starts below the title bar's height, clear of the window's own controls. The same room is left
+   below it, so it stands in the middle of the window. */
 .cl-window__dialog {
   position: absolute;
   inset: 0;
@@ -573,9 +614,114 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
+  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
+}
+
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
+   reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
+   its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
+   this hangs on `.cl-window`, as do the corners its Settings share. */
+.cl-window {
+  --moss-control-tab-radius: var(--moss-radius-medium);
+  /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
+  --cl-over-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-button-radius: calc(var(--moss-radius-medium) - 1px);
+  /* Read again from his pictures of 2026-12-23, by drawing corners at their scale over his: the box 16, a menu and a card 14, the row marked in
+     a question 11, a button 7; a bubble, a code block and a task stay 12, a row and a tab 8. */
+  --moss-composer-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-menu-radius: calc(var(--moss-radius-large) + 2px);
+  --cl-option-radius: calc(var(--moss-radius-large) - 1px);
+  /* Under the box in light: soft all round, strongest below. In dark there is none. */
+  --cl-soft-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), transparent);
+}
+
+.cl-window .cl-tab {
+  flex: 0 1 auto;
+  max-width: 220px;
+  color: var(--moss-color-text);
+}
+
+.cl-window .cl-tab.cl-tab--start {
+  flex: none;
+}
+
+.cl-window .cl-tab.cl-tab-float {
+  flex: none;
+  max-width: var(--cl-tab-hover-max);
+}
+
+.cl-window .cl-tab + .cl-tab::before {
+  content: none;
+}
+
+.cl-window .cl-tab:is([data-selected], [data-active], [data-on]) {
+  background: var(--moss-color-control);
+  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+}
+
+.cl-window .cl-tab[data-covered] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close {
+  visibility: hidden;
+}
+
+.cl-window .cl-tab__close {
+  color: inherit;
+}
+
+.cl-window svg.cl-tab__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-window .cl-tab__main > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cl-window .cl-tab__close > svg.cl-tab__icon {
+  width: 17px;
+  height: 17px;
+}
+
+.cl-window .cl-tab__dot[data-status="running"] {
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+
+/* Where the focus is, drawn only while the person moves with Tab or the arrow keys (`key-moves.ts`), thin and in their own colour: a ring on a
+   button, row or panel, the box's own edge round a field. Typing, a press or a modifier alone draws nothing. */
+.cl-window {
+  --moss-focus-ring-width: 0px;
+  --cl-ring-width: 0px;
+  --cl-field-line: transparent;
+  /* A box keeps its own edge, whatever that is; a form's field in a reply its resting one. */
+  --cl-field-edge: initial;
+  --cl-form-edge: var(--moss-composer-rim);
+}
+
+.cl-window[data-keys] {
+  --moss-focus-ring-width: 1.5px;
+  --moss-focus-ring-color: var(--cl-person-line, var(--moss-color-focus));
+  --cl-ring-width: 1.5px;
+  --cl-ring-color: var(--moss-focus-ring-color);
+  --cl-field-line: var(--moss-focus-ring-color);
+  --cl-field-edge: var(--moss-focus-ring-color);
+  --cl-form-edge: var(--moss-focus-ring-color);
+}
+
+/* A tab's name and its cross are one shape: the ring goes round the tab, never through its name. The cross keeps its own. */
+.cl-window .cl-tab:has(> .cl-tab__main:focus-visible) {
+  outline: var(--cl-ring-width) solid var(--cl-ring-color, transparent);
+  outline-offset: calc(0px - var(--cl-ring-width));
+}
+
+.cl-window .cl-tab__main:focus-visible {
+  outline: none;
 }
 
 .cl-window__dialog:focus {
@@ -907,6 +1053,69 @@ button.cl-tab--start[data-selected] {
   min-height: 0;
 }
 
+/* The background tasks' tab: its list, or one task's transcript under a line with the way back. */
+.cl-tasks-list:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* (measured, 159: its words begin 28 from the panel's edge, its box 15, and the box ends level with the conversation's, whose row of choices it hasn't) */
+.cl-tasks-one {
+  --cl-conv-edge: 28px;
+  --cl-composer-edge: 15px;
+  --cl-composer-foot: 38px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-tasks-one__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-tasks-one__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.cl-tasks-one__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cl-tasks-one__back:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-tasks-one__title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
 /* The tab's top corner (the `session.corner` spot): small controls plugins add, under the bar at the right. */
 .cl-agent-tab__corner {
   position: absolute;
@@ -945,7 +1154,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-agent-tab__dot[data-status="prompting"],
 .cl-agent-tab__dot[data-status="starting"] {
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-agent-tab__dot[data-status="failed"] {
@@ -994,7 +1203,7 @@ button.cl-tab--start[data-selected] {
   flex: none;
 }
 
-/* The panel host and its toggles: two views at most, one above the other, each with its header (as tall as the title
+/* The panel host and its toggles: one view at a time, with its header (as tall as the title
    bar), and the host's placeholder for a panel no plugin fills. */
 .cl-panel-toggles {
   display: flex;
@@ -1026,7 +1235,7 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text);
 }
 
-/* The host: one view, or two one above the other. */
+/* The host: the view of the tab in front. */
 .cl-panel {
   display: flex;
   flex: 1 1 auto;
@@ -1062,7 +1271,8 @@ button.cl-tab--start[data-selected] {
   flex: none;
   align-items: center;
   gap: 4px;
-  height: var(--moss-plugin-moss-bar-height);
+  /* The row under the tabs, lower than theirs (the owner's pictures 110 and 144). */
+  height: 37px;
   padding: 0 var(--moss-space-s) 0 21px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
@@ -1375,6 +1585,11 @@ button.cl-tab--start[data-selected] {
   --cl-panel-top: 0px;
 }
 
+/* A project's main conversation is the wide side: three parts to the panel's two. */
+.cl-window[data-split="conversation"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 3fr) minmax(0, 2fr);
+}
+
 /* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
    changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
 .cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1501,9 +1716,9 @@ button.cl-tab--start[data-selected] {
   margin: 0 -2px;
 }
 
-.cl-divider:focus-visible::before {
+.cl-window[data-keys] .cl-divider:focus-visible::before {
   width: 2px;
-  background: var(--moss-color-focus);
+  background: var(--cl-person-line, var(--moss-color-focus));
 }
 
 .cl-window .cl-divider:focus-visible {
@@ -1523,7 +1738,11 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
-  grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+  grid-template-columns: minmax(360px, 1fr) minmax(0, 1fr);
+}
+
+.cl-window[data-split="conversation"][data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]:not([data-panel-sized]) {
+  grid-template-columns: minmax(360px, 3fr) minmax(0, 2fr);
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1546,8 +1765,56 @@ button.cl-tab--start[data-selected] {
   padding-left: calc(var(--cl-safe-left, 0px) + 14px);
 }
 
+/* The bell stands in the window's first row, after the sidebar's button and the two to the place before and after (the app's own frame draws it: apps/desktop/src/core; while an approval
+   card waits, the shell: .cl-bell). With the sidebar hidden the tabs begin after its place, there or not, so none of them moves as it comes and goes. */
 .cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
-  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
+}
+
+/* With back and forward between the two. */
+.cl-window[data-sidebar="hidden"][data-reveal][data-places] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
+}
+
+.cl-window[data-sidebar="hidden"][data-notices] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
+}
+
+.cl-window[data-sidebar="hidden"][data-notices][data-places] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
+}
+
+.cl-window__places {
+  position: absolute;
+  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
+  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 30px);
+  z-index: 3;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+
+.cl-window__place {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-window__place:not(:disabled):hover {
+  background: var(--moss-color-hover);
+}
+
+/* Nowhere to go that way. */
+.cl-window__place:disabled {
+  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  cursor: default;
 }
 
 .cl-window__reveal {
@@ -1564,14 +1831,131 @@ button.cl-tab--start[data-selected] {
   border: none;
   border-radius: var(--moss-control-tab-radius);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
 .cl-window__reveal:hover {
   background: var(--moss-color-hover);
+}
+
+/* The shell's own drawing of the bell: the app's (root.css .moss-notices__pill), at its very place and size. */
+.cl-bell {
+  display: contents;
+}
+
+.cl-bell__button {
+  position: absolute;
+  top: 8.5px;
+  left: calc(var(--cl-safe-left, 0px) + 98px);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: transparent;
   color: var(--moss-color-text);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+/* A session's own window has no back and forward before it. */
+.cl-window:not([data-places]) .cl-bell__button {
+  left: calc(var(--cl-safe-left, 0px) + 40px);
+}
+
+.cl-bell__button:hover,
+.cl-bell__button[aria-expanded="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cl-bell__button[data-waits] .cl-bell__icon {
+  mask-image: radial-gradient(circle at 17px 3.5px, transparent 4.25px, var(--moss-color-text) 4.75px);
+}
+
+.cl-bell__button[data-waits]::after {
+  content: "";
+  position: absolute;
+  top: 4.5px;
+  left: 18px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-attention);
+}
+
+/* The list stays within the sidebar's width: right of it are the cards. */
+.cl-bell__panel {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--moss-plugin-moss-bar-height) - 4px);
+  left: 8px;
+  box-sizing: border-box;
+  width: calc(var(--cl-sidebar-w) - 16px);
+  max-height: min(300px, 40vh);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: 14px;
+  background: var(--moss-composer-background);
+  box-shadow: var(--cl-soft-shadow);
+  -webkit-app-region: no-drag;
+}
+
+.cl-bell__title {
+  margin: 0;
+  padding: 2px 8px 8px;
+  font-size: var(--moss-font-size-label);
+  font-weight: 600;
+}
+
+.cl-bell__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-bell__list .cl-bell__row {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-label);
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-bell__row:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-bell__name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.cl-bell__meta {
+  display: block;
+  margin: 2px 0 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-bell__later {
+  padding: 6px 8px;
 }
 
 /* Something waits that the sidebar would have shown: a small neutral dot in the text colour, never a hue. */
@@ -1697,7 +2081,7 @@ button.cl-tab--start[data-selected] {
   min-width: 160px;
   padding: 4px;
   border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-menu-radius);
   background: var(--moss-color-surface);
 }
 
@@ -1779,53 +2163,225 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
-/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+/* The line over a routine's run that waits stays above the conversation. Room for the corner's own control at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
   --cl-inset-top: 0px;
 }
+
 .cl-project {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 8px;
+  box-sizing: border-box;
+  height: 40px;
   margin: 0 56px 0 16px;
-  min-height: 44px;
-  padding: 6px 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  font-size: var(--moss-font-size-caption);
-  color: var(--moss-color-text-muted);
-}
-.cl-project-members {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: var(--moss-space-s);
-  overflow-x: auto;
-  min-width: 0;
-}
-.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
-.cl-project button {
-  border: 1px solid var(--moss-color-hairline-raised);
-  background: var(--moss-color-surface);
-  border-radius: var(--moss-radius-medium);
-  padding: 6px 10px;
-  font: inherit;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+}
+
+/* The window that tells every session of a project. */
+.cl-tell .cl-over__body {
+  gap: 8px;
+}
+
+.cl-tell__text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text);
+  line-height: 20px;
+  resize: vertical;
+}
+
+.cl-tell__text::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-tell__text:focus-visible {
+  border-color: var(--cl-field-edge, var(--moss-color-text-secondary));
+  outline: none;
+}
+
+.cl-tell__sum {
+  margin: 0 0 8px;
+}
+
+.cl-tell__missed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-tell__missed > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-tell__missed > li > span:last-child {
+  color: var(--moss-color-text-muted);
+  text-align: right;
+}
+
+.cl-project__note {
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* A project in the bar: its menu after the tab, its two tools before the panel's own. */
+.cl-project-lead,
+.cl-project-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+/* Over the conversation, under its button (its place is the button's, `ProjectHeader`): the bar itself cuts what leaves it. */
+.cl-project-lead__menu {
+  position: absolute;
+  z-index: 5;
+  width: 200px;
+}
+
+.cl-project__icon,
+.cl-project-back,
+.cl-opening__card button {
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
-.cl-project button:hover { background: var(--moss-color-hover); }
-.cl-project-member {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2px 6px;
-  text-align: left;
-  flex: 0 0 220px;
+
+.cl-project__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
-.cl-project-member small {
-  grid-column: 2 / -1;
-  font-size: inherit;
+
+.cl-project-back {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+
+.cl-project__icon:hover,
+.cl-project__icon[aria-expanded="true"],
+.cl-project-back:hover,
+.cl-opening__card button:hover {
+  background: var(--moss-color-hover);
+}
+
+/* The top of a project's main conversation: its day on a thin line, the welcome in the size of an answer, and the card of suggestions. */
+.cl-opening {
+  display: grid;
+  gap: 14px;
+  /* The day stands 22 px under the bar, nearer than a conversation's first words. */
+  margin-top: -11px;
+  padding-inline: 4px;
+  color: var(--moss-color-text);
+}
+
+.cl-opening p {
+  margin: 0;
+}
+
+.cl-opening .cl-opening__day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-opening__day::before,
+.cl-opening__day::after {
+  content: "";
+  flex: 1;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-opening__card {
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  padding: 6px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+}
+
+.cl-opening__card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 8px;
+  font-size: var(--moss-font-size-body);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-opening__card button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: start;
+}
+
+.cl-opening__card button > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-opening__card strong {
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card button span span,
+.cl-opening__card button > svg {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-opening__card button span span {
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+:is(.cl-project-lead, .cl-project-tools, .cl-opening__card) button:focus-visible,
+.cl-project-back:focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: -1px;
 }
 
 /* Only the live main transcript borrows the composer's space. A sealed stack,
@@ -1836,39 +2392,45 @@ button.cl-tab--start[data-selected] {
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(var(--cl-input-softness));
-  --cl-control-layer: backdrop-filter;
-  --cl-control-cover: var(--cl-control-weight);
-  /* Back the one-pixel rim with the plane. The input paint stops at its
-     inner edge, so a transparent border would expose an untinted line. */
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  --cl-box-shadow: var(--cl-soft-shadow);
+}
+
+/* A shadow never falls on a waiting card: no menu has one while there is one in the window. */
+.cl-window:has(iframe[data-moss-sealed]) {
+  --cl-menu-shadow: none;
+}
+
+/* At the box the text runs sharp and the box's own edge cuts it (his picture of 2026-12-23): no blur and no fade there. The page's ground
+   starts behind the box's middle, so no line shows beside its lower corners or under it. */
+.cl-window .cl-conversation-edge::before {
+  display: none;
+}
+
+.cl-window .cl-conversation-edge::after {
+  top: calc(var(--cl-scroll-fade) + 20px);
+  background: var(--moss-color-surface);
+  backdrop-filter: none;
+  mask-image: none;
+}
+
+/* The box is opaque, at rest and over the text. */
+.cl-window .cl-composer__box[data-moss-material="composer"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--moss-composer-background);
 }
 .cl-bot-tab__composer {
   position: relative;
   z-index: 1;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
-  --cl-title-tone-display: block;
-  --cl-title-height: var(--moss-plugin-moss-bar-height);
-  --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
-}
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
-  background: var(--cl-title-fill);
-}
 .cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
   will-change: backdrop-filter;
   transition: none;
-  box-shadow: var(--cl-material-shadow);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }
   .cl-window__content .cl-bot-tab {
     --cl-underlap: 0px !important;
     --cl-edge-display: none !important;
-    --cl-control-blur: none !important;
-    --cl-control-layer: auto !important;
-    --cl-control-cover: 100% !important;
-    --cl-control-rim: initial !important;
     --cl-jump-height: auto !important;
   }
   .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {
@@ -1877,11 +2439,6 @@ button.cl-tab--start[data-selected] {
     will-change: auto !important;
     box-shadow: none !important;
   }
-}
-
-.cl-window__dialog:has([data-app-settings]) {
-  padding: var(--moss-plugin-moss-bar-height) 0 0;
-  background: var(--moss-color-surface);
 }
 
 /* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always
@@ -1898,4 +2455,106 @@ button.cl-tab--start[data-selected] {
 
 :root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
   background-color: transparent;
+}
+
+/* Under the box that starts a chat: the last files, three across (the look reference of 2026-12-23: 203 x 141, 12 apart). */
+.cl-recent-files {
+  margin-top: 60px;
+}
+
+.cl-recent-files__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 0 14px;
+}
+
+.cl-recent-files__title,
+.cl-recent-files__all {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-recent-files__all {
+  cursor: pointer;
+}
+
+.cl-recent-files__all:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-recent-files__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.cl-recent-files__card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-recent-files__card:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-recent-files__picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 101px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--moss-color-hairline);
+  background: var(--moss-color-control);
+}
+
+/* A page that comes up from the foot of its frame. */
+.cl-recent-files__picture > img,
+.cl-recent-files__picture > .cl-search__text {
+  box-sizing: border-box;
+  align-self: flex-end;
+  width: 76%;
+  height: 79px;
+  border-radius: 6px 6px 0 0;
+}
+
+.cl-recent-files__picture > img {
+  object-fit: cover;
+  object-position: top;
+}
+
+.cl-recent-files__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 39px;
+  padding: 0 12px;
+}
+
+/* A long name fades before its ending, as a tab's does. */
+.cl-recent-files__name {
+  flex: 1;
+}
+
+.cl-recent-files__when {
+  flex: none;
+  color: var(--moss-color-text-muted);
 }

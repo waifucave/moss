@@ -120,6 +120,9 @@ person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 - `type`: `string`, `number`, `boolean`, `enum` (with `options`: strings or `{ "value", "title" }`), `color`, or
   `secret` (kept in the keychain, never in a file; read only from a process of its own).
 - `title` (required), `description`, `default`, `min`, `max`.
+- `choices`, for a `string` whose choices aren't fixed: a handler in the host half's `ui` table, asked each time somebody chooses. It
+  answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: `off` says why one can't be chosen now, `needsKey` names the
+  plugin whose key it waits for, and `now` marks what holds while nothing is chosen.
 - `scope`: `account` (default, synced), `device` (this environment only), `bot` (one value per bot).
 - `hidden: true`: the plugin's own state (a place it remembers, a last choice): the plugin reads and writes it with
   `api.settings.get/set` as any setting, and Settings never lists it. Not for a `secret`.
@@ -166,8 +169,8 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
 - **`mcpServers`** (by name: letters, digits, `_`, `-`): `type` `host` (the host half's `mcp.<name>` export) or
   `stdio` (`command`, `args`, `env`) or `http` (a remote server: `url`, `headers`). `tools`: per tool `preload` or `on-demand`, `"*"` the
   default (on-demand when unsaid). `readOnly` / `contained` / `webSearch` / `webFetch`: tools the approvals judge as
-  their list says (plugin-cards); `browserTools`: tools that take the Browser tool's verbs (`input.verb`) and drive the
-  calling bot's own tab through `api.browser` (the plugin holds `browser`), judged as the Browser tool; `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds
+  their list says (plugin-cards); `browserTools`: tools that take a browser's verbs (`input.verb`) and drive the
+  calling bot's own tab through `api.browser` (the plugin holds `browser`), judged by the verb (plugin-cards); `needs`: `{ "<tool>": "<capability>" }`, a tool offered only while the plugin holds
   that capability. `picture: true` (a `host` server only): its tools publish a live picture of their work for the
   session of the tool call they serve (`api.pictures.publish`, not served yet), and its card says "It shows a live
   picture of what it is doing." `instructions`
@@ -192,9 +195,12 @@ spot is never a key here, it goes in `ui`. plugin-catalog lists every point and 
   `user.send`, that release lets your parts in the window send once, as after a held click.
 - **`triggers`** (list): `{ type, title, fields (JSON Schema), handler }`: a new kind of routine trigger.
 - **Voices are MOSS Voice's own points, not core ones.** A voice provider fills `"moss.voice.providers": [{ id,
-  name, speak, listen?, ready? }]`: its `speak` handler answers `{ text, voice, model?, format }` with the audio as bytes
-  (`points.stream`), its optional `listen` answers `{ audio, format }` (push-to-talk's recording, 16 kHz PCM) with
-  `{ text }`, and its optional `ready` answers `{ ready, why? }`: whether the user set it up (a key saved). A plugin that
+  name, speak?, listen?, live?, ready?, about? }]`: its `speak` handler answers `{ text, voice, model?, format }` with the
+  audio as bytes (`points.stream`), its `listen` answers `{ audio, format, language? }` (one recording, 16 kHz PCM) with
+  `{ text }` or a plain `{ note }`, its `live` does the same while the user still speaks, and its `ready` answers
+  `{ ready, why?, needs?, languages? }`: whether the user set it up (a key saved); `needs: "key"` when all it waits for is
+  the key, so that Settings takes it on the spot. plugin-examples has a whole listener
+  (`ex-listener`). In MOSS Code a listener is used once the user picks it in Settings, Voice. A plugin that
   brings a bot gives that bot a default voice with `"moss.voice.defaults": [{ provider, voice, model? }]`; the user's
   choice in the bot's Voice section wins, and a default speaks only with a provider that is set up. To be the voice the
   bots speak and listen with, fill `"moss.voice.modes": [{ id, name, reply?, hear? }]`: one at a time (`oneAtATime`,

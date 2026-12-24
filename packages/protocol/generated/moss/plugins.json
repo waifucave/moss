@@ -1320,6 +1320,10 @@
                     ]
                   }
                 },
+                "choices": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "min": {
                   "type": "number"
                 },
@@ -2347,6 +2351,96 @@
         "additionalProperties": false
       }
     },
+    "plugin.connector.list": {
+      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "connectors": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "address": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "format": "uri"
+                },
+                "about": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "sign-in",
+                    "key",
+                    "none"
+                  ]
+                },
+                "limit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "docs": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "format": "uri"
+                },
+                "read": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "address",
+                "about",
+                "access",
+                "docs",
+                "read"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "connectors"
+        ],
+        "additionalProperties": false
+      }
+    },
     "plugin.install": {
       "doc": "Downloads or wraps a plugin into the plugins folder, where it is found: its OK is a sealed card, whoever installed it.",
       "owner": "B",
@@ -2462,6 +2556,10 @@
                 ]
               }
             ]
+          },
+          "connect": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -4018,6 +4116,58 @@
         "additionalProperties": false
       }
     },
+    "plugin.shown": {
+      "doc": "What the window shows of plugins: while MOSS starts, those still waiting come up in that order, the open panels' first and then the list's, and next time the ones opened last before others like them. Starts nothing by itself.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "open": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 81,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+            }
+          },
+          "listed": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 81,
+              "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+            }
+          },
+          "opened": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "plugin.layer.api": {
       "doc": "A plugin component's plugin API call, which the app makes for it: as the user, through the core's capability gate.",
       "owner": "B",
@@ -4776,6 +4926,11 @@
               "up",
               "cancel"
             ]
+          },
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
           }
         },
         "required": [
@@ -5900,6 +6055,415 @@
         "additionalProperties": false
       }
     },
+    "pluginHost.socketOpen": {
+      "doc": "A plugin's net.socket: opens a WebSocket to a host its OK names (§5.4).",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "headers": {
+            "maxItems": 256,
+            "type": "array",
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string",
+                  "maxLength": 16384
+                },
+                {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "protocols": {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          },
+          "options": {
+            "type": "object",
+            "properties": {
+              "auth": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "boolean",
+                    "const": false
+                  }
+                ]
+              },
+              "idleTimeoutMs": {
+                "type": "number"
+              },
+              "bytes": {
+                "type": "boolean"
+              }
+            }
+          },
+          "invocation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "pluginId",
+          "socketId",
+          "url",
+          "headers",
+          "protocols"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "protocol"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketSend": {
+      "doc": "A plugin's message to the server, within the window.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "text": {
+            "type": "string"
+          },
+          "bytes": {}
+        },
+        "required": [
+          "pluginId",
+          "socketId"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketSent": {
+      "doc": "That much of what the plugin sent is on its way to the server: the window has room for it again.",
+      "owner": "B",
+      "direction": "from-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "socketId",
+          "bytes"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketMessage": {
+      "doc": "The server's next message, a text or bytes, within the window.",
+      "owner": "B",
+      "direction": "from-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "text": {
+            "type": "string"
+          },
+          "bytes": {}
+        },
+        "required": [
+          "socketId"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketRead": {
+      "doc": "The plugin took that much of what the server sent: the window has room for it again.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "pluginId",
+          "socketId",
+          "bytes"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketClose": {
+      "doc": "The plugin closes its socket, or lets go of one still opening.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pluginId": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "code": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 4999
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 123
+          }
+        },
+        "required": [
+          "pluginId",
+          "socketId"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "pluginHost.socketClosed": {
+      "doc": "The socket ended: its last message.",
+      "owner": "B",
+      "direction": "from-daemon",
+      "roles": [
+        "plugin-host"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "socketId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "code": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "time": {
+            "type": "boolean",
+            "const": true
+          },
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "detail": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "socketId",
+          "code",
+          "reason"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "pluginHost.unwatch": {
       "doc": "Ends one of a host half's watches; a worker's watches also end when it stops.",
       "owner": "B",
@@ -6697,7 +7261,7 @@
       }
     },
     "plugin_card_note": {
-      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
+      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder, a connector whose sign-in follows) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
       "owner": "B",
       "scope": "core",
       "roles": [

@@ -146,12 +146,14 @@
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
-/* 8 + 28 + 8 = 44 px, and the rule makes it 45. */
+/* 36 px, and the rule makes it 37: the owner's picture 110, and the row in Changes. */
 .cl-browser__bar {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--moss-space-xs);
-  padding: var(--moss-space-s);
+  height: 36px;
+  padding: 0 var(--moss-space-s);
 }
 
 .cl-browser__button {
@@ -200,37 +202,33 @@
   background: var(--moss-color-hover);
 }
 
-/* The address is plain text on the panel's ground (the owner's item 1): no filled or rounded box, nothing that reads as a tab. A long
-   address fades at its end (docs/brand.md, "the fade"), never an "…". With the keyboard focus it wears the standard focus ring. */
+/* The address: a field in a thin box, its words at the left (the look reference of 2026-12-23). A long address fades at its end (docs/brand.md, "the fade"), never an
+   "…". With the focus its line is the person's colour. */
 .cl-browser__address {
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
-  margin-left: var(--moss-space-xs);
+  height: 31px;
+  margin: 0 var(--moss-space-xs);
   padding: 0 var(--moss-space-m);
-  border: none;
-  border-radius: 0;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
-  text-align: center;
+  text-align: left;
   text-overflow: clip;
 }
-
-/* The hint of an empty tab: plain grey text where to type, no box or background. */
 .cl-browser__address::placeholder {
   color: var(--moss-color-text-placeholder);
   opacity: 1;
 }
-
 .cl-browser__address:disabled {
   color: var(--moss-color-text-placeholder);
 }
-
-.cl-browser__address:focus-visible {
-  text-align: left;
+.cl-browser__address:focus {
+  border-color: var(--moss-color-accent);
+  outline: none;
 }
-
 .cl-browser__address[aria-invalid="true"] {
   outline: 1px solid var(--moss-color-danger);
   outline-offset: -1px;
@@ -337,6 +335,67 @@
   object-fit: contain;
 }
 
+/* The picture of the page the person points in, over the whole frame. */
+.cl-browser__point {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.cl-browser__point > .cl-browser__still-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.cl-browser__point-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--moss-color-accent);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-accent-soft);
+  pointer-events: none;
+}
+.cl-browser__point-name {
+  position: absolute;
+  max-width: 260px;
+  padding: 1px var(--moss-space-s);
+  overflow: hidden;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-accent);
+  color: var(--moss-color-accent-text);
+  font-size: var(--moss-font-size-label);
+  text-overflow: clip;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cl-browser__point-hint {
+  position: absolute;
+  right: var(--moss-space-m);
+  bottom: var(--moss-space-m);
+  left: var(--moss-space-m);
+  box-sizing: border-box;
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--moss-space-xs) var(--moss-space-m);
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
+  text-align: center;
+  pointer-events: none;
+}
+.cl-browser__point-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  color: transparent;
+}
+
 /* The frame the browser's live view fills. */
 .cl-browser__frame {
   position: relative;
@@ -382,6 +441,7 @@
   background: var(--moss-color-surface);
 }
 
+/* An empty page and one that didn't load: words on the panel's own ground, no box around them. */
 .cl-browser__placeholder {
   display: flex;
   flex: 1 1 auto;
@@ -389,15 +449,12 @@
   align-items: center;
   justify-content: center;
   gap: var(--moss-space-xs);
-  margin: var(--moss-space-m);
+  min-height: 0;
   padding: var(--moss-space-xl);
-  border: 1px dashed var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
-  background: var(--moss-color-raised);
+  overflow-y: auto;
   color: var(--moss-color-text-muted);
   text-align: center;
 }
-
 .cl-browser__placeholder-title {
   margin: var(--moss-space-s) 0 0;
   color: var(--moss-color-text);
@@ -407,6 +464,96 @@
 .cl-browser__placeholder-text {
   max-width: 300px;
   margin: 0;
+}
+
+/* "Preview your app instead?": the question with its press, and what was found above it. */
+.cl-browser__servers {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--moss-space-m);
+  width: min(100%, 340px);
+  margin-top: var(--moss-space-l);
+}
+.cl-browser__detect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 var(--moss-space-m);
+  margin: 0;
+}
+.cl-browser__detect-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+.cl-browser__detect-button:hover {
+  text-decoration: underline;
+}
+.cl-browser__detect-button[aria-disabled] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+.cl-browser__server-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cl-browser__server {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: var(--moss-space-s) var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: none;
+  color: var(--moss-color-text-muted);
+  text-align: left;
+}
+button.cl-browser__server {
+  cursor: pointer;
+}
+button.cl-browser__server:hover {
+  background: var(--moss-color-hover);
+}
+button.cl-browser__server .cl-browser__server-address {
+  color: var(--moss-color-text);
+}
+.cl-browser__server-address,
+.cl-browser__server-title {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.cl-browser__server-title {
+  font-size: var(--moss-font-size-label);
+}
+
+/* A page that didn't load: asks for it again. */
+.cl-browser__retry {
+  flex: none;
+  height: 28px;
+  margin-top: var(--moss-space-m);
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-browser__retry:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
 }
 
 /* The annotate tools: a strip of their own under the page, never over it. */

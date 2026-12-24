@@ -39,6 +39,11 @@ public protocol EngineClient: AnyObject, Sendable {
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
+    /// The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more.
+    func markSeen(session: String, upTo: Int64) async throws
+    /// `bot.order` and `bot.setOrder`: the person's own order of their bots; `nil` from an environment that keeps none.
+    func botOrder() async throws -> BotOrder?
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
 
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
@@ -46,6 +51,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
+    func options(session: String) async throws -> SessionOptions
+    func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
     /// Preview only. Listing members must never follow or mark their conversations read.
     func memberActivity(session: String) async throws -> String?
@@ -55,6 +62,13 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
+    func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
+    func messageBox(session: String) async throws -> MessageBox
+    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id.
+    @discardableResult
+    func act(session: String, _ act: BoxAct) async throws -> String?
     /// `session.interrupt`: Stop.
     func stop(session: String) async throws
 
@@ -190,6 +204,24 @@ public enum SessionEdit: Sendable, Encodable {
     }
 }
 
+/// One session's own switches: its environment stays awake for it, and which connectors it may use.
+public struct SessionOptions: Equatable, Sendable {
+    public struct Connector: Equatable, Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public var on: Bool
+        public init(id: String, name: String, on: Bool) { self.id = id; self.name = name; self.on = on }
+    }
+    public var awake: Bool
+    public var connectors: [Connector]
+    public init(awake: Bool, connectors: [Connector]) { self.awake = awake; self.connectors = connectors }
+}
+
+/// `session.keepAwake` or `session.setPlugin`.
+public enum SessionOption: Equatable, Sendable {
+    case awake(Bool), connector(String, Bool)
+}
+
 public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
@@ -206,19 +238,28 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
+    func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
+    @discardableResult
+    func act(session: String, _ act: BoxAct) async throws -> String? { throw MessageBoxNotOffered() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func botOrder() async throws -> BotOrder? { nil }
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
+    func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
     }
     func joinSharedEnvironments() async {}
+    func markSeen(session: String, upTo: Int64) async throws {}
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange { throw LevelNotOffered() }
     func networkChanged() async {}

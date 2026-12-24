@@ -7,6 +7,7 @@ import android.util.Log
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.LevelChange
 import com.waifucave.moss.phone.client.LevelNotOffered
+import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
@@ -418,6 +419,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.BotChanged(b))
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
+            is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
                 val main = synchronized(this) {
@@ -547,6 +549,7 @@ class CoreEngineClient(
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
+        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first)) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -583,6 +586,7 @@ class CoreEngineClient(
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
+        if (m.delivery == Delivery.TakenBack) return null
         m = questions.answered(m)
         // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
         // A live reasoning event borrows the log's newest seq: no place to page back from either.
@@ -597,10 +601,14 @@ class CoreEngineClient(
         return synchronized(this) { devices }?.firstOrNull { it.id == id }?.name ?: "another device"
     }
 
-    /** Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently used that the bar does not keep is let go). */
-    private suspend fun follow(session: String, lastSeq: Long?) {
-        val drop = synchronized(this) { followed.follow(session, lastSeq) }
-        try { calls.sessionAttach(session, null) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
+    /**
+     * Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently used that the bar does not keep is let go).
+     * `newest`: behind its newest page, so from the last event read or heard of it ([FollowSet.since]). Followed from now, what was written while that
+     * page was on its way came neither with it nor after it.
+     */
+    private suspend fun follow(session: String, lastSeq: Long?, newest: Boolean) {
+        val (drop, since) = synchronized(this) { followed.follow(session, lastSeq) to if (newest) followed.since(session, lastSeq) else null }
+        try { calls.sessionAttach(session, since) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
         for (old in drop) scope.launch { runCatching { calls.sessionDetach(old) } }
     }
 
@@ -610,7 +618,13 @@ class CoreEngineClient(
         return synchronized(this) { seqAt[session]?.get(before) ?: seqAt[session]?.ceilingEntry(before)?.value }
     }
 
-    private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
+    /** `again`: this is the newest page, and that reads it once more: an empty one has no event to follow from, so it is followed from now and read again. */
+    private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage, again: (suspend () -> com.waifucave.moss.phonecore.MessagePage)? = null): MessagePage {
+        if (again != null && p.items.isEmpty()) {
+            follow(p.session, null, newest = false)
+            val second = again()
+            if (second.items.isNotEmpty()) return page(second, again)
+        }
         // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
         for (item in p.items) observe(item)
         var msgs = p.items.mapNotNull { message(it) }
@@ -619,7 +633,7 @@ class CoreEngineClient(
             findQuestions(p.session, p.items.minOfOrNull { it.seq.toLong() }, missing)
             msgs = msgs.map(questions::answered)
         }
-        follow(p.session, p.items.lastOrNull()?.seq?.toLong())
+        follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
         return MessagePage(p.session, msgs, p.hasMore)
     }
 
@@ -1022,12 +1036,16 @@ class CoreEngineClient(
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = io {
         val main = synchronized(this) { bots[bot]?.mainSession }
         main?.let { synchronized(this) { sessionKinds[it] = "bot" } }
-        val p = c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt())
+        val read = suspend { c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt()) }
+        val p = read()
         synchronized(this) { sessionKinds[p.session] = "bot" }
-        page(p)
+        page(p, if (before == null) read else null)
     }
 
+    override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? = io { c().setBotOrder(com.waifucave.moss.phonecore.BotOrder(order.pinned, order.others))?.let(Typed::order) }
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
+    override suspend fun markSeen(session: String, upTo: Long): Unit = io { c().sessionSeen(session, upTo) }
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
     override suspend fun noticesSeen(id: String?): Unit = io { c().noticesSeen(id); Unit }
@@ -1117,17 +1135,45 @@ class CoreEngineClient(
     }
 
     override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
+    override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
+    override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
-        io { page(c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt())) }
+        io {
+            val read = suspend { c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt()) }
+            page(read(), if (before == null) read else null)
+        }
 
     override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
+    }
+
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+        c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
+    }
+
+    // A coding session's message box. An engine that doesn't offer it to a phone reads as `MessageBoxNotOffered`.
+    private suspend fun <T> boxed(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
+        if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw MessageBoxNotOffered() else throw e
+    }
+    override suspend fun messageBox(session: String): MessageBox = io { boxed { calls.messageBox(session) } }
+    override suspend fun act(session: String, act: BoxAct): String? = io {
+        when (act) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
+            // A side chat whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat -> {
+                suspend fun beside() = sessions().filter { it.sideOf == session }.map { it.id }
+                val before = beside()
+                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+            }
+            else -> boxed { calls.act(session, act) }
+        }
     }
 
     override suspend fun stop(session: String): Unit = io { c().stop(session) }
@@ -1236,7 +1282,7 @@ class CoreEngineClient(
         val before = c.sessions().map { it.id }.toSet()
         val calledAt = System.currentTimeMillis()
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
-        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null)
+        val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
         ReadBack.afterUncertain(
             { request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start) },
             ::uncertain,
@@ -1246,6 +1292,8 @@ class CoreEngineClient(
         val w = e.computersWords.lowercase()
         throw when {
             "install" in w -> StartException(StartError.notInstalled)
+            // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
+            request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e
             "folder" in w || "fence" in w || "home" in w || "root" in w -> StartException(StartError.folderRefused)
             else -> e
         }

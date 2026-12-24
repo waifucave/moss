@@ -24,15 +24,30 @@ export interface ListedSetting {
   change: string;
   hereLine?: string;
 }
+/** One of a list's choices (protocol `SettingChoice`): a few words beside its title, a sentence about it, why it can't be chosen now, what holds unchosen. */
+export interface ListedChoice { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }
 export interface ListedEnvironment { computer: string; device?: string; self: boolean; online?: boolean; older?: true; entries: ListedSetting[] }
 export type SettingInput = string | number | boolean | null;
+/** One project: its folder, the instruction file that counts there, and the names of its notes. */
+export interface CodingProjectRow { project: string; name: string; file?: string; notes: string[] }
+/** No project: the person's own instructions. No note: the project's instruction file. */
+export interface CodingTextOf { project?: string; note?: string }
 export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: number | null }
+
+/** `others.look`'s answer for one agent, and one thing's of `others.take`. */
+export interface OtherAgentFoundRow {
+  agent: "claude-code" | "codex" | "opencode";
+  items: { id: string; kind: "instructions" | "connector" | "rule" | "skill"; name: string; about?: string; asksForKey?: true; here?: true }[];
+  not: { kind: "deny" | "ask" | "other"; what: string; why: string }[];
+  mode?: { was: string; near?: string };
+}
+export interface TakenRow { id: string; ok: boolean; card?: string; why?: string }
 
 /** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
   set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;
-  choices(computer: string, list: string): Promise<{ value: string; title: string }[]>;
+  choices(computer: string, list: string): Promise<ListedChoice[]>;
   /** An app's icon for its row, a small PNG in base64; none where the environment has none, is off or older. */
   icon?(computer: string, id: string): Promise<string | undefined>;
   /** A plugin's field that decides what the plugin runs or reaches: the engine asks on its card. */
@@ -46,6 +61,13 @@ export interface SettingsDoor {
   reads(): Promise<string[]>;
   denyRead(place: string): Promise<string[]>;
   allowRead(rule: string): Promise<string[]>;
+  /** The projects of MOSS's coding agent, one of their texts, and changing it (null removes a note). */
+  codingProjects(): Promise<CodingProjectRow[]>;
+  codingText(of: CodingTextOf): Promise<string>;
+  setCodingText(of: CodingTextOf, text: string | null): Promise<void>;
+  /** What other coding agents have set up here, read at this call and not before; and taking over what was ticked. */
+  lookAtOthers(): Promise<OtherAgentFoundRow[]>;
+  takeOver(ids: readonly string[]): Promise<TakenRow[]>;
   secrets?: {
     list(): Promise<SavedSecretRow[]>;
     save(name: string, purpose: string, value: string): Promise<SavedSecretRow[]>;
@@ -65,10 +87,15 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
   return {
     environments: o.environments,
     set: (computer, id, value) => change("settings.set", { computer, id, value }),
-    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: { value: unknown; title: string }[] }).choices.map((c) => ({ value: String(c.value), title: c.title })),
+    choices: async (computer, list) => ((await call("settings.choices", { computer, list })) as { choices: (Omit<ListedChoice, "value"> & { value: unknown })[] }).choices.map((c) => ({ ...c, value: String(c.value) })),
     icon: async (computer, id) => { const png = ((await call("settings.icon", { computer, id })) as { png?: unknown } | undefined)?.png; return typeof png === "string" ? png : undefined; },
     setField: (id, key, value) => change("plugin.settings.set", { id, key, value }),
     ...(o.openKey ? { openKey: o.openKey } : {}),
+    codingProjects: async () => ((await call("coding.list", {})) as { projects: CodingProjectRow[] }).projects,
+    codingText: async (of) => ((await call("coding.get", of)) as { text: string }).text,
+    setCodingText: async (of, text) => { await call("coding.set", { ...of, text }); },
+    lookAtOthers: async () => ((await call("others.look", {})) as { found: OtherAgentFoundRow[] }).found,
+    takeOver: async (ids) => { const { done } = (await call("others.take", { ids })) as { done: TakenRow[] }; await o.changed(); return done; },
     mutes: async () => ((await call("notify.mutes", {})) as { muted: string[] }).muted,
     setMuted: async (pluginId, muted) => { await call("notify.setMuted", { pluginId, muted }); },
     removePlugin: (id) => change("plugin.remove", { id }),

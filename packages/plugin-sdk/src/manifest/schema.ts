@@ -67,10 +67,10 @@ const declares = { declares: DeclaresSchema.optional() };
 // -------------------------------------------------------------------------------------------------
 
 /** Where the keyed fetch puts this entry's key (`api/keyed-fetch.ts`): `authorization` with a scheme (`Bearer` when
- *  none is named), `x-api-key`, `api-key` or `x-goog-api-key`. Left out: `Authorization: Bearer`. */
+ *  none is named), `x-api-key`, `api-key`, `x-goog-api-key` or `xi-api-key`. Left out: `Authorization: Bearer`. */
 export const KeyPlacementSchema = z.discriminatedUnion("header", [
   z.strictObject({ header: z.literal("authorization"), scheme: z.string().regex(AUTH_SCHEME_RE).optional() }),
-  z.strictObject({ header: z.enum(["x-api-key", "api-key", "x-goog-api-key"]) }),
+  z.strictObject({ header: z.enum(["x-api-key", "api-key", "x-goog-api-key", "xi-api-key"]) }),
 ]);
 
 /** The sign-in flows the core runs itself (`method: "core"`). */
@@ -98,6 +98,10 @@ export const SettingSchema = z.strictObject({
   description: Text.optional(),
   default: z.unknown().optional(),
   options: z.array(z.union([utf16(256, 1), z.strictObject({ value: utf16(256, 1), title: Text })])).max(256).optional(),
+  /** A `string` field's choices, when they aren't fixed: a handler of the host half's `ui` table, asked each time somebody opens the list
+   *  (with `{ bot }` for a bot's own field, else with nothing). One that fails leaves the field to be typed. It answers `[{ value, title, detail?, help?, off?, needsKey?, now? }]`: a few words beside the title, a sentence about
+   *  it, why it can't be chosen now, the plugin whose key is all it waits for, and what holds while nothing is chosen. */
+  choices: HandlerName.optional(),
   min: z.number().optional(),
   max: z.number().optional(),
   /** Default `account`; `device` values don't sync; `bot` is one value per bot. */

@@ -12,6 +12,8 @@ public struct ComposerPreset: Equatable, Sendable {
     /// Opens one of the controls' states at the start (pictures only): `slider`, `model` (the model and effort sheet), `permission`,
     /// `confirm`, or `automatic` (the session set to fully automatic first, to draw its amber shield).
     public var controls: String?
+    /// A scripted ear in place of the system's (`ScriptedEar(named:)`).
+    public var dictation: String?
     public init(draft: String? = nil, focus: Bool = false, picker: Bool = false, file: Bool = false, controls: String? = nil) {
         self.draft = draft; self.focus = focus; self.picker = picker; self.file = file; self.controls = controls
     }
@@ -42,12 +44,14 @@ enum ComposerMetrics {
     static let tabGap: CGFloat = 8
     static let lift: CGFloat = 12
     static let restingRadius: CGFloat = 999
+    /// The pill that grew with spoken words: half its one-line height, so one line looks the same.
+    static let spokenRadius: CGFloat = 23
 }
 
 /// The composer of both apps, ported from the earlier phone app's: neutral Liquid Glass that rests as a compact pill, then
 /// grows into a rounded rectangle while its field is focused or the keyboard is up. The plus opens its own picker; a row is
-/// shown only when the conversation or session in front offers it (`ComposerOffers`), and the microphone is
-/// visual only and hidden from VoiceOver until there is voice.
+/// shown only when the conversation or session in front offers it (`ComposerOffers`). The microphone writes what the person
+/// says into the field (`Dictation`), to be read and changed; it never sends.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
 /// Either way the keyboard stays as it was.
@@ -81,6 +85,9 @@ struct ComposerView: View {
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var focused: Bool
+    @State private var dictation: Dictation?
+    /// The box holds spoken words: it grows with them, so they can be read with the keyboard down, until it is empty again.
+    @State private var spoken = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.composerPreset) private var preset
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
@@ -105,6 +112,7 @@ struct ComposerView: View {
         return group?.base.shortName ?? group?.title
     }
     private var isStreaming: Bool { model.isRunning }
+    private var listens: Bool { dictation?.isOn == true }
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
@@ -112,8 +120,12 @@ struct ComposerView: View {
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
-    /// The field's hint: in a coding session, where its work happens.
-    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    /// The field's hint: in a coding session, where its work happens (a side chat only reads).
+    private var hint: String { twoRow && !model.isSideChat && !model.isChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    /// What can be done just now takes that place once the environment says it (`BoxHint`).
+    private var shownHint: String { DictationButton.hint(dictation, else: model.hint?.words ?? hint) }
+    /// The agent works and what is typed can go to it.
+    private var sendsWhileWorking: Bool { twoRow && isStreaming && model.box != nil && hasContent }
     private var canSend: Bool { model.canSend }
 
     var body: some View {
@@ -123,8 +135,24 @@ struct ComposerView: View {
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("reply-preview")
             }
+            if let box = model.box, !box.waiting.isEmpty {
+                WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
+            }
             if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
+            if case let rows = model.commandRows, !rows.isEmpty {
+                CommandList(rows: rows) { c in
+                    let line = "/\(c.name) "
+                    model.draft = line
+                    if focused { FieldCursor.move(to: line.utf16.count, in: line) }
+                }
+            }
             composerBody
+        }
+        .onChange(of: model.opens) { _, opens in
+            guard opens == .model || opens == .permissions else { return }
+            model.opens = nil
+            letGoOfKeyboard()
+            if opens == .model { showModelSheet = true } else { showPermissionSheet = true }
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
             if token != nil { focused = true }
@@ -162,6 +190,8 @@ struct ComposerView: View {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
         }
         .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera)
+        .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera))
+        .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 
     private var composerBody: some View {
@@ -169,17 +199,17 @@ struct ComposerView: View {
         // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
         let resting: CGFloat = 46
         return fieldBody
-        .padding(.vertical, textSize.isAccessibilitySize && !tall ? 6 : 0)
+        .padding(.vertical, (textSize.isAccessibilitySize || spoken) && !tall ? 6 : 0)
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
-               maxHeight: tall || textSize.isAccessibilitySize ? nil : resting)
+               maxHeight: tall || spoken || textSize.isAccessibilitySize ? nil : resting)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : spoken ? ComposerMetrics.spokenRadius : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -232,7 +262,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission,
+            PermissionSheet(current: permission, chat: model.isChat,
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)
@@ -269,7 +299,7 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
-                    PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true }
+                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)
@@ -300,16 +330,17 @@ struct ComposerView: View {
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                FieldHint(text: hint)
+                FieldHint(text: shownHint)
             }
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...(tall ? 5 : 1))
+                .lineLimit(1...(tall || spoken ? 5 : 1))
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
                 .accessibilityLabel(hint)
+                .accessibilityHint(model.hint?.words ?? "")
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
@@ -320,13 +351,15 @@ struct ComposerView: View {
             .frame(width: slot, height: slot).contentShape(.circle)
     }
 
-    /// Decorative on both rows. The coding composer uses a wider slot.
+    /// The coding composer uses a wider slot.
     private func microphone(slot: CGFloat) -> some View {
-        MossGlyph(.microphone, size: ComposerMetrics.microphoneSize, relativeTo: .callout)
-            .foregroundStyle(.primary)
-            .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: slot, height: slot)
-            .accessibilityHidden(true)
+        DictationButton(dictation: dictation, slot: slot) {
+            spoken = true
+            dictation?.start(text: model.draft, cursor: focused ? FieldCursor.range : nil) { text, cursor in
+                model.draft = text
+                if focused { FieldCursor.move(to: cursor, in: text) }
+            }
+        }
     }
 
     /// The plus. `slot` is its touch target: the bots' pill keeps its 36 pt slot, a coding session's second row a full 44.
@@ -357,7 +390,7 @@ struct ComposerView: View {
             CodeAttachmentMenu(offers: offers, cameraAvailable: cameraAvailable,
                                camera: { showCamera = true }, photos: { showPhotos = true }, files: { showFiles = true },
                                command: { item in Task { await model.run(item) } },
-                               choose: { mode in Task { await model.setMode(mode) } })
+                               choose: { mode in Task { await model.setMode(mode) } }, opened: { dictation?.end() })
         } else {
             botAttachmentMenu(slot: slot)
         }
@@ -449,7 +482,7 @@ struct ComposerView: View {
     /// An open coding session keeps its actions in the lower row.
     private var codingTrailing: some View {
         HStack(spacing: 0) {
-            if !isStreaming {
+            if !isStreaming || listens {
                 microphone(slot: 44)
             }
             if isStreaming || hasContent { primarySlot }
@@ -458,7 +491,8 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
+            // Beside Send while the person is at the box, so they can speak on where the cursor is.
+            if listens || (!isStreaming && (text.isEmpty || focused || spoken)) { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }
@@ -466,30 +500,58 @@ struct ComposerView: View {
     /// Stop and Send share the same 44 pt target.
     @ViewBuilder
     private var primarySlot: some View {
-        if isStreaming {
-            Button { Task { await model.stop() } } label: {
-                darkCircle {
-                    if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
-                    else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-                }
-                .dynamicTypeSize(...ComposerMetrics.iconCap)
-                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Stop")
+        if sendsWhileWorking {
+            stopButton(quiet: true)
+            sendWhileWorking
+        } else if isStreaming {
+            stopButton(quiet: false)
         } else if !text.isEmpty || (twoRow && hasContent) {
-            Button(action: send) {
-                darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .dynamicTypeSize(...ComposerMetrics.iconCap)
-                    .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend).opacity(canSend ? 1 : 0.5)
-            .accessibilityLabel("Send")
+            Button(action: { send() }) { sendGlyph }
+                .buttonStyle(.plain)
+                .disabled(!canSend).opacity(canSend ? 1 : 0.5)
+                .accessibilityLabel("Send")
         } else {
             // Nothing while the field is empty: the picture-only voice orb is gone (the owner, 2026-12-19); the microphone stays.
             EmptyView()
         }
+    }
+
+    private var sendGlyph: some View {
+        darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    }
+
+    /// Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself.
+    @ViewBuilder private var sendWhileWorking: some View {
+        let joins = model.box?.joins == true
+        Group {
+            if joins {
+                Menu { Button("Queue", moss: .clock) { send(queue: true) } } label: { sendGlyph } primaryAction: { send() }
+                    .accessibilityAction(named: "Queue") { send(queue: true) }
+            } else {
+                Button(action: { send() }) { sendGlyph }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend).opacity(canSend ? 1 : 0.5)
+        .accessibilityLabel(joins ? "Send" : "Queue")
+        .accessibilityIdentifier("send-while-working")
+    }
+
+    private func stopButton(quiet: Bool) -> some View {
+        Button { Task { await model.stop() } } label: {
+            let ink = quiet ? Color.primary : Color(uiColor: .systemBackground)
+            Circle().fill(quiet ? Theme.softButton : Theme.inverse).frame(width: 36, height: 36)
+                .overlay {
+                    if model.isInterrupting { ProgressView().tint(ink) }
+                    else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
+                }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop")
     }
 
     private func darkCircle<Content: View>(diameter: CGFloat = 36, @ViewBuilder content: () -> Content) -> some View {
@@ -499,9 +561,12 @@ struct ComposerView: View {
     /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
     /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
     /// conversation, or a sheet closes it.
-    private func send() {
+    private func send(queue: Bool = false) {
         guard canSend else { return }
-        Task { await model.send() }
+        // What is in the box goes, as it stands: no late word lands in the emptied one.
+        dictation?.letGo()
+        dictation?.end()
+        Task { await model.send(queue: queue) }
     }
 
     // MARK: Pictures
@@ -615,6 +680,7 @@ struct QuestionComposerView: View {
     @State private var draft: QuestionDraft
     @State private var questionHeight: CGFloat?
     @State private var submitting = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
         self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
@@ -627,10 +693,23 @@ struct QuestionComposerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(question.questions.indices, id: \.self) { p in part(p) }
+                    // At the largest text sizes Submit comes after the options: pinned under them it took the room they go on in.
+                    if typeSize.isAccessibilitySize { foot }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
-            .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(questionHeight ?? 520, typeSize.isAccessibilitySize ? 640 : question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            if !typeSize.isAccessibilitySize { foot }
+        }
+        .padding(16)
+        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+    }
+
+    /// What is still to answer, Skip and Submit.
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
@@ -657,7 +736,7 @@ struct QuestionComposerView: View {
                     let ready = draft.answers != nil
                     Text("Submit").font(.body.weight(.semibold))
                         .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
-                        .padding(.horizontal, 20).frame(height: 44)
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 44)
                         .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
                 }
                 // Still disabled (VoiceOver says dimmed), but drawn in its own colours: the plain style would fade the
@@ -665,10 +744,6 @@ struct QuestionComposerView: View {
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
         }
-        .padding(16)
-        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
-        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
     }
 
     /// One question of the call: its header, its text in its own box (never read as markup), its options, and its own
@@ -679,7 +754,8 @@ struct QuestionComposerView: View {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
             // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
             ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
+                // Six lines at the usual size; at the largest ones room for four, where the same height held two.
+                .frame(maxHeight: typeSize.isAccessibilitySize ? 260 : 140).scrollBounceBehavior(.basedOnSize)
                 // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
                 // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
                 .accessibilityElement(children: .ignore)

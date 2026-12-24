@@ -8,7 +8,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -42,6 +42,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
         case "plugin.settings.get": return { settings: [
           { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           { key: "token", type: "secret", title: "Token", scope: "account", required: false, set: true },
+          { key: "listener", type: "string", title: "Writes down what you say", scope: "account", required: false, value: "", set: false, choices: true },
         ] };
         case "tool.permissions": return { plugins: [] };
         default: return {};
@@ -51,6 +52,10 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     attach: () => attach,
     async setAttach(m) { attach = m; },
     pluginsWithSettings: () => ["moss/voice"],
+    pluginChoices: async (pluginId, key) => (pluginId === "moss/voice" && key === "listener" ? [
+      { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice",
+    ] : undefined),
     storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
     botsHere: async () => [],
   };
@@ -423,6 +428,36 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
+  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+    const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
+    expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
+      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+    for (const os of ["macos", "windows"] as const) {
+      const w = world();
+      const self = w.sources.self;
+      w.sources.self = () => ({ ...self(), os });
+      w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
+      w.sources.setToolType = async () => {};
+      const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
+      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+    }
+  });
+
+  test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.agentsPerBot = () => agentsPerBotFrom(settings);
+    w.sources.setAgentsPerBot = async (perBot) => { settings = { ...settings, botAgents: { perBot } }; };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.agentsPerBot");
+    expect(await read()).toMatchObject({ title: "Agents per bot", kind: "number", min: 1, max: 20, value: 6, apps: ["moss"], belongs: "computer", change: "yes" });
+    await w.list.set(phone, { computer: "Studio", id: "bots.agentsPerBot", value: 12 });
+    expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([12, 12]);
+    for (const value of [0, 21, 2.5, "8", true]) expect((await refusal(w.list.set(app, { computer: "Studio", id: "bots.agentsPerBot", value }))).code).toBe("invalid");
+    expect(agentsPerBotFrom(settings)).toBe(12);
+    // A number out of the range, written by hand, is read as the nearest one in it.
+    for (const [written, read] of [[0, 1], [400, 20], [7.9, 7]] as const) expect(agentsPerBotFrom({ ...settings, botAgents: { perBot: written } })).toBe(read);
+  });
+
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
     const w = world();
     await w.list.refresh();
@@ -576,6 +611,32 @@ describe("settings.choices", () => {
     expect(await list.choicesHere("models")).toEqual([{ value: "a/one", title: "One · Alpha" }, { value: "c/three", title: "Three" }]);
   });
 
+  test("a plugin's own field asks the plugin for its choices; one of them is taken, one that can't be chosen now says why, anything else is refused", async () => {
+    const w = world();
+    const id = "plugin:moss/voice.listener";
+    const here = (await w.list.list(app)).find((c) => c.self)!;
+    expect(here.entries.find((e) => e.id === id)).toMatchObject({ kind: "choice", choicesFrom: id, value: "", change: "yes" });
+    expect(await w.list.choices({ computer: "Studio", list: id })).toEqual([
+      { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" },
+    ]);
+    const set = (value: string | null) => w.list.set(app, { computer: "Studio", id, value });
+    expect(await set("b#cloud")).toMatchObject({ applied: true });
+    expect((await refusal(set("c#later"))).message).toBe("Later: add your Later key in Settings first");
+    expect((await refusal(set("nobody"))).code).toBe("invalid");
+    // Back to the plugin's default.
+    expect(await set("")).toMatchObject({ applied: true });
+    expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
+  });
+
+  test("a bot's own field names its bot, and the plugin is asked for that bot", async () => {
+    const asked: unknown[] = [];
+    const list = new SettingsList({ sources: { pluginChoices: async (...a: unknown[]) => { asked.push(a); return [{ value: "flash", title: "Flash" }]; } } } as never);
+    expect(await list.choicesHere("plugin:moss/voice.model@alpha")).toEqual([{ value: "flash", title: "Flash" }]);
+    await list.choicesHere("plugin:moss/voice.listener");
+    expect(asked).toEqual([["moss/voice", "model", "alpha"], ["moss/voice", "listener", undefined]]);
+  });
+
   test("an environment that is off is refused at once", async () => {
     const w = world({ betaOnline: false });
     expect((await refusal(w.list.choices({ computer: "Beta", list: "models" }))).message).toBe("Beta is offline");
@@ -614,14 +675,15 @@ describe("the record stream's source", () => {
 
 import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { RoutineEngine, routineFilePath } from "../../src/routines/engine";
 
-function conversation(permission: "ask" | "allow" = "ask", routines?: RoutineEngine) {
+function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOrigin = () => "user", routines?: RoutineEngine) {
   const w = world();
   const cards: ApprovalRequest[] = [];
   let approved = false;
   const defs = settingsTools({
-    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin: () => "user",
+    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin,
     granted: () => true, list: w.list, routines: () => routines,
     request: async req => { cards.push(req); return approved; },
     dispatch: async (method, params) => {
@@ -644,6 +706,18 @@ describe("Settings from the conversation", () => {
     // A record an earlier version gave the tools to has them no more.
     expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
+  test("Agents per bot changes with no card in the person's own turn, and in no other", async () => {
+    let origin: TurnOrigin = "user";
+    const { w, set, cards } = conversation("ask", () => origin);
+    let n = 6;
+    w.sources.agentsPerBot = () => n;
+    w.sources.setAgentsPerBot = async (v) => { n = v; };
+    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents per bot is now 10. Undo by setting bots.agentsPerBot to 6." });
+    for (origin of ["routine", "task-notification", "agent", "bot", "plugin", "peer"] as const) {
+      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents per bot changes only when the person asks for it in a message of their own." });
+    }
+    expect([n, cards.length]).toEqual([10, 0]);
+  });
   test("discovery follows plugin entries, plain changes and lowering need no card", async () => {
     const { call, set, cards } = conversation();
     expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
@@ -660,7 +734,7 @@ describe("Settings from the conversation", () => {
     const engine = new RoutineEngine({ home, computer: "Studio", clock: new FakeClock(), computerLevel: () => "ask-risky", watchFiles: false, bots: { has: () => true, runSideThread: () => { throw new Error("not run here"); } } });
     await engine.start();
     try {
-      const { w, set, call, act, cards } = conversation("ask", engine);
+      const { w, set, call, act, cards } = conversation("ask", undefined, engine);
       const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
       w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
       w.sources.offline = () => chosen;
@@ -727,7 +801,7 @@ test("phone and desktop share notification preferences and see the setup state",
   const rows = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries;
   expect((await rows(phone)).find(e => e.id === "push.setup")?.title).toBe("Notifications need a set-up step");
   expect((await rows(app)).find(e => e.id === "push.enabled")?.help).toBe("Notifications need a set-up step");
-  for (const id of ["push.enabled", "push.message", "push.attention", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
+  for (const id of ["push.enabled", "push.message", "push.attention", "push.approvals", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
     await w.list.set(phone, { computer: "Studio", id, value: false });
     expect((await rows(app)).find(e => e.id === id)?.value).toBe(false);
     await w.list.set(app, { computer: "Studio", id, value: true });

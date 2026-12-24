@@ -1,14 +1,16 @@
+import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
 import type { TurnInput } from "../contracts/session-host";
-import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
+import type { ProjectTexts } from "../agents/moss-code/project-texts";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
 
 /** MOSS itself, and no other bot: nothing gives these tools to another one. */
@@ -35,6 +37,8 @@ export interface SettingsTools {
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
   terminal?: { get(): Promise<unknown>; set(on: boolean): Promise<unknown> };
+  /** What MOSS's coding agent is told, and what it noted. */
+  texts?: ProjectTexts;
   /** What MOSS's window keeps itself (`app.windowSettings`), one of them set first; none while MOSS is closed. */
   window?(set?: { id: string; value: string | boolean }): Promise<WindowSetting[] | undefined>;
 }
@@ -42,10 +46,12 @@ export interface SettingsTools {
 export const SETTINGS_ACTIONS = {
   "bot.records": "List bots and their session IDs",
   "bot.create": "name, optional instructions, model, effort and face. Undo with bot.remove",
-  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. Restore previous fields with bot.edit",
+  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. EditBot does it all in one call, instructions too. Restore previous fields with bot.edit",
   "bot.remove": "id. Archive, undo with bot.restore",
   "bot.restore": "id. Undo with bot.remove",
   "bot.delete": "id. Permanently delete, no undo",
+  "bot.order": "The bots as the person's list shows them, the pinned ones on top. byLastMessage: they moved none yet",
+  "bot.setOrder": "id with at first or last (of its own group), before or after another bot's id, pinned boolean, or pinned with a place. Or order as undo gave it, whole; without others the rest stand by their last message again",
   "session.delete": "id. Permanently delete conversation, no undo",
   "home.erase": "Erase everything here, no undo",
   "account.signOut": "Sign out here. Sign in again to reconnect",
@@ -54,9 +60,13 @@ export const SETTINGS_ACTIONS = {
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model, effort or offline (wait, local, skip or null for the setting). Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",
+  "coding.list": "MOSS's coding agent: the projects here, each with its instruction file and the names of its notes",
+  "coding.get": "Read project's instruction file, or note of project. Without project, the person's own instructions for every project",
+  "coding.set": "text for the same, whole. text null removes a note. Undo with the text coding.get gave before",
   "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",
+  "plugin.connector.list": "List the makers' own connectors MOSS knows, with their addresses for plugin.install",
   "plugin.install": "source {from:index, id}, {from:npm, name} or {from:wrap, kind:mcp-url, value} for an MCP server's https address with no secret in it, optional version. Undo with plugin.remove",
   "plugin.setEnabled": "id, enabled boolean, optional part app for only what it shows in the apps. Reverse to undo",
   "plugin.remove": "id, optional deleteData true to delete its data too. Reinstall to restore the plugin, sign in again",
@@ -141,14 +151,21 @@ const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, of
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
 const denied = { text: "No change made.", isError: true };
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
+export const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 /** The list's rows that stand for a step of the person's own. */
-const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */
 const STRICT: Partial<Record<Action, z.ZodType<Params>>> = {
   "account.delete": z.strictObject({}),
   "routine.runNow": z.strictObject({ id: key }),
+  "coding.list": CODING_METHODS.projects.params.strict(),
+  "coding.get": CODING_METHODS.text.params,
+  "coding.set": CODING_METHODS.setText.params,
+  "bot.order": z.strictObject({}),
+  "bot.setOrder": z.union([z.strictObject({ order: BotOrder }),
+    z.strictObject({ id: key, pinned: z.boolean().optional(), at: z.enum(["first", "last"]).optional(), before: key.optional(), after: key.optional() })
+      .refine((p) => { const places = [p.at, p.before, p.after].filter((x) => x !== undefined).length; return places === 1 || (places === 0 && p.pinned !== undefined); })]),
   "plugin.setEnabled": z.strictObject({ id: key, enabled: z.boolean(), part: z.literal("app").optional() }),
   "plugin.remove": z.strictObject({ id: key, deleteData: z.literal(true).optional() }),
   "plugin.confirmAdult": z.strictObject({}),
@@ -197,6 +214,34 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   });
 }
 
+/** The person's own order of their bots: the one they drag in their list, by the same rules (protocol `bot-order.ts`). */
+async function orderBots(d: SettingsTools, p?: Params) {
+  const [{ order }, { bots }, { summaries }] = await Promise.all([d.dispatch("bot.order", {}), d.dispatch("bot.records", {}), d.dispatch("bot.summaries", {})]) as
+    [{ order: BotOrder }, { bots: { id: string; name: string | { en: string } }[] }, { summaries: { id: string; last?: { at: number } }[] }];
+  const at = new Map(summaries.map((s) => [s.id, s.last?.at] as const));
+  const rows = bots.map((b): OrderedBot => { const lastAt = at.get(b.id); return { id: b.id, name: typeof b.name === "string" ? b.name : b.name.en, ...(lastAt === undefined ? {} : { lastAt }) }; });
+  const seen = (o: OrderOfBots) => { const now = arrangeBots(rows, o), line = ({ id, name }: OrderedBot) => ({ id, name }); return { pinned: now.pinned.map(line), others: now.others.map(line), ...(o.others === undefined ? { byLastMessage: true } : {}) }; };
+  if (p === undefined) return show(seen(order));
+  let next: OrderOfBots;
+  if (p.order !== undefined) next = p.order as OrderOfBots;
+  else {
+    const q = p as { id: string; pinned?: boolean; at?: "first" | "last"; before?: string; after?: string };
+    const beside = q.before ?? q.after, now = arrangeBots(rows, order);
+    if (![q.id, ...(beside === undefined ? [] : [beside])].every((id) => rows.some((b) => b.id === id)) || beside === q.id) return { text: "No change made. No such bot: read bot.order.", isError: true };
+    if (q.at === undefined && beside === undefined) next = pinBot(rows, order, q.id, q.pinned!);
+    else {
+      const stands = (id: string) => now.pinned.some((b) => b.id === id);
+      const pinned = beside === undefined ? q.pinned ?? stands(q.id) : stands(beside);
+      if (q.pinned !== undefined && q.pinned !== pinned) return { text: `No change made. ${beside} is ${pinned ? "pinned" : "not pinned"}, and so is a bot beside it.`, isError: true };
+      const group = (pinned ? now.pinned : now.others).filter((b) => b.id !== q.id);
+      const index = beside === undefined ? (q.at === "first" ? 0 : group.length) : group.findIndex((b) => b.id === beside) + (q.after === undefined ? 0 : 1);
+      next = placeBot(rows, order, q.id, { pinned, index });
+    }
+  }
+  const kept = (await d.dispatch("bot.setOrder", { order: next }) as { order: BotOrder }).order;
+  return show({ ...seen(kept), undo: { action: "bot.setOrder", params: { order } } });
+}
+
 async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal, mayI?: () => Promise<boolean>) {
   // Do not accept RPC control fields, card answers, grants, or credential material from the model.
   if (["key", "card", "confirm", "confirmed", ...(a === "plugin.remove" ? [] : ["deleteData"])].some(k => k in p)) return denied;
@@ -216,6 +261,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     z.union([z.object({ from: z.enum(["index", "npm"]) }), z.strictObject({ from: z.literal("wrap"), kind: z.literal("mcp-url"), value: url })]).parse(p.source);
   }
   if (mayI !== undefined && !await mayI()) return denied;
+  if (a === "bot.order" || a === "bot.setOrder") return orderBots(d, a === "bot.order" ? undefined : p);
   if (a === "cli.path.get" || a === "cli.path.set") {
     if (d.terminal === undefined) return denied;
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));
@@ -252,6 +298,14 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     }
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
     return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
+  }
+  if (a === "coding.list" || a === "coding.get" || a === "coding.set") {
+    if (d.texts === undefined) return denied;
+    if (a === "coding.list") return show(await d.texts.list());
+    const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
+    if (a === "coding.get") return show({ text: await d.texts.read(of) });
+    await d.texts.set(of, text as string | null);
+    return ok(`Changed. ${actions[a]}`);
   }
   if (a === "reads.list") return show(readRules(d.home));
   if (a === "reads.deny" || a === "reads.remove") {
@@ -333,7 +387,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
-      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
+      if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;
       const { entry } = await d.list.set(app, { computer: c.computer, id: e.id, value: p.value, confirmed: ask, byBot: true });

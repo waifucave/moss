@@ -70,7 +70,7 @@ import type { HookResult } from "../plugins/hook-runner";
 import { attachFileDiff } from "./diff-attach";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared } from "./bridge-common";
 import { ESCAPE_FENCED_FILENAMES, PROJECT_FENCED_SEGMENTS, homeFenceFor, homeFencedDirs, homeFencedFiles, isHomeWriteOnly } from "./home-fence";
-import { controlPlaneDenialMessage, controlPlaneTargetForCall, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
+import { WRITE_CLASS_TOOL_NAMES, controlPlaneDenialMessage, controlPlaneTargetForCall, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
 import { HOME_RUNTIME_STATE_DIRS, persistencePaths } from "./mode-options";
 import { homeWriteDenial, protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
 import { baseName, COMMAND_PREFIXES, inPlaceFiles, nestedCommandStrings, quotedOperatorsAsText, shellSegments, shellWords } from "./shell-words";
@@ -1245,15 +1245,15 @@ function pathFenceHook(deps: SessionHooksDeps): HookCallback {
     let trusted: string | null = null;
     try { trusted = deps.trustedProjectRoot?.() ?? null; } catch { trusted = null; }
     const own = (() => { try { return deps.ownWritePlaces?.() ?? []; } catch { return []; } })();
-    const homeWrite = homeWriteDenial(toolName, toolInput, { home, cwd, own, protected: protectedPathsFor(home, trusted, { cwd }) });
+    // Read for this call, and only for a tool that writes: every other call passes both questions below without it.
+    const protectedPaths = WRITE_CLASS_TOOL_NAMES.has(toolName) ? protectedPathsFor(home, trusted, { cwd }) : [];
+    const homeWrite = homeWriteDenial(toolName, toolInput, { home, cwd, own, protected: protectedPaths });
     if (homeWrite !== undefined) return deny(homeWrite);
     const store = storeWriteDenial(toolName, toolInput, { home, cwd });
     if (store !== undefined) return deny(store);
     const read = protectedReadDenial(toolName, toolInput, { home, cwd });
     if (read !== undefined) return deny(read);
-    let root: string | null = null;
-    try { root = deps.trustedProjectRoot?.() ?? null; } catch { root = null; }
-    const decision = protectedWriteDecision(toolName, toolInput, { mode: deps.mode ?? "code", protected: protectedPathsFor(home, root, { cwd }), cwd });
+    const decision = protectedWriteDecision(toolName, toolInput, { mode: deps.mode ?? "code", protected: protectedPaths, cwd });
     if (decision === null) return allow();
     return decision.decision === "ask"
       ? ask(`${toolName} writes a protected path (skills, commands, rules, output styles and MOSS.md load into every future session; shell start files, login items, git, package-manager and coding agents' settings run outside the sandbox later) — the user decides.`)

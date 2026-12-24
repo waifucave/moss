@@ -8,7 +8,7 @@ export type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
 /** The panels the default plugins are (each fills `panel`, keyed by these). A third-party plugin may
  *  fill any of them instead, or add its own key. */
-export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" | "agent";
+export type PanelViewId = "session" | "terminal" | "diff" | "browser" | "files" | "side-chat" | "outputs" | "tasks" | "agent" | "members" | "project";
 
 /** A panel a plugin adds (a `panel` entry whose key isn't a stock panel's): its id in the window is `<plugin id>#<key>`. */
 export interface OwnPanel {
@@ -37,6 +37,8 @@ export interface PanelTogglesProps {
   loading?: boolean;
   /** What the buttons belong to (the session tab): the room held for a button that never came is kept until this changes, so nothing moves when the last answer lands. */
   roomKey?: string;
+  /** A chat's bar: without the terminal and the changes. */
+  quiet?: boolean;
 }
 
 /** One view the panel holds: a tab. Its header row is the view's own (a terminal's list, the changes' base), drawn only when

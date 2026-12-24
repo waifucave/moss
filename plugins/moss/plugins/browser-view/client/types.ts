@@ -5,8 +5,11 @@
 // both on lane/b-m0 until B merges), the way lane F's parts mirror theirs. When B is on main, this half becomes a
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
+import type { Area, PageReading, PartWords, PointedPart } from "./point";
+import type { PointLayerProps } from "./PointLayer";
 import type { Ref } from "react";
 import type { DeviceChoice, DeviceKind } from "./device";
+import type { Found, FoundServer } from "./Servers";
 
 // ---- Lane B's contract (mirrored) -----------------------------------------------------------------------------
 
@@ -36,6 +39,8 @@ export interface TabView {
   heldByUser: boolean;
   /** The site's own icon, a data: URL (`TabView.icon`): absent until the page's declared icon loaded, and for a site with none. */
   icon?: string;
+  /** Why the page the tab was sent to didn't load, in the browser's own word (`ERR_NAME_NOT_RESOLVED`), while it stands on that failure. */
+  failed?: string;
 }
 
 export type Unsubscribe = () => void;
@@ -67,6 +72,9 @@ export interface BrowserApi {
    *  only then. */
   giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
+  /** What the person points at: the page's parts, or with `of` the words of the one they chose (its place in `parts`, or an area). One press,
+   *  one call. Present only where the plugin API serves it. */
+  point?(tab: string, of?: number | Area): Promise<PageReading | PartWords>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
   watch(listener: (change: BrowserChange) => void): Unsubscribe;
@@ -93,6 +101,9 @@ export interface BrowserSpotProps {
   /** Whether the person used this panel last (lane F's `PanelHost`): of two panels showing browser tabs, the one used
    *  last has the live view (ruling R8), so becoming the one used last takes the live view back. */
   usedLast?: boolean;
+  /** Puts a part of the page the person pointed at into the message box of this panel's session; false when that box isn't there. Absent: the
+   *  host has no such door, and nothing can be pointed at. */
+  onPointed?: (part: PointedPart) => boolean;
   /** Present when the host draws each page as a tab of its own (the shell's side panel): the panel then shows the ONE page the
    *  host names, draws no row of tabs, and tells the host which pages there are. Absent: the panel keeps its own row. */
   pages?: PageHost;
@@ -118,6 +129,8 @@ export interface PageHost {
   /** The person just opened this tab: the address line takes the focus once, then says so. */
   focus?: boolean;
   onFocused?(): void;
+  /** A tab with no page yet opens this address at once: the person pressed it elsewhere in the window. */
+  address?: string;
 }
 
 /** What lane E's runtime gives every component (`EntryProps` in `ui-api.ts`): its spot's props, the resolved tokens
@@ -173,6 +186,8 @@ export interface BrowserChromeProps {
   /** The live view went to another panel the person used since (ruling R8): the frame holds the tab's last picture,
    *  and using it brings the live view back here. */
   paused?: { picture?: string; onResume: () => void };
+  /** The page didn't load: the frame says so with the reason in plain words, and the button asks for the page again. */
+  failed?: { reason: string; onRetry: () => void };
   /** The person gives the held tab back to its bot: drawn beside the address bar while the tab is held. */
   onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */
@@ -187,6 +202,19 @@ export interface BrowserChromeProps {
     /** The area the device sits in: the container measures it to fit the device to the panel. */
     stageRef: Ref<HTMLDivElement>;
   };
+  /** Who else opens pages here, for the words of an empty page. */
+  who?: "agent" | "bot" | "none";
+  /** Looks for the session's web servers (an empty page offers it); without it there is no such offer. */
+  onDetect?: () => Promise<Found>;
+  /** Opens one of them; without it the address goes the way of a typed one. */
+  onServer?: (server: FoundServer) => void;
+  /** The environment the page runs on, when it isn't this one: what shows here is its live picture. */
+  runsOn?: string;
+  /** Pointing at a part of the page: the button, and while the person chooses, the picture they choose in. Off without `onStart` (no page
+   *  to point at). */
+  point?: { onStart?: () => void; onStop: () => void; layer?: PointLayerProps };
+  /** The page's menu, at a point of the window; without it (no page) the button is off. */
+  onMore?: (at: { x: number; y: number }) => void;
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
   annotate?: { tool: AnnotateTool | null; onTool: (tool: AnnotateTool | null) => void };
 }

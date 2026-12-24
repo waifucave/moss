@@ -6,9 +6,11 @@
 // On desktops the app and the daemon are one always-on pair: starting either starts the other, the daemon restarts
 // a crashed app (safe mode after three crashes in two minutes), and Quit stops both, first offering Hand over and
 // quit on a computer running bots, routines or agents. A side that exits on purpose tells the other first.
+import { CODE_FONT, CODE_THEME_IDS } from "./code-look";
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { WindowProgram } from "./surfaces";
 
@@ -84,6 +86,12 @@ export const UiSettings = z.object({
   language: utf16(35).optional(),
   /** Light, dark or the OS's choice (lane F's Appearance section); unset is `system`. */
   appearance: z.enum(["light", "dark", "system"]).optional(),
+  /** The colours of code in MOSS Code (`code-look.ts`); unset is the theme's. */
+  codeTheme: z.enum(CODE_THEME_IDS).optional(),
+  /** The font of code there, by its name; empty is the app's own. */
+  codeFont: utf16(60).regex(CODE_FONT).optional(),
+  /** The letter that begins a new session from anywhere on this environment, with Cmd+Option+Shift (Ctrl+Alt+Shift); unset is N. */
+  newSessionKey: z.union([z.literal("off"), z.string().regex(/^[A-Z]$/)]).optional(),
   /** The app's text size; unset is `default`. */
   textSize: z.enum(["small", "default", "large"]).optional(),
   /** A pack chosen for a language when two translate the same keys (§5.5). */
@@ -274,12 +282,14 @@ export type McpAppReply = z.infer<typeof McpAppReply>;
 export const APP_METHODS = {
   mcpAppOpen: defineMethod({
     name: "mcpApp.open", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.opens,
     params: z.strictObject({ session: SessionId, callId: utf16(128, 1) }),
     result: McpAppOpen,
     doc: "The page an MCP tool's result names (its `ui://` resource, read from its own server), with the content policy its declared domains allow, for the window's isolated view.",
   }),
   mcpAppRequest: defineMethod({
     name: "mcpApp.request", owner: "E", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.strictObject({
       session: SessionId, callId: utf16(128, 1), message: z.unknown(),
       /** Set by the app's main process alone, never taken from the page: the person's own press (a click or a key) landed in
@@ -296,16 +306,19 @@ export const APP_METHODS = {
      *  another computer; the person's own terminal uses `moss-core erase` with MOSS quit instead. On the yes the engine
      *  tells the apps to quit (`app.quit`), stops, and erases last. */
     name: "home.erase", owner: "M", roles: ["app"], userOnly: true, change: "sensitive",
+    chat: { action: "home.erase" },
     params: Empty, result: ChangeResult,
     doc: "Erases everything MOSS keeps on this computer, after the person's yes on the engine's card: the home's conversations, bots, memory, settings, plugins and logs, MOSS's saved keys, and the login item. The apps themselves, projects and files written elsewhere stay.",
   }),
   appOpen: defineMethod({
     name: "app.open", owner: "D", roles: ["cli"], userOnly: true,
+    chat: NOT_A_SETTING.opens,
     params: AppOpenParams, result: AppOpenResult,
     doc: "The user's own navigation of this computer's app from a terminal: shows a bot's tab, a plugin's page, Settings, Plugins, Archive or the coding side in the main window by the route its own sidebar uses, waits until it shows, and says where the window is and its frames; never shows, raises, focuses, moves or resizes a window, and never clicks or types in a page. A local user's CLI only.",
   }),
   appWhere: defineMethod({
     name: "app.where", owner: "D", roles: ["cli"], userOnly: true,
+    chat: "reads",
     params: AppWhereParams, result: AppOpenResult,
     doc: "Where this computer's app's main window is (the tab showing) and its frames, changing nothing. A local user's CLI only.",
   }),
@@ -321,6 +334,7 @@ export const APP_METHODS = {
   }),
   appCapture: defineMethod({
     name: "app.capture", owner: "D", roles: ["cli"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: AppCaptureParams, result: AppCaptureResult,
     doc: "The user's own look at what this computer's app draws: a window's picture (Electron's own capture of its page, never the screen) with its bounds, its display's scale and its frame list; never shows, raises or resizes a window. A local user's CLI only.",
   }),
@@ -339,6 +353,7 @@ export const APP_METHODS = {
   }),
   pairQuit: defineMethod({
     name: "pair.quit", owner: "C", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ handOver: z.boolean() }), result: Ok,
     doc: "Quits the app and the daemon; with `handOver`, releases the lease first so another computer takes the bots.",
   }),
@@ -357,6 +372,7 @@ export const APP_METHODS = {
     /** From a window's main process on the person's own press in a part (its door: `shell.control`, and the read of what
      *  it names: a bot needs `bots.read`, a session its kind's read). Never the host, never a layer by itself. */
     name: "app.openIn", owner: "CA", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.opens,
     params: z.strictObject({ program: WindowProgram, what: AppShowWhat }),
     result: AppOpenInResult,
     doc: "Opens a place in the other program of the pair (\"Open in MOSS\": a bot's conversation; \"Open in MOSS Code\": a session): the engine sends that program's window `app.show`, starting the program first when it isn't running (§9.5).",
@@ -385,6 +401,7 @@ export const APP_METHODS = {
   }),
   uiSet: defineMethod({
     name: "ui.set", owner: "E", roles: ["app", "layer"], userOnly: true, change: "core",
+    chat: { setting: "ui.*" },
     params: z.object({ patch: UiSettings.partial() }), result: ChangeResult,
     doc: "Changes the user's UI choices; from a layer other than `moss`'s it becomes a card (§5.5).",
   }),
@@ -393,6 +410,7 @@ export const APP_METHODS = {
      *  (a composer entry's own session, or any part whose plugin holds the `user.send` capability) inside the key press or click
      *  that sends (its transient user activation), so a script can't speak as the user. A layer's own sends are `conversation.send`, whose turns are the plugin's. */
     name: "user.send", owner: "G", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.talk,
     params: z.object({
       /** A bot's main conversation, a session, or a `pill.target` entry by its ref (`<plugin-id>#<entry-id>`). */
       to: z.union([
@@ -401,6 +419,8 @@ export const APP_METHODS = {
         z.strictObject({ target: EntryRef }),
       ]),
       text: utf16(1_000_000),
+      /** To a coding session: it waits for the running turn's end (`UserMessageInput.wait`). */
+      wait: z.literal(true).optional(),
       /** Pictures the user made or chose (an annotated screenshot from the browser view's strip), base64. */
       images: z.array(z.object({ mediaType: z.enum(["image/png", "image/jpeg", "image/webp"]), data: utf16(10_000_000, 1) })).max(4).optional(),
       /** Files the user chose or dropped, for a BOT's conversation only (§6, §8.5 "other attachments are passed as folder-tree
@@ -409,7 +429,7 @@ export const APP_METHODS = {
        *  folder, which the tree doesn't name, is copied into the bot's scratch folder first. A refusal (typed
        *  `file_reference_invalid`, `INVALID_PARAMS`) carries a plain sentence in `message` for the window to show as it is:
        *  more than `BOT_FILES_MAX`, a file over `BOT_FILE_MAX_BYTES`, a folder, a file that can't be read, a file inside
-       *  MOSS's own folder, or a target that isn't a bot. */
+       *  MOSS's own folder, or a target that isn't a bot. (A coding session's files go by `session.putFile`.) */
       files: z.array(z.strictObject({ path: utf16(4096, 1) })).max(100).optional(),
       /** The client's id for this message, so a resend is not a second message. */
       clientMessageId: utf16(128, 1),
@@ -428,11 +448,13 @@ export const APP_METHODS = {
    *  before any notifier sees it. Only the user (the app, the CLI, a paired phone) reads or changes the list; a plugin never does. */
   notifyMutes: defineMethod({
     name: "notify.mutes", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: Empty, result: z.object({ muted: z.array(AnyPluginId).max(1024) }),
     doc: "The plugins whose notifications the user muted.",
   }),
   notifySetMuted: defineMethod({
     name: "notify.setMuted", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "notify.setMuted" },
     params: z.object({ pluginId: AnyPluginId, muted: z.boolean() }), result: Ok,
     doc: "Mutes or unmutes a plugin's notifications (`notify.send`); the user's own choice, never a plugin's.",
   }),
@@ -451,16 +473,19 @@ export const APP_METHODS = {
   }),
   noticesList: defineMethod({
     name: "notices.list", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: Empty, result: z.object({ notices: z.array(EngineNotice).max(NOTICES_MAX), unseen: z.number().int().nonnegative() }),
     doc: "The engine's notices for the person, newest first. The person's own window and paired phone only: never a plugin, a bot, the web companion or another computer.",
   }),
   noticesSeen: defineMethod({
     name: "notices.seen", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.window,
     params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
     doc: "Marks one notice seen, or every notice when `id` is left out. A seen notice stays in the list. The person's own window and paired phone only (seen is the engine's one list, shared by both).",
   }),
   noticesDismiss: defineMethod({
     name: "notices.dismiss", owner: "E", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.window,
     params: z.object({ id: utf16(64, 1).optional() }), result: z.object({ changed: z.number().int().nonnegative() }),
     doc: "Removes one notice, or every notice when `id` is left out. The same thing said again later is a new notice. The person's own window and paired phone only (the list is the engine's one list, shared by both).",
   }),
@@ -488,6 +513,7 @@ export const APP_METHODS = {
   }),
   updateApply: defineMethod({
     name: "update.apply", owner: "M", roles: ["app", "cli"], userOnly: true,
+    chat: { not: "An update installs when the person presses it, or by itself." },
     params: Empty, result: z.object({ at: z.enum(["now", "when-idle"]) }),
     doc: "Installs the update once the daemon is between turns and no agent runs (§3.1): `now` when it is idle, else `when-idle`.",
   }),

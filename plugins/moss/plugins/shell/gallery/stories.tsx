@@ -118,7 +118,7 @@ export const shellStories: Story[] = [
   {
     id: "shell/toggles",
     title: "The bar with the panel closed",
-    notes: "The four shortcuts in full (Terminal, Changes, Files, Browser) and the one panel button. With the panel open the shortcuts are not drawn.",
+    notes: "The four shortcuts in full (Terminal, Changes, Files, Browser) and the one panel button. With the panel open none of them is drawn here: the panel button stands at the end of the panel's own row.",
     width: 320,
     subject: ".cl-panel-toggles [data-shortcut]",
     render: () => <Toggles kind="coding" shown={false} />,
@@ -129,7 +129,7 @@ export const shellStories: Story[] = [
     notes: "The browser shortcut only (the terminal, changes and files belong to coding sessions), and the panel button.",
     width: 320,
     subject: ".cl-panel-toggles [data-panel-button]",
-    render: () => <Toggles kind="bot" shown />,
+    render: () => <Toggles kind="bot" shown={false} />,
   },
   {
     id: "shell/empty",
@@ -147,8 +147,8 @@ export const shellStories: Story[] = [
     { id: `shell/tabs-names-${tag}`, title: `Names that share a start, and one too long (${width})`, notes: "Two pages of one site: their shared start fades, the part that tells them apart stays. The long title fades at its end; no ellipsis anywhere.", width, height: 420, subject: SUBJECT_TABS, render: () => { const n = named(); return <Tabs initial={n.model} titles={n.titles} />; } },
     { id: `shell/tabs-hover-${tag}`, title: `A panel tab hovered with a long name (${width})`, notes: "The hovered pill shows its whole name over its neighbours, up to 320 px; the row does not move.", width, height: 420, subject: SUBJECT_TABS, render: () => { const n = named(); return <Act act={{ kind: "hover", target: "[data-panel-tab]:nth-of-type(4) .cl-tab__main", y: 0.5 }}><Tabs initial={n.model} titles={n.titles} /></Act>; } },
     { id: `shell/tabs-plus-menu-${tag}`, title: `+ hovered: the menu of tab types (${width})`, notes: "Resting on + opens the menu of tab types; a press on + opens the picker as a tab.", width, height: 420, subject: SUBJECT_TABS, render: () => <Act act={{ kind: "hover", target: ".cl-panel-tabs__new", y: 0.5 }}><Tabs initial={three()} /></Act> },
-    { id: `shell/address-${tag}`, title: `The address line (${width})`, notes: "The browser's address is plain text on the panel's ground: no box, no tab look.", width, height: 480, subject: ".cl-browser__address", render: () => <Tabs real initial={T.openTab(T.EMPTY_TABS, "browser", { page: TAB_VIEWS[0]!.id })} /> },
-    { id: `shell/address-focused-${tag}`, title: `The address line, focused (${width})`, notes: "A text field shows its caret and no rectangle: the address draws no ring, however it was reached.", width, height: 480, subject: ".cl-browser__address", render: () => <Act act={{ kind: "focus", target: ".cl-browser__address" }}><Tabs real initial={T.openTab(T.EMPTY_TABS, "browser", { page: TAB_VIEWS[0]!.id })} /></Act> },
+    { id: `shell/address-${tag}`, title: `The address line (${width})`, notes: "The browser's address in a thin box on the panel's ground, its words at the left.", width, height: 480, subject: ".cl-browser__address", render: () => <Tabs real initial={T.openTab(T.EMPTY_TABS, "browser", { page: TAB_VIEWS[0]!.id })} /> },
+    { id: `shell/address-focused-${tag}`, title: `The address line, focused (${width})`, notes: "With the focus the box's line is the person's colour; no second ring around it.", width, height: 480, subject: ".cl-browser__address", render: () => <Act act={{ kind: "focus", target: ".cl-browser__address" }}><Tabs real initial={T.openTab(T.EMPTY_TABS, "browser", { page: TAB_VIEWS[0]!.id })} /></Act> },
     { id: `shell/tabs-key-focus-${tag}`, title: `A panel tab reached by the keyboard (${width})`, notes: "A tab, a button or a row reached with the keyboard shows a thin ring in a soft grey, inside its corner (focus.ring.*); a mouse press shows none.", width, height: 420, subject: SUBJECT_TABS, render: () => <Act act={{ kind: "focus", target: ".cl-panel-tabs [role=tab]" }}><Tabs initial={three()} /></Act> },
     { id: `shell/tabs-options-${tag}`, title: `The type picker, a tab of its own (${width})`, notes: "+ pressed: a New tab in front whose page lists every panel the session can open; one press puts that panel in its place.", width, height: 420, subject: "[data-panel-options] [data-panel-option]", render: () => <Tabs initial={{ ...mixed(), front: null }} /> },
     { id: `shell/tabs-browser-${tag}`, title: `A browser page in front (${width})`, notes: "The real browser panel over a stand-in browser: each of its pages is a tab, and the panel draws the one page with its address line and controls, no strip of its own.", width, height: 480, subject: ".cl-browser-panel .cl-browser__frame", render: () => <Tabs real initial={T.openTab(T.EMPTY_TABS, "browser", { page: TAB_VIEWS[0]!.id })} /> },

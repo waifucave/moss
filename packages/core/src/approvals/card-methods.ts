@@ -22,7 +22,10 @@ import { cardAudience } from "./core-events";
 /** The test-marked build's label (scripts/test-build.ts): `false` in every real build, a string only in a test one. */
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 
-type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answer" | "answerableBy">;
+type CardBroker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answerableBy"> & {
+  /** `why`: another environment, which judges its own card, didn't take the answer (cards-there.ts). */
+  answer(...of: Parameters<ApprovalBroker["answer"]>): Promise<AnswerResult | { why: string }>;
+};
 
 /** Why an answer wasn't taken, as `card.answer`'s `reason`. */
 const REASONS: Record<Exclude<AnswerResult, "accepted">, string> = {
@@ -36,7 +39,7 @@ const REASONS: Record<Exclude<AnswerResult, "accepted">, string> = {
 };
 
 function notRunning(): MossRpcError {
-  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment");
+  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment", { code: "not_yet" });
 }
 
 /** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. */
@@ -136,6 +139,7 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
         if (placed !== undefined) return refuse("bad-origin", placed);
       }
       const result = await up().answer(p.id, { optionId: p.option, hash: p.hash, proof: p.proof, ...(p.children ? { children: p.children } : {}) }, from);
+      if (typeof result === "object") { gates.log?.(`card ${p.id} answer refused where its session runs`); return { accepted: false, reason: result.why.slice(0, 500) }; }
       return result === "accepted" ? { accepted: true } : refuse(result);
     },
   };

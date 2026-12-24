@@ -7,7 +7,8 @@
 // single-use token the core issued) or a part inside its parent's document (inline, same layer). The main process
 // binds each document to its frame, so a layer can only resolve spots its own entries declare and only mount what the
 // core chose.
-import type { ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
+import type { OpenTalk, ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
+import type { SealedLook } from "../api/ui-api";
 import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
@@ -122,6 +123,8 @@ export type SpotItem =
     kind: "frame";
     mount: string;
     ref: string;
+    /** What the person calls it (a panel's title, the app's or the plugin's name): the frame's name for a screen reader, never a tooltip. */
+    name?: string;
     pluginId: string;
     entryId: string;
     layer: string;
@@ -179,6 +182,9 @@ export interface SpotView {
   undeclared?: boolean;
 }
 
+/** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */
+export interface WaitingSession { id: string; open: string; title: string; since: number; side?: true; routine?: true }
+
 /** Messages from the main process to a layer document. */
 export type LayerMessage =
   /** A frame's props changed in its parent. */
@@ -228,6 +234,13 @@ export type LayerMessage =
   | { type: "shell-act"; act: ShellAct }
   /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
   | { type: "session-windows"; sessions: readonly string[] }
+  /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
+   *  (`cannot`), and why the last press came to nothing (`problem`). */
+  | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
+  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
+   *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
+   *  draws the bell at that same place, with the sessions that wait for the person. */
+  | { type: "notices"; any: boolean; waiting?: readonly WaitingSession[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -246,15 +259,23 @@ export type LayerMessage =
   | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true };
 
 
+/** What the side panel shows live and can float: a tab of the browser, or another environment's screen. */
+export type PanelFloat =
+  | { kind: "page"; tab: string }
+  | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
+
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
- *  main window, bring the main window forward (at a session, or the start page), or the session window's title. */
+ *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
+ *  shows live: float it in a small window above the other apps, or end that. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
   | { op: "drop"; session: string; outside?: boolean }
   | { op: "focus"; session: string }
   | { op: "back"; session: string }
   | { op: "main"; session?: string }
+  | { op: "float"; session: string; of: PanelFloat }
+  | { op: "unfloat" }
   | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */
@@ -343,6 +364,10 @@ export interface ShellTrailView { readonly n: number; readonly kind?: string; re
  *  either is above 0, and closes the window itself only when both are 0. */
 export interface ShellTabCounts { readonly panel: number; readonly sessions: number }
 
+/** The name of the error a call fails with while the engine's side is still starting (the engine's code `not_yet`). Electron hands a page an
+ *  error's name and message and nothing else of it, so the name is what carries the code. */
+export const NOT_YET_ERROR = "NotYetError";
+
 export interface LayerBridge {
   /** The mount token this document was loaded with, from its URL. */
   readonly token: string | undefined;
@@ -401,9 +426,9 @@ export interface LayerBridge {
    *  own sight of the press and the cursor, and only for the shell it mounted in `app.root`. */
   windowDrag(mount: string): void;
   /** The `composer` spot's host callbacks (spec §5.5), for the entry the core mounted there: `models` and `commands`,
-   *  and the acting `setModel`, `setOption`, `interrupt`, `stop` and `runCommand`, each of which counts only inside the user's own key
-   *  press or click. `commands` and `runCommand` are the bundled composer's only. */
-  composer(mount: string, op: "models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown): Promise<unknown>;
+   *  and the acting `setModel`, `setOption`, `setLevel`, `interrupt`, `stop` and `runCommand`, each of which counts only inside the user's own
+   *  key press or click. `commands`, `runCommand` and `setLevel` are the bundled composer's only. */
+  composer(mount: string, op: "models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown): Promise<unknown>;
   /** `PluginApi.shell` from a component: the window's state and apps, or an act of the window's own. Main checks the plugin's capability, that a bot of
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
@@ -412,14 +437,17 @@ export interface LayerBridge {
   /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
    *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
   sessionWindow?(mount: string, ask: SessionWindowAsk): void;
-  /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
+  /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). One the engine can't take
+   *  yet (its side is still starting; nothing ran) fails as `NOT_YET_ERROR`. */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives
    *  from the input it saw come to the window (a key press's bytes; a paste through the paste door). */
   terminalInput(mount: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part, inside the key press or click that sends (`useUserSend`):
    *  the core carries them to the daemon as `user.send` only after it saw that input come to this window. */
-  userSend(mount: string, to: UserSendTarget, message: { text: string; images?: readonly { mediaType: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  userSend(mount: string, to: UserSendTarget, message: { text: string; wait?: true; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  /** Opens a talk to one session (`useTalk`), inside the key press or click that asks for it, as `userSend` is. */
+  talk?(mount: string, session: string, environment?: string): Promise<{ talk: OpenTalk }>;
   /** Offers data for a drag from the part `mount`: a token to put in the drag's `DRAG_GRANT_TYPE`. */
   dragOffer(mount: string, offer: DragOffer): Promise<{ token: string } | { error: string }>;
   /** Claims a dropped grant for the part `mount`. */
@@ -428,11 +456,17 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: "label" | "check" | "cross" | "open", tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
+   *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
+  cardKey?(mount: string, cardId: string): Promise<boolean>;
+  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. */
+  cardNote?(mount: string, cardId: string, text: string): Promise<void>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
-   *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. Absent: no pages. */
-  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null): Promise<{ state: "pending" | "shown" | "hidden" } | undefined>;
+   *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. `gone`: its place is no
+   *  longer drawn, so a file's page is closed, not kept behind. Absent: no pages. */
+  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null, gone?: true): Promise<{ state: "pending" | "shown" | "hidden" } | undefined>;
   /** Opens the app's own page for a plugin's OK card the part `mount` places (navigation, never an answer): the card
    *  whole, with its Review (the owner's ruling, 2026-11-13). The user's click only. True when it opened. */
   cardPage?(mount: string, cardId: string): Promise<boolean>;

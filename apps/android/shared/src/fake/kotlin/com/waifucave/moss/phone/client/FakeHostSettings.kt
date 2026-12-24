@@ -137,8 +137,8 @@ internal class FakeHostSettings(name: String, now: Long) {
                     "apps" to d.apps.ifEmpty { null }?.let { list(it) }, "lastSeenAt" to d.lastSeenAt)
             }))
             "device.rename" -> { (devices.firstOrNull { it.id == id } ?: throw SettingsRefused("no such device")).name = p.getString("name"); answer("applied" to true) }
-            "main.set" -> asks("Make this environment the main environment?", "detail" to rows("This environment" to devices.first { it.id == p.getString("device") }.name))
-            "device.revoke" -> asks("Revoke this device?", "detail" to rows("The device" to devices.first { it.id == id }.name))
+            "main.set" -> asks("Make this the main environment?", "detail" to rows("This environment" to devices.first { it.id == p.getString("device") }.name))
+            "device.revoke" -> asks("Remove this device?", "detail" to rows("The device" to devices.first { it.id == id }.name))
             else -> throw SettingsRefused("no such method $method")
         }
     }

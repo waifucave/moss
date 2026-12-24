@@ -340,7 +340,7 @@ describe("voters and the quorum (lane I's proposal)", () => {
     // Each voter's card: the engine's own words, then the target and the asker as the values of rows; neither name is in a sentence.
     await waitFor(() => b.broker.cards().some((c) => c.change === "device-revoke"));
     const vote = b.broker.cards().find((c) => c.change === "device-revoke")!;
-    expect((vote.fields.title as { text: string }).text).toBe("Remove this device from your devices?");
+    expect((vote.fields.title as { text: string }).text).toBe("Remove this device?");
     expect(rowsOf(vote)).toEqual([{ label: "The device to remove", value: "Mini" }, { label: "Asked by", value: "Studio" }]);
     await answer(b, "device-revoke", false);
     await answer(c, "device-revoke", true);
@@ -470,7 +470,7 @@ describe("voters and the quorum (lane I's proposal)", () => {
     const out = revokeDevice(a.links.revokeOptions(), b.links.key.id, "lost");
     await waitFor(() => a.broker.cards().some((c) => c.change === "device-revoke"));
     const keepCard = a.broker.cards().find((c) => c.change === "device-revoke")!;
-    expect((keepCard.fields.title as { text: string }).text).toBe("Remove this device from your devices' group?");
+    expect((keepCard.fields.title as { text: string }).text).toBe("Remove this device?");
     expect(rowsOf(keepCard)).toEqual([{ label: "The device to remove", value: "Laptop" }]);
     const labels = await answer(a, "device-revoke", true, (l) => [l[0]!]);
     expect(labels).toHaveLength(2);

@@ -41,6 +41,8 @@ fn the_protocols_fixtures_decode() {
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
     let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
     let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
+    let ended = json!({ "type": "continuity_warning", "warning": "model_ended", "seq": 7, "sessionId": "s1", "ts": 1, "text": "Model A has ended. Model B answers from now on." });
+    assert_eq!(engine::session_item(&ended).unwrap().kind, ItemKind::Note { label: None, text: "Model A has ended. Model B answers from now on.".into(), approval: None });
     assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
     assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
@@ -90,14 +92,15 @@ fn an_agents_end_is_kept_apart_from_its_message() {
 fn a_fast_mode_names_its_base() {
     let rows = engine::models(&json!({ "models": [
         { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"], "signedIn": true },
-        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" } },
-        { "id": "a", "variantOf": { "model": "gpt-5" } },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" }, "endsOn": "2027-02-18" },
+        { "id": "a", "variantOf": { "model": "gpt-5" }, "endsOn": "18 Feb 27" },
         { "id": "b", "variantOf": { "label": "fast" } },
         { "id": "c", "variantOf": { "model": "gpt-5", "label": "x".repeat(33) } },
         { "id": "d", "variantOf": { "model": "gpt-5", "label": "fa\u{202E}st" } },
         { "id": "e", "variantOf": "gpt-5" },
     ] }));
     assert_eq!(rows.models[0].variant_of, None);
+    assert_eq!((rows.models[1].ends_on.as_deref(), rows.models[2].ends_on.as_deref()), (Some("2027-02-18"), None));
     assert_eq!(rows.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
     assert!(rows.models[2..].iter().all(|m| m.variant_of.is_none()), "a variantOf that isn't whole is none");
     let c = engine::composer_offers(&json!({ "kind": "bot", "models": [
@@ -441,6 +444,51 @@ fn projects_are_ordinary_coding_sessions_and_existing_report_events() {
     let item = engine::session_item(&report).unwrap();
     assert_eq!(item.session, "lead");
     assert!(matches!(item.kind, ItemKind::AgentFinished { agent: Some(id), end: AgentEnd::EndTurn, .. } if id == "review"));
+}
+
+#[test]
+fn an_open_question_says_whether_it_can_be_skipped() {
+    let open = |more: Value| {
+        let mut q = json!({ "callId": "q1", "seq": 3, "askedAt": 5, "questions": [{ "question": "Which wood?", "options": [], "multiSelect": false }] });
+        q.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::open_questions(&json!({ "open": [q] })).unwrap()[0].can_skip
+    };
+    assert!(open(json!({ "canSkip": true })));
+    // An older engine doesn't say.
+    assert!(!open(json!({})));
+}
+
+#[test]
+fn a_side_chat_names_the_session_it_stands_beside() {
+    let row = |side: Value| engine::session_row(&json!({ "id": "side", "kind": "coding", "computer": "Studio", "status": "idle", "sideOf": side })).unwrap().side_of;
+    assert_eq!(row(json!("c_one")).as_deref(), Some("c_one"));
+    assert_eq!(row(Value::Null), None);
+    assert_eq!(row(json!("not an id")), None);
+}
+
+#[test]
+fn a_session_says_how_far_the_person_has_seen_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().seen
+    };
+    assert_eq!(row(json!({ "seen": 12 })), Some(12));
+    // Never opened, or an older engine.
+    assert_eq!(row(json!({})), None);
+    assert_eq!(row(json!({ "seen": -1 })), None);
+}
+
+#[test]
+fn a_chat_is_told_from_a_session_in_a_folder() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "root": "home/chats/c_one" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().chat
+    };
+    assert!(row(json!({ "chat": {} })));
+    assert!(!row(json!({})));
+    assert!(!row(json!({ "chat": null })));
 }
 
 #[test]

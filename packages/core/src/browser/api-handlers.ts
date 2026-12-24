@@ -147,18 +147,18 @@ function ownerArg(v: unknown): TabOwner {
  *  serving: the tool refuses every call it can't tell), and `show` and `hide`, which the person's panel's own call
  *  reaches (`plugin.layer.api`'s route; the panel's component calls the core's `browser.*` methods, `rpc-handlers.ts`,
  *  on its layer connection, and hears the tabs change as core events). */
-export function browserApiHandlers(getService: () => BrowserService | undefined, drives?: (ctx: ApiCallContext, tabId: string) => void): ApiHandlers {
+export function browserApiHandlers(getService: () => BrowserService | undefined, drives?: (ctx: ApiCallContext, tabId: string) => void, notRunning: () => never = failNotRunning): ApiHandlers {
   // Read at each call: the browser comes up with the daemon's parts, after the plugin host.
-  const svc = (): BrowserService => getService() ?? failNotRunning();
+  const svc = (): BrowserService => getService() ?? notRunning();
   const panelOnly = (ctx: ApiCallContext): Actor => {
     const a = actorOf(ctx);
-    if (a.own !== undefined) throw new ContractError("refused", "where a tab shows is the person's: the Browser tool draws its tab out of sight");
+    if (a.own !== undefined) throw new ContractError("refused", "where a tab shows is the person's: a tool draws its tab out of sight");
     return a;
   };
   return {
     "browser.toolCaller": (ctx) => {
       const c = sessionOf(ctx);
-      if (ctx.process === "ui") throw new ContractError("refused", "browser.toolCaller is a host half's: it tells a Browser tool whose tool call it serves");
+      if (ctx.process === "ui") throw new ContractError("refused", "browser.toolCaller is a host half's: it tells a tool whose call it serves");
       const checkedHost = takeCheckedHost(c.sessionId);
       const service = getService();
       const place = service?.placeOf(c.sessionId);
@@ -192,8 +192,8 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       if (o.owner !== undefined) assertOwn(a.session!, o.owner);
       // Where the session is attached is where its tab opens: no parameter names a place (the owner's ruling of 12-18).
       const place = svc().placeOf(a.session!.sessionId);
-      if (o.computer !== undefined && o.computer !== place) throw new ContractError("refused", `the Browser tool opens a tab where the session is attached (${place}), never where a call says; to open one elsewhere, call attach_environment first`, { code: "not_yours" });
-      if (o.show !== undefined) throw new ContractError("refused", "the Browser tool draws its tab out of sight; where a tab shows is the person's");
+      if (o.computer !== undefined && o.computer !== place) throw new ContractError("refused", `a tool opens a tab where the session is attached (${place}), never where a call says; to open one elsewhere, call attach_environment first`, { code: "not_yours" });
+      if (o.show !== undefined) throw new ContractError("refused", "a tool draws its tab out of sight; where a tab shows is the person's");
       const mine = svc().ownTabs(a.caller, a.own!).filter((t) => t.computer === place);
       if (mine.length > 0) throw new ContractError("refused", `${a.session!.bot !== undefined ? `${a.session!.bot} has` : "this session has"} a tab open already on ${place} (${mine[0]!.id}): navigate it instead of opening another`, { code: "one_tab" });
       const tab: TabView = await run(() => svc().open(a.caller, { owner: a.own!, ...(url !== undefined ? { url } : {}), ...(place !== svc().computerName ? { computer: place } : {}) }));
@@ -260,5 +260,5 @@ function assertOwn(c: SessionCaller, named: unknown): void {
   const own = ownerOfSession(c);
   const n = obj(named);
   const same = n.kind === own.kind && (own.kind === "bot" ? n.bot === own.bot : own.kind === "session" ? n.session === own.session : false);
-  if (!same) throw new ContractError("refused", "the Browser tool drives the calling session's own tabs only; the person's own browser and anyone else's are not reachable from it", { code: "not_yours" });
+  if (!same) throw new ContractError("refused", "a tool drives the calling session's own tabs only; the person's own browser and anyone else's are not reachable from it", { code: "not_yours" });
 }

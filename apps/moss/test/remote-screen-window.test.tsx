@@ -6,7 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { RELAY_NOTICE } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { SCREEN_RELAY_NOTICE } from "@waifucave/moss-protocol";
-import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "../src/shared/remote-screen";
+import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import type { BotRow } from "../src/shared/view";
 import type { PanelTabs } from "../../../plugins/moss/plugins/shell/client/panel-tabs";
 
@@ -24,7 +24,7 @@ const { act, render, fireEvent, cleanup } = await import("@testing-library/react
 const { createElement: h, Fragment, useCallback, useState } = await import("react");
 const { EnvironmentScreen, HostSlot } = await import("../src/window/panel/EnvironmentScreen");
 const { SidePanel } = await import("../src/window/panel/SidePanel");
-const { remoteScreenPort, startRemoteView } = await import("../src/window/panel/remote-view");
+const { remoteScreenPort, startRemoteView } = await import("@waifucave/moss-plugin-sdk/screen-viewer");
 afterEach(() => cleanup());
 
 const DISPLAY: RemoteDisplay = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true };
@@ -254,7 +254,7 @@ describe("the Screen tab", () => {
       h(SidePanel, { key: BOTS[props.bot]!.id, bot: BOTS[props.bot]!, kept: props.kept, onClose: () => {}, environment: { ...tab, asked: props.asked ?? 0, host, onChange } }));
   }
   const setup = () => {
-    (window as unknown as { moss: unknown }).moss = new Proxy({ pictures: async () => [], routines: async () => [] }, { get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : undefined) });
+    (window as unknown as { moss: unknown }).moss = new Proxy({ pictures: async () => [], routines: async () => ({ rows: [], away: [] }) }, { get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : undefined) });
     return { f: fakePort(), kept: new Map<string, PanelTabs>() };
   };
   const tabs = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-panel-tab]")].map((e) => e.getAttribute("data-panel-tab"));

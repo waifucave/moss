@@ -1,13 +1,17 @@
 // The panels with the SDK's fakes: the bundled start (no download, no press), the starting state,
 // the header per editor, the unsaved dot (and the hold it puts on the shell's close prompt), the .svg sheet, the preview.
+import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
+import { useState } from "react";
 import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
+import { servePanel } from "../host/index";
+import { CreativeEdit, CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
+import { CreativeToolbar } from "../client/toolbar";
 import { editorFor, glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
-import { FakePdf, FakeVector } from "./world";
+import { disk, FakePdf, FakeVector, svgFile, textOf, zipFile } from "./world";
 
 afterEach(cleanup);
 
@@ -35,9 +39,9 @@ class StubEditor implements EditorLike {
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
 }
 
-function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ base: string }>) {
+function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ base: string }>, serve: Parameters<typeof acceptChannels>[2] = () => undefined) {
   const streams = fakeStreams();
-  acceptChannels({ streams: streams.host }, "creative", () => undefined);
+  acceptChannels({ streams: streams.host }, "creative", serve);
   return fakeApi({
     pluginId: "creative",
     downloads: { status: async () => status, list: async () => [], fetch: fetch ?? (async () => ({ base: `/_x/creative/${app.id}/` })), program: (async () => { throw new Error("no program"); }) as never, read: (async () => { throw new Error("no read"); }) as never, import: (async () => { throw new Error("no import"); }) as never },
@@ -94,10 +98,19 @@ describe("each bundled panel starts its editor with no download and no press", (
         // The starting state is shown while the editor starts (Vector: its API takes a while to appear).
         expect(document.querySelector("[data-creative-starting]")?.textContent).toContain(`Starting ${app.title}`);
         await act(async () => { editor.status = "ready"; editor.tell(); await settle(); });
-        expect(screen.getByRole("button", { name: "Open…" }).querySelector('[data-moss-icon="folder-open"]')).not.toBeNull();
-        expect(screen.getByRole("button", { name: "Save as…" }).querySelector('[data-moss-icon="save-as"]')).not.toBeNull();
-        // Vector never saves in place: it has no plain Save; PDF has one.
-        expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
+        if (quietEditors.includes(app.id)) {
+          // The file actions are in the name's menu.
+          await act(async () => { fireEvent.click(container.querySelector("[data-quiet-file]")!); await settle(); });
+          const rows = screen.getAllByRole("menuitem").map((b) => b.textContent ?? "");
+          expect(rows).toContain("Open…");
+          expect(rows).toContain("Save as…");
+          expect(rows.some((r) => /^Save(⌘|Ctrl\+)S$/.test(r))).toBe(app.inPlace.length > 0);
+        } else {
+          expect(screen.getByRole("button", { name: "Open…" }).querySelector('[data-moss-icon="folder-open"]')).not.toBeNull();
+          expect(screen.getByRole("button", { name: "Save as…" }).querySelector('[data-moss-icon="save-as"]')).not.toBeNull();
+          // Vector never saves in place: it has no plain Save; PDF has one.
+          expect(screen.queryByRole("button", { name: "Save" }) !== null).toBe(app.inPlace.length > 0);
+        }
         expect(document.querySelector(`[data-creative-panel=${app.id}]`)?.getAttribute("data-creative-state")).toBe("ready");
       } finally { manifest.mockRestore(); }
     });
@@ -224,6 +237,52 @@ describe("the Files preview", () => {
   });
 });
 
+describe("PDF's strip", () => {
+  test("the pages, the name, undo, all options and Share; what is about the file runs in the editor", async () => {
+    const canvas = document.createElement("canvas");
+    const editor = Object.assign(new StubEditor(pdf), { canvas });
+    const asked: unknown[] = [];
+    canvas.addEventListener("pdfcraft:quiet", (e) => asked.push((e as CustomEvent).detail));
+    const a = api(pdf, { state: "ready", size: pdf.size, base: "/_x/creative/pdfcraft/" });
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: pdf.id, version: pdf.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" }));
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={pdf} editor={editor} /></TestLayer>);
+    try { await act(() => settle()); } finally { manifest.mockRestore(); }
+    await act(async () => { editor.status = "ready"; editor.name = "Plan.pdf"; editor.tell(); await settle(); });
+    const strip = container.querySelector("[data-creative-toolbar]")!;
+    expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Pages", "Plan.pdf", "Undo", "All options", "Share"]);
+    const open = async (what: Element) => { await act(async () => { fireEvent.click(what); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
+    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Open…", expect.stringMatching(/^Save(⌘|Ctrl\+)S$/), "Save as…", "Print…", "About this document"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Print…" })); await settle(); });
+    // PDF has no link online, whatever a page says its server is: only what stays with the person.
+    expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export to Word…", "Export as a picture…", "Print…", "Save a copy…"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Export to Word…" })); await settle(); });
+    expect(asked).toEqual(["run:print.dialog", "run:export.docx"]);
+  });
+});
+
+describe("Vector's strip", () => {
+  test("the layers, the name, undo, all options and Share; no Save, for no file it opens is written in place", async () => {
+    const canvas = document.createElement("canvas");
+    const editor = Object.assign(new StubEditor(vector), { canvas });
+    const asked: unknown[] = [];
+    canvas.addEventListener("vectorcraft:quiet", (e) => asked.push((e as CustomEvent).detail));
+    const a = api(vector, { state: "ready", size: vector.size, base: "/_x/creative/vectorcraft/" });
+    const manifest = spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ editor: vector.id, version: vector.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" }));
+    const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePanel app={vector} editor={editor} /></TestLayer>);
+    try { await act(() => settle()); } finally { manifest.mockRestore(); }
+    await act(async () => { editor.status = "ready"; editor.name = "Poster.svg"; editor.tell(); await settle(); });
+    const strip = container.querySelector("[data-creative-toolbar]")!;
+    expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Poster.svg", "Undo", "All options", "Share"]);
+    const open = async (what: Element) => { await act(async () => { fireEvent.click(what); await settle(); }); return screen.getAllByRole("menuitem").map((b) => b.textContent); };
+    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Open…", "Save as…", "Document setup…", "About this file", "Print…"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Print…" })); await settle(); });
+    // Vector has no link online, whatever a page says its server is: only what stays with the person.
+    expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export as an SVG…", "Export as a picture…", "Export as a PDF…", "Save a copy…"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Export as an SVG…" })); await settle(); });
+    expect(asked).toEqual(["run:file.print", "run:file.export.svg"]);
+  });
+});
+
 describe("Design commands", () => {
   test("one bar with the file, the managed save and editor history", async () => {
     const app = appById("figcraft")!;
@@ -247,7 +306,7 @@ describe("Design commands", () => {
     expect([...strip.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual(["Layers", "Board.figcraft", "Undo", "All options", "Share"]);
     // The file actions are in the name's menu, each with its key.
     await act(async () => { fireEvent.click(strip.querySelector("[data-quiet-file]")!); await settle(); });
-    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([expect.stringMatching(/^Open…$/), expect.stringMatching(/^Save(Cmd|Ctrl)\+S$/), "Save as…", "Export…", "Version history", "Save a version…", "Color profile…"]);
+    expect(screen.getAllByRole("menuitem").map((b) => b.textContent)).toEqual([expect.stringMatching(/^Open…$/), expect.stringMatching(/^Save(⌘|Ctrl\+)S$/), "Save as…", "Export…", "Version history", "Save a version…", "Color profile…"]);
     await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Escape" }); await settle(); });
     expect(screen.queryAllByRole("menuitem")).toHaveLength(0);
     // Redo shows once something was undone.
@@ -300,4 +359,60 @@ describe("Design commands", () => {
     expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector("[data-creative-toolbar]")?.getAttribute("data-ink")).toBe("light");
   });
+});
+
+describe("Save pressed outside the editor of a file of the person's own (the library's question before it is left)", () => {
+  /** An editor with one changed drawing. */
+  class Drawing extends StubEditor {
+    drawn = "one";
+    draw(what: string) { this.drawn = what; this.dirty = true; this.status = "ready"; this.tell(); }
+    #file = (format: string, name: string) => ({ name, bytes: format === "svg" ? svgFile(this.drawn) : zipFile(this.drawn) });
+    override async save(format = "") { return this.#file(format, "x"); }
+    override async copy(format = "", name = "") { return this.#file(format, name); }
+    override async saved() { this.dirty = false; this.tell(); }
+  }
+  test("its menu saves it; another file is opened from the library, not here", () => {
+    const rows = (id: "vectorcraft" | "figcraft") => {
+      const app = appById(id)!;
+      render(<CreativeToolbar app={app} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true }} ctl={{ open() {}, save() {}, saveAs() {}, history() {} }} />);
+      fireEvent.click(document.querySelector("[data-quiet-file]")!);
+      const all = screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent);
+      cleanup();
+      return all.slice(0, 2);
+    };
+    expect([rows("vectorcraft"), rows("figcraft")]).toEqual([["Save", "Document setup…"], ["Save", "Save as…"]]);
+  });
+
+  for (const [id, ext] of [["vectorcraft", "svg"], ["figcraft", "figcraft"]] as const) {
+    test(`.${ext}: written where the page says and told as saved; without a place, or when the write fails, told as not saved`, async () => {
+      const app = appById(id)!, editor = new Drawing(app), fs = disk({}), told: { dirty: boolean; saved?: number }[] = [];
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>(() => undefined)) as unknown as typeof fetch);
+      let broken = false, connected = false, at: string | undefined, press!: () => void;
+      const files = { ...fs, writeBegin: ((...a: Parameters<typeof fs.writeBegin>) => { if (broken) throw new Error("the disk is full"); return fs.writeBegin(...a); }) as typeof fs.writeBegin };
+      const a = api(app, { state: "ready", size: 1, base: `/_x/creative/${id}/` }, undefined, (ch) => { connected = true; servePanel(ch, () => files); });
+      function Page() {
+        const [save, setSave] = useState<number | undefined>(undefined);
+        const [place, setPlace] = useState<{ ask: number; path?: string } | undefined>(undefined);
+        press = () => setSave((n) => (n ?? 0) + 1);
+        return <CreativeEdit app={app} editor={editor} props={{ id: "new", extension: ext, ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is) }} />;
+      }
+      const wait = async (is: () => boolean) => { for (let i = 0; i < 60 && !is(); i++) await act(() => settle()); expect(is()).toBe(true); };
+      const save = async (n: number) => { await act(async () => press()); await wait(() => told.some((x) => x.saved === n)); return told.find((x) => x.saved === n); };
+      const path = `home/S/MOSS/Library/Logo.${ext}`, onDisk = () => textOf(fs.store.get(path));
+      try {
+        render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><Page /></TestLayer>);
+        await wait(() => connected);
+        await act(async () => editor.draw("one"));
+        expect([await save(1), fs.store.size, editor.dirty]).toEqual([{ dirty: true, saved: 1 }, 0, true]);
+        at = path;
+        broken = true;
+        expect([await save(2), onDisk(), editor.dirty]).toEqual([{ dirty: true, saved: 2 }, undefined, true]);
+        broken = false;
+        expect([await save(3), onDisk()?.includes("one"), editor.dirty]).toEqual([{ dirty: false, saved: 3 }, true, false]);
+        // Changed again: the same file, the new drawing.
+        await act(async () => editor.draw("two"));
+        expect([await save(4), onDisk()?.includes("two"), fs.store.size]).toEqual([{ dirty: false, saved: 4 }, true, 1]);
+      } finally { manifest.mockRestore(); }
+    });
+  }
 });

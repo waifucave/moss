@@ -18,17 +18,24 @@ const LEAVES = [
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
+  ".cl-conv-file[data-small]", // A Markdown file's small picture on its card in the library: a file's text, outside any conversation, never a frame.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
+  ".cl-conv__jump-words", // Its words.
+  ".cl-conv-new__wave", // A drawn line beside the word "New".
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
+  ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
+  ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
-  ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
+  ".cl-conv-folded__name", // Whose folded message it is, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked", ".cl-conv-started__row::before",
+  // A folded row's own press, under its words and inside the row.
+  ".cl-conv-folded__toggle"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {
@@ -153,7 +160,9 @@ describe("the conversation stylesheet", () => {
   test("small buttons under a message have no colour at rest but stay in reach of the keyboard: never taken out of the page", () => {
     const rest = parseCss(look).filter((r) => /:not\(:hover, :focus-within\)/.test(r.prelude) && /cl-conv-copy|cl-conv-action\b/.test(r.prelude));
     expect(rest.length).toBeGreaterThan(0);
-    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe("color");
+    // A pinned answer's pin, the one that shows at rest, only changes its place in the row.
+    const pin = (prelude: string) => /\.cl-conv-action\[data-pin\]\[aria-pressed="true"\]$/.test(prelude.trim());
+    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe(pin(r.prelude) ? "order" : "color");
   });
 
   test("animations stop for reduced motion", () => {
@@ -195,8 +204,8 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__notice", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
     expect(decl(".cl-conv__notice > p", "max-width")).toBe(decl(".cl-conv__column", "max-width"));
     expect(decl(".cl-conv__notice > p", "margin")).toBe("0 auto");
-    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ 36px$/);
-    expect(decl(".cl-conv__column", "padding")).toMatch(/ 36px /);
+    expect(decl(".cl-conv__notice > p", "padding")).toMatch(/ var\(--cl-conv-edge, 36px\)$/);
+    expect(decl(".cl-conv__column", "padding")).toMatch(/ var\(--cl-conv-edge, 36px\) /);
     // The composer's own rule (plugins/moss/plugins/composer/client/styles.css `.cl-composer__error`): the same colour and size.
     const composer = parseCss(readFileSync(join(import.meta.dir, "../../composer/client/styles.css"), "utf8"));
     const composerError = (property: string) => composer.find((r) => r.prelude === ".cl-composer__error")?.declarations.find((d) => d.property === property)?.value;
@@ -209,16 +218,17 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__viewport", "scroll-padding-top")).toBe("var(--cl-inset-top, 0px)");
   });
 
-  test("the waiting cards are one stack pinned below the bar, never under it, in the viewport's own stacking context", () => {
+  test("the waiting cards are one stack at the conversation's end that never leaves the view: read back, it stays at the lower edge, over what scrolls under it", () => {
     expect(decl(".cl-conv__stack", "position")).toBe("sticky");
-    expect(decl(".cl-conv__stack", "top")).toBe("var(--cl-inset-top, 0px)");
-    // At the view's start the stack stands where it pins (a margin of the inset), and over what scrolls under it.
-    expect(decl(".cl-conv__stack", "margin")).toBe("var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs))");
+    expect(decl(".cl-conv__stack", "bottom")).toBe("0");
+    expect(decl(".cl-conv__stack", "top")).toBe("");
+    // At the end the waiting step's line stands clear of the band over the stack (its 8px and the fade's 3 past them).
+    expect(decl(".cl-conv__stack", "margin")).toBe("14px auto 0");
     expect(decl(".cl-conv__stack", "z-index")).toBe("1");
     expect(decl(".cl-conv__viewport", "isolation")).toBe("isolate");
-    // The view's own padding is 0, so the pin measures from the scrollport's top edge, the bar's top: the inset is on the column and the stack's margin.
+    // The view's own padding is 0, so the stack measures from the scrollport's lower edge.
     expect(decl(".cl-conv__viewport", "padding-top")).toBe("");
-    // The 8px gap under the bar is the stack's own band of the content plane, so nothing of the transcript shows in it.
+    // The 8px over the first card are the stack's own band of the content plane, so nothing of the transcript touches its border.
     expect(decl(".cl-conv__stack", "border-top")).toBe("var(--moss-space-s) solid var(--moss-color-surface)");
     expect(decl(".cl-conv__stack", "background")).toBe("var(--moss-color-surface)");
   });
@@ -228,7 +238,10 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
         // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 117px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc-size(fit-content, min(size, 2lh + 176px))");
+    // A card has one width, whatever the column's: about two thirds of the text's, and the column's where that is narrower.
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "max-width")).toBe("480px");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "width")).toBe("100%");
     expect(decl(".cl-conv__stack > .cl-conv__unit[data-keeps]", "flex-shrink")).toBe("1");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "flex")).toBe("0 10 auto");
     expect(decl(".cl-conv-approval__card", "min-height")).toBe("0");
@@ -244,17 +257,16 @@ describe("the window's title bar over the view", () => {
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
   });
-  test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
+  test("when the room cannot hold every card at its floor the later ones fold to their question, one line of what it is about and their buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
     const rules = parseCss(css);
-    // Whole cards need 842px (two), 1189, 1536, 1883 in a wide column (922, 1292, 1662, 2032 in a narrow one): the room for each, the bar and the conversation's 120px floor.
-    for (const [count, wide, narrow] of [[2, 841, 921], [3, 1188, 1291], [4, 1535, 1661], [5, 1882, 2031]] as const) {
+    // Whole cards need 936px (two), 1306, 1676, 2046: the room for each at a card's one width, the bar and the conversation's 120px floor.
+    for (const [count, room] of [[2, 935], [3, 1305], [4, 1675], [5, 2045]] as const) {
       const ctx = rules.filter((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container"))).map((r) => r.context.join(" "));
-      expect(ctx.some((c) => c.includes(`(min-width: 801px) and (max-height: ${wide}px)`))).toBe(true);
-      expect(ctx.some((c) => c.includes(`(max-width: 800px) and (max-height: ${narrow}px)`))).toBe(true);
+      expect(ctx.some((c) => c.includes(`(max-height: ${room}px)`))).toBe(true);
     }
     // When even a folded card and the keeper's floor do not fit, every card but the keeper is one line: its title and the press that opens it.
     const oneLine = rules.filter((r) => r.prelude.includes('.cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open)'));
-    expect(oneLine.some((r) => r.context.join(" ").includes("(max-width: 800px) and (max-height: 676px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
+    expect(oneLine.some((r) => r.context.join(" ").includes("(max-height: 790px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
     const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
     expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
     // Six or more fold at any size; the press that opens one is drawn only while it is folded.
@@ -263,11 +275,14 @@ describe("the window's title bar over the view", () => {
     // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
     expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
   });
-  test("the stack's edge below it is a shadow in the surface token (a band under the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
-    expect(decl(".cl-conv__stack", "box-shadow")).toBe([
-      "0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface)",
-      "0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent)",
-    ].join(", "));
+  test("where not everything has room the command stands first and then the warning; a folded card that warns offers no answer until it is opened", () => {
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="preview"]', "order")).toBe("-2");
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="risk"]', "order")).toBe("-1");
+    const warned = parseCss(css).find((r) => r.prelude.includes('[data-slot="risk"]:not(:empty)') && r.prelude.includes(".cl-conv-approval__answers"));
+    expect(warned?.declarations.find((d) => d.property === "display")?.value).toBe("none");
+  });
+  test("the stack's edge over it is a shadow in the surface token (a band over the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
+    expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 -8px 6px 0 var(--moss-color-surface)");
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
     // The words' box always has a transparent 1px border (its height never changes); the edge that has more behind it takes the hairline colour, only while the view marks it.
     expect(decl(body, "border-block")).toBe("1px solid transparent");
@@ -299,4 +314,16 @@ describe("the window's title bar over the view", () => {
     expect(decl("contain-intrinsic-block-size")).toBeDefined();
     expect(decl("overflow-y")).toBe("auto");
   });
+});
+
+test("a question's rows count their inner room in the card's width: the person's own answer, which is no button, stays inside the card", () => {
+  const look = readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8");
+  const rows = parseCss(look).filter((r) => r.prelude === ".cl-conv__column .cl-conv-ask__option").flatMap((r) => r.declarations);
+  expect(rows.find((d) => d.property === "width")?.value).toBe("100%");
+  expect(rows.find((d) => d.property === "box-sizing")?.value).toBe("border-box");
+});
+
+test("a permission card that asks no question has no strip over its words", () => {
+  const rule = parseCss(readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8")).find((r) => r.prelude.endsWith(".cl-conv-approval__head:not(:has(iframe))"));
+  expect(rule?.declarations).toEqual([{ property: "display", value: "none" }] as never);
 });

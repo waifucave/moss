@@ -24,16 +24,16 @@
   ],
   "downloads": {
     "filmcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/filmcraft-0.21.1-web.zip",
-      "sha256": "52452e7124de720d7a956806f083f6c194d4920cabf07cdb38a78613eb8384c1",
-      "size": 23539511,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/filmcraft-0.21.1-web.zip",
+      "sha256": "1fbfc4e7bd14407eaaef0016794ce7a6d741a561075fe5567f4cb09ad3f928cb",
+      "size": 23606304,
       "unpack": "zip",
       "title": "FilmCraft 0.21.1 (video editor)"
     },
     "effectcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/effectcraft-0.26.0-web.zip",
-      "sha256": "7ee9ba5b18dd5346a369beac580effc75a0aea836621c884b83f84efd4f7292e",
-      "size": 28319339,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/effectcraft-0.26.0-web.zip",
+      "sha256": "bf4602bf6fffa4ea269429b2f11aceb1d6912c4b3b35d48f4cf1f0ab2dde8cfb",
+      "size": 28405686,
       "unpack": "zip",
       "title": "EffectCraft 0.26.0 (motion graphics editor)"
     }
@@ -43,7 +43,7 @@
       "media": {
         "type": "host",
         "tools": {
-          "*": "preload"
+          "*": "on-demand"
         },
         "instructions": "host/instructions.md",
         "readOnly": [

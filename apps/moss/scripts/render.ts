@@ -7,9 +7,9 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
-import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
+import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -53,7 +53,6 @@ const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
 const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
-const steps = process.env.MOSS_RENDER_SCENES === "bot-steps";
 const meals = [
   "Can you plan three quick dinners for two? I have about $40 for groceries.",
   [
@@ -68,15 +67,27 @@ const meals = [
     "```",
   ].join("\n"),
 ];
-const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
-const engine = readme
+// MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
+const site = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
+const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-")).map((d) => {
+  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string }[] }[] } };
+  const e = m.contributes.models[0]!;
+  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method) };
+});
+const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
+const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site
+  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
+  : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || steps || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
-  ...(steps ? { steps: { brook: { at: [[5000, "Thinking"], [6700, "Listing OpenCode's models"], [9600, "Starting OpenCode"]], answer: { at: 12500, text: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done." } } } } : {}),
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  ...(process.env.MOSS_RENDER_SCENES === "notices" ? { notices: [
+    { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
+  ] } : {}),
   // Two more working faces, reading a file and a site.
-  running: basic || visual || neutral || steps ? {} : {
+  running: basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
@@ -123,6 +134,7 @@ const cardSetWatch = setInterval(() => {
   if (set !== undefined && set !== cardSet) {
     cardSet = set;
     engine.setCardSet(set);
+    if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
@@ -133,8 +145,8 @@ const cardSetWatch = setInterval(() => {
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
-} else {
-  if (!steps) engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
+} else if (!strip) {
+  engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
   if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
   // Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
   engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
@@ -277,8 +289,8 @@ if (basic) {
 }
 if (tables) {
   Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
-  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
-  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+  for (const name of ["Sage", "Basil", "Clove", "Hazel", "Linden", "Rowan", "Olive"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS), ...Object.values(CODES)]) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);

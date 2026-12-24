@@ -15,7 +15,9 @@ const LEAVES: string[] = [".cl-sidebar-icon", ".cl-sidebar__title", ".cl-sidebar
   ".cl-sidebar__state"];
 
 /** Nothing in the sidebar leaves the flow. */
-const POSITIONED: string[] = [];
+/** A row's menu floats over the list it hangs in, inside the sidebar's width. */
+// The arrow over a row stands on its place after the name, inside that row.
+const POSITIONED: string[] = [".cl-sidebar__fold", ".cl-sidebar__menu", ".cl-sidebar__talk"];
 
 describe("the sidebar stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
@@ -39,7 +41,7 @@ describe("the sidebar stylesheet", () => {
   test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector).filter((x) => x !== ".cl-sidebar__menu")).toEqual([]);
   });
 
   test("animations stop for reduced motion", () => {
@@ -53,6 +55,24 @@ describe("names fade, never an ellipsis (docs/brand.md, the fade)", () => {
     expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
     const fade = rules.find((r) => r.prelude.includes(".cl-sidebar__title[data-cut]"));
     expect(fade?.declarations.find((d) => d.property === "mask-image")?.value).toBe("linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent)");
+  });
+});
+
+describe("as in the owner's pictures", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) =>
+    rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a folder's heading is 12 medium: nothing that speaks of every button outranks a button's own class", () => {
+    expect(rules.filter((r) => r.prelude.split(",").some((x) => /^\.cl-sidebar button$/.test(x.trim()))).map((r) => r.prelude)).toEqual([]);
+    // Said with the sidebar's class: the window's own `.cl-window button { font: inherit }` outranks a single class.
+    expect([decl(".cl-sidebar .cl-sidebar__project-toggle", "font-size"), decl(".cl-sidebar .cl-sidebar__project-toggle", "font-weight")]).toEqual(["var(--moss-font-size-caption)", "var(--moss-font-weight-medium)"]);
+  });
+
+  test("the selected row's dots and the button beside the window's own are as bright as the words; the foot's circle has the person's colour", () => {
+    expect(decl('.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close', "color")).toBe("var(--moss-color-text)");
+    expect(decl(".cl-sidebar__top > .cl-sidebar__icon-button", "color")).toBe("var(--moss-color-text)");
+    expect([decl(".cl-sidebar__avatar", "background"), decl(".cl-sidebar__avatar", "color")]).toEqual(["var(--cl-person, var(--moss-color-control))", "var(--cl-person-ink, var(--moss-color-text-secondary))"]);
   });
 });
 

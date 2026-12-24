@@ -14,13 +14,13 @@
 //   A record that arrives for another environment is told the same way.
 // * A record about environment X that X didn't write is not applied. A record never holds a secret: an entry of kind
 //   `secret` carries only `set`.
-import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, type SettingChoice } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, SETTINGS_LIST_METHODS, SettingsEntry, SettingsRecordEntry, type SettingChange, type SettingsComputerList, type SettingValue, SETTING_RULES, SettingChoice } from "@waifucave/moss-protocol";
 import { changePolicy } from "./change-policy";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
 import { blocking, during } from "../loop-watch";
 import type { RecordFrom, RecordSource } from "../sync/record-stream";
-import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
+import { gatherSettings, readSettingsState, settingsEntries, checkValue, plainText, pluginOfChoiceList, type OwnSetting, type SettingsParts, type SettingsSources } from "./entries";
 import { changeFor, refusalOf, type EntryClass, type SettingsCaller } from "./who";
 
 /** One environment as the list knows it: from the device list and the environments' registry. */
@@ -296,6 +296,12 @@ export class SettingsList {
     if (why !== null) throw new ContractError("refused", why);
     if (found.set === undefined) throw new ContractError("refused", `${e.title} can't be changed from Settings`);
     checkValue(e, p.value);
+    // A plugin's own list: one of its choices, and one that can be chosen now. Nothing at all goes back to the plugin's default.
+    if (e.choicesFrom !== undefined && pluginOfChoiceList(e.choicesFrom) !== undefined && p.value !== null && p.value !== "") {
+      const picked = (await this.choicesHere(e.choicesFrom)).find((x) => x.value === p.value);
+      if (picked === undefined) throw new ContractError("invalid", `${e.title} takes one of its choices`);
+      if (picked.off !== undefined) throw new ContractError("refused", `${picked.title}: ${picked.off}`);
+    }
     try {
       await found.set(p.value, { terminal: caller.kind === "cli", confirmed: p.confirmed === true });
     } finally {
@@ -317,6 +323,8 @@ export class SettingsList {
 
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
+    const field = pluginOfChoiceList(list);
+    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
@@ -329,6 +337,13 @@ export class SettingsList {
       if (out.length >= 10_000) break;
     }
     return out;
+  }
+
+  /** What a plugin names for one of its fields, each read as a choice; one that isn't is left out. */
+  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoice[]> {
+    const said = await this.#o.sources.pluginChoices?.(pluginId, key, bot);
+    if (said === undefined) throw new ContractError("not_found", `${pluginId} names no choices for ${key}`);
+    return (Array.isArray(said) ? said.slice(0, 256) : []).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; });
   }
 
   /** The icon of the app an entry is about, from the environment that owns the entry; null when there is none to show (that

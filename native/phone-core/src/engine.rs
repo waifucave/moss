@@ -190,6 +190,21 @@ pub struct BotSummary {
     pub unread: bool,
 }
 
+/// The person's own order of their bots (`bot.order`, `bot_order_changed`), one for the whole environment. `others` is there from
+/// the first time they moved a bot; before that the others stand by their last message.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotOrder {
+    pub pinned: Vec<String>,
+    pub others: Option<Vec<String>>,
+}
+
+const BOTS_MAX: usize = 1024;
+
+pub fn bot_order(v: &Value) -> Option<BotOrder> {
+    let ids = |k: &str| get(v, k).and_then(Value::as_array).map(|a| a.iter().take(BOTS_MAX).filter_map(Value::as_str).filter(|i| is_bot_id(i)).map(str::to_string).collect::<Vec<_>>());
+    Some(BotOrder { pinned: ids("pinned")?, others: ids("others") })
+}
+
 pub fn summary(v: &Value) -> Option<BotSummary> {
     let id = raw_str(v, "id").filter(|i| is_bot_id(i))?.to_string();
     let last = get(v, "last").and_then(|l| {
@@ -242,6 +257,8 @@ pub struct NeedsYou {
 pub struct Waiting {
     pub tasks: i64,
     pub children: i64,
+    /// The app the person is using, which the session waits for.
+    pub app: Option<String>,
 }
 
 /// A session's row (`SessionView`, from `session.list`, `session.get` and `session_changed`).
@@ -283,7 +300,22 @@ pub struct SessionRow {
     pub project_id: Option<String>,
     #[uniffi(default = None)]
     pub project_name: Option<String>,
+    /// A side chat (`SessionView.sideOf`): the coding session it stands beside. It is that session's, never one of its own: the
+    /// app shows it there, and leaves it out of its lists of sessions. The engine tells of side chats because the hello names
+    /// `SIDE_CHATS_FEATURE`.
+    #[uniffi(default = None)]
+    pub side_of: Option<String>,
+    /// The last of its events (`seq`) the person has seen, on whichever device (`SessionView.seen`): what came after it is new.
+    /// `None`: they never opened it, or an older engine, which doesn't keep it.
+    #[uniffi(default = None)]
+    pub seen: Option<i64>,
+    /// A chat (`SessionView.chat`): a session in a folder of its own that says nothing to a person. The apps show it as a chat, with no folder.
+    #[uniffi(default = false)]
+    pub chat: bool,
 }
+
+/// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
+pub const SIDE_CHATS_FEATURE: &str = "side-chats";
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
 pub fn is_session_icon(s: &str) -> bool {
@@ -320,6 +352,9 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
     Some(SessionRow {
         project_id,
         project_name,
+        side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        seen: int(v, "seen").filter(|n| *n >= 0),
+        chat: get(v, "chat").is_some_and(Value::is_object),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -336,7 +371,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         branch: text(v, "branch", 256),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
-        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
+        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
@@ -377,6 +412,9 @@ pub struct AskQuestion {
     /// The log record that asked it, and when.
     pub seq: u64,
     pub asked_at: i64,
+    /// The engine takes a skip of it (`session.openQuestions`' `canSkip`). An older engine says nothing: `false`.
+    #[uniffi(default = false)]
+    pub can_skip: bool,
 }
 
 /// How a background agent ended (`agent_finished`'s `stopReason`). A value this build doesn't know is `Other`: the app
@@ -463,6 +501,9 @@ pub enum ItemKind {
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
     TurnStep { text: Option<String> },
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
+    /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
+    ReplyBubble { text: String, first: bool },
     Other { kind: String },
 }
 
@@ -638,12 +679,13 @@ pub enum Disposition {
 }
 
 /// How messages already shown stand now (`message_delivery`'s `state`): `Taken` by the model, `Waiting` for the next
-/// turn again, or `NotDelivered` (its `why` says why).
+/// turn again, `NotDelivered` (its `why` says why), or `TakenBack` by the person, who has its words again: no message.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeliveryState {
     Taken,
     Waiting,
     NotDelivered,
+    TakenBack,
 }
 
 /// The longest list of messages one `message_delivery` or `turn_started` names (the protocol's).
@@ -763,7 +805,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
             })
         })
         .collect();
-    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at })
+    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at, can_skip: boolean(v, "canSkip").unwrap_or(false) })
 }
 
 /// What the person gave for one question of a call: the chosen words or their own, and their note beside them. `question` is
@@ -829,7 +871,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
-        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
+        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
@@ -847,6 +889,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             let state = match raw_str(v, "state") {
                 Some("taken") => DeliveryState::Taken,
                 Some("waiting") => DeliveryState::Waiting,
+                Some("not_delivered") if boolean(v, "takenBack") == Some(true) => DeliveryState::TakenBack,
                 Some("not_delivered") => DeliveryState::NotDelivered,
                 _ => return other_item(v, kind_name, session, seq),
             };
@@ -865,6 +908,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
                 Some(text) => ItemKind::TurnStep { text: Some(text) },
                 None => return other_item(v, kind_name, session, seq),
             },
+        },
+        "reply_bubble" => match (msg("text").filter(|t| !t.is_empty()), boolean(v, "first")) {
+            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first },
+            _ => return other_item(v, kind_name, session, seq),
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
@@ -974,6 +1021,11 @@ fn variant_of(m: &Value) -> Option<VariantOf> {
     Some(VariantOf { model: value(v, "model", 200)?, label: value(v, "label", 32).filter(|l| !l.trim().is_empty())? })
 }
 
+/// The day a model's provider ends it (`YYYY-MM-DD`); anything else is none.
+fn ends_on(m: &Value) -> Option<String> {
+    value(m, "endsOn", 10).filter(|d| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }))
+}
+
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
@@ -985,6 +1037,8 @@ pub struct ModelOption {
     pub default_effort: Option<String>,
     /// Set when this row is a faster mode of another model.
     pub variant_of: Option<VariantOf>,
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    pub ends_on: Option<String>,
 }
 
 fn model_option(m: &Value) -> Option<ModelOption> {
@@ -995,7 +1049,7 @@ fn model_option(m: &Value) -> Option<ModelOption> {
         name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
         efforts: strings(m, "efforts", 32),
         default_effort: value(m, "defaultEffort", 32),
-        variant_of: variant_of(m),
+        variant_of: variant_of(m), ends_on: ends_on(m),
         id,
     })
 }
@@ -1064,6 +1118,9 @@ pub struct StartRequest {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub prompt: Option<String>,
+    /// A chat, in a folder of its own: `root` is left out of the call.
+    #[uniffi(default = false)]
+    pub chat: bool,
 }
 
 /// A model of `models.list`.
@@ -1079,6 +1136,8 @@ pub struct ModelEntry {
     pub signed_in: bool,
     /// Set when this row is a faster mode of another model.
     pub variant_of: Option<VariantOf>,
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    pub ends_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1101,7 +1160,7 @@ pub fn models(r: &Value) -> ModelsList {
                 default_effort: value(m, "defaultEffort", 32),
                 images: boolean(m, "images").unwrap_or(false),
                 signed_in: boolean(m, "signedIn").unwrap_or(false),
-                variant_of: variant_of(m),
+                variant_of: variant_of(m), ends_on: ends_on(m),
                 id,
             })
         })
@@ -1325,6 +1384,31 @@ pub async fn bot_summaries(c: &impl Caller) -> Result<Vec<BotSummary>, CoreError
     Ok(arr(&r, "summaries").iter().filter_map(summary).collect())
 }
 
+/// `None`: an engine without the method. The phone then keeps the order itself.
+pub async fn read_bot_order(c: &impl Caller) -> Result<Option<BotOrder>, CoreError> {
+    kept_order(c.call_json("bot.order", json!({})).await)
+}
+
+/// Keeps the person's order, whole; what is kept comes back, or `None` as [`read_bot_order`].
+pub async fn set_bot_order(c: &impl Caller, order: BotOrder) -> Result<Option<BotOrder>, CoreError> {
+    let mut kept = json!({ "pinned": order.pinned });
+    if let Some(others) = order.others {
+        kept["others"] = json!(others);
+    }
+    kept_order(c.call_json("bot.setOrder", json!({ "order": kept })).await)
+}
+
+fn kept_order(r: Result<Value, CoreError>) -> Result<Option<BotOrder>, CoreError> {
+    match r {
+        Ok(v) => {
+            answer_of(&v, "bot.order")?;
+            Ok(get(&v, "order").and_then(bot_order))
+        }
+        Err(CoreError::Rpc { code: -32601 | -32010, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n: u32) -> Result<MessagePage, CoreError> {
     need_bot(bot_id)?;
     let mut p = json!({ "id": bot_id, "limit": limit(n) });
@@ -1337,6 +1421,14 @@ pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n:
 pub async fn mark_read(c: &impl Caller, bot_id: &str, at: i64) -> Result<(), CoreError> {
     need_bot(bot_id)?;
     c.call_json("bot.markRead", json!({ "id": bot_id, "at": at })).await.map(|_| ())
+}
+
+/// The person has seen this coding session up to the event `up_to` (`session.read`): it is no longer unread on any device, and its
+/// `seen` moves there, never back. An older engine takes only that it was read.
+pub async fn session_seen(c: &impl Caller, session: &str, up_to: i64) -> Result<(), CoreError> {
+    need_session(session)?;
+    if up_to < 0 { return Err(CoreError::invalid("not a place in a log")); }
+    c.call_json("session.read", json!({ "id": session, "upTo": up_to })).await.map(|_| ())
 }
 
 pub async fn sessions(c: &impl Caller) -> Result<Vec<SessionRow>, CoreError> {
@@ -1505,8 +1597,8 @@ pub async fn card_outcome(c: &impl Caller, id: &str) -> Result<CardOutcome, Core
     Ok(CardOutcome { outcome: raw_str(&r, "outcome").map(other), option: raw_str(&r, "option").map(other) })
 }
 
-/// Skips a bot's open question (`session.answer` with `skipped`): no answers; the engine tells the bot it was skipped.
-/// Only the person may skip, and only a bot's open question (a blocking one is answered).
+/// Skips a question (`session.answer` with `skipped`): no answers; the engine tells the bot or the agent that asked, which goes on.
+/// Only the person may skip. An agent's is skipped only where `AskQuestion.can_skip` says so: an older engine would take it as an empty answer.
 pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Result<(), CoreError> {
     need_session(session)?;
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())
@@ -1556,7 +1648,8 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
 }
 
 async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<String, CoreError> {
-    let mut p = json!({ "backend": s.backend, "computer": s.computer, "root": s.root });
+    let mut p = json!({ "backend": s.backend, "computer": s.computer });
+    if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
         p["projectName"] = json!(name);
     }
@@ -2232,6 +2325,12 @@ impl Bot {
     }
 }
 
+impl BotOrder {
+    pub fn size(&self) -> usize {
+        self.pinned.iter().chain(self.others.iter().flatten()).map(|i| i.len() + FIELD).sum::<usize>() + FIELD
+    }
+}
+
 impl BotSummary {
     pub fn size(&self) -> usize {
         self.id.len() + self.last.as_ref().map_or(0, |l| l.text.len() + l.from.size() + FIELD) + FIELD
@@ -2257,6 +2356,7 @@ impl SessionRow {
             + opt(&self.level)
             + opt(&self.project_id)
             + opt(&self.project_name)
+            + opt(&self.side_of)
             + 64
     }
 }
@@ -2298,6 +2398,7 @@ impl SessionItem {
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
+            ItemKind::ReplyBubble { text, .. } => text.len() + 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind

@@ -1,14 +1,15 @@
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
-import type { ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
+import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
-import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
+import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { S } from "./strings";
 import type { SettingsPlugin } from "./types";
+import { unsaved, usePressBeside } from "./unsaved";
 
 /** This environment's entry with this id, when the list has it. */
 export const ownEnvironment = (door: SettingsDoor | undefined): ListedEnvironment | undefined => door?.environments.find((e) => e.self);
@@ -43,17 +44,23 @@ export const PICK_SHOWN = 12;
 
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string) => void; children: (now: string, change: ReactNode) => ReactNode }) {
-  const [all, setAll] = useState<{ value: string; title: string }[] | undefined>(undefined);
+  const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
+  // The entry's own choices, or the list it names.
+  const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const shut = useCallback(() => setOpen(false), []);
+  usePressBeside(open, list, shut);
   // Read again with the list: a provider added a moment ago brings its models.
   useEffect(() => {
+    if (entry.choicesFrom === undefined) return;
     let live = true;
-    void door.choices(computer, entry.choicesFrom!).then((c) => { if (live) setAll(c); }, () => { if (live) setAll([]); });
+    void door.choices(computer, entry.choicesFrom).then((c) => { if (live) setAll(c); }, () => { if (live) setAll([]); });
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
-  const now = value === "" ? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
+  const now = value === "" ? all?.find((c) => c.now === true)?.title ?? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
   // Two models may share a name (a dated one and its newest): then each says its id too.
   const titles = new Map<string, number>();
   for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
@@ -66,7 +73,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
         <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
       ))}
       {open ? (
-        <div className="cl-settings__pick" data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
+        <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           {(all ?? []).length === 0 ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
@@ -75,8 +82,8 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
               </label>
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
                 {shown.map((c) => (
-                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
-                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}</span>
+                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
+                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-id">{c.off ?? c.detail}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}
                   </button>
                 ))}
@@ -107,7 +114,7 @@ function Field({ label, value, type, min, max, busy, onSave }: { label: string; 
     <form className="cl-settings__control" onSubmit={send}>
       {ready ? <button type="submit" className="cl-settings__button">{S.save}</button> : null}
       <input
-        className={type === "number" ? "cl-settings__input cl-settings__input--number" : "cl-settings__input"} aria-label={label} aria-invalid={bad || undefined} type={type} value={draft}
+        className={type === "number" ? "cl-settings__input cl-settings__input--number" : "cl-settings__input"} aria-label={label} aria-invalid={bad || undefined} type={type} value={draft} {...unsaved(draft !== value)}
         {...(min !== undefined ? { min } : {})} {...(max !== undefined ? { max } : {})} autoComplete="off" spellCheck={false}
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value) { e.stopPropagation(); setDraft(value); } }}
       />
@@ -120,6 +127,13 @@ export function fieldWords(title: string): string {
   if (/\s/.test(title) || !/^[a-z]/.test(title)) return title;
   const words = title.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** This environment's entry with this id, where a page of its own words draws one; nothing while the list has none. */
+export function OwnRow({ door, id, item }: { door: SettingsDoor | undefined; id: string; item?: string | undefined }) {
+  const here = ownEnvironment(door);
+  const entry = here?.entries.find((e) => e.id === id);
+  return here === undefined || door === undefined || entry === undefined ? null : <EntryRow entry={entry} computer={here.computer} door={door} item={item} />;
 }
 
 /** One entry of the list, with the control its kind takes. `label`: shorter words where the page already says the rest. */
@@ -147,7 +161,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "toggle":
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
-      if (entry.choicesFrom !== undefined) {
+      if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>
             {(now, button) => row(<>{failed}<span className="cl-settings__value">{now}</span>{button}</>)}
@@ -165,6 +179,8 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "number":
       return row(<>{failed}<Field label={title} type="number" value={typeof value === "number" ? String(value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
     case "text":
+      // The one setting of more than a line.
+      if (entry.id === "coding.instructions") return row(<TextBox label={title} value={typeof entry.value === "string" ? entry.value : ""} placeholder={S.codingOwnEmpty} onSave={(text) => door.set(computer, entry.id, text)} />, true);
       return row(<>{failed}<Field label={title} type="text" value={typeof value === "string" ? value : ""} busy={busy} onSave={set} /></>);
     case "secret":
       return row(
@@ -315,7 +331,7 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
       })}
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.section.privacy)}</p> : null}
       <form className="cl-settings__add" onSubmit={add} data-item="reads.add">
-        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />
+        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />
         <button type="submit" className="cl-settings__button" disabled={draft.trim() === ""}>{S.privacyAdd}</button>
         {bad ? <span className="cl-settings__save-failed" role="alert">{S.privacyBad}</span> : null}
       </form>
@@ -366,7 +382,7 @@ function SecretForm({ row, onKeep, onCancel }: { row?: SavedSecretRow; onKeep: (
     >
       {row === undefined ? <input className="cl-settings__input" autoFocus aria-label={S.secretName} placeholder={S.secretName} value={name} spellCheck={false} autoComplete="off" onChange={(e) => setName(e.target.value)} /> : <span className="cl-settings__label">{row.name}</span>}
       <input className="cl-settings__input" aria-label={S.secretPurpose} placeholder={S.secretPurpose} value={purpose} maxLength={500} autoComplete="off" onChange={(e) => setPurpose(e.target.value)} />
-      <input className="cl-settings__input" type="password" autoFocus={row !== undefined} aria-label={S.secretValue} placeholder={S.secretValue} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+      <input className="cl-settings__input" type="password" {...unsaved(value !== "" || name !== (row?.name ?? "") || purpose !== (row?.purpose ?? ""))} autoFocus={row !== undefined} aria-label={S.secretValue} placeholder={S.secretValue} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
       <span className="cl-settings__control">
         <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
         <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>

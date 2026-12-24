@@ -5,10 +5,17 @@
 // nothing. Both messages carry the whole state (the held utterances; each bot's stop count, which only goes up), since
 // the app hands a part only the newest message of each name within a tick; on mount it asks its host half for that
 // state (`ready`), which also tells the host half it now accepts speech.
+//
+// It also records what is said to a bot in MOSS (`src/bot-hold.ts`): MOSS opens no microphone of its own, its button and key reach the host half, which tells this
+// part (`bot-down`, `bot-up`, `bot-cancel`, each with the hold's id and its bot).
 import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect } from "react";
 import { SpeechCues } from "../src/levels";
+import { BotHold } from "../src/bot-hold";
 import { SpeechPlayer, type AudioContextLike } from "../src/player";
+import { defaultSource, type PcmSource } from "../src/recorder";
+import { liveTalk } from "./live";
+import { S } from "./strings";
 
 declare const __MOSS_TEST_BUILD__: string | false | undefined;
 declare const __MOSS_ACCEPTANCE_BUILD__: string | false | undefined;
@@ -24,13 +31,32 @@ export function setPlayerAudio(make: (() => AudioContextLike) | undefined): void
   made = make;
 }
 
+/** The device's microphone turn, the talk button's too. */
+const MICROPHONE = "device/microphone";
+/** The rate a talk hears at. */
+const TALK_RATE = 24_000;
+/** The host half cuts a hold at a minute; the microphone closes a little past it by itself. */
+const HOLD_LIMIT_MS = 62_000;
+let from: PcmSource | undefined;
+/** Test seam: what the next holds record from (undefined: the build's own). */
+export function setHoldSource(source: PcmSource | undefined): void {
+  from = source;
+}
+
 export function Player() {
   const api = usePluginApi();
   useEffect(() => {
     // The run's counters on the document's root (test and acceptance builds only; compiled out of a real build).
     const marked = (typeof __MOSS_TEST_BUILD__ === "string" && __MOSS_TEST_BUILD__ !== "") || (typeof __MOSS_ACCEPTANCE_BUILD__ === "string" && __MOSS_ACCEPTANCE_BUILD__ !== "");
     const cues = new SpeechCues((bot, cue) => api.points.send(SPEECH_POINT, { bot, ...cue }));
+    // Whose voice sounds now, for the button that can stop it.
+    let sounds = "";
     const show = (): void => {
+      const who = player.counters().speaking;
+      if (who.join() !== sounds) {
+        sounds = who.join();
+        void Promise.resolve(api.host.call("sounding", { who })).catch(() => undefined);
+      }
       if (!marked || typeof document === "undefined") return;
       const c = player.counters();
       const d = document.documentElement.dataset;
@@ -52,7 +78,7 @@ export function Player() {
     const accepting = api.streams.accept("speech", (stream, meta) => {
       const bot = typeof meta.bot === "string" ? meta.bot : undefined;
       const id = typeof meta.utterance === "string" ? meta.utterance : undefined;
-      if (bot === undefined || id === undefined || !player.begin({ bot, id, asked: meta.asked === true })) {
+      if (bot === undefined || id === undefined || !player.begin({ bot, id, asked: meta.asked === true, next: meta.next === true, written: meta.written === true })) {
         void stream.cancel("not played").catch(() => undefined);
         return;
       }
@@ -86,22 +112,66 @@ export function Player() {
     };
     const offHolds = api.host.on("holds", holds);
     const offStops = api.host.on("stops", (d) => stops(d));
-    let live = true;
-    void Promise.resolve(api.host.call<{ holds?: unknown; stops?: unknown }>("ready", {})).then((s) => {
-      if (!live || s === undefined || s === null) return;
+    const botHold = new BotHold({
+      source: (sink) => {
+        // A run waits for the whole of its generated clip.
+        let bytes = 0;
+        const mark = (n: number): void => { bytes += n; if (marked && typeof document !== "undefined") document.documentElement.dataset.voiceHoldBytes = String(bytes); };
+        mark(0);
+        return (from ?? defaultSource())({ chunk: (pcm) => { mark(pcm.length); sink.chunk(pcm); }, end: () => sink.end() });
+      },
+      take: (bot) => api.turns.take(MICROPHONE, { limitMs: 70_000, note: bot }),
+      open: async (id, bot) => (await api.streams.open("talk", { meta: { bot, utterance: id } })).getWriter(),
+      opened: (id) => void Promise.resolve(api.host.call("botHoldOpened", { id })).catch(() => undefined),
+      failed: (id, why, denied) => void Promise.resolve(api.host.call("botHoldFailed", { id, why, ...(denied ? { denied } : {}) })).catch(() => undefined),
+      words: { refused: S.dictationRefused, denied: S.holdDenied, cut: S.talkCut, tooLong: S.talkTooLong, stopped: S.talkStopped },
+      limitMs: HOLD_LIMIT_MS,
+    });
+    // A talk with a session: its own microphone and voice, and nothing else is said while it is on.
+    let talking = false, speaks = true;
+    const muted = (): void => player.setMuted(!speaks || talking);
+    const live = liveTalk({
+      api, cues, audio: made ?? (() => new AudioContext({ sampleRate: 48_000 }) as unknown as AudioContextLike), source: () => from ?? defaultSource(TALK_RATE),
+      on: (on) => { talking = on; muted(); },
+      changed: (c) => {
+        if (!marked || typeof document === "undefined") return;
+        const d = document.documentElement.dataset;
+        d.voiceTalkHeard = String(c.heardBytes);
+        d.voiceTalkPlayed = String(c.playedBytes);
+        d.voiceTalkSounding = String(c.sounding);
+      },
+    });
+    const offTalk = api.host.on("talk", (s) => live.tell(s));
+    const holdOf = (d: unknown): { id: string; bot: string } | undefined => {
+      const { id, bot } = (d ?? {}) as { id?: unknown; bot?: unknown };
+      return typeof id === "string" && typeof bot === "string" ? { id, bot } : undefined;
+    };
+    const offHold = [
+      api.host.on("bot-down", (d) => { const h = holdOf(d); if (h !== undefined) botHold.down(h.id, h.bot); }),
+      api.host.on("bot-up", (d) => { const h = holdOf(d); if (h !== undefined) botHold.up(h.id); }),
+      api.host.on("bot-cancel", (d) => { const h = holdOf(d); if (h !== undefined) botHold.cancel(h.id); }),
+    ];
+    let here = true;
+    void Promise.resolve(api.host.call<{ holds?: unknown; stops?: unknown; talk?: unknown }>("ready", {})).then((s) => {
+      if (!here || s === undefined || s === null) return;
+      live.tell(s.talk);
       stops(s.stops, true);
       holds({ utterances: s.holds });
     }, () => undefined);
-    const mute = (): void => void api.settings.get<boolean>("speakReplies").then((on) => { if (live) player.setMuted(on === false); }, () => undefined);
+    const mute = (): void => void api.settings.get<boolean>("speakReplies").then((on) => { if (here) { speaks = on !== false; muted(); } }, () => undefined);
     // Subscribe first, then read (a change between the read's answer and the subscription taking effect would be lost).
     const offMute = api.settings.watch("speakReplies", mute);
     mute();
     return () => {
-      live = false;
+      here = false;
+      offTalk();
+      live.close();
       accepting();
       offHolds();
       offStops();
       offMute();
+      for (const off of offHold) off();
+      botHold.cancel();
       player.stopAll();
       cues.close();
     };

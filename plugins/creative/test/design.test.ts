@@ -2,7 +2,7 @@
 // REST .json opens read-only, exports go under another name, and the person's own Ctrl/Cmd+S (the editor's managed save) is
 // written through MOSS and confirmed. The real editor class, PanelController, Frames and tools over a fake page API (world.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
+import { commandKey, editorTheme, shortcut } from "../../../vendor/craft/host-theme";
 import { FigEditor } from "../client/editor";
 import { appById } from "../shared/apps";
 import { FIG_COPY, JSON_READ_ONLY } from "../shared/apps";
@@ -196,6 +196,32 @@ describe("design: the person's Save in the editor (managed)", () => {
     expect(w.ctl.state().target).toBe(A);
   });
 
+  test("the save key with Shift always asks for the place, under the document's own name too; without Shift it stays the editor's", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: A, app: "design" });
+    await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 13 } });
+    await w.editor.refresh();
+    let reached = 0;
+    document.body.append(w.editor.canvas);
+    w.editor.canvas.addEventListener("keydown", () => reached++);
+    const mac = commandKey() === "Cmd";
+    const press = (shiftKey: boolean) => w.editor.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: shiftKey ? "S" : "s", shiftKey, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    press(false);
+    expect(reached).toBe(1);
+    // The picker cancelled: nothing is written, and the document stays unsaved.
+    press(true);
+    await tick(150);
+    expect(reached).toBe(1);
+    expect(w.fs.store.get(A)).toEqual(a0);
+    expect(w.ctl.view.dirty).toBe(true);
+    w.picks.save = grant("A.figcraft") as never;
+    press(true);
+    await until("the file at the place picked", () => w.fs.store.has("grant:A.figcraft"));
+    expect(textOf(w.fs.store.get("grant:A.figcraft"))).toContain('<rect x="13"/>');
+    expect(w.fs.store.get(A)).toEqual(a0);
+    w.editor.canvas.remove();
+  });
+
   test("a Save as the person names in the editor is never written over an existing file unasked: it goes through the picker, which asks", async () => {
     const w = await start();
     await w.tool("CreativeOpen", { path: A, app: "design" });
@@ -321,6 +347,12 @@ describe("design: opening over unsaved work", () => {
     expect(r.error).toBe(false);
     expect(w.craft.docs.map((d) => d.title)).toEqual(["B"]);
   });
+});
+
+test("a shortcut reads as the system's own menus write it", () => {
+  expect(shortcut("S", false, { platform: "MacIntel" })).toBe("⌘S");
+  expect(shortcut("Z", true, { platform: "MacIntel" })).toBe("⇧⌘Z");
+  expect(shortcut("Z", true, { platform: "Win32" })).toBe("Ctrl+Shift+Z");
 });
 
 test("Design asks for the embedded canvas and sends the latest appearance at ready and on every switch", async () => {

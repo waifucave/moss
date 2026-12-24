@@ -10,9 +10,10 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
+import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
@@ -52,7 +53,24 @@ export interface SettingsSources {
   apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
+  /** Connecting the person's own browser (browser/own-browser.ts): none where it isn't offered. */
+  ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
+  setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
+  /** "Agents per bot" here (settings.ts's one reader), and its writer. */
+  agentsPerBot?(): number;
+  /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
+  coding?: {
+    instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
+    memory(): boolean; setMemory(on: boolean): Promise<void>;
+    branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
+  };
+  setAgentsPerBot?(n: number): Promise<void>;
+  /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
+  talks?(): boolean;
+  setTalks?(on: boolean): Promise<void>;
+  /** Another program here has the key for a new session, as the app said last. */
+  keyTaken?(): boolean;
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
   /** The main environment's name, when there is one. */
@@ -66,6 +84,8 @@ export interface SettingsSources {
   setAttach(mode: "attached" | "by-folder"): Promise<void>;
   /** The plugins that are on and declare settings, by id. */
   pluginsWithSettings(): string[];
+  /** The choices a plugin names for one of its fields now (its manifest's `choices`), as it answers them. */
+  pluginChoices?(pluginId: string, key: string, bot?: string): Promise<unknown>;
   /** The api-key sign-ins with a key stored: the plugin, the entry's index and the plugin's name. */
   storedKeys(failed?: () => void): Promise<{ pluginId: string; index: number; name: string }[]>;
   /** The bots this environment runs. */
@@ -86,7 +106,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
-export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
 
 /** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
 export const APP_ROWS_MAX = 60;
@@ -107,17 +127,18 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0,
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section. Every other plugin has a section of its own, in both apps (the
+ *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
+  if (pluginId === "moss/composer") return { section: "models", apps: CODE };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
 
 /** A value checked against its entry's kind and choices, or a refusal. */
-export function checkValue(entry: SettingsRecordEntry, value: SettingValue): void {
+export function checkValue(entry: Pick<SettingsRecordEntry, "title" | "kind" | "choices" | "min" | "max">, value: SettingValue): void {
   const bad = (what: string) => new ContractError("invalid", `${entry.title} takes ${what}`);
   switch (entry.kind) {
     case "toggle":
@@ -146,11 +167,22 @@ export function checkValue(entry: SettingsRecordEntry, value: SettingValue): voi
 }
 
 /** The kind and choices of a plugin's declared field, or undefined when the list can't show it. */
-function pluginField(v: PluginSettingView): Pick<SettingsRecordEntry, "kind" | "choices" | "min" | "max"> | undefined {
+/** The list a plugin's field asks its choices by, and what it names; a bot's own field names the bot too. */
+export const pluginChoiceList = (pluginId: string, key: string, bot?: string): string => `plugin:${pluginId}.${key}${bot !== undefined ? `@${bot}` : ""}`;
+export const pluginOfChoiceList = (list: string): { pluginId: string; key: string; bot?: string } | undefined => {
+  const m = /^plugin:([^.]+)\.([^@]+)(?:@(.+))?$/.exec(list);
+  return m === null ? undefined : { pluginId: m[1]!, key: m[2]!, ...(m[3] !== undefined ? { bot: m[3] } : {}) };
+};
+
+function pluginField(pluginId: string, v: PluginSettingView, bot?: string): Pick<SettingsRecordEntry, "kind" | "choices" | "choicesFrom" | "min" | "max"> | undefined {
   switch (v.type) {
     case "boolean": return { kind: "toggle" };
     case "number": return { kind: "number", ...(v.min !== undefined ? { min: v.min } : {}), ...(v.max !== undefined ? { max: v.max } : {}) };
-    case "string": case "color": return { kind: "text" };
+    case "string": {
+      const list = pluginChoiceList(pluginId, v.key, bot);
+      return v.choices === true && list.length <= 64 ? { kind: "choice", choicesFrom: list } : { kind: "text" };
+    }
+    case "color": return { kind: "text" };
     case "secret": return { kind: "secret" };
     case "enum": {
       const choices: SettingChoice[] = (v.options ?? []).slice(0, 64).map((o) => (typeof o === "string" ? { value: o, title: cut(o, 200) } : { value: o.value, title: cut(plainText(o.title) || o.value, 200) }));
@@ -185,16 +217,17 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
+  const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -247,6 +280,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
+    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix() })),
   };
 }
 
@@ -263,12 +297,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
-  function alertToggle(key: string, title: string, bot?: string) {
+  function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
     const setup = key === "enabled" && !state.alerts.ready;
     put({
       id: "push." + key, section: "notifications", title, apps: bot ? MOSS : key.startsWith("session.") ? CODE : BOTH,
-      ...(setup ? { help: "Notifications need a set-up step" } : {}),
+      ...(setup ? { help: "Notifications need a set-up step" } : more === undefined ? {} : { help: more }),
       kind: "toggle", value: state.alerts.values[key] !== false, belongs: bot ? { bot } : "computer", rule: "open",
     }, async value => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
@@ -281,7 +315,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     put({
       id: bot === undefined ? "coding.toolType" : `bot:${bot}.toolType`,
       section: bot === undefined ? "devices" : `bot:${bot}`, title: "Tool type",
-      help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn.",
+      help: "Normal tools are called directly. Script tool lets MOSS combine calls in JavaScript. Changes apply on the next turn."
+        + (self.os === "windows" ? " On Windows the script tool isn't available yet, so MOSS uses normal tools here with either choice." : ""),
       apps: bot === undefined ? CODE : MOSS, kind: "choice",
       choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }],
       value: toolType, belongs: bot === undefined ? "person" : { bot }, rule: "open",
@@ -375,6 +410,25 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   });
   putToolType(parts.toolType);
 
+  // ---- MOSS's coding agent
+  const coding = parts.coding;
+  if (coding && s.coding) {
+    const c = s.coding;
+    const at = { section: "coding", apps: CODE } as const;
+    const told = "Its rules and what it should know of you. A project's own file counts more. It counts from your next message.";
+    if (coding.instructions === undefined) put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "state", value: "Too long to change here", belongs: "computer", rule: "no" });
+    else put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "text", value: coding.instructions, belongs: "computer", rule: "open" }, async (value) => { await c.setInstructions(value as string); });
+    put({ ...at, id: "coding.memory", title: "Memory", help: "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.", kind: "toggle", value: coding.memory, belongs: "computer", rule: "open" }, async (value) => { await c.setMemory(value as boolean); });
+    put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
+  }
+
+  if (state.talks !== undefined && s.setTalks !== undefined) {
+    put({
+      id: "talks.enabled", section: "coding", title: "Talk with your agents", help: "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.",
+      apps: CODE, kind: "toggle", value: state.talks, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setTalks!(value as boolean); });
+  }
+
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { appearance: value } });
@@ -385,6 +439,19 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
+  const mac = self.os === "macos", keys = mac ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
+  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.${mac ? " A Mac doesn't say when another program has the same key; then both hear it." : ""}`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? (mac ? "off" : "N"), belongs: "computer", rule: "open" }, async (value) => {
+    await s.call("ui.set", { patch: { newSessionKey: value } });
+  });
+  if (state.keyTaken && ui?.newSessionKey !== "off") put({ id: "ui.newSessionKeyTaken", section: "appearance", title: "Another program has this key", apps: CODE, kind: "state", value: "Pick another letter", belongs: "computer", rule: "no" });
+  put({ id: "ui.codeTheme", section: "appearance", title: "Colours of code", apps: CODE, kind: "choice", choices: CODE_THEME_IDS.map((id) => ({ value: id, title: CODE_THEMES[id].title })), value: ui?.codeTheme ?? "theme", belongs: "computer", rule: "open" }, async (value) => {
+    await s.call("ui.set", { patch: { codeTheme: value } });
+  });
+  put({ id: "ui.codeFont", section: "appearance", title: "Font of code", help: "The name of a font on this environment, like JetBrains Mono. Empty: MOSS Code's own.", apps: CODE, kind: "text", value: ui?.codeFont ?? "", belongs: "computer", rule: "open" }, async (value) => {
+    const font = (value as string).trim();
+    if (!CODE_FONT.test(font)) throw new ContractError("invalid", "Type a font's name, like JetBrains Mono");
+    await s.call("ui.set", { patch: { codeFont: font } });
+  });
   const langs = new Set<string>(["en-US"]);
   for (const p of pluginUi?.plugins ?? []) for (const l of p.locales) langs.add(l.lang);
   put({ id: "ui.language", section: "appearance", title: "Language", help: "For the app, the cards and the bots' replies to you.", apps: CODE, kind: "choice", choices: [...langs].slice(0, 64).map((l) => ({ value: l, title: LANGUAGE_NAMES[l] ?? l })), value: ui?.language ?? "en-US", belongs: "computer", rule: "open" }, async (value) => {
@@ -397,9 +464,10 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
   }
   alertToggle("enabled", "Phone notifications");
-  alertToggle("message", "Bot replies on your phone");
+  alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
+  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
   alertToggle("routine-result", "Routine results on your phone");
   for (const session of state.alerts?.sessions ?? []) {
     alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));
@@ -412,7 +480,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     for (const v of views) {
       if (v.hidden === true) continue;
       const place = pluginPlace(pluginId, v.key);
-      const field = pluginField(v);
+      const field = pluginField(pluginId, v);
       if (place === "skip" || field === undefined) continue;
       const value = v.type === "secret" ? undefined : shownValue(v);
       if (v.type !== "secret" && v.value !== undefined && value === undefined) continue;
@@ -446,6 +514,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  const browser = state.ownBrowser;
+  if (browser !== undefined) {
+    put({
+      id: "opensky:connect", section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
+    }, async (value) => { await s.setOwnBrowser?.(value === true); });
+    if (browser.on) put({
+      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
+    });
+  }
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;
@@ -469,6 +548,16 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     // here), so every raise it lets through carries the list's proof; a lowering needs none.
     await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
   });
+
+  if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
+    put({
+      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: state.agentsPerBot, belongs: "computer", rule: "open",
+    }, async (value) => {
+      if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);
+      await s.setAgentsPerBot!(value as number);
+    });
+  }
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
@@ -508,7 +597,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
         if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
-        const field = pluginField(v);
+        const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({

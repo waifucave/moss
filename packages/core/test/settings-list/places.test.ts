@@ -18,8 +18,10 @@ const manifests = readdirSync(PLUGINS, { withFileTypes: true }).filter((d) => d.
 /** A source that gives every part of the list: a PC with its sandbox, a session, a bot, and every bundled plugin's fields. */
 const full: SettingsSources = {
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
-  toolType: () => "normal", setToolType: async () => {},
+  keyTaken: () => true,
+  toolType: () => "normal", setToolType: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {}, talks: () => false, setTalks: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
+  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {} },
   defaultModel: () => "anthropic/claude-x",
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],
@@ -97,7 +99,7 @@ describe("a place in Settings for everything MOSS can change", () => {
     expect(spelled.length).toBeGreaterThan(20);
     const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
     // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
-    expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(id))).toEqual([]);
+    expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(placeKey(id)))).toEqual([]);
   });
 
   test("every action of MOSS's tools has a place too", () => {

@@ -1,11 +1,12 @@
 // The column beside the conversation, on the runtime: a coding session's (`panel` keyed `session`).
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
-import { GATHER, SessionColumn } from "../client/entry";
+import { SessionColumn, SessionTasks } from "../client/entry";
+import { CONNECTOR_WAIT, GATHER, SERVER_WAIT } from "../client/tasks";
 
 afterEach(cleanup);
 
@@ -19,24 +20,24 @@ const SESSIONS = [
 ];
 
 function mount(node: (navigate: (r: unknown) => void, open: (id: string) => void) => ReactNode, sessions: SessionView[] = SESSIONS, calls: Record<string, (p: any) => unknown> = {}) {
-  let say: ((v: SessionView) => void) | undefined;
+  const says = new Set<(v: SessionView) => void>();
   const core = fakeCore({
     "session.changes": () => ({ label: "lane/f-m2", added: 120, removed: 30, files: 9, uncommitted: 1, canCreatePr: true, prs: [{ title: "F-M2", repo: "acme/moss", number: 170, state: "closed", checks: "failed", url: "https://github.com/acme/moss/pull/170" }] }),
-    "session.outputs": () => ({ items: [{ id: "o1", name: "Shell screens", kind: "page" }], more: 0 }),
-    "session.context": () => ({ used: 0.2, tokens: 40_000, window: 200_000 }),
-    "session.connectors": () => ({ total: 3, needSignIn: 1 }),
+    "session.outputs": ({ limit }) => (limit === 5 ? { items: [{ id: "o1", name: "Shell screens", kind: "page" }], more: 1 } : { items: [{ id: "o1", name: "Shell screens", kind: "page" }, { id: "o2", name: "notes.md", kind: "page" }], more: 0 }),
+    "session.outputOpen": ({ output }) => { if (output === "o2") throw new Error("notes.md isn't there any more."); return { ok: true }; },
+    "session.connectors": () => ({ total: 5, needSignIn: 1, items: ["Calendar", "Design files", "Issues", "Weather"].map((name) => ({ plugin: `acme/${name[0]!.toLowerCase()}`, name, needSignIn: name === "Issues" })) }),
     "session.createPr": () => ({ pr: {} }),
     ...calls,
   });
   const api = fakeApi({
-    sessions: { watch: (fn: (v: SessionView) => void) => { say = fn; return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined,  get: async (id) => sessions.find((x) => x.id === id)!, list: async () => sessions },
+    sessions: { watch: (fn: (v: SessionView) => void) => { says.add(fn); return () => void says.delete(fn); }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined,  get: async (id) => sessions.find((x) => x.id === id)!, list: async () => sessions },
     computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true })] },
   });
   const routes: unknown[] = [];
   const opened: string[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => core })}>{node((r) => routes.push(r), (id) => opened.push(id))}</TestLayer>);
   const later = async () => { await act(async () => { await Bun.sleep(GATHER.ms + 20); }); await act(() => settle()); };
-  return { core, routes, opened, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params), say: async (v: SessionView) => { act(() => say!(v)); await later(); } };
+  return { core, routes, opened, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params), say: async (v: SessionView) => { act(() => { for (const fn of says) fn(v); }); await later(); } };
 }
 
 describe("the session column", () => {
@@ -56,22 +57,38 @@ describe("the session column", () => {
     expect(["crashed-one", "signin-one", "error-one", "plain-one", "again-one", "waiting-one"].map(word)).toEqual(["Crashed", "Needs sign-in", "Failed", "Finished", "Running", "Needs you"]);
   });
 
-  test("a coding session's: its agents, where it runs, context, connectors, outputs and changes", async () => {
+  test("a coding session's: its agents, where it runs, connectors, outputs and changes; its level and its context are not asked for", async () => {
     const { core, routes, opened } = mount((navigate, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate, onOpenAgent: open }} />);
     await act(() => settle());
     expect(screen.getByText("This environment")).toBeTruthy();
-    expect(screen.getByText("Level: Ask before risky actions")).toBeTruthy();
-    expect(screen.getByText("moss · ~/projects")).toBeTruthy();
-    expect(screen.getByRole("meter", { name: "20% of the context used" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "1 to sign in again" })).toBeTruthy();
+    expect(document.querySelector(".cl-session__name:has(.cl-session__at)")!.textContent).toBe("moss · ~/projects");
+    expect(core.calls.some((c) => c.method === "session.context")).toBe(false);
+    expect(screen.getByRole("button", { name: /Issues/ }).textContent).toBe("IIssuesSign in");
+    expect(screen.queryByRole("button", { name: /Weather/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Shell screens/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "lane/f-m2: 9 files, 120 added, 30 removed" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Lint/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Change" }));
     fireEvent.click(screen.getByRole("button", { name: "Create PR" }));
     expect(opened).toEqual(["sub-1"]);
-    expect(routes).toEqual([{ route: "settings", params: { section: "levels" } }]);
+    // Codex has instruction files of its own: no way to MOSS's from here.
+    expect([routes, screen.queryByText("Instructions")]).toEqual([[], null]);
     expect(core.calls.filter((c) => c.method === "session.createPr").map((c) => c.params)).toEqual([{ id: "code-1" }]);
+  });
+
+  test("MOSS's own agent here: what it is told and remembers open in Settings; the further repositories are its pull requests'", async () => {
+    const own = { ...SESSIONS[0]!, backend: "moss-code", repository: "acme/moss" };
+    const pr = (number: number, repo: string) => ({ number, repo, title: `F-${number}`, url: `https://github.com/${repo}/pull/${number}`, state: "open" });
+    const { routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, [own], { "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: [pr(1, "acme/moss"), pr(2, "acme/site"), pr(3, "acme/site")] }) });
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent)).toEqual(["This environment", "moss · ~/projects", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
+    fireEvent.click(screen.getByRole("button", { name: "Instructions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+    expect(routes).toEqual([{ route: "settings", params: { section: "coding", item: "coding.instructions" } }, { route: "settings", params: { section: "coding", item: "coding.memory" } }]);
+    cleanup();
+    // On another environment they are that one's: Settings here has nothing of them.
+    mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, [{ ...own, computer: "Laptop" }]);
+    await act(() => settle());
+    expect(screen.queryByText("Instructions")).toBeNull();
   });
 
   test("an agent's column has no changes: only a coding session's are read", async () => {
@@ -84,14 +101,37 @@ describe("the session column", () => {
   const CODE = SESSIONS[0]!;
   const column = () => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />;
 
-  test("a pull request says its number, its state and how its checks stand; a refused one says why under the button", async () => {
-    const { of } = mount(column, SESSIONS, { "session.createPr": () => { throw new Error("Nothing is committed on fix yet. Commit the changes first."); } });
+  test("a pull request says its number, what it changes and how its checks stand; the button makes one, the arrow a draft; a refused one says why under it", async () => {
+    const pr = (number: number, o: object) => ({ number, repo: "acme/moss", title: `F-${number}`, url: `https://github.com/acme/moss/pull/${number}`, state: "open", ...o });
+    const prs = [
+      pr(1, { checks: "failed", counts: { total: 12, done: 12, failed: 9 }, added: 14_005, removed: 1_106 }), pr(2, { checks: "running", counts: { total: 124, done: 98, failed: 0 } }),
+      pr(3, { checks: "passed", counts: { total: 5, done: 5, failed: 0 } }), pr(4, { state: "merged", checks: "failed" }),
+    ];
+    const { of } = mount(column, SESSIONS, { "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs, canCreatePr: true }), "session.createPr": () => { throw new Error("Nothing is committed on fix yet. Commit the changes first."); } });
     await act(() => settle());
-    expect(screen.getByRole("button", { name: /F-M2/ }).textContent).toBe("F-M2acme/moss #170 · Closed · checks failed");
+    expect([1, 2, 3, 4].map((n) => screen.getByRole("button", { name: new RegExp(`^F-${n},`) }).textContent)).toEqual(["F-1moss #1+14,005−1,1069 failing", "F-2moss #298/124", "F-3moss #3", "F-4moss #4"]);
+    expect(screen.getByRole("button", { name: "F-1, acme/moss #1, Open, checks failed" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Create PR" }));
     await act(() => settle());
     expect(screen.getByRole("alert").textContent).toBe("Nothing is committed on fix yet. Commit the changes first.");
-    expect(of("session.createPr")).toEqual([{ id: "code-1" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to create it" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Create draft PR" }));
+    await act(() => settle());
+    expect(of("session.createPr")).toEqual([{ id: "code-1" }, { id: "code-1", draft: true }]);
+  });
+
+  test("a pull request the agent made elsewhere names the agent; taken off, the list is read again", async () => {
+    let linked = true;
+    const url = "https://github.com/acme/site/pull/13";
+    const { of } = mount(column, SESSIONS, {
+      "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: linked ? [{ number: 13, repo: "acme/site", title: "Names", url, state: "open", linked: true }] : [] }),
+      "session.unlinkPr": () => { linked = false; return { ok: true }; },
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Linked by Codex: Names" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take off this list" }));
+    await act(() => settle());
+    expect([of("session.unlinkPr"), screen.queryByText("Names")]).toEqual([[{ id: "code-1", url }], null]);
   });
 
   test("where none can be made there is no button, and a folder with no git draws no changes", async () => {
@@ -125,27 +165,248 @@ describe("the session column", () => {
     expect(screen.getByRole("button", { name: "Branch try-two" })).toBeTruthy();
   });
 
-  test("what runs beside it: commands and agents with how long and how many steps failed; each is stopped, all are, the finished cleared", async () => {
-    const now = Date.now();
-    const list = [
-      { id: "sub-1", kind: "session", session: "sub-1", title: "Lint", state: "running", startedAt: now - 69_000, failed: 2, canStop: true },
-      { id: "cmd", kind: "command", title: "Dev server", state: "running", startedAt: now - 9_000, failed: 0, canStop: true },
-      { id: "old", kind: "command", title: "Build", state: "failed", startedAt: now - 9_000_000, endedAt: now - 9_000_000 + 8_100_000, failed: 0, canStop: false },
-    ];
-    const { of, say } = mount(column, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
+  test("a command that serves a page shows its address: a press opens it here; on another environment it only says where", async () => {
+    const row = (id: string, more: object) => ({ id, kind: "command", title: id, state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...more });
+    const opened: string[] = [];
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAddress: (url) => opened.push(url) }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [row("Web", { server: { url: "http://localhost:5173/", computer: "Studio" } }), row("Docs", { server: { url: "http://localhost:4000/", computer: "Laptop" } }), row("Boxed", { server: { url: "http://localhost:3000/", computer: "Studio", inside: true } })], running: 3, finished: 0 }),
+    });
     await act(() => settle());
-    const texts = () => [...document.querySelectorAll(".cl-session__task")].map((e) => e.textContent);
-    expect(texts()).toEqual(["Lint2 failedRunning1m 09s", "Dev serverRunning9s", "BuildFailed2h 15m"]);
+    fireEvent.click(screen.getByRole("button", { name: "localhost:5173" }));
+    expect(opened).toEqual(["http://localhost:5173/"]);
+    expect(screen.queryByRole("button", { name: "localhost:4000" })).toBeNull();
+    expect(screen.getByText("localhost:4000 on Laptop")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "localhost:3000" })).toBeNull();
+    expect(screen.getByText("localhost:3000, only inside this session")).toBeTruthy();
+  });
+
+  test("a command that has said no address yet is asked again, until it says one", async () => {
+    const wait = SERVER_WAIT.everyMs;
+    SERVER_WAIT.everyMs = 5;
+    try {
+      let asked = 0;
+      mount(column, SESSIONS, { "session.tasks": () => ({ tasks: [{ id: "web", kind: "command", title: "Web", state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...(++asked < 3 ? {} : { server: { url: "http://localhost:5173/", computer: "Studio" } }) }], running: 1, finished: 0 }) });
+      for (let i = 0; i < 6; i++) await act(async () => { await Bun.sleep(15); });
+      expect(asked).toBe(3);
+      expect(screen.getByText("localhost:5173")).toBeTruthy();
+    } finally { SERVER_WAIT.everyMs = wait; }
+  });
+
+  test("a connector's long work stands among the tasks with its own words, read again while it runs, and can be stopped", async () => {
+    const wait = CONNECTOR_WAIT.ms;
+    CONNECTOR_WAIT.ms = 10;
+    try {
+      let note = "1 of 3";
+      const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, {
+        "session.tasks": () => ({ tasks: [{ id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: Date.now(), failed: 0, canStop: true, note }], running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }),
+      });
+      await act(() => settle());
+      expect(screen.getByText("1 of 3")).toBeTruthy();
+      note = "2 of 3";
+      await act(async () => { await Bun.sleep(40); await settle(); });
+      expect(screen.getByText("2 of 3")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+      await act(() => settle());
+      expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "connector-1" }]);
+    } finally { CONNECTOR_WAIT.ms = wait; }
+  });
+
+  test("a bot's panel shows what a connector does for it now, with its stop, and nothing of the bot's own commands", async () => {
+    const at = Date.now();
+    const { of } = mount(() => <SessionColumn props={{ session: "s_alpha", sessionKind: "bot" }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [
+        { id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: at, failed: 0, canStop: true, note: "1 of 3" },
+        { id: "connector-2", kind: "command", connector: true, title: "An older one", state: "done", startedAt: at, endedAt: at, failed: 0, canStop: false },
+        { id: "sh", kind: "command", title: "sleep 100", state: "running", startedAt: at, failed: 0, canStop: true },
+      ], running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }),
+    });
+    await act(() => settle());
+    expect(screen.getByText("Video studio")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect([screen.queryByText("sleep 100"), screen.queryByText("An older one")]).toEqual([null, null]);
+    fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+    await act(() => settle());
+    expect(of("session.stopTask")).toEqual([{ id: "s_alpha", task: "connector-1" }]);
+  });
+
+  test("a connector that waits for a sign-in has its own Sign in; the press asks the engine and says where to go on, and it goes once signed in", async () => {
+    let waits = true;
+    const items = () => [{ plugin: "acme/i", name: "Issues", needSignIn: waits, ...(waits ? { canSignIn: true } : {}) }, { plugin: "acme/w", name: "Weather", needSignIn: false }];
+    const { core, of, routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: waits ? 1 : 0, items: items() }), "session.connectorSignIn": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Issues" }));
+    await act(() => settle());
+    expect(of("session.connectorSignIn")).toEqual([{ id: "code-1", plugin: "acme/i" }]);
+    expect(routes).toEqual([]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    waits = false;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.queryByRole("button", { name: "Sign in to Issues" })).toBeNull();
+    expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("a connector with a picture of its own shows it, its letter when it doesn't load", async () => {
+    const { tried, stop } = picturesTried();
+    mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: 0, items: [{ plugin: "mcp-notes", name: "Notes", needSignIn: false, icon: true }, { plugin: "mcp-plain", name: "Plain", needSignIn: false }] }),
+    });
+    await act(() => settle());
+    stop();
+    const img = document.querySelector("img.cl-session__tile");
+    if (img !== null) fireEvent.error(img);
+    expect(tried).toEqual(["/_icon/mcp-notes"]);
+    expect([...document.querySelectorAll(".cl-session__connector .cl-session__tile")].map((t) => t.textContent)).toEqual(["N", "P"]);
+  });
+
+  test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
+    const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
+    await act(() => settle());
+    const [few, more] = screen.getAllByRole("button", { name: "Show more" });
+    fireEvent.click(few!);
+    fireEvent.click(screen.getByRole("button", { name: /Weather/ }));
+    expect(routes).toEqual([{ route: "plugins", params: { id: "acme/w" } }]);
+    fireEvent.click(more!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: /Shell screens/ }));
+    fireEvent.click(screen.getByRole("button", { name: /notes\.md/ }));
+    await act(() => settle());
+    expect(of("session.outputOpen")).toEqual([{ id: "code-1", output: "o1", action: "open" }, { id: "code-1", output: "o2", action: "open" }]);
+    expect(screen.getByRole("alert").textContent).toBe("notes.md isn't there any more.");
+  });
+
+  test("the answers pinned in the session: a press goes to one, the cross takes its pin off; read again when they change; none, no section", async () => {
+    let pins = [{ seq: 4, at: 1, text: "Oak, from the north." }, { seq: 9, at: 2, text: "Three legs." }];
+    const went: number[] = [];
+    const { of, say } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onShowMessage: (seq) => went.push(seq) }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.pins": () => ({ pins }), "session.pin": ({ seq }) => { pins = pins.filter((p) => p.seq !== seq); return { ok: true }; },
+    });
+    await act(() => settle());
+    const shown = () => [...document.querySelectorAll(".cl-session__pin .cl-session__name")].map((e) => e.textContent);
+    expect(shown()).toEqual(["Oak, from the north.", "Three legs."]);
+    fireEvent.click(screen.getByRole("button", { name: "Three legs." }));
+    expect(went).toEqual([9]);
+    fireEvent.click(screen.getByRole("button", { name: "Unpin: Oak, from the north." }));
+    expect(of("session.pin")).toEqual([{ id: "code-1", seq: 4, on: false }]);
+    await say({ ...SESSIONS[0]!, pins: 2 });
+    expect(shown()).toEqual(["Three legs."]);
+    await say({ ...SESSIONS[0]! });
+    expect([shown(), screen.queryByText("Pinned")]).toEqual([[], null]);
+  });
+
+  test("a connector is turned off for this session, and its environment is kept awake for it", async () => {
+    const off = new Set<string>();
+    const { of, say } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2 - off.size, needSignIn: 0, items: ["Calendar", "Issues"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: false, ...(off.has(`acme/${name}`) ? { off: true } : {}) })) }),
+      "session.setPlugin": ({ plugin, on }) => { if (on) off.delete(plugin); else off.add(plugin); return { ok: true }; },
+      "session.keepAwake": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    const on = (name: string) => screen.getByRole("switch", { name }).getAttribute("aria-checked");
+    for (const name of ["Use Calendar in this session", "Use Issues in this session"]) { fireEvent.click(screen.getByRole("switch", { name })); await act(() => settle()); }
+    expect(of("session.setPlugin")).toEqual([{ id: "code-1", plugin: "acme/Calendar", on: false }, { id: "code-1", plugin: "acme/Issues", on: false }]);
+    // All of them off: they stay in the list, to be turned on again.
+    expect([on("Use Calendar in this session"), on("Use Issues in this session"), on("Keep awake")]).toEqual(["false", "false", "false"]);
+    fireEvent.click(screen.getByRole("switch", { name: "Keep awake" }));
+    expect(of("session.keepAwake")).toEqual([{ id: "code-1", on: true }]);
+    await say({ ...SESSIONS[0]!, awake: true });
+    expect(on("Keep awake")).toBe("true");
+  });
+
+  const now = Date.now();
+  // The clock stands still, so "1m 15s" is that on a slow machine too.
+  beforeEach(() => { setSystemTime(now); });
+  afterEach(() => { setSystemTime(); });
+  const LIST = () => [
+    { id: "t-lint", kind: "session", session: "sub-1", title: "Lint", state: "running", startedAt: now - 69_000, failed: 2, canStop: true, steps: true },
+    { id: "cmd", kind: "command", title: "Dev server", state: "running", startedAt: now - 9_000, failed: 0, canStop: true, output: true },
+    { id: "old", kind: "command", title: "Build", state: "failed", startedAt: now - 9_000_000, endedAt: now - 9_000_000 + 8_100_000, failed: 0, canStop: false, output: true },
+  ];
+
+  test("the overview shows the few that run, with how long and a stop, and the way to the panel that has them all", async () => {
+    const panels: string[] = [];
+    const more = ["a", "b", "c"].map((id) => ({ id, kind: "command", title: `Watch ${id}`, state: "running", startedAt: now - 19_860_000, failed: 0, canStop: false }));
+    const { opened, of } = mount((_n, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAgent: open, onOpenPanel: (key) => panels.push(key) }} />, SESSIONS, { "session.tasks": () => ({ tasks: [...LIST(), ...more], running: 5, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }) });
+    await act(() => settle());
+    expect([...document.querySelectorAll(".cl-session__task")].map((e) => e.textContent)).toEqual(["Lint1m 09s", "Dev server9s", "Watch a5h 31m", "Watch b5h 31m"]);
     fireEvent.click(screen.getByRole("button", { name: "Stop Dev server" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stop all" }));
+    expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "cmd" }]);
+    fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
+    const tasks = within(document.querySelector<HTMLElement>(".cl-session__section:last-child")!);
+    fireEvent.click(tasks.getByRole("button", { name: "Show more" }));
+    fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
+    expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
+  });
+
+  test("the panel: what runs and what is over with their counts; each is stopped, all are, the finished cleared; read again as the session's row moves", async () => {
+    const list = LIST();
+    const { of, say } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, { "session.tasks": () => ({ tasks: list, running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }), "session.clearTasks": () => ({ ok: true }) });
+    await act(() => settle());
+    const texts = () => [...document.querySelectorAll(".cl-tasks__card")].map((e) => e.textContent);
+    expect([...document.querySelectorAll(".cl-tasks__head h3")].map((e) => e.textContent)).toEqual(["Running 2", "Finished 1"]);
+    expect(texts()).toEqual(["Lint2 failed1m 09s", "Dev server9s", "BuildFailed2h 15m 00s"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop Dev server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop Lint" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop all tasks" }));
     fireEvent.click(screen.getByRole("button", { name: "Clear finished" }));
     await act(() => settle());
-    expect([of("session.stopTask"), of("session.clearTasks")]).toEqual([[{ id: "code-1", task: "cmd" }, { id: "code-1" }], [{ id: "code-1" }]]);
-    // The session's row says a task ended: the list is read again.
+    expect([of("session.stopTask"), of("session.clearTasks")]).toEqual([[{ id: "code-1", task: "cmd" }, { id: "code-1", task: "t-lint" }, { id: "code-1" }], [{ id: "code-1" }]]);
+    fireEvent.click(screen.getByRole("button", { name: "Finished 1" }));
+    expect(texts()).toHaveLength(2);
     const asked = of("session.tasks").length;
     list.splice(1, 1);
     await say({ ...CODE, waiting: { tasks: 0, children: 1 } });
-    expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 2]);
+    expect([of("session.tasks").length, texts().length]).toEqual([asked + 1, 1]);
+  });
+
+  test("where the window has a place for it the bin stands there, beside the tabs; while a transcript is open, nowhere", async () => {
+    const place = document.body.appendChild(document.createElement("span"));
+    const calls = { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }), "session.clearTasks": () => ({ ok: true }) };
+    const { of } = mount(() => <SessionTasks props={{ session: "code-1", tools: place }} />, SESSIONS, calls);
+    await act(() => settle());
+    expect(screen.getAllByRole("button", { name: "Clear finished" }).map((b) => place.contains(b))).toEqual([true]);
+    fireEvent.click(screen.getByRole("button", { name: "Clear finished" }));
+    expect(of("session.clearTasks")).toEqual([{ id: "code-1" }]);
+    cleanup();
+    mount(() => <SessionTasks props={{ session: "code-1", tools: null }} />, SESSIONS, calls);
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: "Clear finished" })).toBeNull();
+    place.remove();
+  });
+
+  test("a row unfolds: its transcript, the steps that failed, what runs in it with its own stop, and the finished behind their count; a command shows what it printed", async () => {
+    const went: string[][] = [], stops: ((() => void) | undefined)[] = [];
+    const { of } = mount(() => <SessionTasks props={{ session: "code-1", onTranscript: (session, title, stop) => { went.push([session, title]); stops.push(stop); } }} />, SESSIONS, {
+      "session.tasks": ({ id }) => (id === "code-1" ? { tasks: LIST(), running: 2, finished: 1 } : { tasks: [{ id: "in", kind: "command", title: "Watch the build", state: "running", startedAt: now - 75_000, failed: 0, canStop: true }], running: 1, finished: 0 }),
+      "session.taskSteps": () => ({ steps: [{ id: "1", title: "Read a file", state: "done", startedAt: 0, endedAt: 2_000 }, { id: "2", title: "Run the tests", state: "failed", startedAt: 0, endedAt: 1 }], more: 7 }),
+      "session.taskOutput": () => ({ text: "listening on 5173", cut: true }), "session.stopTask": () => ({ stopped: 1 }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
+    await act(() => settle());
+    expect(of("session.taskSteps")).toEqual([{ id: "code-1", task: "t-lint", limit: 200 }]);
+    expect([...document.querySelectorAll(".cl-tasks__step")].map((e) => e.textContent)).toEqual(["View transcript", "Run the testsFailed", "Watch the build1m 15s", "8 finished"]);
+    fireEvent.click(screen.getByRole("button", { name: "8 finished" }));
+    expect([...document.querySelectorAll(".cl-tasks__step")].slice(4).map((e) => e.textContent)).toEqual(["Read a file2s", "7 earlier steps"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop Watch the build" }));
+    expect(of("session.stopTask")).toEqual([{ id: "sub-1", task: "in" }]);
+    fireEvent.click(screen.getByRole("button", { name: "View transcript" }));
+    expect(went).toEqual([["sub-1", "Lint"]]);
+    // The transcript's own stop is the row's.
+    stops[0]!();
+    expect(of("session.stopTask").at(-1)).toEqual({ id: "code-1", task: "t-lint" });
+    fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
+    await act(() => settle());
+    expect(screen.getByLabelText("What Dev server printed").textContent).toBe("(earlier lines left out)\nlistening on 5173");
   });
 
   test("an agent that is over and was cleared leaves the list; one that runs or waits on the person never does", async () => {
@@ -165,6 +426,7 @@ describe("the session column", () => {
   });
 
   test("how long, in words", () => {
-    expect([9_400, 69_000, 1_309_000, 21_532_000].map(lasted)).toEqual(["9s", "1m 09s", "21m 49s", "5h 58m"]);
+    expect([9_400, 69_000, 1_309_000, 21_532_000].map((ms) => lasted(ms))).toEqual(["9s", "1m 09s", "21m 49s", "5h 58m 52s"]);
+    expect(lasted(21_532_000, true)).toBe("5h 58m");
   });
 });

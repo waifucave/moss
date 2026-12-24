@@ -54,6 +54,12 @@
                     }
                   ]
                 },
+                "away": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
                 "session": {
                   "type": "string",
                   "minLength": 1,
@@ -125,7 +131,9 @@
                     "session-delete",
                     "bot-delete",
                     "home-erase",
-                    "local-model"
+                    "local-model",
+                    "default-model",
+                    "connector-sign-in"
                   ]
                 },
                 "access": {
@@ -250,7 +258,9 @@
                     "session-delete",
                     "bot-delete",
                     "home-erase",
-                    "local-model"
+                    "local-model",
+                    "default-model",
+                    "connector-sign-in"
                   ]
                 },
                 "binds": {
@@ -588,6 +598,12 @@
                   }
                 ]
               },
+              "away": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 63,
+                "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+              },
               "session": {
                 "type": "string",
                 "minLength": 1,
@@ -659,7 +675,9 @@
                   "session-delete",
                   "bot-delete",
                   "home-erase",
-                  "local-model"
+                  "local-model",
+                  "default-model",
+                  "connector-sign-in"
                 ]
               },
               "access": {
@@ -784,7 +802,9 @@
                   "session-delete",
                   "bot-delete",
                   "home-erase",
-                  "local-model"
+                  "local-model",
+                  "default-model",
+                  "connector-sign-in"
                 ]
               },
               "binds": {
@@ -1137,6 +1157,12 @@
                     }
                   ]
                 },
+                "away": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
                 "session": {
                   "type": "string",
                   "minLength": 1,
@@ -1208,7 +1234,9 @@
                     "session-delete",
                     "bot-delete",
                     "home-erase",
-                    "local-model"
+                    "local-model",
+                    "default-model",
+                    "connector-sign-in"
                   ]
                 },
                 "access": {
@@ -1566,6 +1594,12 @@
                   }
                 ]
               },
+              "away": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 63,
+                "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+              },
               "session": {
                 "type": "string",
                 "minLength": 1,
@@ -1637,7 +1671,9 @@
                   "session-delete",
                   "bot-delete",
                   "home-erase",
-                  "local-model"
+                  "local-model",
+                  "default-model",
+                  "connector-sign-in"
                 ]
               },
               "access": {
@@ -1761,7 +1797,9 @@
                   "session-delete",
                   "bot-delete",
                   "home-erase",
-                  "local-model"
+                  "local-model",
+                  "default-model",
+                  "connector-sign-in"
                 ]
               },
               "binds": {
@@ -2085,6 +2123,12 @@
                   }
                 ]
               },
+              "away": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 63,
+                "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+              },
               "session": {
                 "type": "string",
                 "minLength": 1,
@@ -2156,7 +2200,9 @@
                   "session-delete",
                   "bot-delete",
                   "home-erase",
-                  "local-model"
+                  "local-model",
+                  "default-model",
+                  "connector-sign-in"
                 ]
               },
               "access": {

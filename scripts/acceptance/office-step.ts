@@ -18,6 +18,8 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { makesInLibrary, showsInLibrary } from "./library-step";
+import { savedByKey } from "./save-key";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
@@ -31,11 +33,13 @@ export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens a
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
+export const OFFICE_KEY_STEP = "office: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Documents, Sheets and Slides writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
+export const OFFICE_LIBRARY_STEP = "office: the library shows an .xlsx, a .docx and a .pptx a session made beside its list, each in its editor and unchanged on disk, and a page it made as the page, isolated, with its source a press away; New makes a sheet that lies in the person's own folder once it is saved";
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
 export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_LIBRARY_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -635,7 +639,7 @@ export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
   if (run.savedSha === undefined || run.workbook === undefined) fail("needs the save row before");
   const before = new Uint8Array(readFileSync(run.workbook!));
   await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A3", input: MARK2 } });
-  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  await pressSave(ctx, SHEETS);
   const note = await until("the Save's note", 60_000, async () => {
     const n = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} [data-office-note]') || {}).textContent || ''`))?.value;
     return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
@@ -1262,6 +1266,13 @@ async function toolAnswer(ctx: ExampleCtx, name: string, input: Record<string, u
   return r.result;
 }
 
+/** The panel's own Save, as a person presses it: a button of its header, or (the Quiet style) a row of its name's menu. */
+async function pressSave(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  const inMenu = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} [data-quiet-file]')`))?.value === true;
+  if (inMenu) await pressInLayer(ctx, "the file's menu", `${p.root} [data-quiet-file]`);
+  await pressInLayer(ctx, "the panel's Save", `${p.root} [data-office-save]`);
+}
+
 const noteOf = async (ctx: ExampleCtx, p: PanelSel) => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-note]') || {}).textContent || ''`))?.value ?? "";
 
 /** Row 8: each file is opened by the bot, saved by the bot (OfficeSave) and by the panel's own Save. A file whose content the open scan says the
@@ -1305,7 +1316,7 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
         return void good.push(`${label}: saved with the part kept (${afterBot.length} bytes)`);
       }
       // The panel's own Save: the line, the Save as… offer and what is missing, the file still identical.
-      await pressInLayer(ctx, "the panel's Save", `${p.root} [data-office-save]`);
+      await pressSave(ctx, p);
       const note = await until("the Save's note", 60_000, async () => {
         const n = await noteOf(ctx, p);
         return /^(Saved|Not saved|This document has content|This save would remove)/.test(n) ? n : undefined;
@@ -1406,7 +1417,7 @@ export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
   if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
   await until(`${GUARD_STRICT} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(GUARD_STRICT)}`))?.value === true ? true : undefined));
   out(`save_as original sha=${sha(before)} bytes=${before.length} opened_says=${opened.text.slice(0, 300)}`);
-  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  await pressSave(ctx, SHEETS);
   const note = await until("the line", 60_000, async () => { const n = await noteOf(ctx, SHEETS); return /^(Saved|Not saved|This document has content)/.test(n) ? n : undefined; });
   out(`save_as panel_save note=${JSON.stringify(note)}`);
   if (note !== SAVE_REFUSED_LINE) fail(`the panel's Save said ${JSON.stringify(note)}, not the line`);
@@ -1446,6 +1457,74 @@ export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
 // ---- the tools without a panel: the apps' command-line programs (plugins/office/host/headless.ts) ----
 
 /** Every process on this computer by name, to see that no editor application runs (the programs are `<app>-cli`). */
+/** The person's save key in the three editors. */
+export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const folder = run.folder!;
+  const marks = ["KEY-ONE", "KEY-TWO"];
+  const editors: { p: PanelSel; app: string; ext: string; bytes: Uint8Array; edit(mark: string): { command: string; params: Record<string, unknown> }; has(bytes: Uint8Array, mark: string): boolean }[] = [
+    { p: DOCS, app: "documents", ext: "docx", bytes: docxOf("KEY-BASE"), edit: (mark) => ({ command: "text.insert", params: { text: ` ${mark}` } }), has: (b, mark) => zipFacts(b, mark, "word/document.xml", DOC_PARTS).has },
+    { p: SHEETS, app: "sheets", ext: "xlsx", bytes: xlsxOf("KEY-BASE"), edit: (mark) => ({ command: "cell.set", params: { cell: mark === "KEY-ONE" ? "A2" : "A3", input: mark } }), has: (b, mark) => xlsxFacts(b, mark).has },
+    // The press before the save key may land under the thumbnails, where Slides adds a slide: the next shape is on that one.
+    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"]).has },
+  ];
+  const lines: string[] = [];
+  for (const e of editors) {
+    for (const other of [DOCS, SHEETS, DECKS]) if (other !== e.p) await closePanel(ctx, other, { dirty: true });
+    const file = join(folder, `Key-${e.app}.${e.ext}`);
+    writeFileSync(file, e.bytes);
+    const dirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${e.p.root} [data-office-dirty]')`))?.value === true;
+    lines.push(await savedByKey(ctx, {
+      label: e.app, fresh: { start: async () => {
+        await editorUp(ctx, e.p);
+        await sleep(5000);
+        // Documents makes its blank document behind its start page: a press in the middle would pick a template there, and the save be of that one.
+        if (e.p === DOCS) await tool(ctx, "OfficeExecute", { app: e.app, command: "ui.backstage", params: { value: false } });
+      },
+        // Documents names a new document after its first words: saved under that very name, it is still written each time.
+        to: join(folder, e.p === DOCS ? "KEY-ONE.docx" : `Key-${e.app}-new.${e.ext}`), one: "marks=KEY-ONE", both: "marks=KEY-ONE+KEY-TWO",
+        // The press before the save key may land beside the text, where Documents selects the line, and the next text would replace it.
+        ...(e.p === DOCS ? { between: async () => void (await tool(ctx, "OfficeExecute", { app: e.app, command: "caret.set", params: { pos: { story: "body", path: [0], off: " KEY-ONE".length } } })) } : {}) }, ...(e.p === SHEETS ? {} : { inside: `window.${e.p.app}.execute("file.save", {})` }), plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
+      open: async (name) => {
+        await editorUp(ctx, e.p);
+        const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: e.app, discard: true });
+        if (!opened.text.startsWith("Opened")) fail(`OfficeOpen ${name}: ${opened.text.slice(0, 200)}`);
+        await until(`${name} in the ${e.p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${e.p.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+      },
+      edit: async (mark) => {
+        await tool(ctx, "OfficeExecute", { app: e.app, ...e.edit(mark) });
+        await until(`the unsaved dot after ${mark}`, 20_000, async () => ((await dirty()) ? true : undefined));
+      },
+      close: () => closePanel(ctx, e.p),
+      note: () => noteOf(ctx, e.p),
+      holds: async (path) => `marks=${marks.filter((mark) => e.has(new Uint8Array(readFileSync(path)), mark)).join("+") || "none"}`,
+    }));
+  }
+  // A format Sheets opens and never writes: its first Save asks for a place, and from then on it is that workbook.
+  const csv = join(folder, "Key-list.csv");
+  writeFileSync(csv, "KEY-BASE,1\n");
+  await closePanel(ctx, DECKS, { dirty: true });
+  const csvDirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`))?.value === true;
+  lines.push(await savedByKey(ctx, {
+    label: "a .csv in sheets", plugin: PLUGIN_ID, canvas: `${SHEETS.root} canvas`, file: csv, as: join(folder, "Key-list-as.xlsx"), third: join(folder, "Key-list-third.xlsx"), asksFirst: true, out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty: csvDirty,
+    open: async (name) => {
+      await editorUp(ctx, SHEETS);
+      const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: "sheets", discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`OfficeOpen ${name}: ${opened.text.slice(0, 200)}`);
+      await until(`${name} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+    },
+    edit: async (mark) => {
+      await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: `B${["KEY-ONE", "KEY-HOME", "KEY-TWO"].indexOf(mark) + 2}`, input: mark } });
+      await until(`the unsaved dot after ${mark}`, 20_000, async () => ((await csvDirty()) ? true : undefined));
+    },
+    close: () => closePanel(ctx, SHEETS),
+    note: () => noteOf(ctx, SHEETS),
+    holds: async (path) => `marks=${path.endsWith(".csv") ? "none" : ["KEY-ONE", "KEY-HOME", "KEY-TWO"].filter((mark) => xlsxFacts(new Uint8Array(readFileSync(path)), mark).has).join("+") || "none"}`,
+  }));
+  return `office ${osName()}: ${lines.join("; ")}`;
+}
+
 function processNames(): string[] {
   const r = process.platform === "win32" ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "comm="], { encoding: "utf8" });
   const lines = (r.stdout ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");
@@ -1565,6 +1644,23 @@ export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<strin
   out(`editor_processes=${apps.join(",") || "none"}`);
   if (apps.length > 0) fail(`an editor application is running: ${apps.join(", ")}`);
   return `office ${osName()}: with Documents and Slides closed, WordCraft's and DeckCraft's command-line programs did the work: the .docx holds ${DOC_MARK} (${line}) and exported to a ${pdf.length}-byte PDF, the .pptx went from ${slidesOf(deckBefore)} to ${slidesOf(deckAfter)} slide parts; no editor application was running`;
+}
+
+/** The library's own page: the editors only look, and a made page is the page. */
+export async function officeLibraryStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  // Back to the session however it went: the rows after this one begin there.
+  const back = () => toCodingSession(ctx.cdp, run.session!, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  const shows = async () => await showsInLibrary(ctx, run.session!, PLUGIN_ID, [
+    { name: "Made-budget.xlsx", bytes: xlsxOf("LIBRARY-SHEET"), view: "[data-office-view=gridcraft]" },
+    { name: "Made-report.docx", bytes: docxOf("LIBRARY-DOC"), view: "[data-office-view=wordcraft]" },
+    { name: "Made-deck.pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), view: "[data-office-view=deckcraft]" },
+  ], true) + `; ${await makesInLibrary(ctx)}`;
+  const said = await shows().catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
+  out(`library ${said}`);
+  await back();
+  return `office ${osName()}: ${said}`;
 }
 
 /** The last row: unsaved work and closing. A cell is set in the open Sheets panel and not saved; the panel says so (the mark the window's

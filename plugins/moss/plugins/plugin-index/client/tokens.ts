@@ -22,13 +22,11 @@ export const CATALOG_TOKENS = [
   "color.text.placeholder",
   "color.text.secondary",
   "font.line.body",
-  "font.line.tight",
   "font.mono",
   "font.sans",
   "font.size.caption",
   "font.size.control",
   "font.size.label",
-  "font.size.title",
   "font.weight.medium",
   "line.width",
   "radius.large",
@@ -46,6 +44,7 @@ export const CATALOG_TOKENS = [
  *  B for a catalog entry (listed in the PR body). */
 export const PART_TOKENS: readonly string[] = [
   "plugin.moss.mark",
+  "plugin.moss.scrim",
 ];
 
 export const TOKENS: readonly string[] = [...CATALOG_TOKENS, ...PART_TOKENS];

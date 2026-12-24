@@ -14,6 +14,7 @@ import { SaveGuards } from "../host/files";
 import { servePanel } from "../host/index";
 import { runTool, type ToolDeps } from "../host/tools";
 import { appById, type OfficeApp } from "../shared/apps";
+import { commandKey } from "../../../vendor/craft/host-theme";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -44,11 +45,7 @@ class FakeCraft {
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
     this.add("Untitled", "blank");
     canvas.addEventListener(`${app.id}:open`, (e) => this.#opened((e as CustomEvent).detail as { name: string; bytes: Uint8Array }));
-    // `<app>:saved`: the file was stored under this name: the shown document is now that file.
-    canvas.addEventListener(`${app.id}:saved`, (e) => {
-      Object.assign(this.shown, { title: String((e as CustomEvent).detail.name), dirty: false });
-      if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
-    });
+    // `<app>:saved` (the file was stored under this name) is not heard by the real editors: a document is clean by its own Save alone.
     (globalThis as Record<string, unknown>)[app.id] = this.api();
   }
   add(title: string, content: string): Doc {
@@ -110,8 +107,17 @@ class FakeCraft {
       // DeckCraft's close shows no prompt (it closes the shown document, edited or not); GridCraft's window close refuses unsaved work unless forced.
       if (command === "file.close" && a === "deckcraft") return void this.close(this.active, true);
       if (command === "window.close" && a === "gridcraft") return void this.close(Number(params.window), params.force === true);
-      if (command === "file.save") return void this.#emit(this.shown.title, this.shown, false);
-      if (command === "file.saveAs") return void this.#emit(String(params.path), this.shown, true);
+      if (command === "file.save") {
+        this.#emit(this.shown.title, this.shown, false);
+        this.shown.dirty = false;
+        if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
+        return;
+      }
+      if (command === "file.saveAs") {
+        // WordCraft's own refusal, by the file name alone.
+        if (a === "wordcraft" && params.copy === true && String(params.path) === this.shown.title) throw new Error("a copy can't have the same name as the open document: choose another name");
+        return void this.#emit(String(params.path), this.shown, true);
+      }
       if (command === "file.saveBytes") return void this.#emit(`copy.${String(params.format)}`, this.shown, false);
       if (command === "file.new") {
         this.add("Document2", "blank");
@@ -160,6 +166,17 @@ const live: PanelController[] = [];
 afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
 });
+
+/** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
+function pressSave(canvas: HTMLElement): { reached: boolean } {
+  const seen = { reached: false };
+  document.body.append(canvas);
+  canvas.addEventListener("keydown", () => (seen.reached = true), { once: true });
+  const mac = commandKey() === "Cmd";
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  canvas.remove();
+  return seen;
+}
 
 const EXT: Record<string, string> = { wordcraft: "docx", gridcraft: "xlsx", deckcraft: "pptx" };
 
@@ -240,6 +257,73 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
       expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("the person's save key is the panel's Save: the file is written, and the editor never sees the key", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+key");
+      expect(pressSave(w.editor.canvas).reached).toBe(false);
+      for (let i = 0; i < 400 && (w.ctl.view.dirty || w.ctl.view.busy !== undefined); i++) await new Promise((r) => setTimeout(r, 5));
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+key");
+      expect(w.ctl.view.dirty).toBe(false);
+      expect(w.ctl.view.held).toBeUndefined();
+    });
+
+    test("a Save as writes the change there and reads as saved, also once the editor is asked again; the next edit is unsaved", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+as");
+      w.picks.save = { grants: [{ token: "grant:Other", name: `Other.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true, name: `Other.${ext}` });
+      await w.editor.bindActive(`Other.${ext}`);
+      expect(textOf(w.fs.store.get("grant:Other"))).toBe("A-original+as");
+      expect(w.fs.store.get(A)).toEqual(a0);
+      expect(w.ctl.view.dirty).toBe(false);
+      w.craft.edit("+next");
+      expect(w.ctl.view.dirty).toBe(true);
+      expect((await w.ctl.save()).saved).toBe(true);
+      expect(textOf(w.fs.store.get("grant:Other"))).toBe("A-original+as+next");
+      expect(w.fs.store.get(A)).toEqual(a0);
+    });
+
+    test("a Save chosen inside the editor is the panel's Save; one of another file is kept for a Save as, and the document stays unsaved", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+search");
+      await w.craft.api().execute("file.save");
+      for (let i = 0; i < 400 && (w.ctl.view.dirty || w.ctl.view.busy !== undefined); i++) await new Promise((r) => setTimeout(r, 5));
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+search");
+      expect(w.ctl.view.held).toBeUndefined();
+      expect(w.ctl.view.dirty).toBe(false);
+      w.craft.edit("+other");
+      w.craft.saveName = `Other.${ext}`;
+      await w.craft.api().execute("file.save");
+      expect(w.ctl.view.held?.name).toBe(`Other.${ext}`);
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+search");
+    });
+
+    test("a document whose file could not be written, or that only the editor saved, stays unsaved and says why", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      const clean = () => void w.editor.canvas.dispatchEvent(new CustomEvent(`${appId}:dirty`, { detail: { dirty: false } }));
+      const begin = w.fs.writeBegin;
+      w.fs.writeBegin = async () => { throw new Error("the disk is full"); };
+      expect(await w.ctl.save()).toMatchObject({ saved: false });
+      clean();
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(w.ctl.view.note?.text).toContain("the disk is full");
+      w.fs.writeBegin = begin;
+      expect((await w.ctl.save()).saved).toBe(true);
+      expect(w.ctl.view.dirty).toBe(false);
+      // A bot has the editor itself save: nothing is on disk, so it stays unsaved.
+      w.craft.edit("+bot");
+      await w.tool("OfficeExecute", { app: appId, command: "file.save" });
+      clean();
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
     });
 
     test("an open the editor ignores answers opened: false and leaves the name and the save target as they were; neither file is written", async () => {
@@ -517,6 +601,30 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(again.text).toContain("wasn't opened");
       w.craft.mode = "shown";
       expect((await w.tool("OfficeOpen", { path: A, app: appId })).error).toBe(false);
+    });
+
+    test("an editor with nothing open yet takes the first file (WordCraft starts so, and then has no list of documents to give)", async () => {
+      const w = await world(appId, {});
+      w.craft.docs = [];
+      w.craft.active = 0;
+      w.craft.mode = "empty-only";
+      expect(await w.editor.open(`A.${ext}`, a0, true)).toEqual({ opened: true });
+      expect(w.craft.docs.map((d) => [d.title, d.content])).toEqual([[`A.${ext}`, "A-original"]]);
+    });
+
+    test("a new document saved under the very name the editor gives it is written, again and again", async () => {
+      const w = await world(appId, {});
+      const name = `Document1.${ext}`;
+      w.craft.shown.title = name;
+      w.craft.edit("+first");
+      const to = `grant:${name}`;
+      w.picks.save = { grants: [{ token: to, name, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true });
+      w.craft.edit("+second");
+      expect(await w.ctl.save(true)).toMatchObject({ saved: true });
+      expect(textOf(w.fs.store.get(to))).toBe("blank+first+second");
+      expect(w.ctl.view.note?.error).toBeUndefined();
+      expect(w.ctl.view.dirty).toBe(false);
     });
 
     test("a new document's Save as… binds the shown document: its Save then writes there, never over another file", async () => {

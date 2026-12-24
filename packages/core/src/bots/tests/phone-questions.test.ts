@@ -7,19 +7,20 @@ import { SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
+import { SKIPPED_ANSWER } from "../../runtime-sdk/question-bridge";
 import { clip, cutQuestion, openQuestionsOf } from "../open-questions";
 import { botQuestions } from "../questions";
 import { boot, removeTemps, tempDir } from "./fixtures";
 
 afterEach(removeTemps);
 
-async function setup() {
+async function setup(more: Partial<Parameters<typeof boot>[0]> = {}) {
   const clock = new FakeClock();
   const userHome = tempDir();
   const home = join(userHome, ".moss");
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
-  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio" });
+  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...more });
   const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart });
   const ask = (id: string, caller: Caller = phone.caller()) => all["session.openQuestions"]!({ id }, { caller } as never) as Promise<{ open: { callId: string; seq: number; askedAt: number; questions: any[] }[] }>;
   const d = new FakeSessionDriver({ canFold: false });
@@ -54,6 +55,16 @@ describe("session.openQuestions", () => {
     const conversation = s.b.bots.mainSession("nova");
     expect((await s.ask(conversation)).open).toEqual([]);
     await expect(s.ask("s_none")).rejects.toThrow(/no session/);
+    await s.b.shutdown();
+  });
+
+  test("a connector's question is given as one that can be skipped, and the skip reaches the connector", async () => {
+    const given: unknown[] = [];
+    const s = await setup({ connectorTasks: { answer: (...a: unknown[]) => { given.push(a); return { ok: true }; }, restore: () => {} } as never });
+    s.d.emit({ type: "question_asked", callId: "connector-1", questions: [{ question: "Which size?", header: "Notes", options: [{ label: "small" }, { label: "large" }] }] });
+    expect((await s.ask("s_code")).open).toMatchObject([{ callId: "connector-1", canSkip: true }]);
+    await s.all["session.answer"]!({ id: "s_code", callId: "connector-1", answers: {}, skipped: true }, { caller: s.phone.caller() } as never);
+    expect(given).toEqual([["s_code", "connector-1", { answers: {}, skipped: true }]]);
     await s.b.shutdown();
   });
 
@@ -162,7 +173,8 @@ describe("session.answer by the text session.openQuestions gave", () => {
     expect(w.q.broker.isPending("s_code", "call_1")).toBe(true);
     // The longer one's own text is unambiguous.
     expect(w.q.answer("s_code", "call_1", { [y]: "No" }, "user")).toEqual({ ok: true });
-    expect((await w.done).updatedInput!.answers).toEqual({ [y]: "No" });
+    // It lands on that question alone; the other, left out, is named to the agent as skipped.
+    expect((await w.done).updatedInput!.answers).toEqual({ [x]: SKIPPED_ANSWER, [y]: "No" });
     const big = long("c");
     const w2 = await waiting([{ question: big }]);
     expect(w2.q.answer("s_code", "call_1", { [big]: "Yes", [cutQuestion(big)]: "No" }, "user")).toMatchObject({ ok: false, code: "invalid" });

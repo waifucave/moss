@@ -17,6 +17,10 @@ export const IconGlobe = iconComponent("browser", 16, "cl-browser-icon");
 export const IconClose = iconComponent("close", 14, "cl-browser-icon");
 export const IconAlert = iconComponent("alert", 16, "cl-browser-icon");
 export const IconPause = iconComponent("pause", 16, "cl-browser-icon");
+export const IconScreen = iconComponent("monitor", 16, "cl-browser-icon");
 export const IconHeld = iconComponent("hand", 14, "cl-browser-icon");
+export const IconMore = iconComponent("more", 18, "cl-browser-icon");
+/** On an empty page, and one that didn't load. */
+export const IconPage = iconComponent("browser", 27, "cl-browser-icon");
 /** A tab's spinner while its page loads; the stylesheet turns it. */
 export const IconLoading = () => <MossIcon name="spinner" size={16} className="cl-browser-icon" data-spin="" />;

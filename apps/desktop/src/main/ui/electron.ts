@@ -16,18 +16,19 @@ import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPag
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
-import { routeComposer } from "./composer-calls";
+import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
 import { cleanTrail, trailLines, type TrailSeen } from "./shell-trail";
 import type { UiPlugin } from "./model";
 import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
 import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
-import { mayPlaceAppView } from "./app-page";
+import { madePageOf, mayPlaceAppView } from "./app-page";
 import { parsePressRef, type PressRef } from "../press-bound";
 import { ENGINE_SAID } from "./engine-send";
 
@@ -162,7 +163,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone, runtime.layerServesPages(doc.layer));
       // The DNS probe's positive control (the UI test, unpackaged runs only): the same document without its allowlist.
       if (options.unguardedLayers?.has(doc.layer) === true) delete headers["Connection-Allowlist"];
-      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId, bars: thinBarsOn(process.platform) }), { headers });
+      return new Response(layerDocument({ css: doc.assets.css, title: doc.name, bars: thinBarsOn(process.platform) }), { headers });
     }
     if (url.pathname.startsWith("/_icon/")) {
       // The Plugins page's lists: a plugin's icon, even one off or waiting for its OK, as a small still raster picture
@@ -488,10 +489,12 @@ export interface IpcHooks {
   /** One key press or click of the user's the main process saw land IN THE CALLER'S OWN FRAME (`frameId`), spent (the
    *  SendGate's `takeIn`, F2): a press in another frame of the window is not the caller's, and is left unspent. */
   takeGesture(windowId: number, frameId: string, arrived?: number): boolean;
+  /** Whether this watch of a screen is the one the person's press in the floating picture just brought back (float/): once, and no other screen. */
+  watchAgain?(params: unknown): boolean;
   /** Waits (briefly) until the window's latest press knows which frame it landed in (a click asks the frames under the
    *  pointer a moment after it), so `takeGesture` can tell. */
   settleGesture?(windowId: number): Promise<void>;
-  /** A visible part subscribed to the `browser` area (on) or unsubscribed (off): the app unsubscribes its plugin's
+  /** A visible part asks for the `browser` area (on), or unsubscribed or was refused (off): the app unsubscribes its plugin's
    *  connection when the last such part goes (browser-calls.ts `BrowserAreaFrames`). */
   browserArea?(pluginId: string, mount: string, on: boolean): void;
   /** A watch opened on a `browser.*` call: its values go only to the plugin's visible documents. */
@@ -515,13 +518,17 @@ export interface IpcHooks {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
+  /** What the last update changed (`app.news`). */
+  news?: { page(): string | undefined; looked(): void };
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part (`user.send`), after the gate. */
-  userSend(windowId: number, to: unknown, message: { text: string; images?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
+  userSend(windowId: number, to: unknown, message: { text: string; wait?: true; images?: unknown; files?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
+  /** A talk to one session from a part whose plugin holds `user.send` (`talk.open`), after the same gate. */
+  talk(windowId: number, pluginId: string, to: { session: unknown; environment?: unknown }, active: boolean, frameId: string): Promise<unknown>;
   /** The shell's press on a drag region (`shell`: the main process's own record says this is the shell in `app.root`). */
   windowDrag(windowId: number, shell: boolean): void;
   /** The session a window shows now, as the `moss` layer's shell says (null: none). */
@@ -531,6 +538,8 @@ export interface IpcHooks {
   /** Where the page of an MCP tool call goes in the window (undefined: hidden), `key` naming the placement; `note` carries what
    *  the window hears of it (its height, or that no page could be shown). The state the view is in now. */
   appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void): "pending" | "shown" | "hidden";
+  /** Its place is no longer drawn: the page closes (a file of the library; a tool call's stays behind, for when it is scrolled back to). */
+  appGone?(key: string): void;
   /** Shows a checked menu at a point in the window; the id picked, or null. */
   menu(windowId: number, items: MenuItem[], point: { x: number; y: number }): Promise<string | null>;
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
@@ -545,6 +554,11 @@ export interface IpcHooks {
   sealedFresh(token: string, seen: boolean, ms: number, press: PressRef): void;
   /** A press the sealed page saw and what it did with it (one of `SEALED_PRESS_WORDS`). */
   sealedPress(token: string, what: string, press?: PressRef, senderWindow?: number): void;
+  /** The key that allows a card (card-extras.ts): whether its button was told of the press. */
+  cardKey(windowId: number, cardId: string, frameId: string): boolean;
+  cardNote(cardId: string, text: string): void;
+  readNextLevel(cardId: string): Promise<void>;
+  readStep(cardId: string): Promise<void>;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
   sealedSize(token: string, height: number): void;
   /** The app's own card page asks for its card's Review (`plugin.review`): only that page, on its own token. */
@@ -793,12 +807,13 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const session = str(a.session, 64);
-    const callId = str(a.callId, 128);
+    // A library file's id is longer than a tool call's (`madePageOf`).
+    const callId = str(a.callId, 128) ?? (typeof a.callId === "string" && madePageOf(a.callId) !== undefined ? str(a.callId, 730) : undefined);
     if (mount === undefined || session === undefined || callId === undefined) throw new LayerError("bad request");
     runtime.partOf(s.frame, mount);
     // Only a part that draws a conversation (one its OK let read sessions or bots' conversations) may place a page: any other
     // part that learns a (session, call) can't open one, and so can't replace the real page's bridge under it.
-    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount))) {
+    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount), callId)) {
       log(`layers: ${runtime.partOf(s.frame, mount)} may not place an app view (it needs a conversation or session read capability)`);
       return { state: "hidden" };
     }
@@ -816,6 +831,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
+      if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
       return { state: hooks.appFrame(s.windowId, key, call, undefined, note) };
     }
     const place = runtime.placeOf(s.frame);
@@ -869,13 +885,15 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       params: a.params,
       tokens: pickTokens,
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
+      ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
+      ...(hooks.news ? { news: hooks.news } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
-      takeGesture: press,
+      takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),
       request: hooks.treeRequest,
       // A session a part started (the person's own press) is shown: the window takes the session's tab (spec revision 20, §9.5).
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
@@ -885,7 +903,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
         // The `browser` area, by the visible part that asked for it (a background part's ask was refused above).
         const areas = (a.params as { areas?: unknown } | undefined)?.areas;
         if ((method === "events.subscribe" || method === "events.unsubscribe") && Array.isArray(areas) && areas.includes("browser")) {
-          void got.then(() => hooks.browserArea?.(pluginId, mount, method === "events.subscribe"), () => undefined);
+          // Counted from its ask on, and no longer when that was refused: a part leaving meanwhile doesn't end what this one asked for.
+          if (method === "events.subscribe") {
+            hooks.browserArea?.(pluginId, mount, true);
+            void got.catch(() => hooks.browserArea?.(pluginId, mount, false));
+          } else void got.then(() => hooks.browserArea?.(pluginId, mount, false), () => undefined);
         }
         if (reach.kind !== "none") void got.then((r) => hooks.noteBrowserResult?.(mount, method, a.params, r), () => undefined);
         const watched = (a.params as { call?: unknown } | undefined)?.call;
@@ -908,7 +930,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       },
       log,
       refuse: (why) => new LayerError(why),
-    });
+    }).catch((err: unknown) => { throw forPage(err); });
   });
   // A file dropped on a plugin's page (the preload read the real paths of a trusted drop): tokens like a pick's, for a plugin
   // that holds `files`, sent back to that frame's page as `files-dropped`.
@@ -1010,6 +1032,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       takeGesture: press,
       asApp: hooks.treeRequest,
       asLayer: (id, method, params) => hooks.api(id || pluginId, method, params),
+      ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: FullyAutomaticQuestion) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       log,
       refuse: (why) => new LayerError(why),
     });
@@ -1022,14 +1045,21 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const { windowId, only } = runtime.userSender(s.frame, mount);
     // A composer's words go to its own session and nowhere else.
     if (only !== undefined && !(typeof a.to === "object" && a.to !== null && Object.keys(a.to).length === 1 && (a.to as { session?: unknown }).session === only.session)) throw new LayerError("a composer sends to its own session");
-    const m = (a.message ?? {}) as { text?: unknown; images?: unknown };
+    const m = (a.message ?? {}) as { text?: unknown; wait?: unknown; images?: unknown; files?: unknown };
     if (typeof m.text !== "string" || m.text.length > 1_000_000) throw new LayerError("the words are text");
-    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
+    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.wait === true ? { wait: true as const } : {}), ...(m.images !== undefined ? { images: m.images } : {}), ...(m.files !== undefined ? { files: m.files } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
     } catch (err) {
       // Refused before the core's own checks (the part, the target, the words): the reason, never the words.
       if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came
       throw err;
     }
+  });
+  handle("moss:talk", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    if (mount === undefined) throw new LayerError("bad request");
+    const { windowId, pluginId } = runtime.talker(s.frame, mount);
+    return hooks.talk(windowId, pluginId, { session: a.session, environment: a.environment }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
   });
   on("moss:window-drag", (event, a) => {
     const s = sender(event);
@@ -1071,7 +1101,24 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
   // A sealed frame's own single-use URL: its part asks, the runtime mints (the plugin's `approvals` capability's own
   // gate), and the scheme's handler serves once from the store's own copy of the card's sealed content.
-  handle("moss:sealed-frame", (event, a) => {
+  // The key that allows a card, asked for by the part that shows it: the app goes by the press it saw come to this very frame, and the card's own
+  // sealed button answers by its own checks. And the note the person adds, kept until they answer.
+  handle("moss:card-key", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    const cardId = str(a.cardId, 64);
+    if (mount === undefined || cardId === undefined) throw new LayerError("bad card key");
+    return hooks.cardKey(runtime.mayAnswerWith(s.frame, mount, cardId).windowId, cardId, `${s.frame.processId}:${s.frame.routingId}`);
+  });
+  handle("moss:card-note", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    const cardId = str(a.cardId, 64);
+    if (mount === undefined || cardId === undefined || typeof a.text !== "string") throw new LayerError("bad card note");
+    runtime.mayAnswerWith(s.frame, mount, cardId);
+    hooks.cardNote(cardId, a.text);
+  });
+  handle("moss:sealed-frame", async (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);
     const cardId = str(a.cardId, 64);
@@ -1086,6 +1133,10 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
         if (/^card\.[a-z0-9.]{1,60}$/.test(name) && typeof value === "string" && value.length <= 300) given[name] = value;
       }
     }
+    // The agent's own words for the step stand in its call, not on the card; the row that also raises the session's level says which: both read now,
+    // from the engine.
+    if (element === "field:step") await hooks.readStep(cardId);
+    if (look === "next") await hooks.readNextLevel(cardId);
     return runtime.sealedFrameOf(s.frame, mount, cardId, element, look, given);
   });
 

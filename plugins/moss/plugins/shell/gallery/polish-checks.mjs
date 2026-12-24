@@ -48,13 +48,25 @@ export async function readStill(page, id) {
       const lines = [];
       const side = (el, which, name) => { if (el) { const cs = getComputedStyle(el); lines.push({ name, color: cs[`border${which}Color`], width: cs[`border${which}Width`] }); } };
       side(win.querySelector(".cl-window__sidebar"), "Right", "sidebar | conversation");
-      side(win.querySelector(".cl-window__bar"), "Bottom", "the bar's rule");
+      // The new-session page has no line under its bar (the owner's picture 136): there it must draw none, everywhere else the one line.
+      const bar = win.querySelector(".cl-window__bar");
+      if (win.hasAttribute("data-plain-bar")) { if (bar && getComputedStyle(bar).borderBottomColor !== "rgba(0, 0, 0, 0)") out.problems.push(`a page with no line under its bar draws one (${getComputedStyle(bar).borderBottomColor})`); }
+      else side(bar, "Bottom", "the bar's rule");
       side(win.querySelector(".cl-window__panel"), "Left", "conversation | panel");
-      side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
-      for (const [sel, name] of [[".cl-tabs__scroll .cl-tab + .cl-tab", "between session tabs"], [".cl-panel-tabs .cl-tab + .cl-tab", "between panel tabs"]]) {
-        const el = win.querySelector(sel);
-        if (el) { const cs = getComputedStyle(el, "::before"); lines.push({ name, color: cs.backgroundColor, width: cs.width }); }
+      // The panel's one sign has one place, whether it stands in the bar (closed) or in the panel's row (open): 8 px from the window's right
+      // edge and the window's own buttons, in the middle of the row above its line. A second press at that spot takes back the first.
+      const signs = [...win.querySelectorAll("[data-panel-button]")];
+      if (signs.length > 1) out.problems.push(`the panel has ${signs.length} signs, not one`);
+      else if (signs.length === 1) {
+        const w = win.getBoundingClientRect(), b = signs[0].getBoundingClientRect(), row = signs[0].closest(".cl-window__bar, .cl-panel-tabs").getBoundingClientRect();
+        const safe = parseFloat(getComputedStyle(win).getPropertyValue("--cl-safe-right")) || 0;
+        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 3) / 2;
+        if (Math.abs(right - 8) > 0.6 || Math.abs(mid - want) > 0.6 || Math.abs(row.top - w.top) > 0.6) out.problems.push(`the panel's sign stands ${right.toFixed(1)} px from the right edge and ${mid.toFixed(1)} px down, not 8 and ${want.toFixed(1)}`);
+        else out.notes.push(`the panel's sign ${win.querySelector(".cl-window__panel") ? "in its row" : "in the bar"}: ${right.toFixed(1)} px from the right edge, ${mid.toFixed(1)} px down`);
       }
+      side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
+      // Between two tabs there is no line: the open one's rim tells them apart.
+      for (const el of win.querySelectorAll(".cl-tab + .cl-tab")) if (getComputedStyle(el, "::before").content !== "none") { out.problems.push("a line is drawn between two tabs"); break; }
       const first = lines[0];
       // The line is drawn: its width is the theme's line.width (a missing token draws nothing, which would match itself), in color.hairline.
       const probe = document.createElement("div");
@@ -62,12 +74,19 @@ export async function readStill(page, id) {
       win.appendChild(probe);
       const want = { width: getComputedStyle(probe).width, color: getComputedStyle(probe).backgroundColor };
       probe.remove();
+      // A menu stands on raised ground: its lines have one colour of their own, the same in every menu (`--cl-menu-line`).
+      const menus = new Map();
+      const lineOf = (menu) => {
+        if (!menus.has(menu)) { probe.style.background = "var(--cl-menu-line)"; menu.appendChild(probe); menus.set(menu, getComputedStyle(probe).backgroundColor); probe.remove(); }
+        return menus.get(menu);
+      };
       if (first && (first.width !== want.width || first.color !== want.color || want.width === "0px" || want.width === "auto")) out.problems.push(`the separators are ${first.color} ${first.width}, not the theme's line (${want.color} ${want.width})`);
       for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
       // 3b. Every other dividing line in the window, panels' own included: an element that draws a 1 px border on some of its sides but not all
-      // four (all four is a control's or a card's outline) draws it in the line's colour. A border in the colour of the ground behind it is a gap,
-      // not a line.
+      // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the menus' own). A border in the colour of the ground behind it is a gap,
+      // not a line. The steps of a run stand in a frame of their own, fainter than the window's lines (the owner's picture 168): what divides them there is
+      // the frame's colour.
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
       const off = new Map();
       for (const el of win.querySelectorAll("*")) {
@@ -77,11 +96,17 @@ export async function readStill(page, id) {
         for (const k of sides) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
-          if (color !== want.color) {
+          const steps = el.closest(".cl-conv-tools__calls");
+          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }
         }
+      }
+      // The line between two parts of a menu is drawn before the part, in from the menu's sides.
+      for (const el of win.querySelectorAll(".cl-menu .cl-menu__section")) {
+        const line = getComputedStyle(el, "::before");
+        if (line.content !== "none" && (line.height !== "1px" || line.backgroundColor !== lineOf(el.closest(".cl-menu")))) off.set(`the line over a menu's part (${line.height} ${line.backgroundColor})`, 1);
       }
       for (const [name, n] of off) out.problems.push(`a dividing line is not the line's colour: ${name}${n > 1 ? ` x${n}` : ""}`);
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
@@ -236,6 +261,13 @@ export async function perform(page, id, act) {
     const selection = await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getComputedStyle(e, "::selection").backgroundColor);
     return { held, selection, release: async () => {} };
   }
+  if (act.kind === "tab") {
+    // A real Tab from the target to the next control, as a person moves: the ring stands on that one.
+    await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.focus({ preventScroll: true }));
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement.closest(".cl-tab") ?? document.activeElement); return { on: document.activeElement.className, width: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), colour: s.outlineColor }; });
+    return { ring, release: async () => { await page.evaluate(() => document.activeElement?.blur?.()); } };
+  }
   const x = b.x + b.width / 2;
   const y = b.y + b.height * (act.y ?? 0.5);
   await page.mouse.move(x, y, { steps: 4 });
@@ -243,6 +275,20 @@ export async function perform(page, id, act) {
     // Past the copy's and the menu's short delays.
     await page.waitForTimeout(700);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
+  }
+  if (act.kind === "mark") {
+    // Its words marked, as a person drags over them.
+    await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getSelection()?.selectAllChildren(e));
+    await page.waitForTimeout(300);
+    return { x, y, release: async () => { await page.evaluate(() => getSelection()?.removeAllRanges()); } };
+  }
+  if (act.kind === "press") {
+    // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.
+    const press = (target) => page.locator(`[data-story="${id}"] ${target}`).first().evaluate((e) => e.click());
+    await press(act.target);
+    await page.waitForTimeout(300);
+    // As it was before, for the other theme's picture on this page: the same press again closes a menu, `closes` names another way.
+    return { x, y, release: () => press(act.closes ?? act.target) };
   }
   await page.mouse.down();
   const dx = act.dx ?? 0;

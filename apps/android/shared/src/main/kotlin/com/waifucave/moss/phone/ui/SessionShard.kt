@@ -264,7 +264,7 @@ private fun ShardPolygon.path() = Path().also { path ->
     path.close()
 }
 
-private fun ShardDesign.seamColor() = seam?.let(::hex) ?: seam(Rng("v1/$seed/seam"))
+internal fun ShardDesign.seamColor() = seam?.let(::hex) ?: seam(Rng("v1/$seed/seam"))
 
 @Composable
 internal fun codeAccent(): Color {

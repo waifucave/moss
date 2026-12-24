@@ -1,0 +1,428 @@
+// The new session page over a pretend door: what it preselects, what a send starts, and what it says when MOSS refuses.
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { NewSessionPage, type NewSessionPageProps } from "../client/NewSessionPage";
+import { repositoryOf, startSource } from "../client/start";
+import { S } from "../client/strings";
+import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
+
+afterEach(() => cleanup());
+
+function press(el: Element, init: { key?: string } = {}) {
+  const e = init.key !== undefined ? new KeyboardEvent("keydown", { key: init.key, bubbles: true, cancelable: true }) : new MouseEvent("click", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "isTrusted", { value: true });
+  act(() => { el.dispatchEvent(e); });
+}
+
+const HOME = { home: true, folders: [{ token: "h1", name: "website" }, { token: "h2", name: "notes" }], recent: [{ token: "r1", name: "web-app", repository: true, branch: "main" }, { token: "r2", name: "docs-site" }], more: false };
+const OPENED: Record<string, unknown> = {
+  r1: { folder: { token: "r1b", name: "web-app", repository: true, branch: "main" }, up: "u1", folders: [], more: false, git: { repository: "web-app", branch: "main", branches: [{ name: "main" }, { name: "release" }] } },
+  h2: { folder: { token: "h2b", name: "notes" }, folders: [], more: false },
+  k1f: { folder: { token: "k1g", name: "site", repository: true }, folders: [], more: false },
+  r2: { folder: { token: "r2b", name: "docs-site" }, up: "u2", folders: [{ token: "d1", name: "pages" }], more: false },
+};
+/** The door with the calls that reach every environment; `today` leaves them out. */
+function door(over: Record<string, (p: any) => unknown> = {}, today = false) {
+  const calls: { method: string; params: any }[] = [];
+  const handlers: Record<string, (p: any) => unknown> = {
+    "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: "online" }, { name: "Attic", state: "offline" }] }),
+    "agent.backends": () => ({ backends: BACKENDS }),
+    "agent.recent": () => RECENT,
+    "agent.options": (p) => OPTIONS[p.backend] ?? { backend: p.backend, known: false, models: [] },
+    "ui.pick": (p) => (p.recent ? { recent: FOLDERS } : { picked: { token: "pick-9", name: "website" } }),
+    "agent.start": () => ({ session: "s_new" }),
+    ...(today ? {} : {
+      "agent.folders": (p: { at?: string }) => (p.at === undefined ? HOME : OPENED[p.at] ?? { folder: { token: `${p.at}+`, name: "website" }, folders: [], more: false }),
+      "agent.repositories": () => ({ signedIn: true, repositories: [{ repo: "acme/site", private: true }, { repo: "acme/web-app", private: false, folder: { token: "c1", name: "web-app" } }], more: false }),
+      "agent.clone": () => ({ clone: "k1" }),
+      "agent.cloneStatus": () => ({ state: "done", folder: { token: "k1f", name: "site" } }),
+    }),
+    ...over,
+  };
+  return { calls, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params), source: startSource(async (method, params) => { calls.push({ method, params }); const h = handlers[method]; if (h === undefined) throw new Error(`no ${method}`); return h(params); }) };
+}
+function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = {}, words = "") {
+  const started: string[] = [], sent: unknown[] = [];
+  function Page() {
+    const [draft, setDraft] = useState(words);
+    return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={(s) => started.push(s)} onSend={async (session, text) => { sent.push([session, text]); }} greeting="Hello" {...props} />;
+  }
+  render(<Page />);
+  return { started, sent };
+}
+const box = () => screen.getByRole("textbox", { name: /^(Describe a task or ask a question|Ask or tell me anything)$/ });
+const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
+const send = () => screen.getByRole("button", { name: /^Start the (session|chat)$/ }) as HTMLButtonElement;
+const noSend = () => expect(screen.queryByRole("button", { name: /^Start the (session|chat)$/ })).toBeNull();
+const pill = (name: RegExp) => screen.findByRole("button", { name });
+
+describe("the new session page", () => {
+  test("comes with the last folder, agent and model chosen; Enter starts with the words and goes to the session", async () => {
+    const d = door();
+    const { started } = show(d);
+    await pill(/^Folder: web-app/);
+    await pill(/^Where in the repository/);
+    await pill(/^Agent: Claude Code/);
+    await pill(/^Model:/);
+    noSend();
+    write("Fix the login page");
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    // The folder's fresh token, the environment by name, in the folder itself.
+    expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
+  });
+
+  test("about a file of the library: it starts here, in the library's folder", async () => {
+    const d = door({ "agent.folders": (p: { at?: string; library?: true }) => (p.library ? { folder: { token: "lib", name: "Library" }, folders: [], more: false } : p.at === undefined ? HOME : { folder: { token: `${p.at}+`, name: "Library" }, folders: [], more: false }) });
+    const { started } = show(d, { library: true });
+    await pill(/^Folder: Library/);
+    await pill(/^Agent:/);
+    await pill(/^Model:/);
+    write('"Budget.xlsx" add a total');
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
+  });
+
+  test("a chat starts with MOSS's own agent and no folder; one the person picks goes along, and can be taken away again", async () => {
+    const d = door();
+    const { started } = show(d, { initialChat: true });
+    fireEvent.click(await pill(/^Add a folder$/));
+    expect(screen.queryByRole("button", { name: /^(Where in|Runs on|Agent:)/ })).toBeNull();
+    // Folders only: no repository to clone, and no other kind of session.
+    expect(screen.queryByRole("menuitem", { name: /repositories/i })).toBeNull();
+    expect(screen.queryByRole("menuitemradio", { name: /^Chat/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search folders" })).not.toBeNull();
+    // Nor the branch a folder is on.
+    expect((await screen.findByRole("menuitemradio", { name: /^docs-site/ })).textContent).toBe("docs-site");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    fireEvent.click(await pill(/^Folder: docs-site/));
+    fireEvent.click(screen.getByRole("menuitem", { name: "No folder" }));
+    await pill(/^Add a folder$/);
+    await pill(/^Model:/);
+    write("Plan a birthday");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    const [asked] = d.of("agent.start");
+    expect(asked).toMatchObject({ backend: "moss-code", chat: true, computer: "Studio", prompt: "Plan a birthday" });
+    expect("root" in asked).toBe(false);
+    cleanup();
+    const e = door();
+    const other = show(e, { initialChat: true });
+    fireEvent.click(await pill(/^Add a folder$/));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^docs-site/ }));
+    await pill(/^Folder: docs-site/);
+    write("What is in it?");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(other.started).toEqual(["s_new"]));
+    expect(e.of("agent.start")[0]).toMatchObject({ chat: true, root: expect.any(String), prompt: "What is in it?" });
+  });
+
+  test("asked for from a session's own menu it opens in that folder, here or on another environment; one that isn't there leaves the choice to the person", async () => {
+    const chosen = async (at: { computer: string; folder: string }) => { show(door(), { at }); await pill(new RegExp(`^Runs on ${at.computer}`)); };
+    await chosen({ computer: "Studio", folder: "docs-site" });
+    await pill(/^Folder: docs-site/);
+    cleanup();
+    await chosen({ computer: "Laptop", folder: "notes" });
+    await pill(/^Folder: notes/);
+    cleanup();
+    await chosen({ computer: "Laptop", folder: "garden" });
+    await screen.findByText("Laptop has no folder named garden among its last ones. Choose one, or clone it from GitHub.");
+    expect(screen.queryByRole("button", { name: /^Folder: / })).toBeNull();
+  });
+
+  test("a picture and any other file go with the first words, as the bytes they are; an empty one is refused in a line", async () => {
+    const d = door();
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: "Add files or pictures" })).toBeTruthy();
+    const paste = (...files: File[]) => fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+    paste(new File([], "nothing.txt"));
+    await screen.findByText(/nothing\.txt is empty or couldn't be read/);
+    paste(new File([new Uint8Array([137, 80])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" }));
+    await screen.findByRole("button", { name: "Remove shot.png" });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    write("Read these");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+  });
+
+  test("the window's switch makes it a chat's page and back: a greeting by the hour with the person's first name, and the agent chosen before", async () => {
+    const d = door();
+    let turn!: (chat: boolean) => void;
+    function Page() {
+      const [draft, setDraft] = useState("");
+      const [chat, setChat] = useState(false);
+      turn = setChat;
+      return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} greeting="Hello" initialChat={chat} personName="Sam Example" hour={9} />;
+    }
+    render(<Page />);
+    await pill(/^Folder: web-app/);
+    const agent = (await pill(/^Agent:/)).getAttribute("aria-label");
+    expect(screen.getByRole("heading").textContent).toBe("Hello");
+    act(() => turn(true));
+    await pill(/^Add a folder$/);
+    expect(screen.getByRole("heading").textContent).toBe("Good morning, Sam");
+    expect(box().getAttribute("placeholder")).toBe("Ask or tell me anything");
+    act(() => turn(false));
+    await pill(/^Folder: web-app/);
+    expect((await pill(/^Agent:/)).getAttribute("aria-label")).toBe(agent);
+  });
+
+  test("a chat's page says the level it begins with, this environment's, in a chat's words; a session's page and an engine that names none say nothing", async () => {
+    const at = (level?: string) => door({ "computer.list": () => ({ computers: [{ name: "Studio", link: "self", ...(level !== undefined ? { level } : {}) }, { name: "Laptop", state: "online", level: "read-only" }] }) });
+    for (const [level, chat, words] of [["ask-risky", true, "Ask when needed"], ["automatic", true, "Automatic"], ["ask-risky", false, undefined], [undefined, true, undefined]] as const) {
+      show(at(level), { initialChat: chat });
+      await pill(/^Model:/);
+      expect(screen.queryByLabelText(/^Permission mode:/)?.textContent).toBe(words);
+      cleanup();
+    }
+  });
+
+  test("a chat's greeting without a name, over the day", () => {
+    expect([4, 8, 13, 20, 23].map((h) => S.chatGreeting(h))).toEqual(["Still awake?", "Good morning", "Good afternoon", "Good evening", "Still awake?"]);
+  });
+
+  test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {
+    const line = () => screen.queryByText("Chats can't run commands on Windows yet. A session in a folder can.");
+    show(door(), { windows: true });
+    await pill(/^Folder: web-app/);
+    expect(line()).toBeNull();
+    cleanup();
+    show(door(), { windows: true, initialChat: true });
+    await pill(/^Add a folder$/);
+    expect(line()).not.toBeNull();
+    cleanup();
+    show(door(), { windows: false, initialChat: true });
+    await pill(/^Add a folder$/);
+    expect(line()).toBeNull();
+  });
+
+  test("a file pasted before the folders are read is kept, and goes with the first words", async () => {
+    let answer!: (v: unknown) => void;
+    const d = door({ "agent.folders": (p: { at?: string }) => (p.at === undefined ? new Promise((ok) => { answer = ok; }) : OPENED[p.at]) });
+    const { started } = show(d);
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.paste(box(), { clipboardData: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })], getData: () => "" } });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    await act(async () => { answer(HOME); });
+    await pill(/^Where in the repository/);
+    write("Read this");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read this", files: [{ name: "notes.txt" }] });
+  });
+
+  test("where files can't go, one pasted before that is known leaves the page with a word", async () => {
+    let refuse!: (e: Error) => void;
+    const d = door({ "agent.folders": () => new Promise((_, no) => { refuse = no; }) }, true);
+    show(d);
+    await waitFor(() => expect(refuse).toBeDefined());
+    fireEvent.paste(box(), { clipboardData: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })], getData: () => "" } });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    await act(async () => { refuse(new Error("unknown method")); });
+    await screen.findByText(/notes\.txt is empty or couldn't be read/);
+    expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
+  });
+
+  test("a click a page makes itself starts nothing", async () => {
+    const d = door();
+    show(d);
+    await pill(/^Where in the repository/);
+    write("Hello");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    expect(d.of("agent.start")).toEqual([]);
+  });
+
+  test("a worktree of its own, from a branch, only in a repository", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Where in the repository/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Own worktree/ }));
+    fireEvent.click(await pill(/^Where in the repository: Own worktree/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Starts from/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Starts from" })).getByRole("menuitemradio", { name: "release" }));
+    write("Go");
+    press(send());
+    await waitFor(() => expect(d.of("agent.start")[0]?.worktree).toEqual({ base: "release" }));
+    cleanup();
+    show(door({ "agent.folders": (p: { at?: string }) => (p.at === undefined ? { ...HOME, recent: [HOME.recent[1]] } : OPENED.r2) }));
+    await pill(/^Folder: docs-site/);
+    expect(screen.queryByRole("button", { name: /^Where in the repository/ })).toBeNull();
+  });
+
+  test("another environment brings its own folders and agents; one that is off can't be chosen", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Runs on Studio/));
+    const off = screen.getByRole("menuitemradio", { name: /Attic/ });
+    expect(off.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(off);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Laptop/ }));
+    await pill(/^Runs on Laptop/);
+    await waitFor(() => expect(d.of("agent.folders").some((p) => p.computer === "Laptop" && p.at === undefined)).toBe(true));
+    expect(d.of("agent.folders").some((p) => p.computer === "Attic")).toBe(false);
+    await waitFor(() => expect(d.of("agent.backends").at(-1)).toEqual({ computer: "Laptop" }));
+    // The app's own folder dialog is this computer's.
+    fireEvent.click(await pill(/^Folder:/));
+    expect(screen.queryByRole("menuitem", { name: "Open a folder" })).toBeNull();
+  });
+
+  test("folders open one inside the other, each chosen as it opens", async () => {
+    show(door());
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Folders/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Folders" })).getByRole("menuitem", { name: "notes" }));
+    await pill(/^Folder: notes/);
+    const inside = screen.getByRole("menu", { name: "Folders" });
+    // One level below the home folder: back to the home's own list.
+    fireEvent.click(await within(inside).findByRole("menuitem", { name: "The folder above" }));
+    await waitFor(() => expect(within(inside).queryByRole("menuitem", { name: "website" })).not.toBeNull());
+  });
+
+  test("a repository is cloned first, and its folder is the one chosen", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Cloning acme/shop");
+    write("Open the shop");
+    expect(send().disabled).toBe(true);
+    await screen.findByRole("button", { name: "Folder: site" }, { timeout: 3_000 });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(d.of("agent.clone")).toEqual([{ computer: "Studio", repo: "acme/shop" }]);
+  }, 10_000);
+
+  test("a refusal says why, marks what it is about and keeps the words; the next send uses the fresh token", async () => {
+    let n = 0;
+    const d = door({ "agent.start": () => (n++ === 0 ? { refused: { about: "worktree", why: "That branch is open elsewhere.", folder: { token: "again", name: "web-app" } } } : { session: "s2" }) });
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    expect((await screen.findByRole("alert")).textContent).toContain("That branch is open elsewhere.");
+    expect((await pill(/^Where in the repository/)).hasAttribute("data-refused")).toBe(true);
+    expect((box() as HTMLTextAreaElement).value).toBe("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s2"]));
+    expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
+  });
+
+  test("a session that started without its message: the words stay, and the next send goes to that session", async () => {
+    const d = door({ "agent.start": () => ({ session: "s3", unsent: "the agent wasn't ready." }) });
+    const { started, sent } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await screen.findByRole("button", { name: "Open the session" });
+    press(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(started).toEqual(["s3"]));
+    expect(sent).toEqual([["s3", "Go"]]);
+    expect(d.of("agent.start").length).toBe(1);
+  });
+
+  test("without the calls that reach further: this computer, its recent folders and the app's own dialog, and nothing that leads nowhere", async () => {
+    const d = door({}, true);
+    const { started } = show(d);
+    await pill(new RegExp(`^Folder: ${FOLDERS[0]!.name}`));
+    expect(screen.queryByRole("button", { name: /^Runs on/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Where in/ })).toBeNull();
+    fireEvent.click(await pill(/^Folder:/));
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Open a folder"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open a folder" }));
+    await pill(/^Folder: website/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.queryAllByRole("menuitem")).toEqual([]);
+    write("Go");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(Object.keys(d.of("agent.start")[0]).sort()).toEqual(["backend", "effort", "model", "prompt", "root"]);
+  });
+
+  test("in the search window it is only the box: it says where it starts, takes files by a key, and sends as the page does", async () => {
+    const d = door();
+    const { started } = show(d, { compose: { onPage: () => undefined } }, "Draw");
+    const words = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Write a message" });
+    expect([words.value, words.selectionStart]).toEqual(["Draw", 4]);
+    expect(await screen.findByText("in web-app")).toBeTruthy();
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Folder:/ })).toBeNull();
+    let chose = 0;
+    const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+    input.click = () => { chose++; };
+    fireEvent.keyDown(words, { key: "u", metaKey: true });
+    expect(chose).toBe(1);
+    fireEvent.change(words, { target: { value: "Draw the harbour" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Draw the harbour" });
+  });
+
+  test("in the search window on the chats' side it starts a chat: no folder is named or asked for", async () => {
+    const d = door({ "agent.folders": () => ({ home: true, folders: [], recent: [], more: false }) });
+    const { started } = show(d, { compose: { onPage: () => undefined }, initialChat: true }, "Plan a trip");
+    expect(await screen.findByText("New chat")).toBeTruthy();
+    await waitFor(() => expect(send().disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "Choose a folder" })).toBeNull();
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Plan a trip", chat: true });
+    expect(d.of("agent.start")[0]).not.toHaveProperty("root");
+  });
+
+  test("with no folder yet it leads to the page where one is chosen", async () => {
+    let page = 0;
+    show(door({ "agent.folders": () => ({ home: true, folders: [], recent: [], more: false }) }), { compose: { onPage: () => { page++; } } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose a folder" }));
+    expect(page).toBe(1);
+  });
+
+  test("made a project instead, the words written so far go along and nothing starts here", async () => {
+    const d = door(), words: string[] = [];
+    show(d, { onProject: (w) => words.push(w) });
+    await pill(/^Where in the repository/);
+    write("Plan it");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Make it a project/ }));
+    expect(words).toEqual(["Plan it"]);
+    expect(d.of("agent.start")).toEqual([]);
+  });
+
+  test("a repository's name is read from what people paste", () => {
+    expect(["acme/site", "https://github.com/acme/site", "github.com/acme/site.git", "git@github.com:acme/site.git", "site", "https://example.com/acme/site"].map(repositoryOf)).toEqual(["acme/site", "acme/site", "acme/site", "acme/site", undefined, undefined]);
+  });
+
+  test("a microphone stands alone in the empty box, the arrow comes with the first word, and its words land where the cursor is", async () => {
+    const d = door();
+    let insert: ((words: string) => void) | undefined;
+    show(d, { mic: (put) => { insert = put; return <button type="button">Dictate</button>; } });
+    await pill(/^Folder: web-app/);
+    expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
+    write("Fix the page.");
+    expect(screen.getByRole("button", { name: "Dictate" }).compareDocumentPosition(send()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const el = box() as HTMLTextAreaElement;
+    act(() => { el.focus(); el.setSelectionRange(7, 7); insert!("login"); });
+    expect(el.value).toBe("Fix the login page.");
+    expect(el.selectionStart).toBe(13);
+    // Two phrases before the next drawing add up.
+    act(() => { insert!("and"); insert!("start"); });
+    expect(el.value).toBe("Fix the login and start page.");
+  });
+
+  test("the empty box has no arrow without a microphone either", async () => {
+    show(door());
+    await pill(/^Folder: web-app/);
+    noSend();
+  });
+});

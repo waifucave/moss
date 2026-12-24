@@ -15,7 +15,7 @@ export const CATALOG_TOKENS = [
   "color.hairline",
   "color.hairline.raised",
   "color.hover",
-  "color.selected",
+  "color.surface",
   "color.success",
   "color.text",
   "color.text.muted",
@@ -28,6 +28,7 @@ export const CATALOG_TOKENS = [
   "font.size.label",
   "font.size.tiny",
   "font.weight.medium",
+  "line.width",
   "radius.medium",
   "radius.round",
   "radius.small",
@@ -40,7 +41,6 @@ export const CATALOG_TOKENS = [
 export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.height",
   "plugin.moss.branch",
-  "plugin.moss.mark",
   "plugin.moss.sidebar.solid",
   "plugin.moss.unread",
 ];

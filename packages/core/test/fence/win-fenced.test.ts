@@ -15,6 +15,8 @@ import {
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
 import { profileHomeForGrant, personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { SETUP_WAIT_LINE, forgetKeptWriteGrants, holdCommandsForSetup, onCommandsWaitingForSetup, setupWaitedLine } from "../../src/fence/win-fenced";
+import type { SandboxMarks } from "../../src/fence/win-marks";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -767,6 +769,43 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     await new Promise((res) => setTimeout(res, 200));
     expect(calls3).toEqual(["stamp", "restore"]);
   });
+  test.skipIf(process.platform === "win32")("an account's stamps that can't come off while a Repair has srt-win's lock come off once it is free, and the read grant on the profile is then made with no note", async () => {
+    dropStandingStamps();
+    const m = machine();
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const calls: string[] = [];
+    let busy = true, standing = false, granted = 0;
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, profileBusyPollMs: 5, profileHeldWaitMs: 400, async exec(argv, o) {
+      if (argv[1] === "acl" && argv[2] === "stamp") standing = true;
+      if (argv[1] === "acl" && argv[2] === "restore") {
+        calls.push(busy ? "restore: busy" : "restore");
+        if (busy) return { code: 25, stdout: "", stderr: '{"error":{"code":"profile_operation_in_progress"}}' };
+        standing = false;
+      }
+      // srt-win makes no profile grant beside a stamp: it counts as a running command.
+      if (argv[1] === "profile" && argv[2] === "grant") { if (standing) return { code: 24, stdout: "", stderr: "error: 1 sandbox session(s) or command(s) are running" }; granted++; }
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    await s.run(coding(cwd));
+    const before = granted;
+    const hold = holdCommandsForSetup();
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // its reset is done, under the Repair
+    const until = async (yes: () => boolean) => { for (const end = Date.now() + 5_000; !yes(); await Bun.sleep(5)) if (Date.now() > end) throw new Error("timed out"); };
+    await until(() => calls.length >= 3);
+    expect(calls).not.toContain("restore");
+    busy = false;
+    expect(await forgetKeptWriteGrants(deps)).toBe("done");
+    const next = s.run(coding(cwd));
+    hold.release();
+    const said = await next;
+    expect(calls.at(-1)).toBe("restore");
+    expect([said.kind, granted > before, "stderr" in said ? said.stderr.includes("the read grant on your profile didn't complete") : undefined]).toEqual(["exited", true, false]);
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("an account's reset asked at its command's end and lost (the task runs one instance at a time) is asked again until its generation is remade, and no more after", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
@@ -793,7 +832,7 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(asks.length).toBe(afterRemade); // remade: not asked again
     dropStandingStamps();
   }, 30_000);
-  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; the synchronous looks use the last verdict while the file is the same one, and read it again once it changed", async () => {
+  test.skipIf(process.platform === "win32")("the launcher's digest is read in full off the event loop at every launch; what only asks uses the last verdict while the file is the same one, and it is read again off the loop once it changed", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
     const cwd = join(m.home, ".moss", "outputs", "c1");
@@ -815,14 +854,55 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     expect(offLoop).toBeGreaterThanOrEqual(1); // the launch's full check (and the start duties')
     expect(s.available).toBe(true);
     expect(inLoop).toBe(0); // the same file: the last full check's verdict
-    // The launcher written since (another file at its path): read again, and its verdict holds for the looks and the next launch.
+    // The launcher written since (another file at its path): read again off the loop, and its verdict holds for the looks and the next launch.
     writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
     problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    await s.look!();
     expect(s.available).toBe(false);
-    expect(inLoop).toBe(1);
+    expect(inLoop).toBe(0);
     const before = offLoop;
     expect(await s.run(coding(cwd))).toMatchObject({ kind: "refused" });
     expect(offLoop).toBeGreaterThan(before); // the launch read it in full again
+    dropStandingStamps();
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("whether a command can run here is answered at once from the last look, however long the disk takes; the launch still checks the launcher itself and refuses one that changed", async () => {
+    dropStandingStamps();
+    const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const exec = m.deps.exec;
+    let problem: string | null = null;
+    let inLoop = 0;
+    let slow: Promise<void> | undefined;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher,
+      launcherProblem: () => { inLoop++; return problem; },
+      async launcherProblemLater() { const now = problem; await slow; return now; },
+      async exec(argv, o) {
+        if (argv[1] === "user" && argv[2] === "status") return { code: 0, stdout: JSON.stringify({ persistent_grants: { state: "present", roots: [], pending: [] } }), stderr: "" };
+        return exec(argv, o);
+      } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    // Looked at once off the loop, as the engine does while it starts: no synchronous read is left for the first question.
+    await s.look!();
+    expect([s.available, inLoop]).toEqual([true, 0]);
+    // Another file at its path, and a disk that doesn't answer: the question is answered from the last look, now.
+    let answer!: () => void;
+    slow = new Promise((r) => { answer = r; });
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# another build\n`);
+    problem = "the launcher's digest is 00, not the pinned 11 for x64";
+    for (let i = 0; i < 3; i++) expect([s.available, inLoop]).toEqual([true, 0]);
+    // A command started in that time waits for the launcher's own check, which refuses it.
+    const run = s.run(coding(cwd));
+    answer();
+    expect(await run).toMatchObject({ kind: "refused" });
+    expect([s.available, inLoop]).toEqual([false, 0]);
+    // In order again (the sandbox set up once more): seen by the look the question starts, with no restart.
+    slow = undefined;
+    problem = null;
+    writeFileSync(rec.launcher, `${readFileSync(rec.launcher, "utf8")}# the pinned one\n`);
+    await s.look!();
+    expect([s.available, inLoop]).toEqual([true, 0]);
     dropStandingStamps();
   }, 30_000);
   test.skipIf(process.platform === "win32")("two accounts of one engine standing on the same path: the first one's restore names its own SID and stamps nothing again (srt-win's patch 0007 keeps one record per account); the second's stays until its own reset", async () => {
@@ -1286,6 +1366,35 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
       const r = await run;
       expect(r).not.toMatchObject({ kind: "refused" });
       expect([appears, grew]).toEqual([appears, appears ? 1 : 0]);
+    }
+  }, 30_000);
+  test.skipIf(process.platform === "win32")("rule 8c: while the disk doesn't answer, the look at a running command waits beside the engine; once it does, a protected path that appeared meanwhile is seen, and after the command has ended nothing is looked at", async () => {
+    for (const answers of [true, false]) {
+      const m = machine();
+      const dir = mkdtempSync(join(tmpdir(), "ws7-8c-"));
+      const launcher = join(dir, "sleepy-srt.sh");
+      writeFileSync(launcher, "#!/bin/sh\n/bin/sleep 2\nexit 0\n");
+      chmodSync(launcher, 0o755);
+      const exec = m.deps.exec;
+      let answer!: () => void;
+      const disk = new Promise<void>((r) => { answer = r; });
+      let waits = 0;
+      const deps: WinFencedDeps = { ...m.deps, launcher, fenceWatchMs: 50, diskAnswers: () => { waits++; return disk; },
+        exec: (argv, o) => exec(argv[0] === launcher ? [m.deps.launcher, ...argv.slice(1)] : argv, o) };
+      const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+      const candidate = profileExcludeCandidates(m.fence).find((p) => !existsSync(p))!;
+      let grew = 0;
+      const run = s.run({ ...runOf(m.home), timeoutMs: 10_000, onFenceGrew: () => { grew++; } });
+      await Bun.sleep(700);
+      mkdirSync(candidate, { recursive: true });
+      await Bun.sleep(300);
+      // One look is waiting, not one more at each tick, and nothing was decided without the disk.
+      expect([waits, grew]).toEqual([1, 0]);
+      if (answers) answer();
+      expect(await run).not.toMatchObject({ kind: "refused" });
+      answer();
+      await Bun.sleep(100);
+      expect([answers, grew]).toEqual([answers, answers ? 1 : 0]);
     }
   }, 30_000);
   test.skipIf(process.platform === "win32")("rule 8c's baseline is the grant in force: a place that appeared before the command but that the grant doesn't hold yet (its refresh failed) ends it", async () => {
@@ -2140,6 +2249,106 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     });
     expect(got.sort()).toEqual(["C:\\m\\projects\\p1\\s.provider-state.jsonl", "C:\\m\\secret.txt"]);
     expect(listed.some((d) => d.startsWith("C:\\m\\deep"))).toBe(false);
+  });
+});
+
+/** The marks of a computer with two apps: what each process holds, seen by both. */
+function twoApps() {
+  const held = new Map<string, number>();
+  const app = (): SandboxMarks => ({
+    hold: (name) => { held.set(name, (held.get(name) ?? 0) + 1); let on = true; return { release: () => { if (on) { on = false; held.set(name, held.get(name)! - 1); } } }; },
+    there: (name) => (held.get(name) ?? 0) > 0,
+  });
+  return { held, here: app(), other: app() };
+}
+
+describe("a bot's command that comes while the sandbox is set up again (Repair)", () => {
+  const settledIn = async (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), Bun.sleep(ms).then(() => false)]);
+  const spawnerOf = (m: ReturnType<typeof machine>, marks?: SandboxMarks) => winFencedSpawner({ fence: m.fence, deps: { ...m.deps, ...(marks === undefined ? {} : { marks }) }, grantAhead: false });
+  for (const from of ["this app", "the other app"] as const) {
+    test(`a Repair pressed in ${from}: the command waits, says so in one line, and goes on by itself when the setup is over; nothing of it touches the sandbox before`, async () => {
+      const m = machine();
+      const apps = twoApps();
+      const s = spawnerOf(m, apps.here);
+      const told: boolean[] = [];
+      const streamed: string[] = [];
+      onCommandsWaitingForSetup((now) => told.push(now));
+      const hold = from === "this app" ? holdCommandsForSetup({ marks: apps.here }) : apps.other.hold("repair")!;
+      try {
+        const pending = s.run({ ...runOf(m.home), onOutput: (t) => streamed.push(t) });
+        const second = s.run(runOf(m.home));
+        expect(await settledIn(pending, 60)).toBe(false);
+        expect(m.execs).toHaveLength(0);
+        expect(streamed).toEqual([`${SETUP_WAIT_LINE}\n`]);
+        expect(told).toEqual([true]);
+        expect(apps.here.there("commands")).toBe(false); // a waiting command isn't a running one
+        hold.release();
+        const r = await pending;
+        await second;
+        expect(m.execs.length).toBeGreaterThan(0);
+        expect(told).toEqual([true, false]);
+        if (r.kind !== "refused") expect(r.stderr).toContain("for the sandbox's Repair to finish");
+      } finally { hold.release(); onCommandsWaitingForSetup(undefined); }
+    });
+  }
+  test("stopped while it waits: cancelled before it started, the sandbox was never touched, and the person's line goes", async () => {
+    const m = machine();
+    const ac = new AbortController();
+    const told: boolean[] = [];
+    onCommandsWaitingForSetup((now) => told.push(now));
+    const hold = holdCommandsForSetup();
+    try {
+      const pending = spawnerOf(m).run({ ...runOf(m.home), signal: ac.signal });
+      setTimeout(() => ac.abort(), 20);
+      expect(await pending).toEqual({ kind: "refused", reason: "cancelled before it started" });
+      expect(m.execs).toHaveLength(0);
+      expect(told).toEqual([true, false]);
+    } finally { hold.release(); onCommandsWaitingForSetup(undefined); }
+  });
+  test("a setup that takes longer than the longest hold lets the commands go, in both apps", async () => {
+    const m = machine();
+    const apps = twoApps();
+    const said: string[] = [];
+    const hold = holdCommandsForSetup({ marks: apps.here, maxMs: 40, log: (l) => said.push(l) });
+    try {
+      await spawnerOf(m, apps.other).run(runOf(m.home));
+      expect(m.execs.length).toBeGreaterThan(0);
+      expect(apps.other.there("repair")).toBe(false);
+      expect(said).toHaveLength(1);
+    } finally { hold.release(); }
+  });
+  test("no Repair: the person is told nothing, the command says nothing of one, and it is seen running until its end", async () => {
+    const told: boolean[] = [];
+    onCommandsWaitingForSetup((now) => told.push(now));
+    try {
+      const m = machine();
+      const apps = twoApps();
+      const seen: boolean[] = [];
+      const exec = m.deps.exec;
+      const s = winFencedSpawner({ fence: m.fence, deps: { ...m.deps, marks: apps.here, exec: (argv, x) => { seen.push(apps.other.there("commands")); return exec(argv, x); } }, grantAhead: false });
+      const r = await s.run(runOf(m.home));
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen[0]).toBe(true);
+      expect(apps.other.there("commands")).toBe(false);
+      expect(told).toEqual([]);
+      if (r.kind !== "refused") expect(r.stderr).not.toContain("Repair");
+    } finally { onCommandsWaitingForSetup(undefined); }
+  });
+  test("a Repair waits for a command of the other app that still runs, then lets go of the grants; one that goes on running is \"running\"", async () => {
+    const apps = twoApps();
+    const calls: string[] = [];
+    const deps = { launcher: "L.exe", marks: apps.here, exec: async (argv: readonly string[]) => { calls.push(`${argv[1]} ${argv[2]}`); return { code: 0, stdout: "", stderr: "" }; } };
+    const command = apps.other.hold("commands")!;
+    expect(await forgetKeptWriteGrants(deps, undefined, { runningMs: 30 })).toBe("running");
+    expect(calls).toEqual([]);
+    setTimeout(() => command.release(), 30);
+    expect(await forgetKeptWriteGrants(deps, undefined, { runningMs: 5_000 })).toBe("done");
+    expect(calls).toEqual(["acl forget", "profile forget"]);
+  });
+  test("the wait is said in seconds, then in minutes", () => {
+    expect(setupWaitedLine(200)).toBe("moss: waited 1 s for the sandbox's Repair to finish\n");
+    expect(setupWaitedLine(45_000)).toBe("moss: waited 45 s for the sandbox's Repair to finish\n");
+    expect(setupWaitedLine(150_000)).toBe("moss: waited 3 min for the sandbox's Repair to finish\n");
   });
 });
 

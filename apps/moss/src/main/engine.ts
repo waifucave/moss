@@ -9,6 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
@@ -134,7 +135,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -409,9 +410,14 @@ export class MossEngine {
   private readonly pieces: Partial<Record<Piece, PieceState>> = {};
   private records = new Map<string, BotRecordView>();
   private summaries = new Map<string, BotSummary>();
+  /** The person's own order of their bots (`bot.order`), and whether this connection heard it change (then newer than an answer). */
+  private order: OrderOfBots = { pinned: [] };
+  private heardOrder = false;
+  /** Our own changes on their way: until the last one is kept, what the engine says of an earlier one is old. */
+  private orderSends = 0;
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
-  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
+  private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true; away?: string }>();
   private placements = new Map<string, CardPlacement>();
   /** The cards a `card_placed` event placed on this connection (an event always wins over a `card.placement` answer,
    *  which may have been taken before it), and the cards resolved on it (a late answer never brings one back): MOSS
@@ -435,6 +441,8 @@ export class MossEngine {
   private frameListeners = new Set<(f: PictureFrameView) => void>();
   /** What the open bot is doing, in the engine's words (`turn_step`), until its turn ends. */
   private steps = new Map<string, string | null>();
+  /** The whole bubbles of the answer the open bot is writing (`reply_bubble`), until the answer is there or its turn ends. */
+  private coming = new Map<string, Message>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
   /** What later events said about each session's messages already shown (delivery marks). */
@@ -504,6 +512,8 @@ export class MossEngine {
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
+  private talkSeq = 0;
+  private saidOfTalk: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -548,16 +558,17 @@ export class MossEngine {
         ...(r.madeBy.kind === "default" ? { default: true as const } : {}),
       };
     });
-    // Newest activity first, as a list of conversations is.
-    bots.sort((x, y) => (y.last?.at ?? 0) - (x.last?.at ?? 0) || x.name.localeCompare(y.name));
+    // The pinned ones on top; the others newest activity first, as a list of conversations is, until the person moves one.
+    const byId = new Map(bots.map((b) => [b.id, b] as const)), { pinned, others } = arrangeBots(this.ordered(), this.order);
+    bots.splice(0, bots.length, ...pinned.map((b) => ({ ...byId.get(b.id)!, pinned: true })), ...others.map((b) => byId.get(b.id)!));
     const cards: CardRow[] = [];
     for (const c of this.cards.values()) {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && c.change === "local-model" ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
@@ -777,6 +788,7 @@ export class MossEngine {
     this.hostEvent = false;
     this.leaseEvent = false;
     this.heardBots.clear();
+    this.heardOrder = false;
     this.heardSummaries.clear();
     this.heardActivity.clear();
     this.reading.clear();
@@ -896,6 +908,17 @@ export class MossEngine {
   setSpeaking(speaking: boolean): void {
     if (this.speaking === speaking) return;
     this.speaking = speaking;
+    // A new hold puts away what the last one came to.
+    if (speaking) this.saidOfTalk = undefined;
+    this.changed();
+  }
+
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent; `settings`: where he can change it,
+   *  the system's page of the microphone or Settings' own Voice page), that it is being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string; settings?: "microphone" | "voice" } | undefined): void {
+    if (said === undefined && this.saidOfTalk === undefined) return;
+    if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
+    this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };
     this.changed();
   }
 
@@ -950,6 +973,7 @@ export class MossEngine {
       const next = new Map<string, BotRecordView>();
       for (const b of r.bots) if (!this.removedBots.has(b.id)) next.set(b.id, this.heardBots.has(b.id) ? this.records.get(b.id) ?? b : b);
       for (const id of this.heardBots) { const h = this.records.get(id); if (h !== undefined && !next.has(id) && !this.removedBots.has(id)) next.set(id, h); }
+      await this.loadOrder();
       this.records = next;
       this.sessionBot = new Map([...next.values()].map((b) => [b.mainSession, b.id]));
       this.listed.bots = true;
@@ -1019,9 +1043,9 @@ export class MossEngine {
   private cardArrived(card: unknown): void {
     this.sealed.fromCore(card);
     this.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
-    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown };
+    const c = card as { id?: unknown; bot?: unknown; kind?: unknown; change?: unknown; origin?: unknown; access?: unknown; away?: unknown };
     if (typeof c?.id !== "string") return;
-    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
+    this.cards.set(c.id, { id: c.id, ...(typeof c.origin === "string" ? { origin: c.origin } : {}), ...(typeof c.bot === "string" ? { bot: c.bot } : {}), kind: typeof c.kind === "string" ? c.kind : "tool", ...(c.access !== undefined ? { small: true as const } : {}), ...(typeof c.away === "string" ? { away: c.away.slice(0, 80) } : {}), ...(typeof c.change === "string" ? { change: c.change } : {}) });
     // Placement can arrive before card_requested. The snapshot deliberately
     // skips event-owned placements, so finish the notification decision here.
     const place = this.placements.get(c.id);
@@ -1047,6 +1071,9 @@ export class MossEngine {
       }
       case "bot_record_removed":
         if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
+        break;
+      case "bot_order_changed":
+        if (this.orderSends === 0 && Array.isArray((e.order as OrderOfBots | undefined)?.pinned)) { this.order = e.order as OrderOfBots; this.heardOrder = true; }
         break;
       case "bot_summary_changed": {
         const s = e.summary as BotSummary;
@@ -1193,7 +1220,23 @@ export class MossEngine {
       this.changed();
       return;
     }
-    if ((e.type === "turn_started" || e.type === "turn_completed") && this.steps.delete(bot)) this.changed();
+    if (e.type === "reply_bubble") {
+      if (typeof e.text !== "string") return;
+      const was = this.coming.get(bot);
+      if (e.first !== true && was === undefined) return;
+      // The first thing heard of a turn that ran already: what there was before this window followed it.
+      const stood = e.first === true && was === undefined && !this.steps.has(bot);
+      const m: Message = was === undefined
+        ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
+        : { ...was, text: e.first === true ? e.text : was.text + e.text };
+      this.coming.set(bot, m);
+      for (const l of this.messageListeners) l(bot, m);
+      return;
+    }
+    if (e.type === "turn_started" || e.type === "turn_completed") {
+      this.coming.delete(bot);
+      if (this.steps.delete(bot)) this.changed();
+    }
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
     const log = this.deliveryOf(e.sessionId as string);
@@ -1201,7 +1244,8 @@ export class MossEngine {
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
     const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
-    const m = log.apply(first);
+    const came = e.type === "assistant_message" && (e.threadId === undefined || e.threadId === "main") && this.coming.delete(bot);
+    const m: Message = { ...log.apply(first), ...(came ? { came } : {}) };
     if (this.rebaseOf(e.sessionId as string).heard(m)) {
       // The log was set back here: the window reads the whole conversation again rather than show this beside the old.
       this.rebaseOf(e.sessionId as string).clear();
@@ -1234,9 +1278,18 @@ export class MossEngine {
   // What the window asks
   // ---------------------------------------------------------------------------------------------
 
-  async conversation(bot: string, before?: number): Promise<ConversationPage | { waiting: true }> {
+  async conversation(bot: string, before?: number, followed = false): Promise<ConversationPage | { waiting: true }> {
     const r = await this.read<{ session: string; events: Record<string, unknown>[]; hasMore: boolean }>("bots", "bot.conversation", { id: bot, limit: 100, ...(before !== undefined ? { before } : {}) });
     if (r === undefined) return { waiting: true };
+    // An empty conversation has no event to follow from: followed from now and read once more, so a first message written in between is in the page.
+    if (before === undefined && r.events.length === 0 && !followed && this.client !== undefined) {
+      const client = this.client;
+      if (this.attached !== undefined && this.attached !== r.session) void client.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
+      this.attached = r.session;
+      this.attachedSeq = undefined;
+      await client.request("session.attach", { id: r.session }, 10_000).catch(() => undefined);
+      return this.conversation(bot, undefined, true);
+    }
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
     const log = this.deliveryOf(r.session);
@@ -1254,6 +1307,7 @@ export class MossEngine {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       // A conversation followed anew is told its step again.
       this.steps.clear();
+      this.coming.clear();
       this.attached = r.session;
       this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
@@ -1292,6 +1346,39 @@ export class MossEngine {
     }
   }
 
+  /** The bots as `bot-order.ts` takes them. */
+  private ordered(): OrderedBot[] {
+    return [...this.records.values()].map((r) => { const at = this.summaries.get(r.id)?.last?.at; return { id: r.id, name: textOf(r.name), ...(at === undefined ? {} : { lastAt: at }) }; });
+  }
+
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void {
+    if (this.records.has(bot)) this.setOrder(placeBot(this.ordered(), this.order, bot, to));
+  }
+
+  pinBot(bot: string, pinned: boolean): void {
+    if (this.records.has(bot)) this.setOrder(pinBot(this.ordered(), this.order, bot, pinned));
+  }
+
+  private setOrder(order: OrderOfBots): void {
+    this.order = order;
+    this.changed();
+    const client = this.client;
+    if (client === undefined) return;
+    this.orderSends++;
+    void client.request("bot.setOrder", { order }, 5_000).then(() => { this.orderSends--; }, async () => {
+      this.orderSends--;
+      // Not kept: the list goes back to what the engine has.
+      this.heardOrder = false;
+      await this.loadOrder();
+      this.changed();
+    });
+  }
+
+  private async loadOrder(): Promise<void> {
+    const r = await this.ask<{ order: OrderOfBots }>("bot.order");
+    if (Array.isArray(r?.order?.pinned) && !this.heardOrder) this.order = r.order;
+  }
+
   markRead(bot: string, at: number): void {
     const s = this.summaries.get(bot);
     if (s !== undefined && s.unread) {
@@ -1301,10 +1388,14 @@ export class MossEngine {
     void this.client?.request("bot.markRead", { id: bot, at }, 5_000).catch(() => undefined);
   }
 
-  async routines(bot: string): Promise<RoutineRow[] | { waiting: true }> {
-    const r = await this.read<{ routines: RoutineView[] }>("routines", "routine.list", { bot });
+  async routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }> {
+    const [r, environments] = await Promise.all([
+      this.read<{ routines: RoutineView[]; away?: string[] }>("routines", "routine.list", { bot }),
+      this.ask<{ computers?: { name: string; link?: string }[] }>("computer.list"),
+    ]);
     if (r === undefined) return { waiting: true };
-    return r.routines.filter((x) => x.bot === bot).map(routineRowOf);
+    const here = environments?.computers?.find((c) => c.link === "self")?.name;
+    return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
   async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {
@@ -1486,14 +1577,20 @@ export class MossEngine {
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
    *  for the window to draw from their schema. A secret is never drawn here. */
   async botSettings(bot: string): Promise<BotSetting[] | { waiting: true }> {
-    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
+    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; choices?: true; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
     const r = await this.read<{ plugins: { pluginId: string; name: string | { en: string }; settings: Row[] }[] }>("bots", "bot.pluginSettings", { id: bot });
     if (r === undefined) return { waiting: true };
     const out: BotSetting[] = [];
     for (const p of r.plugins) {
       for (const s of p.settings) {
         if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
-        const { scope: _scope, options, title, description, ...rest } = s;
+        const { scope: _scope, options, choices, title, description, ...rest } = s;
+        // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
+        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
+        if (named !== undefined) {
+          out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          continue;
+        }
         out.push({
           ...rest, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name),
           ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: textOf(o.title) }) } : {}),
@@ -1501,6 +1598,15 @@ export class MossEngine {
       }
     }
     return out;
+  }
+
+  /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
+  private async pluginChoices(list: string): Promise<NonNullable<BotSetting["options"]> | undefined> {
+    const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
+    const computer = listed?.computers.find((c) => c.self)?.computer;
+    if (computer === undefined) return undefined;
+    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[] }>("settings.choices", { computer, list });
+    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : []));
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
@@ -1886,7 +1992,7 @@ export class MossEngine {
       const o = v as { model?: unknown; label?: unknown } | undefined;
       return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
     };
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown }[] }>("models", "models.list", {});
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown; endsOn?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
     return r.models.map((m) => {
       // Read defensively: only non-empty strings, and a default only when it is one of the levels.
@@ -1896,6 +2002,7 @@ export class MossEngine {
         ...(efforts.length > 0 ? { efforts } : {}),
         ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
         ...variantOfRow(m.variantOf),
+        ...(typeof m.endsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.endsOn) ? { endsOn: m.endsOn } : {}),
       };
     });
   }

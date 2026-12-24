@@ -21,17 +21,17 @@ export type PreviewBlock =
   | { kind: "diff"; removed: readonly string[]; added: readonly string[]; hiddenRemoved: number; hiddenAdded: number; edits?: number }
   /** A command, or the start of what a file will hold. */
   | { kind: "command"; command: string }
-  | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean }
+  | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean; /** The lines are a command, drawn in code's colours. */ shell?: true }
   /** The input of a tool this card doesn't know the shape of, as rows. */
   | { kind: "rows"; rows: readonly { label: string; value: string; cut: boolean }[]; hidden: number };
 
 export interface CardSummary {
-  /** "Alpha wants to edit ~/Downloads/story.md", in its parts so the page can set the file apart. The file is the path the
+  /** "Allow Alpha to edit ~/Downloads/story.md on Studio?", in its parts so the page can set the file apart. The file is the path the
    *  CORE resolved and sealed into the card (`paths`), never the string the model gave in its input: a link or a `..`
    *  in that string would otherwise let a harmless-looking name stand for another file. */
   who: string;
   verb: string;
-  /** The engine's own sentence of what is asked (`Card.say`), drawn as it is in place of "<who> wants to <verb>". */
+  /** The engine's own sentence of what is asked (`Card.say`), drawn as a question (`askedOf`) in place of the parts. */
   ask?: string;
   /** The resolved path, under the home as `~/...`, middle-shortened only where it must be (the first folders after `~`
    *  and the file name always stay). With several paths, the first. */
@@ -46,9 +46,26 @@ export interface CardSummary {
   always?: string;
   /** What the call does, short, as the core's title says it ("Change files"). */
   title?: string;
+  /** That title, where the question doesn't say it already (the engine says which fields its sentence says in full). */
+  also?: string;
+  /** The environment the call runs on, where the verb doesn't name it. */
+  on?: string;
   preview?: PreviewBlock;
   /** Whether the preview leaves anything out. */
   shortened: boolean;
+  /** What the agent itself says the call is for, where it says so: its own words, never a fact of MOSS's. */
+  step?: string;
+  /** The card holds something of what is approved that neither the question nor the preview says: "Show everything" has it. */
+  rest?: boolean;
+}
+
+/** The most characters of the agent's own words for a step. */
+const STEP_WORDS = 240;
+
+/** The agent's own words for a step, on one line; undefined where it gave none. */
+export function stepWords(given: unknown): string | undefined {
+  const words = typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, STEP_WORDS) : "";
+  return words === "" ? undefined : words;
 }
 
 const textOf = (v: SealedValue | undefined): string | undefined => (v === undefined ? undefined : v.type === "text" ? v.text : v.type === "code" ? v.code : undefined);
@@ -223,8 +240,38 @@ export function mainView(name: string, value: SealedValue): { value: SealedValue
 /** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
 const HELD_COMMAND_REASON = "The bot didn't wait for this";
 
-/** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
-export function summarize(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
+/** The engine's own names for who asks, and the app's, where none is a bot's: small letters inside a question. */
+const SOMEONE: ReadonlySet<string> = new Set(["This coding session", "Another environment", "A bot", "A coding agent", "A session of yours", "A page a plugin shows"]);
+const inside = (who: string): string => (SOMEONE.has(who) ? who.charAt(0).toLowerCase() + who.slice(1) : who);
+
+/** The engine's sentence as the question the card asks: "Cook wants to start OpenCode on Beta" is "Allow Cook to start OpenCode on Beta?". Only where
+ *  it begins with a name known here; any other sentence stays as the engine wrote it. */
+export function askedOf(ask: string, who: string): string {
+  const name = [who, ...SOMEONE, "MOSS"].find((w) => ask.startsWith(`${w} wants to `));
+  return name === undefined ? ask : `Allow ${inside(name)} to ${ask.slice(`${name} wants to `.length).replace(/\.$/, "")}?`;
+}
+
+/** What the question says after "Allow", in its parts, so the page can set the file apart: who, what, and where. A command that stands in its box is "this". */
+export function questionOf(s: CardSummary): { who: string; act: string; on?: string } {
+  const bare = s.verb.replace(/\.$/, "");
+  const shown = s.preview?.kind === "command" || (s.preview?.kind === "lines" && s.preview.shell === true);
+  const act = shown ? bare.replace(/^run a command\b/, "run this") : s.target === undefined && /^(edit|write|read)$/.test(bare) ? `${bare} a file` : bare;
+  return { who: inside(s.who), act, ...(s.on !== undefined ? { on: s.on } : {}) };
+}
+
+/** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say; with the agent's own words for the
+ *  step, and whether anything of what is approved is said nowhere at first look. */
+export function summarize(...args: Parameters<typeof compose>): CardSummary | undefined {
+  const s = compose(...args);
+  if (s === undefined) return undefined;
+  const f = args[0].fields as Record<string, SealedValue | undefined>;
+  const words = stepWords(asRecord(textOf(f.detail))?.description);
+  const paths = f.paths === undefined ? 0 : f.paths.type === "list" ? f.paths.items.length : (textOf(f.paths) ?? "").split("\n").filter((x) => x !== "").length;
+  const rest = s.shortened || (s.target === undefined ? paths > 0 : paths > 1) || (s.preview === undefined && f.command !== undefined);
+  return { ...s, ...(words !== undefined && s.preview?.kind === "lines" && s.preview.shell === true ? { step: words } : {}), ...(rest ? { rest: true } : {}) };
+}
+
+function compose(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
   // same; it is the agent that asks, the session's own or a bot's.
   const agentCard = card.kind === "agent-permission";
@@ -242,14 +289,17 @@ export function summarize(card: { session?: string; kind: string; say?: CardSay;
   // A bot's tool card has its paths as one code field, a line each; an agent's card as a list.
   const resolved = (f.paths?.type === "list" ? f.paths.items.join("\n") : textOf(f.paths) ?? "").split("\n").filter((x) => x !== "");
   const always = alwaysSentence(card, botName, home);
-  const base = { who, ...(title !== undefined ? { title } : {}), ...(always !== undefined ? { always } : {}) };
+  const on = f.computer?.type === "list" ? f.computer.items.join(" and ") : textOf(f.computer);
+  const also = title === undefined || card.say?.said.includes("title") === true ? undefined : title;
+  const said = { who, ...(title !== undefined ? { title } : {}), ...(also !== undefined ? { also } : {}), ...(always !== undefined ? { always } : {}) };
+  const base = { ...said, ...(on !== undefined && on !== "" ? { on } : {}) };
   // The holder's words are part of the signed call. Compose the local line without changing the signed fields.
   const computer = textOf(f.computer);
   if (computer && title?.endsWith(" asks you to approve this")) {
     const by = card.bot ? who : sessionName || (card.session ? "This coding session" : "Another environment");
     const path = resolved.join(" → ");
     const source = textOf(f.source);
-    const out: CardSummary = { ...base, who: by, verb: "", shortened: false };
+    const out: CardSummary = { ...said, who: by, verb: "", shortened: false };
     const [action, ...rest] = what.split(". ");
     const question = rest.join(". ");
     switch (action) {
@@ -364,7 +414,7 @@ export function summarize(card: { session?: string; kind: string; say?: CardSay;
       if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
-        out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };
+        out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true, shell: true };
         out.shortened = h.hidden > 0 || h.cut;
       }
       return out;

@@ -1,5 +1,5 @@
 import { activeCatalog } from "./model-plugins/catalog-source";
-import type { WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { modelEnded, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import type { ModelFamilyListing, ProviderSelection } from "@waifucave/clover-agent-sdk";
 import { credentialRefFor } from "./keychain";
 import { splitTag, MOSS_TEST_PREFIX, UNSTATED_TAG, type ModelTag } from "./model-tag";
@@ -174,7 +174,7 @@ export function familyListingFromCatalog(): ModelFamilyListing {
     const models = canonicalIds.map((canonicalModelId) => {
       const rows = inFamily.filter((m) => entryIdOf(m) === canonicalModelId);
       const listedRows = rows.map((r) => ({
-        key: r.key, providerId: r.providerId, status: r.status, pricingBasis: "unknown", servable: "unknown" as const,
+        key: r.key, providerId: r.providerId, status: modelEnded(r) ? "deprecated" as const : r.status, pricingBasis: "unknown", servable: "unknown" as const,
       }));
       return {
         canonicalModelId,

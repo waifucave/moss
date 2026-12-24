@@ -1,0 +1,32 @@
+{
+  "manifest": 1,
+  "name": "This Mac's voice",
+  "description": "What macOS itself offers a voice: it writes down what you say and speaks, on this Mac, with no account and no internet. It is one of MOSS Voice's providers, and the one that writes down what you say in MOSS Code until you pick another. Nothing you say leaves this Mac.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "process": "own",
+    "programs": true
+  },
+  "contributes": {
+    "moss.voice.providers": [
+      {
+        "id": "system",
+        "name": "This Mac",
+        "speak": "speak",
+        "ready": "ready",
+        "listen": "listen",
+        "price": "Free",
+        "about": "Nothing you say leaves this Mac.",
+        "fallback": true,
+        "ownVoice": true
+      }
+    ]
+  }
+}

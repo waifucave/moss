@@ -1413,6 +1413,20 @@
       "unsupportedParameters": [
         "thinking.type.adaptive"
       ],
+      "successor": {
+        "value": "claude-opus-5-6",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retirement January 22, 2027; recommended replacement `claude-opus-5-6` or `claude-opus-5-5`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-22",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retirement January 22, 2027; recommended replacement `claude-opus-5-6` or `claude-opus-5-5`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "deferredToolLoading": {
         "value": true,
@@ -2138,9 +2152,7 @@
       "providerId": "console",
       "upstreamId": "claude-opus-5-5",
       "displayName": "Claude Opus 5.5",
-      "aliases": [
-        "opus"
-      ],
+      "aliases": [],
       "endpoints": [
         "chat"
       ],
@@ -2605,6 +2617,239 @@
       "strength": "strong"
     },
     {
+      "key": "console/claude-opus-5-6",
+      "providerId": "console",
+      "upstreamId": "claude-opus-5-6",
+      "displayName": "Claude Opus 5.6",
+      "aliases": [
+        "opus"
+      ],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/overview — Context window: 1M tokens (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/overview — Max output: 128K tokens (synchronous Messages API; the 300K batch header has no effect on this model) (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/overview — Input → output: Text and images → text (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/overview — Input → output: Text and images → text (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/models/overview — \"All current models support text and image input, text output, multilingual capabilities, and tool use\" (read 2026-12-23); tool_choice any/tool returns 400, auto and none work (https://platform.claude.com/docs/en/models/opus-5-6/migration-guide).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — supportedModels lists claude-opus-5-6: tool search and tool use (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/tool-use — tool_choice supports disable_parallel_tool_use; parallel use is otherwise available for tool-capable models. https://platform.claude.com/docs/en/models/opus-5-6/migration-guide states no change for this model (read 2026-12-23).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs — supportedModels lists claude-opus-5-6: output_config.format JSON schema outputs (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching — supportedModels lists claude-opus-5-6: 5-minute and 1-hour cache writes and cache reads are priced for it (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/overview — Thinking: Adaptive (always on). https://platform.claude.com/docs/en/models/opus-5-6/migration-guide — thinking.type disabled, between_tools and enabled (budget_tokens) each return a 400; omit `thinking` or send adaptive (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "opaque-provider-state",
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/thinking — thinking blocks carry a summary with display \"summarized\", never the raw chain; supportedModels lists claude-opus-5-6 (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinking.display",
+            "values": [
+              "summarized",
+              "omitted",
+              "updates"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/thinking — display accepts \"summarized\" and \"omitted\" (the default on this model); https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates — supportedModels lists claude-opus-5-6: \"updates\" (beta thinking-display-updates-2026-08-18) (read 2026-12-23). \"summarized\" is requested wherever this list carries it.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "completionEvent": {
+          "value": "content_block_stop",
+          "source": "official-doc",
+          "sourceRef": "R6-D's pinned stream vocabulary, applied per anthropic/claude-opus-5's own evidence — a thinking block's signature arrives across signature_delta events, so the complete replayable block exists only at content_block_stop",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "console/claude-opus-5-6"
+          ],
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6 — BOTH halves. Own-state acceptance: thinking blocks are read back by the model that wrote them and dropped by most others; https://platform.claude.com/docs/en/build-with-claude/preserved-thinking — they also stay with the account that produced them. The domain is this one row, never the provider (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide — \"Send every thinking block back in its original position. Include empty blocks and progress updates\" (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/effort — supportedModels lists claude-opus-5-6; all five levels, default `medium` (start at `medium`; a level is not the same amount of thinking as on Opus 5.5) (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6 — \"Editing earlier turns returns an error by default\": a request whose system prompt, tools or earlier messages changed under a replayed thinking block gets a 400, on every account; https://platform.claude.com/docs/en/models/opus-5-6/migration-guide — send the thinking-binding-controls-2026-08-01 beta header and thinking.block_binding.prefix_mismatch_behavior \"drop_block\" to have the block dropped instead (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "beta": "mid-conversation-output-config-2026-07-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/effort-per-message — supportedModels lists claude-opus-5-6: a role:\"system\" message with empty content and output_config.effort, beta header mid-conversation-output-config-2026-07-01 (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 4,
+          "outputPerMTokUsd": 20,
+          "cacheReadPerMTokUsd": 0.2,
+          "cacheWritePerMTokUsd": 5
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/pricing — Model pricing table row \"Claude Opus 5.6\": base input $4 / MTok, 5m cache writes $5, 1h cache writes $8, cache hits and refreshes $0.20 (0.05x the base input price), output $20 (read 2026-12-23). cacheWritePerMTokUsd records the 5-MINUTE write, as on every Anthropic row.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
+      "status": "candidate",
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — supportedModels lists claude-opus-5-6: defer_loading and tool_reference blocks (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — supportedModels lists claude-opus-5-6: role:\"system\" messages after the first turn, no beta header (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — \"Tool changes are in beta on the same models as mid-conversation system messages\" (supportedModels lists claude-opus-5-6); by reference under mid-conversation-tool-changes-2026-07-01 (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inlineToolDefinitions": {
+        "value": {
+          "beta": "inline-tools-2026-09-15"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — inline-tools-2026-09-15 on the Claude API: a tool_addition block can carry a full definition; same models as mid-conversation system messages (supportedModels lists claude-opus-5-6) (read 2026-12-23). Set on the anthropic and console providers only (both api.anthropic.com).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "assistantPrefill": {
+        "value": false,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide — \"A request that ends with a prefilled assistant turn returns a 400 error\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "claude-opus-5.6",
+      "modelFamily": "claude",
+      "strength": "strong"
+    },
+    {
       "key": "console/claude-sonnet-4.5",
       "providerId": "console",
       "upstreamId": "claude-sonnet-4.5",
@@ -2715,7 +2960,14 @@
       "unsupportedParameters": [
         "thinking.type.adaptive"
       ],
-      "status": "candidate",
+      "successor": {
+        "value": "claude-sonnet-5-6",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retired November 30, 2026; recommended replacement `claude-sonnet-5-6`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "deferredToolLoading": {
         "value": true,
         "source": "official-doc",
@@ -3039,9 +3291,7 @@
       "providerId": "console",
       "upstreamId": "claude-sonnet-5-5",
       "displayName": "Claude Sonnet 5.5",
-      "aliases": [
-        "sonnet"
-      ],
+      "aliases": [],
       "endpoints": [
         "chat"
       ],
@@ -3264,6 +3514,239 @@
         "observedAt": "2026-09-29T00:00:00Z"
       },
       "canonicalModelId": "claude-sonnet-5.5",
+      "modelFamily": "claude",
+      "strength": "medium"
+    },
+    {
+      "key": "console/claude-sonnet-5-6",
+      "providerId": "console",
+      "upstreamId": "claude-sonnet-5-6",
+      "displayName": "Claude Sonnet 5.6",
+      "aliases": [
+        "sonnet"
+      ],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview — Context window: 1M tokens (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview — Max output: 128K tokens (synchronous Messages API; the 300K batch header has no effect on this model) (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview — Input → output: Text and images → text (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview — Input → output: Text and images → text (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/models/overview — \"All current models support text and image input, text output, multilingual capabilities, and tool use\" (read 2026-12-23); tool_choice any/tool returns 400, auto and none work (https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — supportedModels lists claude-sonnet-5-6: tool search and tool use (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/tool-use — tool_choice supports disable_parallel_tool_use; parallel use is otherwise available for tool-capable models. https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide states no change for this model (read 2026-12-23).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs — supportedModels lists claude-sonnet-5-6: output_config.format JSON schema outputs (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching — supportedModels lists claude-sonnet-5-6: 5-minute and 1-hour cache writes and cache reads are priced for it (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview — Thinking: Adaptive (always on). https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide — thinking.type disabled, between_tools and enabled (budget_tokens) each return a 400; omit `thinking` or send adaptive (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "opaque-provider-state",
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/thinking — thinking blocks carry a summary with display \"summarized\", never the raw chain; supportedModels lists claude-sonnet-5-6 (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinking.display",
+            "values": [
+              "summarized",
+              "omitted",
+              "updates"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/thinking — display accepts \"summarized\" and \"omitted\" (the default on this model); https://platform.claude.com/docs/en/build-with-claude/thinking/progress-updates — supportedModels lists claude-sonnet-5-6: \"updates\" (beta thinking-display-updates-2026-08-18) (read 2026-12-23). \"summarized\" is requested wherever this list carries it.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "completionEvent": {
+          "value": "content_block_stop",
+          "source": "official-doc",
+          "sourceRef": "R6-D's pinned stream vocabulary, applied per anthropic/claude-opus-5's own evidence — a thinking block's signature arrives across signature_delta events, so the complete replayable block exists only at content_block_stop",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "console/claude-sonnet-5-6"
+          ],
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6 — BOTH halves. Own-state acceptance: thinking blocks are read back by the model that wrote them and dropped by most others; https://platform.claude.com/docs/en/build-with-claude/preserved-thinking — they also stay with the account that produced them. The domain is this one row, never the provider (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide — \"Send every thinking block back in its original position. Include empty blocks and progress updates\" (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/effort — supportedModels lists claude-sonnet-5-6; all five levels, default `medium` (Claude Sonnet 5.5 defaults to `high`) (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "blockBinding": {
+          "value": {
+            "beta": "thinking-binding-controls-2026-08-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/whats-new-sonnet-5-6 — \"Editing earlier turns returns an error by default\": a request whose system prompt, tools or earlier messages changed under a replayed thinking block gets a 400, on every account; https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide — send the thinking-binding-controls-2026-08-01 beta header and thinking.block_binding.prefix_mismatch_behavior \"drop_block\" to have the block dropped instead (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "perMessageEffort": {
+          "value": {
+            "beta": "mid-conversation-output-config-2026-07-01"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/effort-per-message — supportedModels lists claude-sonnet-5-6: a role:\"system\" message with empty content and output_config.effort, beta header mid-conversation-output-config-2026-07-01 (read 2026-12-23).",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.1,
+          "cacheWritePerMTokUsd": 2.5
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/pricing — Model pricing table row \"Claude Sonnet 5.6\": base input $2 / MTok, 5m cache writes $2.5, 1h cache writes $4, cache hits and refreshes $0.10 (0.05x the base input price), output $10 (read 2026-12-23). cacheWritePerMTokUsd records the 5-MINUTE write, as on every Anthropic row.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "temperature",
+        "top_p",
+        "top_k",
+        "thinking.type.enabled",
+        "thinking.type.disabled",
+        "tool_choice.any",
+        "tool_choice.tool"
+      ],
+      "status": "candidate",
+      "deferredToolLoading": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool — supportedModels lists claude-sonnet-5-6: defer_loading and tool_reference blocks (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationSystem": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — supportedModels lists claude-sonnet-5-6: role:\"system\" messages after the first turn, no beta header (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "midConversationToolChanges": {
+        "value": {
+          "beta": "mid-conversation-tool-changes-2026-07-01"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — \"Tool changes are in beta on the same models as mid-conversation system messages\" (supportedModels lists claude-sonnet-5-6); by reference under mid-conversation-tool-changes-2026-07-01 (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inlineToolDefinitions": {
+        "value": {
+          "beta": "inline-tools-2026-09-15"
+        },
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages — inline-tools-2026-09-15 on the Claude API: a tool_addition block can carry a full definition; same models as mid-conversation system messages (supportedModels lists claude-sonnet-5-6) (read 2026-12-23). Set on the anthropic and console providers only (both api.anthropic.com).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "assistantPrefill": {
+        "value": false,
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide — \"A request that ends with a prefilled assistant turn returns a 400 error\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "claude-sonnet-5.6",
       "modelFamily": "claude",
       "strength": "medium"
     }

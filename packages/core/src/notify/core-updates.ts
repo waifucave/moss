@@ -18,6 +18,9 @@
 //   (the session needs the person, whoever started its turn)
 // * a turn of it ends after running at least `FINISH_MIN_MS` (a long one the person has likely walked away from), normally
 //   or failed (a refusal, an error: it needs the person too), in a session the person started                -> `agent-finished`
+// * the session's agent tells the person something itself (`say`, its `NotifyPerson` tool)               -> `message`
+//   (once in a turn and at most `NOTES_PER_HOUR` an hour; its words go the sealed phone path alone, under the session's
+//   name as an agent's; a turn that ends within `FINISH_MIN_MS` of it is not announced a second time)
 // * the user answers in it (their message, a card or question taken off) -> `answered`, as above.
 // Nothing for the rest: no progress, no tool call, no status change, no short turn, no turn the person interrupted or
 // stopped, no finish of an agent a bot or a routine started (its report reaches the bot's conversation, which pushes it to the
@@ -30,6 +33,8 @@ import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
 import type { SessionHost, SessionRecord } from "../contracts/session-host";
 import type { NotifierUpdate } from "@waifucave/moss-plugin-sdk";
+import { NOTE_MAX, NOTES_PER_HOUR, type PhoneStanding } from "./note";
+import { notifyLine } from "./service";
 
 export interface CoreNoticeSink {
   core(update: { kind: Exclude<NotifierUpdate["kind"], "notification">; bot?: string; session?: string; sessionKind?: SessionKind; failed?: boolean }): void;
@@ -47,11 +52,28 @@ export const FINISH_MIN_MS = 60_000;
  *  cancel or a stop is the person's (or the engine's) own doing. */
 const FINISH_REASONS: ReadonlySet<string> = new Set(["end_turn", "failed", "refusal"]);
 
+/** Whether a session's agent may tell the person something (`CoreNotices.say`): one the person started, and no side chat. */
+export const mayTellPerson = (view: Told): boolean => {
+  const as = followedAs(view);
+  return as !== undefined && as !== "bot" && startedByPerson(view);
+};
+
+/** The title of an agent's own words: the session's name, said to be an agent's so it never reads as MOSS's. */
+export const noteTitle = (session: string | undefined): string => {
+  const name = notifyLine(session ?? "", 60);
+  return name === "" ? "Agent" : `Agent · ${name}`;
+};
+
 type Followable = "bot" | "coding" | "agent";
+
+/** What the rules below read of a session: a live one's view, or one still opening (it has no status yet). */
+export type Told = Pick<SessionView, "kind" | "bot" | "parent" | "sideOf" | "startedBy"> & Partial<Pick<SessionView, "status">>;
 
 /** What a session is followed as, or undefined for one that is left alone (a side thread, a bot's view with no bot, one that
  *  has ended). */
-function followedAs(view: SessionView): Followable | undefined {
+function followedAs(view: Told): Followable | undefined {
+  // A side chat is answered where it is asked: the person is in front of it.
+  if (view.sideOf !== undefined) return undefined;
   if (view.kind === "bot") return view.bot === undefined ? undefined : "bot";
   if (view.kind === "coding" || view.kind === "agent") return view.status === "stopped" || view.status === "failed" ? undefined : view.kind;
   return undefined;
@@ -59,7 +81,7 @@ function followedAs(view: SessionView): Followable | undefined {
 
 /** Whether the person started this session: a coding session with no starter recorded is theirs (spec revision 20, §9.5), an
  *  agent's starter is read from its record only. */
-function startedByPerson(view: SessionView): boolean {
+function startedByPerson(view: Told): boolean {
   if (view.startedBy !== undefined) return view.startedBy.kind === "user";
   return view.kind === "coding" && view.parent === undefined && view.bot === undefined;
 }
@@ -80,13 +102,19 @@ interface Followed {
   finishes: boolean;
   cards: number;
   questions: number;
+  title?: string;
+  /** When the agent told the person something itself, in the last hour, oldest first; and whether it did in this turn. */
+  notes: number[];
+  noted?: boolean;
 }
 
 export class CoreNotices {
   readonly #followed = new Map<string, Followed>();
   readonly #offWatch: Unsubscribe;
 
-  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe">; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string) => void; log?: (line: string) => void }) {
+  constructor(private readonly o: { host: Pick<SessionHost, "watch" | "list" | "subscribe">; sink: CoreNoticeSink; phone?: (update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) => void;
+    /** How the MOSS Code phones stand for an update now (`PhoneAlerts.standing`), and the shared time: what `say` needs. */
+    standing?: (update: Parameters<CoreNoticeSink["core"]>[0]) => PhoneStanding; now?: () => number; log?: (line: string) => void }) {
     this.#offWatch = o.host.watch((view) => this.#view(view));
     for (const kind of ["bot", "coding", "agent"] as const) for (const view of o.host.list({ kind })) this.#view(view);
   }
@@ -102,9 +130,29 @@ export class CoreNotices {
     return f.as === "bot" ? { bot: f.bot as string, session: id, sessionKind: "bot" } : { session: id, sessionKind: f.as };
   }
 
-  #announce(update: Parameters<CoreNoticeSink["core"]>[0], preview?: string) {
+  #announce(update: Parameters<CoreNoticeSink["core"]>[0], preview?: string, title?: string) {
     this.o.sink.core(update);
-    this.o.phone?.(update, preview);
+    this.o.phone?.(update, preview, title);
+  }
+
+  /** An agent tells the person something itself (its `NotifyPerson` tool). Answers what the agent is told. */
+  say(id: string, words: string): string {
+    const f = this.#followed.get(id);
+    if (f === undefined || f.as === "bot" || !f.finishes) return "Not sent: this session can't notify the user.";
+    const text = notifyLine(words, NOTE_MAX);
+    if (text === "") return "Not sent: it has no words.";
+    if (f.noted === true) return "Not sent: you notified the user in this turn already. Say it in your reply.";
+    const now = (this.o.now ?? Date.now)();
+    f.notes = f.notes.filter((t) => now - t < 3_600_000);
+    if (f.notes.length >= NOTES_PER_HOUR) return `Not sent: ${NOTES_PER_HOUR} notifications an hour is the most a session may send. Say it in your reply.`;
+    const update = { kind: "message" as const, ...this.#named(f, id) };
+    const standing = this.o.standing?.(update) ?? "ready";
+    if (standing === "front") return "Not sent: the user has MOSS Code in front of them. Say it in your reply.";
+    if (standing === "off") return "Not sent: the user turned these notifications off. Say it in your reply.";
+    f.noted = true;
+    f.notes.push(now);
+    this.#announce(update, text, noteTitle(f.title));
+    return standing === "none" ? "No phone of theirs is set up to show it, so say it in your reply too." : "Sent to the user's phone.";
   }
 
   #view(view: SessionView): void {
@@ -121,7 +169,7 @@ export class CoreNotices {
     if (f === undefined) {
       try {
         const off = this.o.host.subscribe(view.id, (record) => this.#record(view.id, record));
-        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), cards: view.needsYou?.cards ?? 0, questions: view.needsYou?.questions ?? 0 };
+        f = { key: as === "bot" ? (view.bot as string) : view.id, as, ...(as === "bot" ? { bot: view.bot as string } : {}), off, finishes: as !== "bot" && startedByPerson(view), notes: [], ...(view.title === undefined ? {} : { title: view.title }), cards: view.needsYou?.cards ?? 0, questions: view.needsYou?.questions ?? 0 };
       } catch (err) {
         this.o.log?.(`[notify] not following ${view.id}: ${err instanceof Error ? err.message : String(err)}`);
         return;
@@ -130,6 +178,7 @@ export class CoreNotices {
       return;
     }
     if (as !== "bot") f.finishes = startedByPerson(view);
+    f.title = view.title;
     const cards = view.needsYou?.cards ?? 0;
     const questions = view.needsYou?.questions ?? 0;
     if (cards > f.cards) this.#announce({ kind: "card", ...this.#named(f, view.id) });
@@ -169,6 +218,7 @@ export class CoreNotices {
         f.origin = record.origin;
         f.turnStartedAt = record.ts;
         f.said = false;
+        f.noted = false;
         f.preview = "";
         return;
       case "turn_ended": {
@@ -183,7 +233,9 @@ export class CoreNotices {
             else if (f.origin === "user") this.o.phone?.(update, text);
           }
           f.preview = undefined;
-        } else if (f.finishes && FINISH_REASONS.has(record.end.reason) && ran >= FINISH_MIN_MS) {
+        } else if (f.finishes && FINISH_REASONS.has(record.end.reason) && ran >= FINISH_MIN_MS
+          // The agent just said it itself: one notice for one thing. A failure is news either way.
+          && !(record.end.reason === "end_turn" && f.noted === true && record.ts - (f.notes.at(-1) ?? 0) < FINISH_MIN_MS)) {
           this.#announce({ kind: "agent-finished", ...this.#named(f, id) });
         }
         f.origin = undefined;

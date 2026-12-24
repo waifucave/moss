@@ -104,11 +104,11 @@ fun ModelEffortChip(model: String, effort: String?, onClick: () -> Unit, modifie
  * says the session follows its computer's level.
  */
 @Composable
-fun LevelButton(level: PermissionLevel?, computer: String?, onClick: () -> Unit) {
+fun LevelButton(level: PermissionLevel?, computer: String?, chat: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
     Box(
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = level?.title ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
+            .semantics { contentDescription = level?.title(chat) ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
         contentAlignment = Alignment.Center,
     ) { Icon(MossIcon.ShieldPlain.vector, null, tint = if (level != null) codeAccent() else c.text, modifier = Modifier.size(24.dp)) }
 }
@@ -138,7 +138,10 @@ fun ControlsOverlay(model: ConversationModel, open: String?, onOpen: (String?) -
         }
         Controls.MODEL -> ModelSheet(model) { onOpen(null) }
         Controls.LEVEL -> LevelSheet(model, onConfirm = { onOpen(Controls.CONFIRM) }) { onOpen(null) }
-        Controls.CONFIRM -> ConfirmSheet(model, back = { onOpen(Controls.LEVEL) })
+        Controls.CONFIRM -> {
+            val scope = rememberCoroutineScope()
+            ConfirmSheet(model.isChat, { scope.launch { model.setPermission(PermissionLevel.Automatic, confirmed = true) } }) { onOpen(Controls.LEVEL) }
+        }
     }
 }
 
@@ -176,7 +179,7 @@ fun EffortSlider(efforts: List<String>, selected: String?, onSelect: (String) ->
 
 /** A bottom sheet over a dimmed screen: a handle, a title and Done, and the content scrolling under them. A tap outside it closes it. */
 @Composable
-private fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun BottomSheet(title: String?, tag: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -203,7 +206,7 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
     BottomSheet("Advanced", "model-sheet", onDismiss) {
         val sorted = groups.sortedByDescending { it.base.usual == true }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            if (sorted.isNotEmpty()) AdvancedChoice("Model", sorted.map { it.base.shortName ?: it.title }, sorted.indexOfFirst { it == here }) { i ->
+            if (sorted.isNotEmpty()) AdvancedChoice("Model", sorted.map { it.shortRow }, sorted.indexOfFirst { it == here }) { i ->
                 scope.launch { model.setModel(sorted[i].base) }
             }
             if (offers != null && offers.efforts.isNotEmpty()) AdvancedChoice("Effort", offers.efforts.map { ModelGroup.shown(it) },
@@ -222,7 +225,7 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun AdvancedChoice(title: String, names: List<String>, index: Int, select: (Int) -> Unit) {
+internal fun AdvancedChoice(title: String, names: List<String>, index: Int, select: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val c = MossTheme.colors
     Box {
@@ -243,14 +246,14 @@ private fun AdvancedChoice(title: String, names: List<String>, index: Int, selec
 }
 
 @Composable
-private fun SheetSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors
     Text(title, style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 6.dp, top = 12.dp, bottom = 6.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton), content = content)
 }
 
 @Composable
-private fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val c = MossTheme.colors
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -260,6 +263,7 @@ private fun SheetRow(title: String, detail: String?, selected: Boolean, tag: Str
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = c.text, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
+        if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MossType.body, color = c.text)
             if (detail != null) Text(detail, style = MossType.line, color = c.secondary)
@@ -281,8 +285,8 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     val current = PermissionLevel.of(model.level)
     BottomSheet(PermissionLevel.SHEET_TITLE, "level-sheet", onDismiss) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            PermissionLevel.values().forEach { level ->
-                SheetRow(level.title, level.detail, selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
+            PermissionLevel.choices(model.isChat, current).forEach { level ->
+                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
                     when {
                         level == current -> {}
                         level.needsConfirmation -> onConfirm()
@@ -302,18 +306,17 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
 
 /** Asked once before fully automatic is set: one plain sentence, then the yes and the cancel. */
 @Composable
-private fun ConfirmSheet(model: ConversationModel, back: () -> Unit) {
+internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) {
     val c = MossTheme.colors
-    val scope = rememberCoroutineScope()
     BottomSheet(null, "confirm-sheet", back) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(MossIcon.Bolt.vector, null, tint = c.text, modifier = Modifier.size(40.dp))
             Text(PermissionLevel.CONFIRM_TITLE, style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-            Text(PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
+            Text(if (chat) PermissionLevel.CONFIRM_CHAT else PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.inverse)
-                        .clickable(role = Role.Button) { scope.launch { model.setPermission(PermissionLevel.Automatic, confirmed = true) }; back() }.testTag("confirm-yes"),
+                        .clickable(role = Role.Button) { confirm(); back() }.testTag("confirm-yes"),
                     contentAlignment = Alignment.Center,
                 ) { Text("Switch to fully automatic", style = MossType.body, color = c.onInverse, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 Box(

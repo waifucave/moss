@@ -1,7 +1,8 @@
 // Items become display units: consecutive tool calls fold into one run, a day divider opens each new
 // day, and the bot's last word in a stretch is marked so it alone carries the copy button. Pure.
 import { dayKey, dayLabel } from "./format";
-import type { BotItem, ConversationFormat, ConversationItem, SharedTime, ThinkingItem, ToolCall } from "./types";
+import { editedFiles, madeBy } from "./edits";
+import type { BotItem, ConversationFormat, ConversationItem, FileEdit, MadeEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
 
 export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "thinking" }>;
 
@@ -10,10 +11,16 @@ export type Unit =
   /** `since`: when its call that runs now began. */
   | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
+  /** A session of the project that was started here. */
+  | { type: "session"; key: string; title: string; session?: string }
+  /** The files the steps over it changed (a coding session's). */
+  | { type: "edits"; key: string; files: FileEdit[]; made: MadeEdit[] }
+  /** Short view: all the work of a turn on one line, and what that line stands for. */
+  | { type: "work"; key: string; at: SharedTime; calls: ToolCall[]; units: Exclude<Unit, { type: "day" | "work" }>[] }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
 /** What follows a bot message inside the same stretch of work, so it is not the last word. */
-const CONTINUES_WORK = new Set(["tools", "thinking"]);
+const CONTINUES_WORK = new Set(["tools", "thinking", "session"]);
 const CONTINUES_KINDS = new Set(["bot", "approval", "question"]);
 
 function continuesWork(unit: Unit | undefined): boolean {
@@ -32,6 +39,10 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     if (day === undefined || key > day) {
       day = key;
       units.push({ type: "day", key: `day:${key}`, label: dayLabel(item.at, now, format) });
+    }
+    if (item.kind === "tool" && item.call.started !== undefined) {
+      units.push({ type: "session", key: `session:${item.id}`, ...item.call.started });
+      continue;
     }
     if (item.kind === "tool") {
       const last = units[units.length - 1];
@@ -59,6 +70,64 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
   return units;
 }
 
+/** The timeline with a box after each stretch of steps that changed files. A stretch goes on until somebody says something (the agent's
+ *  words, the person's); the one still going has no box yet (`running`), so a box stands where it stays and nothing moves under the reader. */
+export function withEdits(units: readonly Unit[], running: boolean): Unit[] {
+  const out: Unit[] = [];
+  let calls: ToolCall[] = [];
+  let first: string | undefined;
+  /** Where the box goes: after the stretch's last step or thought, before what else stands at its end (a note, an answered card). */
+  let at = 0;
+  const close = () => {
+    const files = first === undefined ? [] : editedFiles(calls);
+    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files, made: madeBy(calls) });
+    calls = [];
+    first = undefined;
+  };
+  for (const unit of units) {
+    if (unit.type === "message" && (unit.item.kind === "bot" || unit.item.kind === "user")) close();
+    out.push(unit);
+    if (unit.type === "tools") {
+      first ??= unit.key;
+      calls.push(...unit.calls);
+    }
+    if (unit.type === "tools" || unit.type === "thinking") at = out.length;
+  }
+  if (!running) close();
+  return out;
+}
+
+/** Work of a turn that a short view folds into its line: steps, thoughts, changed files, and what others reported into it. */
+const FOLDS_AWAY = new Set(["agent-report", "task-notification"]);
+
+/** The timeline as the short view has it: per turn one line for its work, then the last words said (the answer; while it works, the latest),
+ *  with whatever else stands there on its own (a question, a note, files). A turn that took no steps is as it was, but for its thoughts. */
+export function shortened(units: readonly Unit[]): Unit[] {
+  const out: Unit[] = [];
+  let turn: Exclude<Unit, { type: "day" | "work" }>[] = [];
+  const close = () => {
+    const steps = turn.flatMap((u) => (u.type === "tools" ? [u] : []));
+    if (steps.length === 0) out.push(...turn.filter((u) => u.type !== "thinking"));
+    else {
+      const answer = turn.findLastIndex((u) => u.type === "message" && u.item.kind === "bot");
+      const folds = (u: Unit, i: number) => (u.type === "message" ? FOLDS_AWAY.has(u.item.kind) || (u.item.kind === "bot" && i !== answer && u.item.files === undefined) : u.type !== "session");
+      out.push({ type: "work", key: `work:${steps[0]!.key}`, at: steps[0]!.at, calls: steps.flatMap((u) => u.calls), units: turn.filter(folds) }, ...turn.filter((u, i) => !folds(u, i)));
+    }
+    turn = [];
+  };
+  for (const unit of units) {
+    // What begins a turn: the person, a day, or a report that didn't join one already running.
+    const begins = unit.type === "day" || (unit.type === "message" && (unit.item.kind === "user" || unit.item.kind === "routine-result" || (FOLDS_AWAY.has(unit.item.kind) && (unit.item as { folded?: boolean }).folded !== true)));
+    if (!begins && unit.type !== "work") turn.push(unit);
+    else {
+      close();
+      out.push(unit);
+    }
+  }
+  close();
+  return out;
+}
+
 /** The streaming bot message, if any: the one whose text grows between renders. */
 export function streamingText(items: readonly ConversationItem[]): string | undefined {
   for (let i = items.length - 1; i >= 0; i--) {
@@ -66,6 +135,26 @@ export function streamingText(items: readonly ConversationItem[]): string | unde
     if (item?.kind === "bot" && item.streaming) return item.text;
   }
   return undefined;
+}
+
+/** How many letters the turn that began at `since` has written so far: its answers and its thinking. */
+export function writtenSince(items: readonly ConversationItem[], since: number): number {
+  let n = 0;
+  for (let i = items.length - 1; i >= 0 && items[i]!.at >= since; i--) {
+    const item = items[i]!;
+    if (item.kind === "bot" || item.kind === "thinking") n += item.text?.length ?? 0;
+  }
+  return n;
+}
+
+/** A turn's count of tokens between two that its agent tells. */
+export interface TokenCount { turn: number; told: number; /** The letters written when it was told. */ at: number; shown: number }
+
+/** The count goes on from the last one told by what has been written since, four letters to a token, and never back when the next one comes. */
+export function countOn(was: TokenCount | undefined, turn: number, told: number, written: number): TokenCount {
+  const mine = was?.turn === turn ? was : undefined;
+  const at = mine?.told === told ? mine.at : written;
+  return { turn, told, at, shown: Math.max(mine?.shown ?? 0, told + Math.floor(Math.max(0, written - at) / 4)) };
 }
 
 /** Whether two values hold the same data: plain objects, arrays and primitives, compared all the way down. */

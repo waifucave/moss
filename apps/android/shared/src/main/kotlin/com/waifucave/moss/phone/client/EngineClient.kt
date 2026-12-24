@@ -65,12 +65,19 @@ interface EngineClient {
     suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage
     /** `bot.markRead`. */
     suspend fun markRead(bot: String)
+    /** The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more. */
+    suspend fun markSeen(session: String, upTo: Long) {}
+    /** `bot.order` and `bot.setOrder`: the person's own order of their bots; `null` from an environment that keeps none. */
+    suspend fun botOrder(): BotOrder? = null
+    suspend fun setBotOrder(order: BotOrder): BotOrder? = null
 
     /** `session.list`. */
     suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()
     suspend fun submitSecret(prompt: SecretPrompt, value: String): Boolean = throw UnsupportedOperationException()
 
     suspend fun organizeSession(id: String, edit: SessionEdit) { throw UnsupportedOperationException() }
+    suspend fun sessionOptions(id: String): SessionOptions = throw UnsupportedOperationException()
+    suspend fun setSessionOption(id: String, change: SessionOption) { throw UnsupportedOperationException() }
     suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
@@ -80,6 +87,12 @@ interface EngineClient {
 
     /** `session.send` with a `UserMessageInput` (the client id makes a resend one message). */
     suspend fun send(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList())
+    /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */
+    suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
+    /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */
+    suspend fun messageBox(session: String): MessageBox = throw MessageBoxNotOffered()
+    /** `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id. */
+    suspend fun act(session: String, act: BoxAct): String? = throw MessageBoxNotOffered()
     /** `session.interrupt`: Stop. */
     suspend fun stop(session: String)
 
@@ -223,6 +236,9 @@ data class LevelChange(val appliesWhenTurnEnds: Boolean = false)
 
 /** A computer whose MOSS doesn't have `session.setLevel` yet (an older engine answers -32601). */
 class LevelNotOffered : Exception(com.waifucave.moss.phone.model.PermissionLevel.UPDATE_LINE)
+
+/** An environment whose MOSS doesn't offer the message box to a phone yet. */
+class MessageBoxNotOffered : Exception("This environment has none of this yet.")
 
 /** A client that cannot keep session icons. */
 class IconsNotKept : Exception("MOSS on this environment can't keep icons yet.")

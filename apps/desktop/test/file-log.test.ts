@@ -116,12 +116,12 @@ const KEPT: string[] = [
   "window: the kept session windows wait (the session list could not be read)",
   "window: 2 kept session window(s) not opened again (their sessions are gone)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
-  "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
-  "window: visible-on-xvfb asked for but not taken (CI is not true); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (the server on :99 is Xorg, not Xvfb); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (the server on :99 is not known, not Xvfb); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (no DISPLAY); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (not Linux); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb: :99 is served by Xvfb; the windows are real visible ones",
+  "window: visible-on-xvfb asked for but not taken (CI is not true); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is Xorg, not Xvfb); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is not known, not Xvfb); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (no DISPLAY); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (not Linux); the windows stay as a headless run has them",
   "window 4 stayed unresponsive: restarting in safe mode",
   "window 4 went unresponsive; not answering: none",
   "window 4 went unresponsive; not answering: moss/shell, moss/sidebar",
@@ -158,6 +158,7 @@ const KEPT: string[] = [
   "send: refused (not a place the user's words go)",
   "send: refused (MOSS Code isn't running) (3 like it left out)",
   "send: refused (the frame reported no user activation)",
+  "talk: refused (the frame reported no user activation) (3 like it left out)",
   "overlap: the OS window list wasn't read for a press (no window id); the in-page check stands alone",
   "overlap: the OS window list read for a press (2 above, 1 of this program's own; headless: its own only; no point: a keyboard press)",
   "sealed: answer refused (the button was covered or not shown at the press)",
@@ -184,7 +185,9 @@ const KEPT: string[] = [
   "layers: m3 (moss/shell): refused a load of an address it replaced (its frame has the newer one)",
   "layers: m3 (core) reported a height of 480",
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
+  "layers: m2 holds unsaved work or an open dialog: acc-mic is placed once it lets go",
   "test: quit seam asks for a Quit (cancel)",
+  "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
   "quit (os): unsaved work in 1 panel(s), quit anyway",
   "unsaved: the engine does not take the report; not sent on this connection",
@@ -214,9 +217,14 @@ const KEPT: string[] = [
   "menu: 3 item(s) at 10,20 (not shown: headless)",
   "open: settings network for moss/shell",
   "quit (tray): MOSS Code only (the engine and the host keep working)",
+  "quit (signal): the system ends the app (the engine is not told to quit)",
   "quit (menu): handover",
   "browser: the engine starts a tab's stream s1 (video,h264)",
+  "float: nothing to show (page)",
   "browser: a tab's stream s1 started (h264)",
+  "browser network filter: a connection from another process (port 52166) was closed",
+  "browser network filter: the browser's own connection from port 52166 was seen only in reading 2",
+  "browser network filter: the connection from port 52166 isn't the browser's own after 4 reading(s): its other end is closed already (1 process(es) asked for)",
   "web: moss/web's page isn't one the app shows (a URL or a page in its folder, and a partition)",
   "web: moss/web's page failed to load (ERR_NAME_NOT_RESOLVED, -105); asking once more",
   "web: moss/web's page's process went (crashed)",
@@ -278,12 +286,19 @@ const REDUCED: [string, string][] = [
   [`send: refused (images: ${SECRET})`, "send: refused (the reason isn't kept in the file)"],
   [`send: refused (the main process saw no key press or click land in this frame just before (${SECRET}))`, "send: refused (the reason isn't kept in the file)"],
   [`send: the core refused user.send (${SECRET} for ${BOT})`, "send: the core refused user.send"],
+  [`send: the core refused talk.open (${SECRET} for ${BOT})`, "send: the core refused talk.open"],
+  [`talk: refused (the main process saw no key press or click land in this frame just before (${SECRET}))`, "talk: refused (the reason isn't kept in the file)"],
   [`sealed: answer refused (a window lies over the button: ${BOT}'s window)`, "sealed: answer refused (a window lies over the button)"],
   [`sealed: answer held back (this desktop's answer key isn't registered: ${SECRET})`, "sealed: answer held back (this desktop's answer key isn't registered)"],
   [`sealed: answer refused at handler (${SECRET})`, "sealed: answer refused at handler"],
   [`sealed: answer refused (${SECRET})`, "sealed: answer refused (reason not kept)"],
   [`sealed: core refused answer (${SECRET})`, "sealed: the core refused an answer"],
   [`sealed: answer accepted for ${CARD}`, "sealed: an answer was accepted"],
+  [`sealed: the key for ${CARD}`, "sealed: the person pressed the key that allows a card"],
+  [`sealed: the key for ${CARD} did nothing (its button isn't showing)`, "sealed: the key that allows a card did nothing"],
+  [`card: the note for ${CARD} wasn't taken (refused)`, "card: a note that goes with an answer wasn't taken"],
+  [`card: the session of ${CARD} is at accept-edits`, "card: an answer raised its session's level"],
+  [`card: the session of ${CARD} keeps its level (refused)`, "card: an answer didn't raise its session's level"],
   [`sealed: review opened for ${CARD}`, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [`sealed: ${CARD} own visible in the main window`, "sealed: a card's button is visible in the main window"],
   [`sealed: ${CARD} button:a reads in the main window: ratio 0.9984, isVisible no, button 84.13x33.31, seen 84.00x33.00, frame 85x34, scale 1.25`, "sealed: a card's button reads in the main window: ratio 0.9984, isVisible no, button 84.13x33.31, seen 84.00x33.00, frame 85x34, scale 1.25"],
@@ -318,6 +333,7 @@ const REDUCED: [string, string][] = [
   [`browser: the tab events refused (${SECRET}); the host's state only`, "browser: the tab events refused; the host's state only"],
   [`browser: shutdown failed: ${SECRET}`, "browser: shutdown failed"],
   [`browser: tab.open failed: ${SECRET}`, "browser: tab.open failed"],
+  [`float: MOSS Code didn't come forward: ${SECRET}`, "float: MOSS Code didn't come forward"],
   [`browser: the engine refused a tab's picture (640x480): ${SECRET}`, "browser: the engine refused a tab's picture"],
   [`mcp-apps: a link didn't open (${URL_})`, "mcp-apps: a link didn't open"],
   [`mcp-apps: a page didn't load: ${SECRET}`, "mcp-apps: a page didn't load"],
@@ -335,6 +351,8 @@ const REDUCED: [string, string][] = [
   [`keys: moss/shell:new down failed: ${SECRET}`, "keys: a command's key (down) failed"],
   [`keys: reading the commands' keys failed: ${SECRET}`, "keys: reading the commands' keys failed"],
   [`keys: moss/shell:new failed: ${SECRET}`, "keys: a command failed"],
+  [`keys: a new session didn't open: ${SECRET}`, "keys: a new session didn't open"],
+  [`keys: the engine wasn't told about the key: ${SECRET}`, "keys: the engine wasn't told about the key"],
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [`prefs: not saved (${SECRET})`, "prefs: not saved"],
@@ -466,9 +484,9 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 198, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 210, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 15, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.
@@ -483,7 +501,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 2, "release.ts": 9, "start-time.ts": 2, "test-feed.ts": 1, "updater.ts": 14 });
   });
 
   test("the shell's panel lines are kept as they are, and one that carries free text is not", () => {

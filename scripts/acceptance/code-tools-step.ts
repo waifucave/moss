@@ -96,7 +96,7 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
     const ECHO_NAME = "acceptance-echo-echo__Echo";
     const found = await callTurn(ctx, session, "Glossary", { query: "echo" });
     if (!found.result.text.includes(ECHO_NAME)) fail(`Glossary did not find the on-demand echo tool by ${ECHO_NAME}: ${found.result.text.slice(0, 300)}`);
-    // Called by its exact name before any load, as a model that guessed it would: the runtime does not run it.
+    // Called by its exact name before it is loaded again (turning it off forgot the load of the turns above): it does not run.
     const fullName = called.toolUse!;
     const fromF = seen();
     await ctx.turn(session, `ACCEPTANCE-FORCE ${fullName} ${JSON.stringify({ text: "acceptance-early" })}`, 150_000);
@@ -130,7 +130,7 @@ export async function codeToolsStep(ctx: ExampleCtx): Promise<string> {
   } finally {
     try {
       const l = await listed(ctx);
-      if (l !== undefined) await ctx.rpc.request("tool.setAvailability", { server: l.server, tool: "Echo", availability: "always" });
+      if (l !== undefined) await ctx.rpc.request("tool.setAvailability", { server: l.server, tool: "Echo", availability: "on-demand" });
     } catch { /* the plugin is gone with the run */ }
     if (session !== undefined) await ctx.rpc.request("session.stop", { id: session }).catch(() => undefined);
     if (already) {

@@ -54,6 +54,7 @@ object Typed {
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 
+    fun order(o: com.waifucave.moss.phonecore.BotOrder) = com.waifucave.moss.phone.model.BotOrder(o.pinned, o.others)
     fun summary(s: CSummary) = BotSummary(
         s.id,
         s.last?.let { l ->
@@ -86,7 +87,8 @@ object Typed {
         id = r.id, kind = kind(r.kind), bot = r.bot, parent = r.parent, computer = r.computer, title = r.title, status = status(r.status),
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
-        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived, pinned = r.pinned,
+        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
+        sideOf = r.sideOf, seen = r.seen, chat = r.chat,
         level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -195,6 +197,7 @@ object Typed {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting
             CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
+            CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
     }
@@ -228,7 +231,7 @@ object Typed {
         if (q == null || q.questions.isEmpty()) return null
         return AskQuestion(q.callId, q.questions.map { p ->
             AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect)
-        })
+        }, q.canSkip)
     }
 
     /** A backend a person can start here: user-startable and installed on the computer this phone is linked to. */
@@ -239,7 +242,7 @@ object Typed {
     }
 
     fun options(o: COptions) = BackendOptions(
-        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf)) }, o.defaultModel, o.defaultEffort,
+        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf), it.endsOn) }, o.defaultModel, o.defaultEffort,
     )
 
     fun recent(r: CRecent) = RecentStart(
@@ -253,12 +256,12 @@ object Typed {
         commands = o.commands.map { PluginCommand(it.name, it.description) },
         efforts = o.efforts, effort = o.effort,
         modes = o.modes.map { ComposerMode(it.option, it.id, it.name, it.selected) },
-        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual) }, model = o.model,
+        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), it.shortName, it.usual, it.endsOn) }, model = o.model,
         files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
     )
 
     /** The signed-in models a session (or a new bot) may use. */
-    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }
+    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf), endsOn = it.endsOn) }
 
     fun newBot(m: CModels): NewBotOptions {
         val c = choices(m)

@@ -13,7 +13,9 @@
 //   single session of a bot, and the main conversation is where the bot is reached.
 // * A held tab that closes before it is given back says so too (the same wake): a bot told to wait for it must not wait for
 //   a tab that is gone.
-// * Only this computer's tabs of a bot or a session. The person's own tabs and a plugin's have no session to tell.
+// * Only the tabs this environment's browser keeps, of a bot or a session: its own, and those it opened on the person's phone
+//   (whose holds the phone reports). A tab on another environment is told by that one. The person's own tabs and a plugin's
+//   have no session to tell.
 import type { TabOwner } from "./contract";
 import type { DeliveredInput } from "../contracts/session-host";
 import type { BrowserEvent } from "./service";
@@ -44,23 +46,58 @@ export function tabGivenBackText(tab: { title: string; url: string }): string {
   return `The person gave the tab back; it is now at ${urlOf(tab.url)} (${titleOf(tab.title)}). Read the page again before acting.`;
 }
 
+/** What a session's agent reads when the person opened a page in its browser themselves: in a tab it has, or a new one. */
+export function pageOpenedText(page: { url: string; was?: string }): string {
+  return page.was !== undefined
+    ? `The person opened ${urlOf(page.url)} in your browser tab that was at ${urlOf(page.was)}. Read the page again before acting.`
+    : `The person opened a new tab in your browser, at ${urlOf(page.url)}.`;
+}
+
 /** What the bot reads when the tab it was told to wait for closed while the person held it. */
 export function tabClosedWhileHeldText(tab: { title: string; url: string }): string {
   return `The person closed the browser tab ${titleOf(tab.title)} (${urlOf(tab.url)}) they had taken over; it is gone. Open a new tab if you still need one.`;
 }
 
 export interface HandbackOptions {
-  /** This computer's name: only its own tabs are told. */
+  /** This computer's name: only its own tabs are told, and those on a phone. */
   computer: string;
+  /** Whether a tab's place is one of the person's phones, whose tabs this environment's browser keeps. */
+  onPhone?(place: string): boolean;
   /** Puts an input into the session that owns a tab: a bot's main conversation, or a coding session. A tab whose owner has
    *  no session here (the person's, a plugin's) is never passed. May reject (the session is gone, its computer asleep). */
   deliver(owner: Extract<TabOwner, { kind: "bot" | "session" }>, input: DeliveredInput): Promise<unknown>;
   log?(line: string): void;
 }
 
+type Told = Extract<TabOwner, { kind: "bot" | "session" }>;
+
+/** Where a tab's owner is told: a bot's main conversation, wherever it runs; a coding session here, or in its copy here, which
+ *  goes to the environment running it; and a session of another environment that has no copy here (an agent's, attached to this
+ *  one: `browser/visitors.ts`) on the environment that keeps it. */
+export function ownerTold(o: {
+  bots: { has(bot: string): boolean; deliverTo(bot: string, input: DeliveredInput): Promise<unknown> };
+  host: { get(session: string): unknown; deliver(session: string, input: DeliveredInput): Promise<unknown> };
+  /** The environment (its tree name) that keeps a session known here only by its calls. */
+  keeperOf(session: string): string | undefined;
+  /** Sends to a session another environment runs; undefined while there is no way to. */
+  away: () => { deliver(computer: string, session: string, input: DeliveredInput): Promise<unknown> } | undefined;
+}): (owner: Told, input: DeliveredInput) => Promise<unknown> {
+  return async (owner, input) => {
+    if (owner.kind === "bot") {
+      if (!o.bots.has(owner.bot)) throw new Error(`the bot ${owner.bot} isn't on this environment`);
+      return o.bots.deliverTo(owner.bot, input);
+    }
+    const keeper = o.host.get(owner.session) === undefined ? o.keeperOf(owner.session) : undefined;
+    const away = keeper === undefined ? undefined : o.away();
+    return keeper !== undefined && away !== undefined ? away.deliver(keeper, owner.session, input) : o.host.deliver(owner.session, input);
+  };
+}
+
 export interface Handback {
   /** One browser event (`BrowserService.onEvent`'s). Never throws. */
   tabEvent(event: BrowserEvent): void;
+  /** The person opened a page in the tab of a session or a bot (`BrowserService.onPersonOpened`): told as a take is, without starting a turn. */
+  opened(tab: { owner: TabOwner }, page: { url: string; was?: string }): void;
   /** Stops telling anyone (the daemon is stopping). */
   stop(): void;
   /** Resolves when the notices handed over so far have been delivered or refused; for tests. */
@@ -73,6 +110,7 @@ export function tabHandback(o: HandbackOptions): Handback {
   const held = new Map<string, { owner: Extract<TabOwner, { kind: "bot" | "session" }>; title: string; url: string }>();
   let chain: Promise<void> = Promise.resolve();
   let stopped = false;
+  const kept = (place: string): boolean => place === o.computer || o.onPhone?.(place) === true;
 
   const tell = (owner: Extract<TabOwner, { kind: "bot" | "session" }>, input: DeliveredInput): void => {
     // One at a time, in the order they happened: a take is never overtaken by its give-back.
@@ -93,11 +131,11 @@ export function tabHandback(o: HandbackOptions): Handback {
         if (event.type === "tab_closed") {
           const was = held.get(event.id);
           held.delete(event.id);
-          if (was !== undefined && event.computer === o.computer) tell(was.owner, { from: "notice", label: HANDBACK_LABEL, text: tabClosedWhileHeldText(was) });
+          if (was !== undefined && kept(event.computer)) tell(was.owner, { from: "notice", label: HANDBACK_LABEL, text: tabClosedWhileHeldText(was) });
           return;
         }
         const tab = event.tab;
-        if (tab.computer !== o.computer || (tab.owner.kind !== "bot" && tab.owner.kind !== "session")) return;
+        if (!kept(tab.computer) || (tab.owner.kind !== "bot" && tab.owner.kind !== "session")) return;
         const owner = tab.owner;
         const was = held.has(tab.id);
         if (tab.heldByUser === was) {
@@ -115,6 +153,9 @@ export function tabHandback(o: HandbackOptions): Handback {
       } catch (err) {
         log(`browser: a tab event wasn't handled: ${err instanceof Error ? err.message : String(err)}`);
       }
+    },
+    opened(tab, page) {
+      if (!stopped && (tab.owner.kind === "bot" || tab.owner.kind === "session")) tell(tab.owner, { from: "note", label: HANDBACK_LABEL, text: pageOpenedText(page), by: { kind: "core" } });
     },
     stop() {
       stopped = true;

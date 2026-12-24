@@ -86,6 +86,15 @@ final class CardDrawingTests: XCTestCase {
         XCTAssertTrue(old.bodyFields.contains("what"), "what it asks is on the card, though it came as code")
     }
 
+    /// A start on a model with no plain name: which model of which provider, and the key, are the sentence's; the id's own field stays behind.
+    func testStartingAnAgentOnAModelById() {
+        let card = SampleData.startAgentModelCard
+        XCTAssertEqual(card.heading, "Alpha wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta")
+        XCTAssertFalse(card.bodyFields.contains("command"))
+        XCTAssertEqual(card.fields["command"], .code("acme/nova-ember-2", language: nil))
+        XCTAssertEqual(card.always, "Always: Alpha may start moss-code on Beta")
+    }
+
     /// The phone's own line for a card without the engine's words says what the engine's says, or there is none and the table is shown.
     func testThePhonesOwnAlwaysLineIsTheEngines() throws {
         var composed = 0, tables = 0
@@ -128,5 +137,13 @@ final class CardDrawingTests: XCTestCase {
         await other.apply(.cardRequested(noAnswers))
         XCTAssertFalse(other.cards.contains(noAnswers))
         XCTAssertNil(Card.read(json: "[1]")); XCTAssertNil(Card.read(json: "{}"))
+    }
+
+    func testTheCardForRemovingAnEnvironmentThatIsOffSaysWhatHappensInItsOwnLine() {
+        let card = SampleData.awayCard
+        XCTAssertEqual(card.heading, "Revoke this device?")
+        XCTAssertEqual(card.lines, ["what"])
+        XCTAssertEqual(card.what?.hasPrefix("It is off now: it loses access at once"), true)
+        XCTAssertEqual(card.bodyFields, ["detail"])
     }
 }

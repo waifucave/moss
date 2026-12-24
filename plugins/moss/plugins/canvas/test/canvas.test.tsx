@@ -1,10 +1,11 @@
 // The canvas on the SDK's own test layer (`TestLayer`: the real `useCore`, `usePluginApi`, `useUserSend`), fed by the
 // spine's `playSessionScene` with SAMPLE_SESSION_SCENE on a clock the test turns.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
+import { overlaps } from "../client/layout";
 import { BACKENDS, FOLDERS, LAST_LINES, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -47,7 +48,7 @@ interface Harness {
   botState(bot: string, state: string): void;
 }
 
-function mount(o: { scene?: readonly SessionSceneStep[]; playedTo?: number; params?: { session?: string }; send?: () => Promise<void>; places?: string; unserved?: readonly string[]; backends?: unknown[]; pairs?: unknown[]; seen?: number; barHeight?: number; handlers?: Record<string, (p: any) => unknown> } = {}): Harness {
+function mount(o: { holdList?: Promise<void>; scene?: readonly SessionSceneStep[]; playedTo?: number; params?: { session?: string }; send?: () => Promise<void>; places?: string; unserved?: readonly string[]; backends?: unknown[]; pairs?: unknown[]; seen?: number; barHeight?: number; handlers?: Record<string, (p: any) => unknown> } = {}): Harness {
   const handlers: Record<string, (p: any) => unknown> = {
     "agent.backends": () => ({ backends: o.backends ?? BACKENDS }),
     "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }] }),
@@ -63,6 +64,8 @@ function mount(o: { scene?: readonly SessionSceneStep[]; playedTo?: number; para
   const core = fakeCore(handlers);
   const c = clock();
   playSessionScene(core, (o.scene ?? SAMPLE_SESSION_SCENE) as never, handlers, c.schedule);
+  const list = handlers["session.list"]!;
+  if (o.holdList !== undefined) handlers["session.list"] = async (p) => { await o.holdList; return list(p); };
   if (o.playedTo !== undefined) c.to(o.playedTo);
   const sends: Harness["sends"] = [];
   const routes: ShellRoute[] = [];
@@ -365,6 +368,90 @@ describe("a block, pressed", () => {
     for (const b of within(list).getAllByRole("button")) expect(b.tagName).toBe("BUTTON");
   });
 
+  const box = (id: string, w: number, h: number) => ({ x: Number.parseFloat(block(id)!.style.left), y: Number.parseFloat(block(id)!.style.top), w, h });
+  const MAIN = [252, 86] as const;
+
+  test("a block dropped on another rests beside it: neither covers the other, and that is the place kept", async () => {
+    const h = mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const a = box("s_a", ...MAIN);
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, clientX: 500 + a.x - b.x + 9, clientY: 500 + a.y - b.y + 4 });
+    // Under the pointer it goes where the pointer goes, over the other one too.
+    expect(box("s_b", ...MAIN)).toEqual({ ...a, x: a.x + 9, y: a.y + 4 });
+    fireEvent.pointerUp(vp, { pointerId: 7, clientX: 500 + a.x - b.x + 9, clientY: 500 + a.y - b.y + 4 });
+    const now = box("s_b", ...MAIN);
+    expect(box("s_a", ...MAIN)).toEqual(a);
+    expect(overlaps(now, a, 12)).toBe(false);
+    // Right beside it, not away somewhere: just past the nearest edge.
+    expect(Math.hypot(now.x - a.x, now.y - a.y)).toBeLessThan(120);
+    await waitFor(() => expect(h.settings.get("places")).toBeDefined());
+    expect((JSON.parse(h.settings.get("places") as string) as Record<string, unknown>).s_b).toEqual({ x: now.x, y: now.y });
+  });
+
+  test("a place kept from before that lies on another block's is shown beside it", async () => {
+    mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const a = box("s_a", ...MAIN);
+    cleanup();
+    mount({ playedTo: 1_000, places: JSON.stringify({ s_b: { x: a.x + 5, y: a.y + 5 }, "bot:moss": { x: a.x + 40, y: a.y + 10 } }) });
+    await waitFor(() => expect(box("s_b", ...MAIN).x - a.x + box("s_b", ...MAIN).y - a.y).toBeLessThan(200));
+    const boxes = [box("s_a", ...MAIN), box("s_b", ...MAIN), box("bot:moss", 176, 64)];
+    for (const [i, r] of boxes.entries()) for (const o of boxes.slice(i + 1)) expect(overlaps(r, o)).toBe(false);
+  });
+
+  test("a block rests where the pointer let it go, also when its last step wasn't drawn yet", async () => {
+    mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, clientX: 700, clientY: 700 });
+    fireEvent.pointerUp(vp, { pointerId: 7, clientX: 1_500, clientY: 900 });
+    expect(box("s_b", ...MAIN)).toEqual({ ...b, x: b.x + 1_000, y: b.y + 400 });
+  });
+
+  test("a place where a folded, ended block has its slot is as good as any; with the ended shown it is beside that one", async () => {
+    mount({ playedTo: 20_000 });
+    await waitFor(() => expect(block("s_a")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "3 ended" }));
+    const old = box("s_c", ...MAIN);
+    fireEvent.click(screen.getByRole("button", { name: "Hide ended" }));
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    const to = { clientX: 500 + old.x - b.x + 6, clientY: 500 + old.y - b.y + 6 };
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, ...to });
+    fireEvent.pointerUp(vp, { pointerId: 7, ...to });
+    expect(box("s_b", ...MAIN)).toEqual({ ...old, x: old.x + 6, y: old.y + 6 });
+    fireEvent.click(screen.getByRole("button", { name: "3 ended" }));
+    expect(box("s_c", ...MAIN)).toEqual(old);
+    expect(overlaps(box("s_b", ...MAIN), old)).toBe(false);
+  });
+
+  test("an open card that rises over the free room above takes its whole box with it: nothing of it lies over the block below", async () => {
+    // What the card's content takes, which this test's page doesn't lay out.
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return this.classList.contains("cv-card") ? 210 : 0; } });
+    try {
+      mount({ playedTo: 1_000, places: JSON.stringify({ s_a: { x: 2_000, y: 1_000 }, s_b: { x: 2_000, y: 1_100 } }) });
+      await waitFor(() => expect(block("s_b")!.style.top).toBe("1100px"));
+      fireEvent.click(head("s_a"));
+      const card = block("s_a")!.querySelector(".cv-card") as HTMLElement;
+      expect(card.dataset.fit).toBe("up");
+      const open = box("s_a", 322, Number.parseFloat(card.style.maxHeight));
+      expect(open.h).toBe(210);
+      expect(open.y + open.h).toBeLessThanOrEqual(1_100 - 12);
+      expect(card.style.top).toBe("");
+      // Its points stay where its lines meet it.
+      expect(block("s_a")!.style.getPropertyValue("--up")).toBe(`${1_000 - open.y}px`);
+    } finally {
+      if (own !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetHeight", own);
+    }
+  });
+
   test("dragging a block moves it and keeps where it went in the plugin's own setting; it comes back there next time", async () => {
     const h = mount({ playedTo: 1_000 });
     await waitFor(() => expect(block("s_b")).not.toBeNull());
@@ -561,6 +648,104 @@ describe("the fixed canvas tab", () => {
   });
 });
 
+describe("the canvas never stands empty while there are sessions", () => {
+  const W = 1200, H = 760;
+  /** The canvas's pan and zoom, as drawn. */
+  const viewNow = () => { const m = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec((document.querySelector(".cv-world") as HTMLElement).style.transform)!; return { x: Number(m[1]), y: Number(m[2]), k: Number(m[3]) }; };
+  const nodes = () => [...document.querySelectorAll<HTMLElement>(".cv-node")];
+  /** Where a block is in the canvas's box: the test DOM lays nothing out. */
+  const boxOf = (n: HTMLElement) => { const v = viewNow(), px = (s: string) => Number.parseFloat(s); return { left: v.x + px(n.style.left) * v.k, top: v.y + px(n.style.top) * v.k, width: px(n.style.width) * v.k, height: px(n.style.minHeight) * v.k }; };
+  const inView = (n: HTMLElement) => { const b = boxOf(n); return b.left >= 0 && b.top >= 45 && b.left + b.width <= W && b.top + b.height <= H; };
+  const own = HTMLElement.prototype.getBoundingClientRect;
+  beforeEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      const n = this.closest<HTMLElement>(".cv-node");
+      const b = n ? boxOf(n) : { left: 0, top: 0, width: W, height: H };
+      return { ...b, x: b.left, y: b.top, right: b.left + b.width, bottom: b.top + b.height, toJSON() {} } as DOMRect;
+    };
+  });
+  afterEach(() => { HTMLElement.prototype.getBoundingClientRect = own; });
+  const views = (n: number) => { const like = SAMPLE_SESSION_SCENE.flatMap((s) => (s.event.type === "session_changed" ? [s.event.session] : []))[0]!; return Array.from({ length: n }, (_, i) => ({ ...like, id: `s${i}`, status: "idle" as const, startedAt: 1_000 + i, updatedAt: 1_000 + i, startedBy: { kind: "user" as const } })); };
+  const many = (n: number): SessionSceneStep[] => views(n).map((session) => ({ at: 0, event: { type: "session_changed", ts: 1_000, session } }));
+  /** The test DOM's wheel event knows no modifier key and no place: they are set on it. */
+  const wheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean }) => act(() => {
+    const e = new WheelEvent("wheel", { bubbles: true, cancelable: true });
+    for (const [k, value] of Object.entries({ deltaX: 0, deltaY: 0, ctrlKey: false, clientX: W / 2, clientY: H / 2, ...init })) Object.defineProperty(e, k, { value });
+    document.querySelector(".cv-viewport")!.dispatchEvent(e);
+  });
+  const rest = (ms = 500) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+
+  test("the keyboard on a block out of view brings it in by the canvas's own pan, and zoomed out they all stay", async () => {
+    mount({ scene: many(8), playedTo: 0, barHeight: 45 });
+    await waitFor(() => expect(nodes()).toHaveLength(8));
+    // The first block low in the window, the rest below it.
+    const first = block("s0")!, last = block("s7")!;
+    wheel({ deltaY: boxOf(first).top - (H - 170) });
+    expect([inView(first), inView(last)]).toEqual([true, false]);
+    act(() => head("s7").focus());
+    expect(inView(last)).toBe(true);
+    for (let i = 0; i < 12; i++) wheel({ deltaY: 15, ctrlKey: true });
+    expect(viewNow().k).toBe(0.3);
+    expect(nodes().every(inView)).toBe(true);
+  });
+
+  test("a block pressed at the window's edge stays under the pointer; its composer, opened, comes into view", async () => {
+    mount({ scene: many(8), playedTo: 0, barHeight: 45 });
+    await waitFor(() => expect(nodes()).toHaveLength(8));
+    wheel({ deltaY: boxOf(block("s0")!).top - (H - 40) });
+    const was = viewNow();
+    fireEvent.pointerDown(head("s0"), { button: 0, pointerId: 1 });
+    act(() => head("s0").focus());
+    expect(viewNow()).toEqual(was);
+    fireEvent.pointerUp(head("s0"), { button: 0, pointerId: 1 });
+    press(head("s0"));
+    expect(inView(block("s0")!)).toBe(true);
+  });
+
+  test("a press let go outside the canvas is over: the keyboard's next block still comes into view", async () => {
+    mount({ scene: many(8), playedTo: 0, barHeight: 45 });
+    await waitFor(() => expect(nodes()).toHaveLength(8));
+    fireEvent.pointerDown(head("s0"), { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(document.body, { button: 0, pointerId: 1 });
+    expect(inView(block("s7")!)).toBe(false);
+    act(() => head("s7").focus());
+    expect(inView(block("s7")!)).toBe(true);
+  });
+
+  test("panned past the last of them, the nearest is back once the canvas rests; going on over a gap is let be", async () => {
+    mount({ scene: many(2), playedTo: 0, barHeight: 45, places: JSON.stringify({ s1: { x: 48, y: 5_000 } }) });
+    await waitFor(() => expect(nodes()).toHaveLength(2));
+    for (let i = 0; i < 4; i++) { wheel({ deltaY: 400 }); await rest(100); }
+    expect(nodes().some(inView)).toBe(false);
+    for (let i = 0; i < 4; i++) { wheel({ deltaY: 400 }); await rest(100); }
+    expect(inView(block("s1")!)).toBe(true);
+    wheel({ deltaX: 3_000 });
+    expect(nodes().some(inView)).toBe(false);
+    await rest();
+    expect([inView(block("s0")!), inView(block("s1")!)]).toEqual([false, true]);
+  });
+
+  test("a view kept from before, with nothing where it stands, gives way at once", async () => {
+    sessionStorage.setItem("moss.kept:moss/canvas:view", JSON.stringify({ x: -9_000, y: -9_000, k: 0.3 }));
+    mount({ scene: many(3), playedTo: 0, barHeight: 45 });
+    await waitFor(() => expect(nodes()).toHaveLength(3));
+    expect(viewNow().k).toBe(0.3);
+    expect(nodes().some(inView)).toBe(true);
+  });
+
+  test("whichever session is heard of first, the oldest has the first place", async () => {
+    let answer!: () => void;
+    const held = new Promise<void>((done) => { answer = done; });
+    const h = mount({ scene: many(4), playedTo: 0, holdList: held });
+    act(() => { h.core.emit("session_changed", { session: views(4)[3] }); });
+    await rest(20);
+    expect(nodes()).toHaveLength(0);
+    await act(async () => { answer(); await held; });
+    await waitFor(() => expect(nodes()).toHaveLength(4));
+    expect(nodes().sort((a, b) => boxOf(a).top - boxOf(b).top).map((n) => n.dataset.block)).toEqual(["s0", "s1", "s2", "s3"]);
+  });
+});
+
 describe("the line on the window's bar", () => {
   test("the bar holds the line and a plain + (named New session); no zoom buttons and no Fit anywhere", async () => {
     mount({ playedTo: 8_000 });
@@ -618,36 +803,9 @@ describe("none and many", () => {
   });
 });
 
-test("Home starts a named project with the chosen main agent, model and folder", async () => {
-  const h = mount({ playedTo: 1000, backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "claude-code" || b.id === "moss-code" })) });
-  fireEvent.click(await screen.findByRole("button", { name: "New session" }));
-  const panel = await screen.findByRole("dialog");
-  fireEvent.click(within(panel).getByRole("button", { name: "New project" }));
-  await within(panel).findByText("Opus 5.5 · high");
-  expect(within(panel).getByText(/delegates by instruction/)).toBeDefined();
-  fireEvent.click(within(panel).getByRole("radio", { name: /MOSS's coding agent/ }));
-  expect(within(panel).getByText(/limits built-in tools/)).toBeDefined();
-  await within(panel).findByText("Opus 5.5 · medium");
-  fireEvent.click(within(panel).getByRole("radio", { name: /Claude Code/ }));
-  await within(panel).findByText("Opus 5.5 · high");
-  const create = within(panel).getByRole("button", { name: "Create project" });
-  expect((create as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(within(panel).getByLabelText("Project name"), { target: { value: "  Store  " } });
-  press(create);
-  await waitFor(() => expect(h.routes).toEqual([{ route: "agent", params: { session: "s_new" } }]));
-  expect(h.core.calls.find((c) => c.method === "agent.start")?.params).toEqual({
-    backend: "claude-code", root: "pick-1", projectName: "Store", model: "anthropic/claude-opus-5-5", effort: "high",
-  });
-});
-
-test("the Projects button on Home reopens a saved project without starting another agent", async () => {
-  const h = mount({ playedTo: 1000, scene: [{ at: 0, event: { type: "session_changed", ts: 1, session: {
-    id: "store", project: { id: "store", name: "Storefront" }, title: "Storefront", kind: "coding",
-    startedAt: 1, updatedAt: 1, computer: "Studio", status: "idle",
-  } } }] });
+test("the Projects button on Home goes to the Projects page", async () => {
+  const h = mount({ playedTo: 1000 });
   fireEvent.click(await screen.findByRole("button", { name: "Projects" }));
-  const panel = await screen.findByRole("dialog", { name: "New project" });
-  fireEvent.click(within(panel).getByRole("button", { name: "Storefront" }));
-  expect(h.routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+  expect(h.routes).toEqual([{ route: "projects", params: {} }]);
   expect(h.core.calls.some((c) => c.method === "agent.start")).toBe(false);
 });

@@ -41,4 +41,62 @@
 }
 .cl-voice-talk__button:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); color: var(--moss-color-text, #2A2418); }
 .cl-voice-talk__button[aria-pressed="true"] { background: var(--moss-color-accent-soft, #F6E7C8); color: var(--moss-color-accent-text, #8A5A12); }
+/* Nobody writes it down: the button is dimmed, and what a press shows stands to its left, the way to Settings after it. */
+.cl-voice-talk[data-voice-talk="off"] .cl-voice-talk__button { opacity: 0.45; }
+.cl-voice-talk__open {
+  order: -1;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text, #1F1F1F);
+  font: inherit;
+  font-size: var(--moss-font-size-control, 12px);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.cl-voice-talk[data-voice-talk="off"] .cl-voice-talk__note { order: -1; }
 .cl-voice-talk__status, .cl-voice-talk__note { font: 12px/1.3 var(--moss-font-family, system-ui, sans-serif); color: var(--moss-color-text-secondary, #6B6046); }
+/* Words that stand there say enough by themselves; a screen reader still hears what the button does. */
+.cl-voice-talk__status[data-words] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* The words so far of what is being said, left of the button as its short line is: the newest stay in sight, the older ones fade out on the left. */
+.cl-voice-talk__words {
+  order: -1;
+  display: inline-flex;
+  justify-content: flex-end;
+  max-width: min(260px, 28vw);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font: var(--moss-font-size-control, 12px)/1.3 var(--moss-font-family, system-ui, sans-serif);
+  color: var(--moss-color-text, #1F1F1F);
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+.cl-voice-talk__words > span { flex: none; padding-left: 32px; }
+/* Who writes down what is said: one choice a line. The name's button covers its whole line; the question mark lies over it. */
+/* The wave: the microphone's own size, on the person's colour while its session's talk is on. */
+.cl-voice-wave { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: inherit; cursor: pointer; }
+.cl-voice-wave:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); }
+.cl-voice-wave[data-on] { background: color-mix(in srgb, var(--cl-person, currentColor) 18%, transparent); }
+
+.cl-voice-choices { display: flex; flex-direction: column; gap: 2px; margin-inline: -10px; }
+.cl-voice-choice { position: relative; display: flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: var(--moss-radius-medium, 8px); }
+.cl-voice-choice__pick { flex: none; padding: 0; border: none; background: transparent; color: var(--moss-color-text, #1F1F1F); font: inherit; text-align: start; cursor: pointer; }
+.cl-voice-choice__pick::after { content: ""; position: absolute; inset: 0; border-radius: var(--moss-radius-medium, 8px); }
+.cl-voice-choice__pick:focus-visible { outline: none; }
+.cl-voice-choice__pick:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
+.cl-voice-choice__pick[data-off], .cl-voice-choice:has(> [data-off]) .cl-voice-choice__check { color: var(--moss-color-text-muted, #8A8A8A); }
+/* What a press on it does, for who can't see the key at its end. */
+.cl-voice-choice__does { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cl-voice-choice__does::before { content: ", "; }
+.cl-voice-choice__why { margin: 0; padding: 0 10px 8px; }
+.cl-voice-choice__key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 10px 8px; }
+.cl-voice-choice:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); }
+.cl-voice-choice:has(> .cl-voice-choice__pick[aria-checked="true"]) { background: var(--moss-color-selected, rgba(0, 0, 0, 0.07)); }
+.cl-voice-choice__help { position: relative; z-index: 1; display: inline-flex; }
+/* An open one lies over the marks of the lines below it. */
+.cl-voice-choice__help:has([data-help-text]) { z-index: 2; }
+.cl-voice-choice__price { flex: 1 1 auto; min-width: 0; padding-inline-start: 12px; text-align: end; }
+.cl-voice-choice__check { display: inline-flex; flex: none; justify-content: flex-end; width: 28px; }

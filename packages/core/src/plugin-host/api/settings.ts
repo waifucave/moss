@@ -13,6 +13,7 @@
 //   whether one is stored.
 // * The values sit in the fenced settings folder (`<home>/settings/plugins/<id>.json`), which no bot writes (§9.1).
 import { BotId, PLUGINS_METHODS, type ChangeResult, type PluginSettingView } from "@waifucave/moss-protocol";
+import { verbs } from "../../approvals/verbs";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
@@ -213,7 +214,7 @@ export class PluginSettings {
       const n = this.#o.registry.get(pluginId)?.name;
       const name = typeof n === "string" ? n : pluginId;
       const opened = await this.#o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-setting-host",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-setting-host", options: verbs("Change it"),
         fields: {
           // The plugin's name and its setting's key are the plugin's own text: rows (the name marked as one), never words of the engine's title.
           title: { type: "text", text: settingHostTemplates(this.#o.registry.get(pluginId)?.manifest).some((t) => t.keys.includes(key))
@@ -316,6 +317,7 @@ export class PluginSettings {
       const base = {
         key, type: f.type, title: f.title ?? key, ...(f.description !== undefined ? { description: f.description } : {}), scope, required: f.required === true, ...(f.hidden === true && f.type !== "secret" ? { hidden: true as const } : {}),
         ...(f.type === "enum" && f.options !== undefined ? { options: f.options } : {}),
+        ...(f.type === "string" && f.choices !== undefined ? { choices: true as const } : {}),
         ...(f.type === "number" && f.min !== undefined ? { min: f.min } : {}),
         ...(f.type === "number" && f.max !== undefined ? { max: f.max } : {}),
         ...(f.type !== "secret" && settingTemplated(manifest, key) ? { asks: true as const } : {}),

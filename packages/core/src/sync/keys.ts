@@ -19,13 +19,16 @@
 //   every scan, the stream pulls again.
 // * **Conflicts:** two computers changing one key while apart keep the later; the person reads an engine notice naming
 //   the key and the two computers (never a value).
-// * **Revocation:** a computer that revoked this one tells it as the link closes (`revokedByPeer`). This computer then
-//   removes every synced key whose current value another computer wrote, keeps the ones it wrote itself, says which it
-//   removed, and syncs no more this run. A revoked computer that never connects again is never told, and keeps its
-//   copies until the person changes those keys (the rotation list the revocation keeps names them).
+// * **Revocation:** a computer that revoked this one tells it as the link closes, or at its door the next time this one
+//   dials it, however long it was off (`onRevokedByPeer`). This computer then removes every synced key whose current
+//   value another computer wrote, keeps the ones it wrote itself, says which it removed, and syncs no more this run. A
+//   removal that can't be made then is made as soon as it can, after a restart too (left-copies.ts). A revoked computer
+//   that never connects again is never told, and keeps its copies until the person changes those keys: the notice on
+//   the computer that revoked it says so.
 // * **Where a key came from** (`KeyOrigins`, key-origin.ts): the computer that wrote the current value and when, for
 //   the credential rows; a sign-in stream's records and its renewing computer plug in (`signIns`, `renewsOn`,
 //   `combineKeyOrigins`).
+import { join } from "node:path";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -35,8 +38,11 @@ import type { NoticeInput } from "../engine-notices/store";
 import { ConflictNotifier } from "./conflict-notices";
 import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
 import { isConversationKey, heldNames, isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, rotationItemOf, sentenceWithNames, signInRecordIdOf, type KeyItemDeps } from "./key-items";
+import { LeftCopies } from "./left-copies";
 import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
 
+/** How long after a copy couldn't be removed it is tried again. */
+export const LEFT_RETRY_MS = 30_000;
 /** How often the synced items are looked at again (and missing versions pulled). */
 export const KEY_SCAN_MS = 5 * 60_000;
 // Only this reserved subset of the core store participates. Other core and device items stay local.
@@ -246,6 +252,8 @@ export interface KeySyncOptions {
   now(): number;
   /** Whether `peer` told this computer it was revoked there (the transport's `link(peer).revokedByPeer`). */
   revokedByPeer?(peer: string): boolean;
+  /** Tells `fn` the moment a peer says so (the transport's `onRevokedByPeer`). */
+  onRevokedByPeer?(fn: (peer: string) => void): Unsubscribe;
   /** Which plugin secrets are sign-ins (`OAuthRenewal.handles`); read at each call, so it can come late. */
   isPluginSignIn?(pluginId: string, name: string): boolean;
   /** A plugin's display name, for notices. */
@@ -253,12 +261,16 @@ export interface KeySyncOptions {
   /** The configured name of the MCP server a sign-in account (`mcp-oauth:<id>`) belongs to, for notices. */
   mcpName?(account: string): string | undefined;
   /** Tells `fn` of each computer the person revokes HERE (the revoke door; `DeviceLinks.onRevokedHere`). */
-  onRevokedHere?(fn: (device: string) => void): Unsubscribe;
+  onRevokedHere?(fn: (device: string, online: boolean) => void): Unsubscribe;
   /** The registry's rotation records (`FileDeviceRegistry.rotations`): what each revoked device held, by owner and name. */
   rotations?(): { device: string; startedAt: number; items: { owner: string; name: string }[] }[];
   /** This computer was revoked: the sign-in sync forgets and closes its stream, then removes every sign-in another
-   *  computer wrote here (`SignInSync.revokedBy`), and gives the ones removed. Called once, from `revokedBy`. */
-  signInsRevoked?(): Promise<KeyItemId[]>;
+   *  computer wrote here (`SignInSync.revokedBy`), and gives the ones removed. Called again for what is left. */
+  signInsRevoked?(peer: string): Promise<KeyItemId[]>;
+  /** Copies of sign-ins still to remove here, from before this start too (`SignInSync.left`). */
+  signInsLeft?: { owed(): boolean; remove(): Promise<KeyItemId[]> };
+  /** How long after a removal that didn't go through it is tried again (`LEFT_RETRY_MS`). */
+  leftRetryMs?: number;
   notices?: { add(n: NoticeInput): unknown };
   /** The sign-in stream's records and refresher, for `origins` (lane KS2). */
   signIns?: OriginSource;
@@ -279,14 +291,20 @@ export class KeySync {
   readonly #source: KeySource;
   readonly #offs: Unsubscribe[] = [];
   #timer: ReturnType<typeof setInterval> | undefined;
-  #revoked = false;
+  /** The computer that removed this one, once it said so. */
+  #revoked: string | undefined;
+  /** This computer's records are given up (`RecordStream.leave`). */
+  #gaveUp = false;
+  readonly #left: LeftCopies;
+  #retry: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
   /** The revocations this run already told the person of (device and when it was revoked). */
   readonly #told = new Set<string>();
   readonly #clashes: ConflictNotifier;
 
-  private constructor(o: KeySyncOptions, stream: RecordStream<string>, source: KeySource) {
+  private constructor(o: KeySyncOptions, stream: RecordStream<string>, source: KeySource, left: LeftCopies) {
     this.#o = o;
+    this.#left = left;
     this.#clashes = new ConflictNotifier({
       kind: "key-sync-conflict", computerName: (dev) => this.#treeName(dev),
       ...(o.notices ? { notices: o.notices } : {}), ...(o.conflictBurstMs !== undefined ? { debounceMs: o.conflictBurstMs } : {}),
@@ -302,17 +320,30 @@ export class KeySync {
   static async start(o: KeySyncOptions): Promise<KeySync> {
     const source = new KeySource(o);
     let self: KeySync | undefined;
+    const left: LeftCopies = new LeftCopies({
+      file: join(o.home, "sync", "keys-left.json"), pairingOf: (peer) => o.registry.get(peer)?.addedAt,
+      digest: async (id) => {
+        let text: string | undefined;
+        // A slot that holds something other than an API key now isn't the copy any more.
+        try { text = await source.read(id); } catch (e) { if (errCode(e) !== "conflict") throw e; return ""; }
+        return text === undefined ? undefined : stream.digest(text);
+      },
+      remove: async (id) => { const item = keyItemOf(id); if (item) await source.remove(item); },
+      held: (id) => stream.meta(id)?.deleted === false,
+      log: (line) => o.log?.(`[keys sync] ${line}`),
+    });
     const stream = await RecordStream.start<string>({
       home: o.home, prefix: KEYS_PREFIX, fileName: "keys", self: o.self, key: o.key, store: o.contract, transport: o.transport,
       registry: o.registry, now: o.now, source, ...(o.firstScanInBackground ? { firstScanInBackground: true } : {}),
       onConflict: (id, kept, dropped) => {
         if (self) self.#conflict(id, kept, dropped);
       },
+      leftBehind: (id, mac) => left.has(id, mac),
       ...(o.limits ? { limits: o.limits } : {}), ...(o.log ? { log: o.log } : {}),
       // The stream's own timer scans and pulls (one folded pull per computer); the timer below only checks for revocation.
       scanEveryMs: o.scanEveryMs ?? KEY_SCAN_MS,
     });
-    self = new KeySync(o, stream, source);
+    self = new KeySync(o, stream, source, left);
     self.#watch();
     return self;
   }
@@ -341,6 +372,7 @@ export class KeySync {
   close(): void {
     this.#closed = true;
     if (this.#timer) clearInterval(this.#timer);
+    if (this.#retry) clearTimeout(this.#retry);
     for (const off of this.#offs.splice(0)) off();
     this.#clashes.stop();
     this.stream.close();
@@ -364,8 +396,10 @@ export class KeySync {
       if (this.#source.accepts(id)) void this.stream.changed(id);
     }));
     // A computer the person removes here: what it held copies of is told once.
-    if (o.onRevokedHere) this.#offs.push(o.onRevokedHere((device) => this.heldByRevoked(device)));
-    // Told it was revoked: as a link to the computer that revoked it closes, or found on the next look.
+    if (o.onRevokedHere) this.#offs.push(o.onRevokedHere((device, online) => this.heldByRevoked(device, online)));
+    // Told it was revoked: the moment the computer that revoked it says so (as the link closes, or at its door when this one dials it
+    // again), before this start, or found on the next look.
+    if (o.onRevokedByPeer) this.#offs.push(o.onRevokedByPeer((peer) => this.#checkRevoked(peer)));
     this.#offs.push(o.transport.watch((v) => {
       if (!v.up) this.#checkRevoked(v.peer);
     }));
@@ -376,13 +410,17 @@ export class KeySync {
       }, every);
       (this.#timer as { unref?: () => void }).unref?.();
     }
+    for (const l of o.transport.links()) this.#checkRevoked(l.peer);
+    // What an earlier run couldn't remove.
+    if (this.#revoked === undefined && this.#owed()) void this.#dropCopies();
   }
 
   /** The person revoked the computer `device` HERE: one notice says which keys and sign-ins it held copies of, from the
    *  rotation list the registry just recorded for it (no store is read, so a locked store still names them). Names only;
    *  the computer is in `where`, never in the sentence. None for a device that isn't a computer (a phone holds no keys),
-   *  for an empty list, and none a second time for the same revocation. */
-  heldByRevoked(device: string): void {
+   *  for an empty list, and none a second time for the same revocation. A computer that was off then removes its copies when it is
+   *  next online, so the person is told that. */
+  heldByRevoked(device: string, online = true): void {
     const o = this.#o;
     const d = o.registry.get(device);
     if (!d || !d.runsCore || !(d.kind === "desktop" || d.kind === "server" || d.kind === "cloud")) return;
@@ -397,10 +435,14 @@ export class KeySync {
     if (names.length === 0) return;
     o.notices?.add({
       kind: "keys-held-revoked",
-      text: sentenceWithNames(
+      text: online ? sentenceWithNames(
         "You removed an environment from your devices. It held copies of these keys and sign-ins: ",
         names,
         ". If that environment is no longer yours, change these keys and sign out of these sign-ins at their providers.",
+      ) : sentenceWithNames(
+        "You removed an environment that was off. It deletes its copies of these keys and sign-ins when it is next online: ",
+        names,
+        ". If you lost it, change these keys and sign out of these sign-ins at their providers now.",
       ),
       where: { computer: this.#treeName(device) },
     });
@@ -416,47 +458,28 @@ export class KeySync {
   }
 
   #checkRevoked(peer: string): void {
-    if (this.#revoked || this.#closed || !this.#o.revokedByPeer?.(peer)) return;
+    if (this.#revoked !== undefined || this.#closed || !this.#o.revokedByPeer?.(peer)) return;
     void this.revokedBy(peer);
   }
 
   /** `peer` revoked this computer: every synced key another computer wrote is removed here, the ones this computer wrote
    *  are kept, the person is told which went, and nothing syncs any more this run. Returns the removed items. */
   async revokedBy(peer: string): Promise<KeyItemId[]> {
-    if (this.#revoked) return [];
-    this.#revoked = true;
-    const gone: string[] = [];
-    for (const id of this.stream.ids()) {
-      const m = this.stream.meta(id);
-      if (!m || m.deleted || m.by === this.#o.self) continue;
-      gone.push(id);
-    }
-    // Its records go first, so the removals below make no versions of this computer's for others to take; then the
-    // stream stops. The sign-in stream does the same, then removes its own copies (the ones another computer wrote).
-    await this.stream.forget(gone);
-    this.stream.close();
-    let signIns: KeyItemId[] = [];
-    if (this.#o.signInsRevoked) {
-      try {
-        signIns = await this.#o.signInsRevoked();
-      } catch (e) {
-        this.#log(`removing the sign-ins after the revocation failed (${errCode(e)})`);
-      }
-    }
-    const removed: KeyItemId[] = [];
-    for (const id of gone) {
-      const item = keyItemOf(id);
-      if (!item) continue;
-      try {
-        await this.#source.remove(item);
-        removed.push(item);
-      } catch (e) {
-        this.#log(`removing ${id} after the revocation failed (${errCode(e)})`);
-      }
-    }
+    if (this.#revoked !== undefined) return [];
+    this.#revoked = peer;
+    return this.#dropCopies();
+  }
+
+  /** Removes what can be removed now, the keys and the sign-ins each on their own, and says which went; what is left is tried again. */
+  async #dropCopies(): Promise<KeyItemId[]> {
+    const by = this.#revoked ?? this.#left.peer;
+    const [removed, signIns] = await Promise.all([
+      this.#dropKeys().catch((e: unknown) => { this.#log(`removing the keys after the revocation failed (${errCode(e)}); it is tried again`); return []; }),
+      this.#dropSignIns().catch((e: unknown) => { this.#log(`removing the sign-ins after the revocation failed (${errCode(e)}); it is tried again`); return []; }),
+    ]);
     if (removed.length > 0 || signIns.length > 0) {
-      const by = this.#treeName(peer);
       const { names, signIns: nSignIns } = heldNames([...removed, ...signIns], this.#names());
+      this.#log(`this environment was removed on another one: ${removed.length} key(s) and ${signIns.length} sign-in(s) it had from others were removed here`);
       // Names of the keys alone keep the sentence as it was; with sign-ins among them it says so.
       this.#o.notices?.add({
         kind: "keys-removed-revoked",
@@ -464,10 +487,35 @@ export class KeySync {
           `This environment was removed from your devices on another of your environments, so the ${nSignIns > 0 ? "keys and sign-ins" : "keys"} it had from your other environments were removed here: `,
           names, ".",
         ),
-        where: { computer: by },
+        ...(by === undefined ? {} : { where: { computer: this.#treeName(by) } }),
       });
     }
+    if (!this.#closed && this.#owed()) {
+      this.#retry = setTimeout(() => void this.#dropCopies(), this.#o.leftRetryMs ?? LEFT_RETRY_MS);
+      (this.#retry as { unref?: () => void }).unref?.();
+    }
     return [...removed, ...signIns];
+  }
+
+  async #dropKeys(): Promise<KeyItemId[]> {
+    const peer = this.#revoked;
+    if (peer !== undefined && !this.#gaveUp) {
+      // Its records go first, so the removals below make no versions of this computer's for others to take, and nothing still on its way
+      // in is taken after them.
+      this.#gaveUp = await this.stream.leave((id) => this.stream.meta(id)?.by !== this.#o.self, (items) => this.#left.keep(peer, items));
+      if (!this.#gaveUp) return [];
+    }
+    return (await this.#left.remove()).map(keyItemOf).filter((i): i is KeyItemId => i !== undefined);
+  }
+
+  async #dropSignIns(): Promise<KeyItemId[]> {
+    if (this.#revoked !== undefined) return await this.#o.signInsRevoked?.(this.#revoked) ?? [];
+    return await this.#o.signInsLeft?.remove() ?? [];
+  }
+
+  /** Whether a copy is still to be removed here. */
+  #owed(): boolean {
+    return this.#left.size > 0 || (this.#revoked !== undefined && !this.#gaveUp) || this.#o.signInsLeft?.owed() === true;
   }
 
   #conflict(id: string, kept: string, dropped: string): void {

@@ -1,8 +1,10 @@
-import { bridgeCalls, runtimeWith, TestLayer, type TestRuntime } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeCore, runtimeWith, TestLayer, type TestRuntime } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { StrictMode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { BrowserPanel } from "../client/BrowserPanel";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AWAY, BrowserPanel } from "../client/BrowserPanel";
 import type { BrowserSpotProps } from "../client/types";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
@@ -342,6 +344,39 @@ describe("the live view", () => {
     expect(told().at(-1)?.args[1]).toBeNull();
   });
 
+  test("a page that didn't load: the frame says so with the reason in plain words, the live view steps aside, Try again asks for the page, and the page takes the frame once it is there", async () => {
+    const api = fakeBrowser([tabView("a", { title: "", url: "https://nowhere.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" })]);
+    await mount(api);
+    await resize(600, 400);
+    await settle();
+    expect(frame().textContent).toContain("This page didn't load");
+    expect(frame().textContent).toContain("There is no site with this name.");
+    expect(frame().textContent).not.toContain("ERR_");
+    expect(api.of("show")).toEqual([]);
+    await act(async () => { fireEvent.click(button("Try again")); });
+    expect(api.of("navigate")).toEqual([["a", "https://nowhere.moss.dev/start"]]);
+    // While it is asked for, the button says so and takes no second press.
+    await act(async () => { api.emit(tabView("a", { url: "https://nowhere.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED", loading: true })); });
+    expect(button("Trying again…").disabled).toBe(true);
+    // It is there now: the live view comes back.
+    await act(async () => { api.emit(tabView("a", { title: "Start", url: "https://nowhere.moss.dev/start" })); });
+    await settle();
+    expect(frame().textContent).not.toContain("didn't load");
+    expect(api.of("show").length).toBe(1);
+  });
+
+  test("a page that fails while it is in the view leaves the view, and is not called paused", async () => {
+    const api = fakeBrowser([A]);
+    await mount(api);
+    await resize(600, 400);
+    await settle();
+    await act(async () => { api.emit(tabView("a", { title: "", url: "https://down.moss.dev/", place: "shown", failed: "ERR_CONNECTION_REFUSED" })); });
+    await settle();
+    expect(api.of("hide")).toEqual([["a"]]);
+    expect(frame().textContent).toContain("Nothing answers at this address.");
+    expect(document.querySelector(".cl-browser__still")).toBeNull();
+  });
+
   test("with no tab the frame says so, and nothing is shown", async () => {
     const api = fakeBrowser([]);
     await mount(api);
@@ -655,6 +690,18 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     expect(second.log.took[0]![1]).not.toBe("a");
   });
 
+  test("a new tab given an address opens it at once, and only once, even with a free page there", async () => {
+    const api = fakeBrowser([A, B]);
+    const { host, log } = hostFor({ taken: ["a"] });
+    fireEvent.click(document.body); // the person pressed the address, in the window around the panel
+    await mount(api, { app: "browser", bot: "alpha", pages: { ...host, address: "http://localhost:5173/" } });
+    await flush();
+    await flush();
+    expect(api.of("open")).toHaveLength(1);
+    expect(JSON.stringify(api.of("open"))).toContain("http://localhost:5173/");
+    expect(log.took.map((t) => t[1])).not.toContain("b");
+  });
+
   test("a person's new browser tab focuses its address line, once; a bot's or a restored one does not", async () => {
     const asked = hostFor({ focus: true });
     let told = 0;
@@ -673,6 +720,7 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     const { host, log } = hostFor({ page: "a" });
     const view = await mount(api, { app: "browser", bot: "alpha", pages: host });
     expect(host.control.current).not.toBeNull();
+    fireEvent.click(document.body); // the person pressed the page's cross, in the window's row of tabs
     await act(async () => { await host.control.current!.close("b"); });
     await flush();
     expect(log.pages.at(-1)).toEqual(["a"]);
@@ -683,5 +731,85 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
   test("with no host the panel keeps its own row of tabs", async () => {
     await mount(fakeBrowser([A, B]));
     expect(screen.getByRole("tablist")).toBeTruthy();
+  });
+});
+
+describe("a session's empty page and a page's menu", () => {
+  const COMPUTERS = [{ name: "Studio", link: "self" }, { name: "Notebook", link: "direct" }];
+  const layer = (api: FakeBrowser, o: { servers?: object; menu?: string } = {}) => runtimeWith({
+    api: () => ({ browser: api, computers: { list: async () => COMPUTERS } }) as never,
+    core: () => fakeCore({ "session.servers": () => o.servers ?? { servers: [] } } as never),
+    menu: () => o.menu ?? null,
+  });
+
+  test("the session's servers are asked of the engine; one on this environment is this browser's localhost, one on another says where it is", async () => {
+    const api = fakeBrowser([]);
+    const servers = { servers: [{ url: "http://localhost:5173/", computer: "Studio", title: "bun run dev" }, { url: "http://localhost:3000/", computer: "Notebook", title: "vite" }] };
+    render(<TestLayer runtime={layer(api, { servers })}><BrowserPanel props={{ app: "browser", session: "s_1", pages: { tab: "t1", page: undefined, taken: [], onPage: () => {}, onList: () => {}, onInfo: () => {}, control: { current: null } } } as never} /></TestLayer>);
+    await flush();
+    expect(screen.getByText("Browse with your agent")).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
+    await flush();
+    expect([...document.querySelectorAll(".cl-browser__server")].map((e) => [e.tagName, e.textContent])).toEqual([["BUTTON", "localhost:5173bun run dev"], ["BUTTON", "localhost:3000vite, runs on Notebook"]]);
+    await act(async () => { fireEvent.click(document.querySelector("button.cl-browser__server")!); });
+    await flush();
+    expect((await api.tabs()).map((t) => t.url)).toEqual(["http://localhost:5173/"]);
+  });
+
+  test("a page the app didn't open in the person's browser is said, not passed over", async () => {
+    render(<TestLayer runtime={layer(fakeBrowser([A]), { menu: "outside" })}><BrowserPanel props={{ app: "browser", bot: "alpha" }} /></TestLayer>);
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect(screen.getByText("The page wasn't opened in your browser. Choose it in the menu again.")).toBeDefined();
+  });
+
+  test("a server on another environment opens there: the panel says where the page runs, and what needs its own browser here is off", async () => {
+    const api = fakeBrowser([]);
+    const pages: string[] = [];
+    const open = api.open.bind(api);
+    api.open = async (o) => { const t = await open(o); const away = { ...t, id: `${AWAY}1`, computer: o.computer!, owner: o.owner }; api.emit(away); return away; };
+    const servers = { servers: [{ url: "http://localhost:3000/", computer: "Notebook", title: "vite" }] };
+    const at = (page: string | undefined) => <TestLayer runtime={rt}><BrowserPanel props={{ app: "browser", session: "s_1", pages: { tab: "t1", page, taken: [], onPage: (_t: string, p: string) => { pages.push(p); }, onList: () => {}, onInfo: () => {}, control: { current: null } } } as never} /></TestLayer>;
+    const rt = layer(api, { servers });
+    const view = render(at(undefined));
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
+    await flush();
+    await act(async () => { fireEvent.click(document.querySelector("button.cl-browser__server")!); });
+    await flush();
+    expect(api.of("open")[0]![0]).toMatchObject({ owner: { kind: "session", session: "s_1" }, url: "http://localhost:3000/", computer: "Notebook" });
+    expect([...new Set(pages)]).toEqual([`${AWAY}1`]);
+    view.rerender(at(`${AWAY}1`));
+    await flush();
+    expect(screen.getByText("This page runs on Notebook. Press in it to take over.")).toBeDefined();
+    expect(["Back", "Forward", "Device"].map((name) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled)).toEqual([true, true, true]);
+    expect(api.of("cdp")).toEqual([]);
+    await act(async () => { api.emit({ ...api.all.find((t) => t.id === `${AWAY}1`)!, heldByUser: true }); });
+    expect(screen.getByText("This page runs on Notebook. You have it now; your agent waits until you give it back.")).toBeDefined();
+    expect(screen.getByRole("button", { name: "Give back" })).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect(bridgeCalls("menu").at(-1)!.args[0]).toEqual([
+      { id: "copy", label: "Copy address" }, { label: "Copy: not possible from a page on Notebook", enabled: false }] as never);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reload" })); });
+    await flush();
+    expect(api.of("navigate")).toEqual([[`${AWAY}1`, "http://localhost:3000/"]]);
+  });
+
+  test("the id of such a tab begins as the protocol says", () => {
+    expect(readFileSync(join(import.meta.dir, "../../../../../packages/protocol/src/browser.ts"), "utf8")).toContain(`export const AWAY_TAB_PREFIX = "${AWAY}";`);
+  });
+
+  test("the page's menu reloads it without the cache", async () => {
+    const api = fakeBrowser([A]);
+    const calls: unknown[][] = [];
+    const cdp = api.cdp.bind(api);
+    api.cdp = ((tab: string, method: string, params?: Record<string, unknown>) => { calls.push([tab, method, params]); return cdp(tab, method, params); }) as typeof api.cdp;
+    render(<TestLayer runtime={layer(api, { menu: "reload" })}><BrowserPanel props={{ app: "browser", bot: "alpha" }} /></TestLayer>);
+    await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect(calls).toContainEqual(["a", "Page.reload", { ignoreCache: true }]);
   });
 });

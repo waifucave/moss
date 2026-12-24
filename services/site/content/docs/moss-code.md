@@ -69,6 +69,34 @@ To bring it back, drag the window's tab onto the main window's tab bar, or choos
 
 When MOSS Code opens again, these windows open where they were. A window whose screen is no longer connected opens on your main screen. A session you deleted doesn't come back. This works the same on macOS, Windows and Linux. On Linux under Wayland, a tab you drag back onto the main window stays where it is: use the menu instead.
 
+## Pinned answers
+
+Under an answer, the pin keeps it: the session's overview lists its pinned answers, and a click there takes you back to one, however far up it is. A session holds up to 50. The pins are the same on all your environments.
+
+## Suggested messages
+
+After an answer, up to three short messages you might write next stand over the box. Click one to put it into the box; nothing is sent until you send it. The light model that also names your sessions writes them, once for each answer you look at, from your last message and the end of the answer. Without such a model there are none. Turn them off in Settings, **Models**, **Suggested messages**.
+
+## How much a conversation shows
+
+Each session shows as much of the agent's work as you like. Choose **Transcript** in the session's menu, or press **Ctrl+O** to go to the next view:
+
+- **Short**: for each of your messages one line for all the work, then the answer. Click the line to see that work.
+- **Standard**: each group of steps is a line you can open.
+- **Every step**: all steps are open.
+
+The session keeps your choice.
+
+## What changed
+
+Under the steps that changed files stands a box with those files. **View changes** opens the changes panel at what these steps changed, as each edit was made. Switch it to **Session** for everything the session has changed so far. MOSS keeps the lines of an edit with the session, up to 64 KB an edit and 20 MB a session; past that the oldest go first, and the panel says so. Lines of a file that your read rules keep closed are not kept.
+
+The session's overview lists its pull requests: those of its own branch, and those its agent made elsewhere with `gh pr create`, marked **Linked by** and the agent's name. Press that mark to take one off the list; the pull request itself stays as it is.
+
+The folder's menu under the box has **Add folder**, which gives the session one more folder, and, on MOSS's own agent, **Change folder**: the session goes on in the folder you choose, with its conversation, from its next message on. It works while the session rests, and leaves the old folder as it is. The pull requests of its own branch start over with the new folder.
+
+**Outputs**, in the side panel's **+**, holds the files the session made and showed you.
+
 ## The canvas
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.

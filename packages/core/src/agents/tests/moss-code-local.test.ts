@@ -1,7 +1,7 @@
 // MOSS's coding agent on the model MOSS runs itself: with nothing set up, and for the turns its own provider can't be reached
 // for. The local model is a stand-in for the engine (`test/local-model/fake-llama-server.mjs`); the runtime is the real one.
 import { afterEach, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
@@ -13,6 +13,8 @@ import { providerFor, testProviderNameFor } from "../../runtime-sdk/provider-sel
 import { acpRecordEvent } from "../../sessions/wire";
 import { localModel, setLocalModel } from "../../local-model/address";
 import { keptMeanwhile } from "../../local-model/meanwhile";
+import { keptConversation } from "../heard";
+import { readAgentRecord } from "../records";
 import { earlierBlock, earlierMessages, SMALL_TOOLS } from "../../local-model/profile";
 import { cleanUp, fakeLocalModel } from "../../../test/local-model/helpers";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
@@ -26,7 +28,7 @@ function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; of
   let w!: World;
   const local: NonNullable<MossCodeDeps["local"]> = {
     now: localModel, withoutInternet: async () => o.offline?.(),
-    earlier: (id) => earlierBlock(earlierMessages(w.host.history(id))), meanwhile: (id) => keptMeanwhile(w.mossHome, id),
+    earlier: (id) => earlierBlock(earlierMessages(w.host.history(id))), kept: (id) => keptConversation(w.host.history(id)), meanwhile: (id) => keptMeanwhile(w.mossHome, id),
   };
   w = new World({
     durableHost: true,
@@ -115,6 +117,28 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     expect(said(w, id)).toHaveLength(1);
     // The session's model is what the person chose, all along.
     expect(w.host.get(id)!.model).toBe(OWN);
+  }, 60_000);
+
+  test("begun on the local model, then on a provider's: that one is given the conversation so far, and the session goes on with it from then on", async () => {
+    await fakeLocalModel().service.apply();
+    let model = localModel()!.model;
+    const w = make(spawn, { defaultModel: () => model });
+    const id = await start(w, "my project is called Harbour");
+    await waitFor(() => ends(w, id).length === 1, "the local model's turn");
+    const local = readAgentRecord(w.mossHome, id)!.agentSessionId!;
+    model = OWN;
+    for (const [n, text] of ["what is it called?", "thanks"].entries()) {
+      await say(w, id, text);
+      await waitFor(() => ends(w, id).length === n + 2, text);
+    }
+    expect(ends(w, id).map((e) => e.reason)).toEqual(["end_turn", "end_turn", "end_turn"]);
+    const now = readAgentRecord(w.mossHome, id)!;
+    expect(now.agentSessionId).not.toBe(local);
+    expect(now).toMatchObject({ heard: true, gaveUp: local });
+    const file = (readdirSync(w.mossHome, { recursive: true }) as string[]).find((f) => f.endsWith(`${now.agentSessionId}.jsonl`))!;
+    const transcript = readFileSync(join(w.mossHome, file), "utf8");
+    expect(transcript.split("User: my project is called Harbour")).toHaveLength(2); // given once
+    expect(transcript).toContain("thanks");
   }, 60_000);
 
   test("no internet and the message is to wait: nothing answers and nobody is told of a turn cut off; it goes back in line, and runs once it may", async () => {

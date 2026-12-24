@@ -15,6 +15,7 @@ import { API_CALLS, type ApiCallInfo, type ApiCallPath } from "@waifucave/moss-p
 import { createApiRouter } from "../api/router";
 import { apiHas, apiMember, HARMLESS_KEYS } from "../runtime";
 import { commandsApi } from "../../commands/views";
+import { talkApi } from "../../talks/doors";
 import { NotifyService } from "../../notify/service";
 import { modelPluginApiHandlers } from "../../runtime-sdk/model-plugins/plugin-api";
 import { areasParts } from "../api/areas";
@@ -56,6 +57,7 @@ function served(): Set<string> {
     outsideSpawnsApi(f),
     new PointMessages({ registry: { entries: () => [], points: () => [] } }).handlers(),
     new NotifyService({ registry: { entries: () => [] }, home: "/nonexistent" } as never).apiHandlers(),
+    talkApi(() => undefined as never),
     modelPluginApiHandlers(f),
     turnsApi(f),
     streamsApi(f),
@@ -108,9 +110,9 @@ describe("every call the catalog lists for host code is served", () => {
       for (const part of parts) expect([call, HARMLESS_KEYS.has(part)]).toEqual([call, false]);
     }
     expect(apiMember([], "env")).toBe("unknown");
-    // The keyed WebSocket door the host does not offer yet reads as absent (adapter code tests `typeof api.net.socket`).
-    expect(apiMember(["net"], "socket")).toBe("harmless");
-    expect(apiHas(["net"], "socket")).toBe(false);
+    // The keyed socket (adapter code tests `typeof api.net.socket`).
+    expect(apiMember(["net"], "socket")).toBe("member");
+    expect(apiHas(["net"], "socket")).toBe(true);
     expect(apiMember(["settings", "get"], "bind")).toBe("function");
     expect(apiMember(["settings", "get"], "_isMockFunction")).toBe("harmless");
     // `in`: true for what a host half can call, false for a not-yet call (and its area when nothing in it is served),
@@ -139,7 +141,7 @@ describe("every call the catalog lists for host code is served", () => {
     expect([...list.matchAll(/^\s+"([a-z.]+[A-Za-z]*)": /gm)].map((m) => m[1]).sort()).toEqual([...INLINE].sort());
     const daemon = read("daemon.ts");
     // The notifier's, and a component's `plugins.install` through the user's install door (api/install.ts).
-    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),");
+    expect(daemon).toContain("handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),");
     expect(daemon).toContain("modelApi({");
     // confirmApi joins only when the host is given the broker (`approvals`): the daemon passes it, or every host half's
     // confirm and confirmCard answer "not served on this computer" (the acceptance's add-ons row found it, 2026-11-13).

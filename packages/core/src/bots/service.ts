@@ -42,7 +42,7 @@
 import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
-  MOSS_ERR, type BotView, type Caller, type ChangeResult, type Level, type RoutineRunView, type SessionView, type Text, type TurnOrigin, type UserMessageInput,
+  MOSS_ERR, type BotView, type Caller, type ChangeResult, type Level, type RoutineRunView, type SessionView, type SpokenWords, type Text, type TurnOrigin, type UserMessageInput,
 } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
@@ -68,13 +68,14 @@ import { outdirPath } from "../sessions/outdir";
 import { botEntries, loadPluginBot, type PluginBot } from "./plugin-bot";
 import { parseUserLayerPatch, userLayerFields, UserLayerStore, type UserLayer, type UserLayerField } from "./user-layer";
 import type { BotProviderConsent, ProviderConsent } from "./provider-consent";
+import { BotOrder } from "@waifucave/moss-protocol";
 import type { ArchivedBot, BotFace, BotMaker, BotMoveJournal, BotPatch, BotRecordView, BotSummary } from "@waifucave/moss-protocol";
 import { projectRecords } from "../sessions/wire";
 import { readJson as readJsonFile } from "../sessions/atomic-file";
 import { defaultBotForMove } from "./default-bot";
 import { markDefaultBotTouched, refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
-import { readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
+import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
 import type { OutboxHooks } from "../links/outbox";
@@ -93,6 +94,8 @@ export interface EffectiveBot {
    *  asks nothing, like the user's own choice. Only with `modelFrom: "plugin"`. */
   modelBundled?: true;
   effort?: string;
+  /** The model it is set to, when that one has ended: `model` is then the one that takes its place (`model-ended.ts`). */
+  movedFrom?: string;
   theme?: string;
   layout?: string;
   greeting?: string;
@@ -172,10 +175,10 @@ export interface BotSessionContext {
 export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
-  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
   /** The person's message to a session other than a bot's conversation (an agent, a coding session) that runs on `computer`:
    *  tried through the outbox's window, then refused "Not delivered: <computer> is off"; never held, never kept as a draft. */
-  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUserToSession?(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number; spoken?: SpokenWords }): Promise<{ seq: number }>;
   /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
    *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
    *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
@@ -189,6 +192,9 @@ export interface BotRelay {
   /** Tries what waits in the outbox now (the lease moved). */
   flush?(): void;
 }
+
+/** The person's message as it goes to the environment that runs the session: as its device sent it, with what a talk says beside it. */
+const relayed = (input: Omit<UserInput, "from">, message: UserMessageInput) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}) });
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
@@ -235,6 +241,7 @@ export type BotServiceEvent =
   | { type: "bot_record_changed"; ts: number; bot: BotRecordView }
   | { type: "bot_record_removed"; ts: number; id: string }
   | { type: "bot_summary_changed"; ts: number; summary: BotSummary }
+  | { type: "bot_order_changed"; ts: number; order: BotOrder }
   | { type: "bots_moved"; ts: number; journal: BotMoveJournal };
 
 export interface BotServiceOptions {
@@ -281,6 +288,10 @@ export interface BotServiceOptions {
    *  words the picker shows; `starting` is accepted (the session reopens on the plugins' catalog once it lands).
    *  Default: every model is offered. */
   modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
+  /** Where a model that has ended goes, and the sentence that says so (`model-ended.ts`); undefined for one that is still served. */
+  movedOn?(model: string, effort?: string): { model: string; effort?: string; from: string; text: string } | undefined;
+  /** The name of a model that has ended, for the line that says so; undefined for one that is still served. */
+  endedName?(model: string): string | undefined;
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
    *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
   refreshModels?(): Promise<void>;
@@ -700,14 +711,14 @@ export class BotService {
     }
     if (runner === undefined) return this.#o.host.sendUser(live.mainSession, input);
     if (!this.#o.relay) throw new ContractError("bot_asleep", `can't reach ${runner}, the environment running ${id}; the draft is kept`);
-    return this.#o.relay.sendUser(runner, live.mainSession, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+    return this.#o.relay.sendUser(runner, live.mainSession, relayed(input, message));
   }
 
   /** The person's message to a session that isn't a bot's conversation and runs on `computer`, another computer (an agent, a
    *  coding session): relayed there as it was sent (§6.4). Refused plainly where this computer has no way to it. */
   async sendUserToSession(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
     if (!this.#o.relay?.sendUserToSession) throw new ContractError("refused", `Not delivered: ${this.#o.host.get(id)?.title ?? id} runs on ${computer}, and this environment has no way to send it there`);
-    return this.#o.relay.sendUserToSession(computer, id, { message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt });
+    return this.#o.relay.sendUserToSession(computer, id, relayed(input, message));
   }
 
   /** Another session's message to a bot's conversation, wherever it runs: the host forwards it to the runner when that
@@ -830,14 +841,19 @@ export class BotService {
    *  agent the bot starts runs on (`checkAgentModel`); else the bot's own, with the one plain line the result
    *  notification carries saying so. Its effort: its file's, else the bot's own one's when the model is the bot's. */
   async #routineModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string; note?: string }> {
-    const wanted = run.model?.trim();
-    if (wanted === undefined || wanted === "") {
+    const named = run.model?.trim();
+    if (named === undefined || named === "") {
       const effort = run.effort ?? eff.effort;
       return { model: eff.model, ...(effort === undefined ? {} : { effort }) };
     }
+    // The model the routine names has ended: the one that takes its place, said once in the bot's conversation.
+    const to = this.#o.movedOn?.(named, run.effort);
+    const wanted = to?.model ?? named;
+    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => r.type === "input" && r.input.from === "routine" && (r.input as { note?: string }).note === to.text);
     const fallback = (): { model: string; effort?: string; note: string } => ({
       model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
-      note: `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`,
+      note: ((ended) => (ended === undefined ? `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`
+        : `${ended} has ended, so this run used the bot's own model (${eff.model}). Another can be picked in the routine.`))(this.#o.endedName?.(named)),
     });
     const offer = this.#o.modelOffer?.(wanted);
     if (offer === "absent" || offer === "not-running") return fallback();
@@ -847,8 +863,8 @@ export class BotService {
       const verdict = await consent.checkAgentModel(eff, wanted, live.mainSession, { asker: session, origin: "routine" });
       if (!verdict.ok) return fallback();
     }
-    const effort = run.effort ?? (wanted === eff.model ? eff.effort : undefined);
-    return { model: wanted, ...(effort === undefined ? {} : { effort }) };
+    const effort = to !== undefined && run.effort !== undefined ? to.effort : run.effort ?? (wanted === eff.model ? eff.effort : undefined);
+    return { model: wanted, ...(effort === undefined ? {} : { effort }), ...(to === undefined || said ? {} : { note: to.text }) };
   }
 
   /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
@@ -1113,7 +1129,7 @@ export class BotService {
    * `bot.remove` does), then the archive's copy and everything kept by its id go for good (`deleteArchived`). Returns
    * every session of it, for what is kept beside each (driver state, runtime transcripts, staged images).
    */
-  async deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+  async deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const store = this.#need();
     const live = store.has(id) ? this.#o.host.list({ bot: id }).map((s) => s.id) : [];
     if (store.has(id)) await this.archiveBot(id);
@@ -1121,7 +1137,16 @@ export class BotService {
     const archived = await this.#serial(() => store.deleteArchived(id, (s) => before?.([...new Set([...live, ...s])])));
     await this.settled();
     this.#events.emit({ type: "bot_deleted", ts: this.#o.clock.now(), id });
+    // A later bot of the same name is a new one: it doesn't take this one's place.
+    const { pinned, others } = this.order();
+    this.setOrder({ pinned: pinned.filter((x) => x !== id), ...(others === undefined ? {} : { others: others.filter((x) => x !== id) }) });
     return [...new Set([...live, ...archived])];
+  }
+
+  /** The ids of a bot's sessions here, listed or archived. */
+  sessionIdsOf(id: string): string[] {
+    const store = this.#records;
+    return [...new Set([...this.#o.host.list({ bot: id }).map((s) => s.id), ...(store?.archived().some((a) => a.id === id) ? store.archivedSessionIds(id) : [])])];
   }
 
   /** The name of a bot `deleteBot` can delete (a record, listed or archived), as the person sees it; undefined if none. */
@@ -1202,6 +1227,22 @@ export class BotService {
   /** Each record bot's line in MOSS's list (`bot.summaries`). */
   summaries(): BotSummary[] {
     return [...this.#bots.values()].filter((l) => l.plugin === undefined).map((l) => this.#summaryOf(l));
+  }
+
+  /** `bot.order`: the person's own order of their bots; nothing kept (or nothing readable), nobody pinned and nobody moved. */
+  order(): BotOrder {
+    const kept = BotOrder.safeParse((readJsonFile(botOrderFile(this.#o.home)) as { order?: unknown } | undefined)?.order);
+    return kept.success ? kept.data : { pinned: [] };
+  }
+
+  /** `bot.setOrder`: each bot once, a pinned one among the pinned. Bots that aren't listed now keep their place for when they are. */
+  setOrder(order: BotOrder): BotOrder {
+    const pinned = [...new Set(order.pinned)];
+    const next: BotOrder = { pinned, ...(order.others === undefined ? {} : { others: [...new Set(order.others)].filter((id) => !pinned.includes(id)) }) };
+    if (JSON.stringify(next) === JSON.stringify(this.order())) return next;
+    writeJsonAtomic(botOrderFile(this.#o.home), { v: 1, order: next }, { mode: 0o600 });
+    this.#events.emit({ type: "bot_order_changed", ts: this.#o.clock.now(), order: next });
+    return next;
   }
 
   /** `bot.markRead`: the user has read the bot's conversation up to `at`. */
@@ -1301,7 +1342,7 @@ export class BotService {
       modelFrom = "default";
       effort = effort ?? f.effort;
     }
-    return {
+    return this.#onward({
       id: live.id,
       name: rec?.name ?? live.id,
       instructions: rec === undefined ? "" : this.#records!.instructions(live.id),
@@ -1310,7 +1351,15 @@ export class BotService {
       ...(rec?.greeting === undefined ? {} : { greeting: rec.greeting }),
       ...(layer.lan === true ? { lan: true } : {}),
       userLayer: [],
-    };
+    });
+  }
+
+  /** A bot whose model has ended goes on with the one that takes its place; what it is set to stays written as it is. */
+  #onward(bot: EffectiveBot): EffectiveBot {
+    const to = bot.model === "" ? undefined : this.#o.movedOn?.(bot.model, bot.effort);
+    if (to === undefined) return bot;
+    const { effort: _was, ...rest } = bot;
+    return { ...rest, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }), movedFrom: to.from };
   }
 
   /** Today's Edit page on a record bot (`bot.setUserLayer`): its name, instructions, model and effort change the record;
@@ -1657,7 +1706,7 @@ export class BotService {
     const bundled = plugin.bundled;
     const theme = layer.theme ?? entry.theme;
     const layout = layer.layout ?? entry.layout;
-    return {
+    return this.#onward({
       id: live.id,
       name: layer.name ?? entry.name,
       instructions: layer.instructions ?? plugin.instructions,
@@ -1670,7 +1719,7 @@ export class BotService {
       ...(plugin.greeting === undefined ? {} : { greeting: plugin.greeting }),
       ...(layer.lan === true ? { lan: true } : {}),
       userLayer: userLayerFields(layer),
-    };
+    });
   }
 
   /** The session's driver, behind the provider check: a turn on a provider the bot's plugin chose waits for the
@@ -1757,7 +1806,7 @@ export class BotService {
     })();
     const side = this.#sideModels.get(sessionId);
     if (side === undefined) return base;
-    const { effort: _botEffort, ...rest } = base;
+    const { effort: _botEffort, movedFrom: _botModel, ...rest } = base;
     return { ...rest, model: side.model, ...(side.effort === undefined ? {} : { effort: side.effort }) };
   }
 
@@ -1778,6 +1827,9 @@ export class BotService {
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
+    // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
+    // opened (a card then named the environment that ran it before).
+    const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
     return {
       ...(level === undefined ? {} : { level }),
       ...(shellMode === undefined ? {} : { shellMode }),
@@ -1793,7 +1845,7 @@ export class BotService {
       botId: live.id,
       sessionId,
       kind,
-      computer,
+      get computer() { return runsOn(); },
       paths,
       caller: { kind: "session", sessionId, sessionKind: kind, bot: live.id },
       current: () => this.#withVisualAnswers(live, kind, this.#current(live, sessionId)),
@@ -1803,7 +1855,7 @@ export class BotService {
         ),
       }),
       // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
-      memoryBlock: (o) => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
+      memoryBlock: (o) => memoryBlock({ paths, computer: runsOn(), ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

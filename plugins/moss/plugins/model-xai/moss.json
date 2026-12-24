@@ -1,7 +1,17 @@
 {
   "manifest": 1,
   "name": "xAI (Grok)",
-  "description": "xAI (Grok)'s models, on its openai-responses endpoint. Generated from the SDK's catalog.",
+  "description": "xAI (Grok)'s models, on its openai-responses endpoint, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:api.grok.com"
+  ],
   "contributes": {
     "models": [
       {
@@ -17,8 +27,44 @@
         ],
         "endpoint": {
           "protocol": "openai-responses",
-          "baseUrl": "https://api.x.ai/v1"
+          "baseUrl": "https://api.grok.com/v1"
         }
+      }
+    ],
+    "moss.voice.providers": [
+      {
+        "id": "xai",
+        "name": "xAI",
+        "ready": "ready",
+        "listen": "listen",
+        "price": "$0.10 an hour",
+        "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI.",
+        "speak": "speak",
+        "ownVoice": true,
+        "models": [
+          {
+            "id": "tts",
+            "title": "Grok Text to Speech",
+            "detail": "$15 per million characters"
+          }
+        ]
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "xai",
+        "name": "xAI",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "grok-voice-3.0",
+            "title": "Grok Voice 3.0",
+            "words": "itself",
+            "detail": "$4.80 an hour",
+            "help": "It talks by itself and hands work to the agent. $4.80 an hour on your own xAI account and $0.004 for each text it is given (as of 23 December 2026), beside what the agent costs."
+          }
+        ]
       }
     ]
   }

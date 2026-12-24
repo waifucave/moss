@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** DevTools domains the API never passes (§12.1). */
@@ -112,8 +113,22 @@ export const TabView = z.object({
   /** The site's own icon, once the page has declared one and it loaded (`TabIcon`); absent until then, after a navigation
    *  to another document, and for a site with none. A client draws the tab's type icon meanwhile. */
   icon: TabIcon.optional(),
+  /** Why the page the tab was sent to didn't load (`ERR_CONNECTION_REFUSED`), while it stands on that failure; absent once a page loads. */
+  failed: utf16(200).optional(),
 });
 export type TabView = z.infer<typeof TabView>;
+
+/** An area of a page, in its own pixels. */
+export const BrowserPointArea = z.strictObject({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite().nonnegative(), height: z.number().finite().nonnegative() });
+export type BrowserPointArea = z.infer<typeof BrowserPointArea>;
+/** One part of a page the person can point at: where it stands, what it is and its label (never a field's value). */
+export const BrowserPagePart = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number(), kind: z.string(), name: z.string() });
+export type BrowserPagePart = z.infer<typeof BrowserPagePart>;
+export const BrowserPageReading = z.object({ title: z.string(), url: z.string(), width: z.number(), height: z.number(), parts: z.array(BrowserPagePart) });
+export type BrowserPageReading = z.infer<typeof BrowserPageReading>;
+/** What a chosen part or area says, and where in the page it stands. */
+export const BrowserPartWords = z.object({ words: z.string(), place: z.string() });
+export type BrowserPartWords = z.infer<typeof BrowserPartWords>;
 
 export const Screenshot = z.object({
   format: z.enum(["png", "jpeg", "webp"]),
@@ -164,9 +179,11 @@ export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 export const PHONE_BROWSER_LABEL = "browser.phone";
 export const PHONE_BROWSER_FRAME_BYTES = 512 * 1024;
 export const PHONE_BROWSER_MESSAGE_BYTES = 8 * 1024 * 1024;
-/** What the Browser tool tells a bot (and the person) about a tab on the phone, plainly. */
+/** What a bot is told about a click in a tab on the phone, plainly. */
+export const PHONE_BROWSER_CLICKS = "Clicks and typing there are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+/** The same with where the tab runs. */
 export const PHONE_BROWSER_LIMITS =
-  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+  `A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. ${PHONE_BROWSER_CLICKS}`;
 /** What a call on a phone that isn't serving says. */
 export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
 
@@ -198,6 +215,9 @@ export type PhoneBrowserPart = z.infer<typeof PhoneBrowserPart>;
 
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
+
+/** How the id of a tab begins that runs in another environment's browser and is shown here as its live picture. */
+export const AWAY_TAB_PREFIX = "away_";
 
 /** The link stream a device that took a tab (`browser.take`) sends its input on, and its meta. */
 export const BROWSER_INPUT_LABEL = "browser.input";
@@ -253,6 +273,7 @@ export const BROWSER_METHODS = {
     /** From the app only: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to
      *  taking a tab). */
     name: "browser.hold", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),
@@ -292,6 +313,12 @@ export const BROWSER_METHODS = {
     name: "browser.giveBack", owner: "L", roles: ["layer", "remote", "peer"], capability: "browser",
     params: Tab, result: Ok,
     doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
+  }),
+  browserPoint: defineMethod({
+    name: "browser.point", owner: "L", roles: ["layer"], capability: "browser",
+    params: z.object({ id: utf16(128, 1), /** The part chosen, by its place in the reading before, or an area. */ of: z.union([z.number().int().nonnegative().max(10_000), BrowserPointArea]).optional() }),
+    result: z.union([BrowserPageReading, BrowserPartWords]),
+    doc: "What the person points at in a shown page: its parts, or the words of the one they chose. It only reads.",
   }),
   browserScreenshot: defineMethod({
     name: "browser.screenshot", owner: "L", ...API,

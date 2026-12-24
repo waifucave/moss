@@ -51,7 +51,7 @@
 import type { CardWords } from "../approvals/card-words";
 import {
   type Card, type CardAnswerProof, type CardFieldName, type CardKind, type CardMeta, type CardOption, type CardOutcome,
-  type ChangeSubject, type MossRole, type DeviceKind, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
+  type ChangeSubject, type MossRole, type DeviceKind, type SessionView, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
   type CallBinding, type CardContent, type TurnOrigin, TREE_TRANSFER, answerTimeOk, callBindingInput, cardAnswerSigningInput, cardContentInput,
   cardHashInput, isUserTurn, programCardAnswerSigningInput,
 } from "@waifucave/moss-protocol";
@@ -78,10 +78,16 @@ export function callBindingOf(b: CallRequestBinding, sha256: (text: string) => s
 export const ALWAYS_CARD_KINDS: readonly CardKind[] = ["change", "confirm", "plugin-ok", "elicitation", "person-browser"];
 
 /** The kinds whose card is denied after 10 minutes unanswered when the user's own message didn't start the turn
- *  (rule 6): every kind but a plugin's OK, which waits for the user. */
-export function cardExpires(kind: CardKind, origin: TurnOrigin): boolean {
+ *  (rule 6): every kind but a plugin's OK, which waits for the user. A run of the person's own coding routine
+ *  (`routineRun`, `codingRoutineRun`) waits as a turn they started does. */
+export function cardExpires(kind: CardKind, origin: TurnOrigin, routineRun = false): boolean {
   if (kind === "plugin-ok") return false;
-  return kind === "confirm" || !isUserTurn(origin);
+  return kind === "confirm" || !(isUserTurn(origin) || routineRun);
+}
+
+/** Whether a session is a run of one of the person's own coding routines (never a bot's routine, nor anything a bot started). */
+export function codingRoutineRun(view: Pick<SessionView, "kind" | "bot" | "startedBy"> | undefined): boolean {
+  return view?.kind === "coding" && view.bot === undefined && view.startedBy?.kind === "routine";
 }
 
 /** What an action does, for the level table: ACP's tool kinds, plus screen control and purchases (§9.1). */
@@ -399,6 +405,7 @@ export function cardMetaOf(card: Card): CardMeta {
     id: card.id,
     kind: card.kind,
     computer: card.computer,
+    ...(card.away === undefined ? {} : { away: card.away }),
     ...(card.session === undefined ? {} : { session: card.session }),
     ...(card.bot === undefined ? {} : { bot: card.bot }),
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),
@@ -418,6 +425,8 @@ export type ProgramAnswerVerifier = { verify(device: string, program: "moss" | "
 /** What a verifier needs of the device registry. */
 /** The device registry, as the answer checks use it: the record and the answer key's signature check. */
 export type AnswerDevices = Pick<DeviceRegistry, "get" | "verifyAnswer"> & {
+  /** This computer's own record: its programs' keys are its own table's alone. */
+  self?(): { id: string };
   /** A paired computer's program key (lane XC: MOSS's, MOSS Code's, the host's, taken from its own link): absent, a
    *  program-signed answer from another computer verifies nowhere. */
   verifyProgramAnswer?(device: string, program: "moss" | "code" | "host", data: Uint8Array, signature: Uint8Array): Promise<boolean>;
@@ -426,7 +435,7 @@ export type AnswerDevices = Pick<DeviceRegistry, "get" | "verifyAnswer"> & {
 };
 
 /** Builds the verifier for device answers. A proof naming a program: the device exists, isn't revoked, is a desktop or a
- *  phone, and that program's key (`programs`) signed `programCardAnswerSigningInput`. A proof naming none: the device may
+ *  phone, and that program's key (`programs`, or a paired computer's as the registry holds it) signed `programCardAnswerSigningInput`. A proof naming none: the device may
  *  answer cards (`mayAnswerCards`, its single key), and that key's Ed25519 signature covers `cardAnswerSigningInput` with
  *  the option and children. The signature holds end to
  *  end, so any computer may relay it (review N4); a sealed-frame proof never reaches this (the broker checks those). */
@@ -445,7 +454,11 @@ export function deviceProofVerifier(devices: AnswerDevices, programs?: ProgramAn
     if (proof.program !== undefined) {
       if (programs === undefined || (device.kind !== "desktop" && device.kind !== "phone") || device.revokedAt !== undefined) return false;
       const signed = programCardAnswerSigningInput({ program: proof.program, id: card.id, hash: card.hash, option: answer.optionId, at: proof.at, children: answer.children ?? [] });
-      return programs.verify(proof.device, proof.program, new TextEncoder().encode(signed), signature);
+      const data = new TextEncoder().encode(signed);
+      // This computer's own programs' keys are its table's. Another computer's are the ones it sent over its own link, each with its own
+      // registration, as `verifySignedAnswer` checks them: a yes pressed in MOSS there answers a card that is kept here.
+      if (await programs.verify(proof.device, proof.program, data, signature)) return true;
+      return devices.self?.().id !== proof.device && await devices.verifyProgramAnswer?.(proof.device, proof.program, data, signature) === true;
     }
     if (!mayAnswerCards(device)) return false;
     const input = cardAnswerSigningInput({ id: card.id, hash: card.hash, option: answer.optionId, at: proof.at, children: answer.children ?? [] });

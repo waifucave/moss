@@ -126,6 +126,8 @@ export function App() {
   /** The test build's renders may draw a page without the strip, so the page itself shows whole. */
   const [menuScene, setMenuScene] = useState<string>();
   const [stripShown, setStripShown] = useState(true);
+  /** The test build's renders only: so many bots, the engine's own and as many made-up ones as it takes. */
+  const [crowd, setCrowd] = useState<number | undefined>(undefined);
   const edges = useEdges();
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -160,7 +162,9 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live" }) => {
+      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live"; /** The page as another system draws it. */ os?: "mac" | "other"; crowd?: number }) => {
+        setCrowd(g.crowd);
+        if (g.os !== undefined) document.documentElement.dataset.os = g.os;
         document.getElementById("moss-start-still")?.remove();
         if (g.start !== undefined) {
           const still = document.body.appendChild(document.createElement("div"));
@@ -193,6 +197,9 @@ export function App() {
       bots: view.bots.map((b) => (b.id === listeningBot && (b.mood === "idle" || b.mood === "done") ? { ...b, mood: "listening" as const } : b)),
     };
   }, [view, listeningBot]);
+  const listView = useMemo<MossView>(() => (typeof __MOSS_TEST_BUILD__ !== "string" || crowd === undefined ? shownView : {
+    ...shownView, bots: Array.from({ length: crowd }, (_, i) => shownView.bots[i] ?? { id: `bot-${i}`, name: `Bot ${i}`, mood: i % 5 === 0 ? "working" as const : "idle" as const, unread: i % 7 === 0, last: { text: "All quiet.", from: "bot" as const, at: Date.now() - i * 3_600_000 } }),
+  }), [shownView, crowd]);
   const bot = shown !== undefined && "bot" in shown ? shownView.bots.find((b) => b.id === shown.bot) : undefined;
   /** The default bot (MOSS, id alpha, `default-bot.ts`), else the first: where the finished setup guide lands. */
   const defaultBot = shownView.bots.find((b) => b.id === "alpha") ?? shownView.bots[0];
@@ -226,7 +233,7 @@ export function App() {
   return (
     <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList view={shownView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
@@ -237,7 +244,7 @@ export function App() {
           : bot !== undefined ? <Conversation
             pairing={pairing}
             onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onVoiceSettings={() => setSettings({ section: "voice" })} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
@@ -302,6 +309,8 @@ export function App() {
 const root = document.getElementById("moss");
 // MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
 markThinBars(document.documentElement, navigator.platform);
+// Only on a Mac do the window's own buttons stand on our page (at the strip's top); Windows and Linux have a title bar of their own.
+document.documentElement.dataset.os = navigator.platform.startsWith("Mac") ? "mac" : "other";
 if (root !== null) {
   const menu = window.location.hash === "#menu";
   if (menu) {

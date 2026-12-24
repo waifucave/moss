@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
-import { fullInclude, planForFiles } from "./ci/plan";
+import { TARGETS } from "./ci/full-run";
+import { fullInclude, planFor, planForFiles, planForOwn } from "./ci/plan";
 import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
@@ -130,6 +131,8 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
+      // Only `scope=own` prints this output, and only a manual run can be one.
+      if (cond.includes("needs.changes.outputs.own == 'true' &&") && event !== "workflow_dispatch") return false;
       // The acceptance run and the lane gate: a push to an integration branch and a manual run only; with `|| merge_group`, a queue group too.
       if (cond.includes("github.event_name == 'push' || github.event_name == 'workflow_dispatch'")) {
         const queue = cond.includes("github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group'");
@@ -145,16 +148,18 @@ describe("ci-changes", () => {
     // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
     // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
+    // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
+    const OWN_ONLY = ["core-linux-own", "parity-mac"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
-    expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)).sort());
+    expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...OWN_ONLY, ...LANE_ONLY].includes(id)).sort());
     for (const id of ["machine", "machine-windows", "packages", "installers", "installers-windows", "tree", "tree-windows", "link", "link-windows", "linux-repo-signatures", "gallery", "macos"]) {
       expect([id, on("merge_group").includes(id), on("workflow_dispatch").includes(id), on("push").includes(id), on("pull_request").includes(id)]).toEqual([id, true, true, true, false]);
     }
     // A push to an integration branch runs what a manual run does, but for the dispatch-only jobs (the Swift kits, Cowork).
-    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => !["swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id)));
+    expect(on("push")).toEqual(on("workflow_dispatch").filter((id) => ![...OWN_ONLY, "swift", "swift-cowork-launcher", "libkrun-queue", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id)));
     expect(["lane-gate", on("pull_request").includes("lane-gate"), on("merge_group").includes("lane-gate"), on("push").includes("lane-gate"), on("workflow_dispatch").includes("lane-gate")]).toEqual(["lane-gate", false, false, true, true]);
     // The queue is the full run: every acceptance run, the CLI's and the mount's suites and the computers unit on Windows run in it, on a push's and a manual run's job types too, never on a pull request, and `gate` waits for each.
     for (const id of QUEUE_FULL) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
@@ -291,8 +296,8 @@ describe("ci-changes", () => {
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, { if?: string; needs?: string | string[] }> }).jobs;
     // A job may serve several areas (`… == 'true' || … == 'true'`), each step taking its own.
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
-    // (and the two an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources)
-    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows"].sort());
+    // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
+    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own"].sort());
     const gateNeeds = jobs.gate?.needs;
     // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
     const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade", "computers-windows", "computers-windows-packaged"].includes(id));
@@ -342,7 +347,8 @@ describe("CI for the lanes", () => {
   const needsOf = (id: string): string[] => { const n = ci.jobs[id]!.needs; return Array.isArray(n) ? n : n === undefined ? [] : [n]; };
   // A job that calls one of this repo's workflows (`uses: ./.github/workflows/<file>`) runs on that workflow's jobs' runners.
   const runnersOf = (j: Job): string[] => j.uses?.startsWith("./.github/workflows/")
-    ? Object.values((Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", j.uses.slice(2)), "utf8")) as { jobs: Record<string, Job> }).jobs).flatMap((c) => runnersOf(c))
+    ? Object.values((Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", j.uses.slice(2)), "utf8")) as { jobs: Record<string, Job> }).jobs)
+      .filter((c) => (j as { with?: { legs?: string } }).with?.legs !== "mac" || !(c.if ?? "").includes("inputs.legs != 'mac'")).flatMap((c) => runnersOf(c))
     : [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...fullInclude(j.strategy?.matrix?.include).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])].filter((r): r is string => typeof r === "string");
 
   test("a push to an integration branch runs CI, a newer push or manual run on a ref cancels the one it supersedes, a merge group never does, and a run of an integration branch is never cancelled while it runs", () => {
@@ -416,17 +422,52 @@ describe("CI for the lanes", () => {
     expect(ci.jobs["parity"]!.if).toContain("needs.changes.outputs.corelinux == 'true'");
   });
 
-  test("a head that does not typecheck starts no macOS job: each job with a macOS leg waits for the typecheck, runs when it was skipped, and a queue group runs it whatever the typecheck did", () => {
-    // (`parity` calls a workflow with one macOS leg among its Windows ones: a called workflow cannot need a job of this one, so it is left as it was; `transfer-speed` and `acceptance-upgrade` are manual runs (`only=transfer-speed`, `only=acceptance-upgrade`) that run no typecheck at all)
-    const mac = Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && id !== "acceptance-upgrade" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
-    expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
+  // The jobs a lane's own run asks before it takes a Mac: the types and the packages' tests.
+  const QUICK = ["typecheck", "workspaces-pr", "core-linux-own", "scripts"];
+  // `parity` keeps its macOS leg in every run but an own one, where `parity-mac` has it; `transfer-speed` and `acceptance-upgrade` are manual runs
+  // (`only=transfer-speed`, `only=acceptance-upgrade`) with no Linux job to wait for.
+  const macJobs = () => Object.keys(ci.jobs).filter((id) => id !== "parity" && id !== "transfer-speed" && id !== "acceptance-upgrade" && runnersOf(ci.jobs[id]!).some((r) => r.startsWith("macos")));
+
+  test("a head that is not sound on Linux starts no macOS job: each job with a macOS leg waits for the typecheck, in an own run for the packages' tests too, and runs when they were skipped", () => {
+    const mac = macJobs();
+    expect(mac.sort()).toEqual(["acceptance", "acceptance-packaged", "installers", "machine", "macos", "mount-tests", "parity-mac", "preview-device", "sealed-core", "swift", "swift-cowork-launcher"]);
     for (const id of mac) {
-      expect(needsOf(id), id).toEqual(["changes", "typecheck"]);
-      // `!cancelled()` keeps a job whose typecheck need was SKIPPED (an area run without it) running; a plain `if:` over a skipped need skips it.
-      expect(ci.jobs[id]!.if, id).toStartWith("${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (");
+      expect(needsOf(id), id).toEqual(["changes", ...QUICK]);
+      // `!cancelled()` keeps a job whose need was SKIPPED (an area run without it) running; a plain `if:` over a skipped need skips it.
+      expect(ci.jobs[id]!.if, id).toStartWith("${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (");
     }
-    // The Windows jobs (and the parity workflow's) do not wait for it.
-    for (const id of Object.keys(ci.jobs).filter((x) => runnersOf(ci.jobs[x]!).some((r) => r.startsWith("windows")))) expect([id, needsOf(id).includes("typecheck")]).toEqual([id, false]);
+    // In an own run no Mac is left in `parity`: it gives its macOS leg to `parity-mac`.
+    expect((ci.jobs.parity as { with?: unknown }).with).toEqual({ legs: "${{ needs.changes.outputs.own == 'true' && 'no-mac' || '' }}" });
+    expect((ci.jobs["parity-mac"] as { with?: unknown }).with).toEqual({ legs: "mac" });
+    // The Windows jobs (and the parity workflow's) wait for none of them, and none of them waits for another.
+    for (const id of Object.keys(ci.jobs).filter((x) => runnersOf(ci.jobs[x]!).some((r) => r.startsWith("windows")))) expect([id, needsOf(id).filter((n) => QUICK.includes(n))]).toEqual([id, []]);
+    for (const id of QUICK) expect([id, needsOf(id)]).toEqual([id, ["changes"]]);
+  });
+
+  test("every other run takes its Macs when it did: the jobs the Macs also wait for are not in it, but the scripts' tests, whose result changes nothing there", () => {
+    for (const event of ["workflow_dispatch", "push", "merge_group"] as const) {
+      const p = planForFiles(undefined, event);
+      expect([event, ...["workspaces-pr", "core-linux-own", "parity-mac"].filter((id) => !p.skipped.includes(id))]).toEqual([event]);
+      expect(p.jobs.find((j) => j.id === "core-linux")?.checks).toBe(3);
+    }
+    // One set of steps under both ids, so the core's tests of an own run and of the full one are the same.
+    for (const k of ["name", "runs-on", "timeout-minutes", "strategy", "env", "steps"] as const) expect([k, (ci.jobs["core-linux-own"] as unknown as Record<string, unknown>)[k]]).toEqual([k, (ci.jobs["core-linux"] as unknown as Record<string, unknown>)[k]]);
+  });
+
+  test("a run by hand that is only a Mac's has nothing to wait for: `only: macos` (the core's macOS tests, or the files named), an acceptance unit, the device preview", () => {
+    const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
+    const row = planFor(none, [], "workflow_dispatch", "macos", undefined, { off: ["macos-legs"], units: [] });
+    expect(row.jobs.map((j) => [j.id, j.macos])).toEqual([["changes", 0], ["names", 0], ["macos", 1], ["lane-gate", 0], ["gate", 0]]);
+    const unit = planFor({ ...none, acceptance: true }, ["window-1"], "workflow_dispatch", "acceptance");
+    const device = planFor({ ...none, previewdevice: true }, [], "workflow_dispatch", "preview-device");
+    for (const p of [row, unit, device]) { expect(p.macos).toBeGreaterThan(0); expect(QUICK.filter((id) => !p.skipped.includes(id))).toEqual([]); }
+    // The `changes` job gives that run one leg and no area; a named file that is no macOS test of the core fails the step (a green that ran nothing).
+    const stepOf = (id: string, name: string) => (ci.jobs[id] as unknown as { steps: Array<{ name?: string; run?: string }> }).steps.find((x) => x.name === name)!.run!;
+    const areas = stepOf("changes", "Which areas changed");
+    expect(areas).toMatch(/"\$ONLY" = macos \]; then\n(?:\s*#.*\n)*\s*bun scripts\/ci-changes\.ts --only-none .*\n\s*echo "mac_off=macos-legs" >> "\$GITHUB_OUTPUT"/);
+    const step = stepOf("macos", "Core · the macOS tests");
+    expect(step).toContain('--list --only-file "$list"');
+    expect(step).toContain("not a test file of the core that runs on a Mac");
   });
 
   test("a red typecheck with the macOS legs skipped is NOT passed, in `gate` and in the lane gate", () => {
@@ -444,6 +485,14 @@ describe("CI for the lanes", () => {
     expect(windowsUnitsFor(["plugins/moss/plugins/base-theme/theme.css"])).toEqual(["moss"]);
     expect(windowsUnitsFor(["plugins/moss/plugins/shell/test/tab-pill.test.tsx", "plugins/moss/plugins/shell/gallery/screens.tsx", "packages/core/src/a.ts"])).toEqual([]);
     expect(windowsUnitsFor(undefined)).toEqual([]);
+  });
+
+  test("the OpenSky plugins and the engine's cards about apps start the browser unit, on Windows too; their tests do not", () => {
+    for (const f of ["plugins/moss/plugins/opensky/moss.build.json", "plugins/moss/plugins/opensky-browser/moss.build.json", "packages/core/src/approvals/app-access.ts", "packages/core/src/approvals/app-access-link.ts",
+      "packages/core/src/approvals/browser-choice.ts", "packages/protocol/src/access-card.ts"]) {
+      expect([f, planForOwn([f]).own.units, windowsUnitsFor([f])]).toEqual([f, ["browser"], ["browser"]]);
+    }
+    for (const f of ["plugins/moss/plugins/opensky/test/app-access.test.ts", "packages/core/test/approvals/browser-choice.test.ts", "packages/core/src/approvals/broker.ts"]) expect([f, planForOwn([f]).own.units, windowsUnitsFor([f])]).toEqual([f, [], []]);
   });
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {
@@ -486,8 +535,8 @@ describe("CI for the lanes", () => {
     expect(acceptance.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units) }}");
     expect(ci.jobs["acceptance-linux"]!.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
     for (const id of ["acceptance", "acceptance-linux"]) {
-      // (the macOS one also waits for the typecheck, see "a head that does not typecheck starts no macOS job")
-      expect(needsOf(id), id).toEqual(id === "acceptance" ? ["changes", "typecheck"] : ["changes"]);
+      // (the macOS one also waits for the quick Linux jobs, see "a head that is not sound on Linux starts no macOS job")
+      expect(needsOf(id), id).toEqual(id === "acceptance" ? ["changes", "typecheck", "workspaces-pr", "core-linux-own", "scripts"] : ["changes"]);
       expect(ci.jobs[id]!.if, id).toContain("needs.changes.outputs.acceptance == 'true'");
     }
     // The units a run can start are ON_GITHUB: the line a new unit is added to.
@@ -681,7 +730,7 @@ describe("regression list: the lanes of this week", () => {
     { lane: "press under load", what: "PL: the main-process press gates, the stall watch, the app log", files: ["apps/desktop/src/main/index.ts","apps/desktop/test/send-gate-load.test.ts","apps/moss/src/main/index.ts","apps/moss/test/moss-app-log.test.ts","packages/app-release/src/app-log.ts","packages/app-release/src/stall-watch.ts","packages/app-release/test/app-log-safety.test.ts","packages/app-release/test/stall-watch.test.ts","apps/desktop/test/send-gate-sequences.test.ts","apps/moss/test/file-log.test.ts","apps/moss/test/press-load.test.ts","apps/moss/test/press-sequences.test.ts","apps/moss/src/window/conversation/Conversation.tsx","apps/moss/test/window.test.tsx"],
       areas: ["workspaces","app","packages","typecheck","corelinux","scripts","acceptance"], units: "all", macos: true },
     { lane: "iOS apps", what: "IA: the two iPhone apps and their workflow", files: ["apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/PairingScreen.swift",".github/workflows/ios.yml","apps/ios/.gitignore","apps/ios/Apps/MOSS/Assets.xcassets/AccentColor.colorset/Contents.json","apps/ios/Apps/MOSSCode/Assets.xcassets/AccentColor.colorset/Contents.json","apps/ios/Apps/MOSS/Assets.xcassets/AppIcon.appiconset/Contents.json","apps/ios/project.yml"],
-      areas: ["corelinux","scripts"], units: [], macos: false },
+      areas: ["corelinux","scripts"], units: [], macos: true },
     { lane: "devices and pairing settings", what: "DV: pairing by QR, device names, the relay choice", files: ["apps/moss/src/main/engine.ts","apps/moss/src/shared/view.ts","apps/moss/src/window/settings/SettingsPage.tsx","apps/moss/test/ma2-pages.test.tsx","docs/devices-map.md","packages/protocol/src/devices.ts","plugins/moss/plugins/settings/client/SettingsModal.tsx","packages/core/src/devices/names.ts","packages/core/src/ipc/device-links.ts","packages/core/src/links/pairing.ts","packages/core/test/ipc/device-links.test.ts","apps/desktop/src/main/ui/tree-calls.ts","apps/desktop/test/runtime.test.ts","apps/desktop/test/tree-calls.test.ts"],
       areas: ["workspaces","daemon","app","packages","gallery","typecheck","core","corelinux","cli","scripts","scriptsmac","codegen","verify","link","acceptance"], units: "all", macos: true },
     { lane: "Windows fence WS5/WS6", what: "WS: sandbox remove on Windows", files: ["packages/cli/src/main.ts","packages/core/src/fence/win-fenced.ts","packages/core/src/index.ts","packages/core/test/fence/win-fenced.e2e.test.ts","scripts/ci/windows-fence/remove.ps1","scripts/ci/windows-fence/hold-account.ts"],
@@ -849,18 +898,23 @@ describe("the shape of the full run", () => {
     expect(machine[cache]!.with!.path).toBe("${{ runner.temp }}/moss-headless/cft");
   });
 
-  test("the twice-a-day workflow: two schedules, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
-    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } } };
+  test("the twice-a-day workflow: a push to lane-int/moss and two schedules, one at a time, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
+    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { push: unknown; schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } }; concurrency: unknown; jobs: Record<string, { if?: string }> };
+    expect(nightly.on.push).toEqual({ branches: ["lane-int/moss"] });
+    expect(nightly.concurrency).toEqual({ group: "full-run-lane-int", "cancel-in-progress": false });
+    expect([nightly.jobs.dispatch!.if, nightly.jobs["job-limits"]!.if]).toEqual([undefined, "${{ github.event_name != 'push' }}"]);
     expect(nightly.on.schedule).toHaveLength(2);
     const hours = nightly.on.schedule.map((c) => Number(c.cron.split(" ")[1]));
     expect(Math.abs(hours[1]! - hours[0]!)).toBe(12);
     for (const c of nightly.on.schedule) expect(c.cron.split(" ")[0]).not.toBe("0");
     expect(nightly.on.workflow_dispatch.inputs.force!.default).toBe(false);
     const body = text("nightly-lane-int.yml");
-    for (const cmd of ['start ci.yml "CI · all · all" -f only=all -f scope=all', 'start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows', 'start ios.yml ""', 'start ios-engine.yml ""', 'start phone-core.yml ""', 'start wm-win-mount-rows.yml ""']) expect(body).toContain(cmd);
-    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    expect(body).toContain('bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE');
+    expect(TARGETS.filter((t) => t.file === "ci.yml")).toEqual([{ file: "ci.yml", title: "CI · all · all", inputs: { only: "all", scope: "all" } }, { file: "ci.yml", title: "CI · acceptance-windows · all", inputs: { only: "acceptance-windows" } }]);
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml"];
+    expect(TARGETS.map((t) => t.file).filter((f) => f !== "ci.yml")).toEqual(left);
     for (const f of left) {
-      expect(body).toContain(`start ${f} ""`);
+      expect([f, TARGETS.find((t) => t.file === f)!.inputs]).toEqual([f, undefined]);
       const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches?: string[]; "branches-ignore"?: string[] }; workflow_dispatch: unknown } };
       const onLaneInt = doc.on.push.branches === undefined ? !(doc.on.push["branches-ignore"] ?? []).includes("lane-int/**") : doc.on.push.branches.some((b) => b.startsWith("lane-int"));
       expect([f, onLaneInt, "workflow_dispatch" in doc.on]).toEqual([f, false, true]);
@@ -871,8 +925,8 @@ describe("the shape of the full run", () => {
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
   });
 
-  test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
-    for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml")) {
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow but the one that starts the full run when it is due (the rest run in the merge queue and twice a day)", () => {
+    for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml" && x !== "nightly-lane-int.yml")) {
       const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
       // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
       const bare = doc.on === "push" || (Array.isArray(doc.on) && doc.on.includes("push")) || (typeof doc.on === "object" && !Array.isArray(doc.on) && doc.on !== null && "push" in doc.on && doc.on.push === null);
@@ -904,7 +958,7 @@ describe("the shape of the full run", () => {
       expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
       expect(doc.on.schedule.length).toBe(1);
       expect("workflow_dispatch" in doc.on).toBe(true);
-      expect(text("nightly-lane-int.yml")).toContain(`start ${f} ""`);
+      expect(TARGETS.map((t) => t.file)).toContain(f);
     }
     for (const f of STILL_PUSH_ON_LANE) expect([f, onLane(f)]).toEqual([f, true]);
   });

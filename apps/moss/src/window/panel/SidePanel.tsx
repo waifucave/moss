@@ -15,7 +15,7 @@ import { IconFolder, IconGlobe, IconScreen, IconClock, IconMemory, documentIcon 
 import { Memory } from "../bots/BotPanel";
 import type { Attachment, BotHomeView } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
-import type { BotRow, ModelRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
+import { modelRowText, type BotRow, type ModelRow, type PictureRow, type RoutineEdit, type RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot } from "./EnvironmentScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
@@ -278,6 +278,7 @@ const STATE_WORDS: Record<RoutineRow["state"], string> = {
  *  the engine's why shows beside the routine when it refuses. */
 function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readAgain?: number }) {
   const [routines, setRoutines] = useState<RoutineRow[] | "waiting" | undefined>(undefined);
+  const [away, setAway] = useState<string[]>([]);
   const [said, setSaid] = useState<{ id: string; words: string } | undefined>(undefined);
   const [editing, setEditing] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<string | undefined>(undefined);
@@ -286,7 +287,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
   useEffect(() => { setRoutines(undefined); setEditing(undefined); setSaid(undefined); }, [id]);
   useEffect(() => {
     let live = true;
-    void bridge().routines(id).then((r) => { if (live) setRoutines("waiting" in r ? "waiting" : r); });
+    void bridge().routines(id).then((r) => { if (!live) return; setRoutines("waiting" in r ? "waiting" : r.rows); setAway("waiting" in r ? [] : r.away); });
     return () => { live = false; };
   }, [id, reload, props.cardsKey, props.readAgain, props.front]);
   // Back in the window (a routine file edited elsewhere meanwhile): read again.
@@ -319,14 +320,14 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
             <span className="routine__name">{r.name}</span>
-            <span className="routine__when">{r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}</span>
+            <span className="routine__when">{r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}{r.on === undefined ? "" : ` · on ${r.on}`}</span>
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
             {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
               <RoutineForm bot={id} routine={r} onDone={(saved) => {
                 // Edit can reopen before the follow-up list arrives. Seed it from
                 // the engine's save response so the old model cannot come back.
-                if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? saved : row) : rows);
+                if (saved) setRoutines((rows) => Array.isArray(rows) ? rows.map((row) => row.id === saved.id ? { ...saved, ...(row.on === undefined ? {} : { on: row.on }) } : row) : rows);
                 setEditing(undefined);
                 setSaid(saved ? { id: r.id, words: "Saved." } : undefined);
                 setReload((n) => n + 1);
@@ -343,6 +344,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
           </li>
         )) : null}
       </ul>
+      {away.map((name) => <p key={name} className="routines__note" role="status" data-routines-away>{name} can't be reached now, so its routines may be missing or out of date.</p>)}
     </section>
   );
 }
@@ -407,7 +409,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
           <option value="">The bot's own model</option>
           {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
           {listed.filter((m) => m.variantOf === undefined).map((m) => (
-            <option key={m.id} value={m.id}>{`${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}`}</option>
+            <option key={m.id} value={m.id}>{modelRowText(m)}</option>
           ))}
         </select>
       </label>

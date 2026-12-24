@@ -18,7 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
-import type { BackendMark, Os } from "@waifucave/moss-protocol";
+import type { BackendMark, FileEdit, Os, SessionContextFill } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
 import type { SandboxPolicy } from "./fence";
@@ -77,6 +77,9 @@ export interface AgentQuirks {
     listFiltersHonestly: boolean;
     /** Opt into discovery and first-load history import over ACP. */
     list?: boolean;
+    /** It copies a saved conversation into a new session (ACP's `session/fork`). `point`: from any answer, named the way both
+     *  Claude Code's and Codex's adapters take it (`_meta.jetbrains.air.fork`); left out: only as it stands. Absent: it can't. */
+    fork?: { point?: "air" };
     close: boolean;
   };
   turns: {
@@ -175,6 +178,10 @@ export interface AgentStartSpec {
   bot?: string;
   /** The root folder's real path on this computer; `Agent` already refused one holding the MOSS home. */
   root: string;
+  /** The folders the person gave the session beside its root, their real paths: where the agent takes such a list, it gets them. */
+  folders?: readonly string[];
+  /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
+  compactAt?: number;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -184,7 +191,14 @@ export interface AgentStartSpec {
   fence: SandboxPolicy;
   /** Reattach after a daemon restart: an honest `resume`, otherwise `load` with the replay dropped. */
   reattach?: { agentSessionId: string };
+  /** Start on a copy of another of this agent's saved sessions (`quirks.sessions.fork`). */
+  fork?: SessionFork;
 }
+
+/** A new session's beginning in another: the agent's own session it copies, and the answer it stops at (absent: all of it). */
+export interface SessionFork { from: string; at?: AnswerPoint }
+/** An answer, by its words (SHA-256, hex) and its place among the answers with the same words, from 1. */
+export interface AnswerPoint { sha256: string; nth: number }
 
 export type AgentSessionState = "starting" | "ready" | "prompting" | "cancelling" | "idle" | "stopped" | "failed";
 
@@ -208,14 +222,20 @@ export type AgentPermissionAnswer = { outcome: "selected"; optionId: string } | 
 export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
-  | { type: "tool_call"; id: string; parentCallId?: string; /** The call that started the subagent this one is a step of. */ subagent?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
-  | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
+  | { type: "tool_call"; id: string; parentCallId?: string; /** The call that started the subagent this one is a step of. */ subagent?: string; /** Of an agent in the background: said beside the turns, whether one runs or not. */ away?: true; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
+  | { type: "tool_call_update"; id: string; parentCallId?: string; away?: true; /** The call only sent an agent into the background: that goes on, and its end is told apart. */ background?: true; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string; /** The files it changed (`agents/edits.ts`). */ edits?: FileEdit[]; /** Said again after its end, only for its `edits`: it ends nothing. */ late?: true }
+  /** The lines the edits of the call `id` changed, after the update that names its files; said again when they become known better.
+   *  `file`: the file itself; `patch` absent: too large to keep. They never go into the session's record. */
+  | { type: "edit_lines"; id: string; lines: { path: string; file: string; patch?: string }[] }
   | { type: "usage"; inputTokens: number; outputTokens: number }
+  /** The tokens the running turn's model has written so far; shown while it runs, never kept. */
+  | { type: "written"; tokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
-  | { type: "subagent"; id: string; name: string; model?: string }
-  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`). */
-  | { type: "notice"; warning: "local_model" | "waiting_for_internet"; text: string }
+  | { type: "subagent"; away?: true; id: string; name: string; model?: string }
+  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`), or its model has ended and another
+   *  takes its place (`model-ended.ts`; `moved`: the session is set to that one from now on). */
+  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
   | { type: "progress" };
 
 export interface AgentTurnEnd {
@@ -230,16 +250,24 @@ export interface AgentTurnEnd {
   held?: true;
 }
 
+/** A command an agent takes as `/name`, in its own words. */
+export interface AgentCommand { name: string; description: string; hint?: string }
+/** The most of an agent's commands MOSS keeps. */
+export const AGENT_COMMANDS_MAX = 400;
+
 export interface AgentSession {
   readonly agentSessionId: string;
   state(): AgentSessionState;
-  /** `byUser`: the person's own message in this session, not an agent's or a bot's. */
-  prompt(input: { text: string; images?: { mimeType: string; data: string }[]; byUser?: boolean }): Promise<AgentTurnEnd>;
+  /** `byUser`: the person's own message in this session, not an agent's or a bot's; `late`: only for what the agent began on its own after
+   *  its last turn. */
+  prompt(input: { text: string; images?: { mimeType: string; data: string }[]; byUser?: boolean; late?: boolean }): Promise<AgentTurnEnd>;
   /** ACP's `session/cancel`: waits up to 5 seconds for the turn to end `cancelled`. */
   cancel(): Promise<void>;
   setConfig(option: "model" | "effort", value: string): Promise<void>;
   /** The config options the agent reported (ACP `configOptions`): its models and efforts, for a picker. Not every session has them. */
   configOptions?(): readonly { id: string; category?: string; currentValue?: string; values: readonly string[] }[];
+  /** The model a new session came up on before MOSS set any: the agent's own default. Absent: not known (a session taken up again). */
+  ownModel?(): string | undefined;
   /** The agent's own names for those options and their values, where it gives them. */
   optionLabels?(): ReadonlyMap<string, { name?: string; values: ReadonlyMap<string, string> }>;
   /** The person's pick of one of those options (not the model, the effort or the approval level's mode, which have their
@@ -255,6 +283,14 @@ export interface AgentSession {
   /** Whether a message can be steered into the running turn now: the agent's quirks name a way (`turns.steering`) and a
    *  turn runs. Absent or false: a message sent during a turn waits for the next one. */
   canSteer?(): boolean;
+  /** Whether the agent takes a message while it works at all, a turn running or not. */
+  takesMidTurn?(): boolean;
+  /** The agent's own commands, as it last said them. */
+  commands?(): readonly AgentCommand[];
+  /** Compacts the idle conversation (a backend with `compacts`). */
+  compact?(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
+  /** What fills its context now, part by part; null where nothing is known yet. Absent: it never says. */
+  contextUsage?(): Promise<SessionContextFill | null>;
   /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
@@ -273,6 +309,12 @@ export interface AgentBackend {
   /** False for a backend only a turn or a bot uses (its own subagents): `agent.backends` says so, a person's `agent.start` is refused, and the New session list leaves it out. Absent means true. */
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
+  /** Its sessions can be compacted on the person's word (`AgentSession.compact`): MOSS's own agent. Any other compacts itself. */
+  readonly compacts?: true;
+  /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
+  readonly compactsAt?: number;
+  /** The model a session with none of its own runs on now. */
+  defaultModel?(): string;
   detect(): Promise<AgentDetection>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OpenSky for Chrome</title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="look.css">
+  <style>
+    body { min-height: 100vh; display: grid; place-items: center; padding: 32px; }
+    main { width: min(440px, 100%); display: grid; justify-items: center; text-align: center; gap: 10px; }
+    img { width: 72px; height: 72px; margin-bottom: 10px; }
+    h1 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; text-wrap: balance; }
+    #line { font-size: 15px; text-wrap: balance; }
+    #state { width: 9px; height: 9px; border-radius: 50%; background: var(--good); }
+    .buttons { justify-content: center; margin-top: 12px; }
+    .buttons button { padding: 9px 18px; }
+  </style>
+</head>
+<body data-state="connecting">
+  <main>
+    <img src="icons/128.png" alt="OpenSky for Chrome">
+    <h1 id="title" aria-live="polite"></h1>
+    <p id="line" class="quiet"></p>
+    <div id="ask" class="buttons" hidden><button id="allow" class="go" type="button">Allow</button><button id="no" type="button">Not now</button></div>
+  </main>
+  <script type="module" src="page.js"></script>
+</body>
+</html>

@@ -9,13 +9,16 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
+import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconMore, IconPage, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconScreen, IconStop, IconText } from "./icons";
+import { Servers } from "./Servers";
+import { PointLayer } from "./PointLayer";
 import { S } from "./strings";
+import { whyFailed } from "./why-failed";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onServer, point, runsOn, onMore }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -52,16 +55,26 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
   // The frame, as it is in Fit; in a device it has the device's size, inside the bezel.
   const frameEl = (style?: { width: number; height: number }) => (
       <div ref={frameRef} className="cl-browser__frame" data-device={style ? "" : undefined} style={style} aria-label={tab ? S.view(tab.title) : S.noTab} aria-busy={tab?.loading || undefined} role="region">
+        {point?.layer && <PointLayer {...point.layer} />}
         {paused && !live && (
           <button type="button" className="cl-browser__still" aria-label={S.resume} title={S.resume} onClick={paused.onResume}>
             {paused.picture !== undefined && <img className="cl-browser__still-picture" src={paused.picture} alt="" />}
           </button>
         )}
-        {!paused && !live && (
+        {failed && !live && (
+          <div className="cl-browser__placeholder" role="status">
+            <IconPage />
+            <p className="cl-browser__placeholder-title">{S.failedTitle}</p>
+            <p className="cl-browser__placeholder-text">{whyFailed(failed.reason)}</p>
+            <button type="button" className="cl-browser__retry" disabled={tab?.loading === true} onClick={failed.onRetry}>{tab?.loading === true ? S.tryingAgain : S.tryAgain}</button>
+          </div>
+        )}
+        {!paused && !failed && !live && (
           <div className="cl-browser__placeholder">
-            <IconGlobe />
-            <p className="cl-browser__placeholder-title">{tab ? (empty ? S.emptyTabTitle : S.placeholderTitle) : S.noTab}</p>
-            {tab && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText : S.placeholderText}</p>}
+            <IconPage />
+            <p className="cl-browser__placeholder-title">{empty ? S.emptyTabTitle(who) : tab ? S.placeholderTitle : S.noTab}</p>
+            {(tab || empty) && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText(who) : S.placeholderText}</p>}
+            {empty && onDetect && <Servers look={onDetect} onOpen={(s) => { if (onServer) onServer(s); else { setDraft({ tab: tab?.id ?? "", text: s.url }); void submit(s.url); } }} />}
           </div>
         )}
       </div>
@@ -116,11 +129,19 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
               {S.giveBack}
             </button>
           )}
-          {device && tab && (
-            <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-              <IconDevice />
+          {point && (
+            <button type="button" className="cl-browser__button" aria-label={point.layer ? S.point.stop : S.point.label} title={point.layer ? S.point.stop : S.point.label} aria-pressed={point.layer !== undefined}
+              disabled={!point.layer && !point.onStart} onClick={point.layer ? point.onStop : point.onStart}>
+              <IconPointer />
             </button>
           )}
+          <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} disabled={!device || !tab} onClick={() => setOpen((o) => !o)}>
+            <IconDevice />
+          </button>
+          <button type="button" className="cl-browser__button" aria-label={S.more} title={S.more} aria-haspopup="menu" disabled={!onMore}
+            onClick={(e) => { const at = e.currentTarget.getBoundingClientRect(); onMore?.({ x: at.left, y: at.bottom + 4 }); }}>
+            <IconMore />
+          </button>
         </div>
         {device && tab && open && (
           <div className="cl-browser__device" role="group" aria-label={S.device.label} onKeyDown={(e) => e.key === "Escape" && closeMenu()}>
@@ -147,6 +168,12 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
           <p className="cl-browser__error" id={errorId} role="alert">
             <IconAlert />
             <span className="cl-browser__error-text">{error}</span>
+          </p>
+        )}
+        {runsOn !== undefined && tab && (
+          <p className="cl-browser__paused" role="status">
+            <IconScreen />
+            <span className="cl-browser__paused-text">{tab.held ? S.runsOnHeld(runsOn) : S.runsOn(runsOn)}</span>
           </p>
         )}
         {paused && !live && (

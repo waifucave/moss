@@ -109,7 +109,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -188,7 +188,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimax-m2.7-highspeed",
       "modelFamily": "minimax",
       "strength": "medium"
@@ -418,6 +418,128 @@
       "canonicalModelId": "minimax-m3.1-flash",
       "modelFamily": "minimax",
       "strength": "weak"
+    },
+    {
+      "key": "minimax-cn-token-plan-anthropic/MiniMax-M4",
+      "providerId": "minimax-cn-token-plan-anthropic",
+      "upstreamId": "MiniMax-M4",
+      "displayName": "MiniMax-M4 (M Plan) (CN) (Anthropic dialect)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — Core Capabilities: `MiniMax-M4` context 1M.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 262144,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4` output \"Default 128K / Max 256K\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4` input \"Text, Image, Video\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23): MiniMax-M4 is a text-output model with text, image and video input.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.cn/docs/api-reference/text-anthropic-api (read 2026-12-23) — tools and tool results documented with `MiniMax-M4`; https://platform.minimax.io/docs/guides/text-generation#tool-calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.cn/docs/api-reference/text-anthropic-api (read 2026-12-23) — function/tool calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://platform.minimax.cn/docs/pricing/overview (read 2026-12-23) — `MiniMax-M4` has a prompt-caching read price (pay-as-you-go page; the M Plan carries no per-token rate).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/guides/text-models-matrix (read 2026-12-23) — `MiniMax-M4`: thinking \"`adaptive` only, Default on\"; effort \"`low` / `medium` / `high` / `xhigh` / `max`, Default `max`\"; https://platform.minimax.cn/docs/api-reference/text-anthropic-api: a disabled-thinking request (or effort none) is refused: \"model \\\"MiniMax-M4\\\" requires adaptive thinking\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.cn/docs/api-reference/text-anthropic-api (read 2026-12-23) — \"`MiniMax-M4`, `MiniMax-M4-Highspeed`, and `MiniMax-M3.1-Flash` support tuning thinking depth through `output_config.effort`\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "minimax-cn-token-plan-anthropic/MiniMax-M4"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://platform.minimax.io/docs/api-reference/text-anthropic-api (read 2026-12-23): \"When a response includes `thinking` blocks, preserve them unchanged in later turns, especially in tool-use conversations.\" and \"Append the full `response.content` list to the message history (includes all content blocks: thinking/text/tool_use)\". Why the domain is NARROW: the state is valid only for the model that produced it on this route.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-tool-loop",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-anthropic-api (read 2026-12-23): \"When a response includes `thinking` blocks, preserve them unchanged in later turns, especially in tool-use conversations.\" and \"Append the full `response.content` list to the message history (includes all content blocks: thinking/text/tool_use)\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://platform.minimax.io/docs/api-reference/text-anthropic-api (read 2026-12-23): \"When a response includes `thinking` blocks, preserve them unchanged in later turns, especially in tool-use conversations.\" and \"Append the full `response.content` list to the message history (includes all content blocks: thinking/text/tool_use)\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [
+        "thinking.type.disabled"
+      ],
+      "status": "candidate",
+      "canonicalModelId": "minimax-m4",
+      "modelFamily": "minimax",
+      "strength": "strong"
     }
   ]
 }

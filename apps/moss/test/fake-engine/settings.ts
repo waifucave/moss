@@ -1,5 +1,7 @@
 // The fake engine's settings list: the entries the real one gives MOSS (packages/core/src/settings-list/entries.ts), here and on
 // one other environment, with the lists beside it (the read rules, the saved secrets, the muted plugins). A change is kept.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 type Value = string | number | boolean | null;
 export interface FakeEntry {
@@ -49,11 +51,14 @@ export class FakeSettings {
       { id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer", change: "yes" },
       { id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [{ value: "wait", title: "Wait until the internet is back" }, { value: "local", title: "Run on the local model" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", change: "yes" },
       ...own("Studio", "ask-risky"),
+      { id: "bots.agentsPerBot", section: "levels", title: "Agents per bot", help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number", min: 1, max: 20, value: 6, belongs: "computer", change: "yes" },
       app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"),
       app("com.example.notebook", "Notebook", "always"), app("com.example.reminders", "Reminders", "ask"), app("com.example.shell", "Shell", "refuse"),
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },
       toggle("push.session.s_1", "notifications", "Phone alerts for Changelog", true, { apps: CODE }),
       toggle("plugin:moss/voice.speakReplies", "plugin:moss/voice", "Speak replies", true, { apps: CODE, belongs: "person", help: "Your bots say their replies aloud with their voices." }),
+      { id: "plugin:moss/voice.listener", section: "plugin:moss/voice", title: "Writes down what you say", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.listener", value: "moss/fish-audio#fish-audio", belongs: "person", change: "yes" },
+      { id: "plugin:moss/voice.language", section: "plugin:moss/voice", title: "The language you speak", help: "What is written down when you dictate or talk.", apps: BOTH, kind: "choice", choicesFrom: "plugin:moss/voice.language", value: "", belongs: "person", change: "yes" },
       { id: "plugin:moss/web.blockedDomains", section: "plugin:moss/web", title: "Blocked domains", help: "Sites your bots never open, with commas between them.", apps: CODE, kind: "text", value: "example.test", belongs: "person", change: "yes" },
       { id: "plugin:moss/web.maxVideoMB", section: "plugin:moss/web", title: "Largest video (MB)", help: "0 for no limit.", apps: CODE, kind: "number", min: 0, max: 100_000, value: 0, belongs: "person", change: "yes" },
     ];
@@ -79,4 +84,16 @@ export class FakeSettings {
     e.value = value;
     return e;
   }
+}
+
+/** Who can write down what the person says, as the voice plugin names them: the names, prices and sentences are the providers' own (their moss.json); OpenAI stands
+ *  at an address of the person's own, and xAI has no key until `keys` holds it. */
+export function listenerChoices(picked: unknown, keys: ReadonlySet<string> = new Set()): { value: string; title: string; detail?: string; help?: string; off?: string; needsKey?: string; now?: true }[] {
+  const off: Record<string, string> = { openai: "set to an address of your own, which MOSS doesn't use for speech", xai: "add your xAI key in Settings first" };
+  return ["system-voice", "fish-audio", "model-google", "model-openai", "model-openrouter", "model-xai"].map((folder) => {
+    const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../plugins/moss/plugins", folder, "moss.json"), "utf8")) as { contributes: { "moss.voice.providers": { id: string; name: string; price: string; about: string }[] } };
+    const e = m.contributes["moss.voice.providers"][0]!;
+    const value = `moss/${folder}#${e.id}`;
+    return { value, title: e.name, detail: e.price, help: e.about, ...(off[e.id] !== undefined && !keys.has(`moss/${folder}`) ? { off: off[e.id]!, ...(e.id === "xai" ? { needsKey: `moss/${folder}` } : {}) } : {}), ...(value === picked ? { now: true as const } : {}) };
+  });
 }

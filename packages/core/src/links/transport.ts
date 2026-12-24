@@ -20,6 +20,7 @@
 //   failed within `failFastMs`; a request in flight when its connection drops fails `offline` (§9.1).
 // * A link re-dials by itself with backoff after a loss, and at once on `networkChanged` (S1: re-dial on every
 //   network change and wake, keep whichever connection answers first).
+import { isUse } from "./use";
 import { pathLabel, viewPath } from "./path-label";
 import { peerTakesTreeCall, treeFeature, treeProtocolOf } from "@waifucave/moss-protocol";
 import { type LinkPath, type LinkView, PEER_PROTOCOL_VERSION_RANGE } from "./versions";
@@ -274,6 +275,16 @@ export class MossLinkTransport implements LinkTransport {
     return [...this.#links.values()].map((l) => l.view());
   }
 
+  readonly #used = new Map<string, number>();
+  /** @internal */
+  use(peer: string, method: string, params: unknown): void { if (isUse(method, params)) this.#used.set(peer, performance.now()); }
+  /** How long ago (ms) the person or an agent last used the link to `peer`: 0 while a stream of theirs is open. */
+  unusedFor(peer: string): number {
+    if (this.#links.get(peer)?.streaming === true) return 0;
+    const at = this.#used.get(peer);
+    return at === undefined ? Infinity : performance.now() - at;
+  }
+
   /** Whether `peer` was heard from within two keepalives on a live connection (the main's exception to fencing
    *  counts only those, not a link merely not yet seen to drop; check 4). */
   recentlyHeard(peer: string): boolean {
@@ -291,6 +302,20 @@ export class MossLinkTransport implements LinkTransport {
 
   watch(fn: (view: LinkView) => void): Unsubscribe {
     return this.#watchers.add(fn);
+  }
+
+  readonly #revokedByPeer = new Listeners<string>();
+  /** Tells `fn` of a peer the moment it says that it removed this device: as its link closes, or at its door when this device dials it.
+   *  The answer comes on a connection only that peer's own key can make. Once for each pairing. */
+  onRevokedByPeer(fn: (peer: string) => void): Unsubscribe {
+    return this.#revokedByPeer.add(fn);
+  }
+
+  /** @internal */
+  toldRevoked(peer: string): void {
+    const d = this.#o.registry.get(peer);
+    this.#o.log?.(`links: ${d?.computer ?? d?.name ?? peer} removed this environment from its devices; it isn't dialled any more`);
+    this.#revokedByPeer.emit(peer);
   }
 
   networkChanged(): void {
@@ -347,6 +372,7 @@ export class MossLinkTransport implements LinkTransport {
 
   /** @internal */
   async serve(method: string, params: unknown, from: string): Promise<unknown> {
+    this.use(from, method, params);
     const fn = this.#handlers.get(method);
     if (!fn && this.#starting) {
       const me = this.#o.registry.get(this.self);
@@ -358,6 +384,7 @@ export class MossLinkTransport implements LinkTransport {
 
   /** @internal */
   deliverNotify(method: string, params: unknown, from: string): void {
+    this.use(from, method, params);
     this.#notify.get(method)?.emit({ params, from });
   }
 
@@ -539,7 +566,11 @@ class PeerLink implements Link {
     if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
-    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) throw offline(this.peer);
+    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
+      // The caller hears at once; a link that is wanted (again) still has its next dial planned.
+      this.#scheduleRedial();
+      throw offline(this.peer);
+    }
     const dial = this.#dialing ?? this.#dial();
     // Whichever comes first: this side's dial, or the peer's own dial in (a peer that restarted dials its computers).
     const clock = this.#t.opts.clock;
@@ -575,6 +606,7 @@ class PeerLink implements Link {
 
   request<R = unknown>(method: string, params: unknown, opts: LinkRequestOptions = {}): Promise<R> {
     if (opts.signal?.aborted) return Promise.reject(new ContractError("cancelled", "the request was cancelled"));
+    this.#t.use(this.peer, method, params);
     let payload: Uint8Array;
     // Measured only (the mount trace seam), for a live folder's write, read and stat: the params' encoding, the wait for a
     // connection, the call whole (a read's answer, its megabyte, comes back inside the call).
@@ -610,8 +642,12 @@ class PeerLink implements Link {
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
     const s = this.#best;
     if (!s) return; // a notification to an unreachable peer is dropped
+    this.#t.use(this.peer, method, params);
     s.notify(method, params, opts.priority ?? "control");
   }
+
+  /** A stream is open: a screen or a tab watched, a file on its way. */
+  get streaming(): boolean { return this.#best?.streaming === true; }
 
   openStream(label: string, priority: LinkPriority, meta?: unknown): LinkStream {
     const s = this.#best;
@@ -748,7 +784,7 @@ class PeerLink implements Link {
   }
 
   #scheduleRedial(): void {
-    if (this.#redialTimer || this.#dialing) return;
+    if (this.#redialTimer || this.#dialing || !this.wanted) return;
     const o = this.#t.opts;
     const now = o.clock.monotonic();
     // A computer that was never up this run (it was off when this one started) has its window begin at the first failed dial.
@@ -762,10 +798,13 @@ class PeerLink implements Link {
       ...(o.fastRedialWindowMs === undefined ? {} : { windowMs: o.fastRedialWindowMs }),
       ...(o.fastRedialStepMs === undefined ? {} : { stepMs: o.fastRedialStepMs }),
     });
+    // What this wait is for is known now. Asked of the clock again when the timer fires, a wait for the full dial that ends a fraction of a
+    // millisecond early (timers count whole ones) would read as "not yet" and knock once more, outside the window too.
+    const forFull = ms >= this.#fullDueAt - now;
     this.#redialTimer = o.clock.setTimeout(() => {
       this.#redialTimer = undefined;
       if (this.#best || this.revoked || this.#t.closedFlag) return;
-      if (o.clock.monotonic() < (this.#fullDueAt ?? 0)) {
+      if (!forFull && o.clock.monotonic() < (this.#fullDueAt ?? 0)) {
         // Not time for the full dial: a knock on the kept addresses, which never advances the attempt.
         this.#knock().catch(() => undefined).finally(() => { if (!this.#best) this.#scheduleRedial(); });
         return;
@@ -780,12 +819,14 @@ class PeerLink implements Link {
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
   peerRevoked(): void {
+    const known = this.revokedByPeer;
     this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
     }
+    if (!known) this.#t.toldRevoked(this.peer);
   }
 
   /** One dial at a time, unless `fresh`: then another joins the one in flight, and the first to answer wins. */
@@ -799,6 +840,8 @@ class PeerLink implements Link {
     const p: Promise<Session> = either.then(
       (s) => {
         if (this.#dialing === p) this.#dialing = undefined;
+        // The connection can end in the moment its dial succeeds: `dropped` then saw a dial still under way and planned none.
+        if (this.wanted && !this.revoked && !this.#t.closedFlag && !this.#best) this.#scheduleRedial();
         return s;
       },
       (err: unknown) => {
@@ -841,7 +884,17 @@ class PeerLink implements Link {
     const target = await o.directory.target(this.peer);
     if (!target) throw new ContractError("offline", `no address is known for ${this.peer}`, { peer: this.peer });
     const steps = await o.planner.plan(this.peer, target);
-    return this.#session(await runPlan(o.wire, target, steps, o.clock, o.dialTimeoutMs));
+    const deadline = o.clock.monotonic() + o.dialTimeoutMs;
+    for (;;) {
+      const conn = await runPlan(o.wire, target, steps, o.clock, Math.max(1, deadline - o.clock.monotonic()));
+      try {
+        return await this.#session(conn);
+      } catch (e) {
+        // This side's own link process went between the connection and its hello: as for a dial it took with it (`SidecarWire.dial`), the next
+        // process is asked, in the time that is left. Told as a failed dial, it had every request refused for `failFastMs`.
+        if (conn.processWent !== true || this.revoked || this.#t.closedFlag || o.clock.monotonic() >= deadline) throw e;
+      }
+    }
   }
 
   /** One knock on the addresses kept for this peer, direct only (no relay step, no directory call). A knock that is answered goes the normal way: its
@@ -1353,6 +1406,8 @@ class Session {
     s.writeHeader(header);
     return s;
   }
+
+  get streaming(): boolean { return this.#streams.size > 0; }
 
   streamEnded(s: SessionStream): void {
     this.#streams.delete(s);

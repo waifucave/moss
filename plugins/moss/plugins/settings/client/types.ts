@@ -11,7 +11,7 @@ import type { AccountControls } from "./account";
 import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "coding" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
 
 /** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
 export interface KeyRow {
@@ -146,6 +146,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** False until every section is known: the list is drawn then, so none that comes later moves the ones under it. Left out: it is known. */
+  listed?: boolean;
   /** MOSS uses the shared window without the coding group. */
   app?: "moss" | "code";
   /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
@@ -169,7 +171,7 @@ export interface SettingsModalProps {
   onClose: () => void;
   values: SettingsValues;
   /** One door for every plain change: a dotted path into `values` (`appearance.theme`) and the new value. */
-  onChange: (path: string, value: unknown) => void;
+  onChange: (path: SettingsPath, value: unknown) => void;
   /** Opens the language chooser; none: no Language row. */
   onOpenLanguage?: () => void;
   /** Which of MOSS's own sections this app shows, in their order (an app that has no theme or plugin page leaves them out); none:
@@ -201,6 +203,8 @@ export interface SettingsModalProps {
   changes?: number;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
+  /** Opens this environment's settings file in the person's editor (Account's "Settings file" row); none: no row. */
+  onOpenFile?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */
   onOpenLink?: (url: string) => void;
   /** The waifucave account's sign-in and sign-out, in the Account section; none: no row. */
@@ -259,6 +263,56 @@ export interface SettingsModalProps {
   oneAtATime?: OneAtATimeView[];
   onPickActive?: (point: string, entry: { pluginId: string; entryId: string }) => void;
 }
+
+/** How MOSS's own agent does the same when asked in a chat, for each of the callbacks above (the shape is the protocol's `ChatReach`; this page imports no
+ *  package of the engine's). The type asks for a line for every callback; packages/core/test/settings-list/chat-reach.test.ts checks that each way is there. */
+export type PageReach = { readonly action: string } | { readonly setting: string } | { readonly tool: "Secrets" | "EditBot" } | { readonly hand: string } | { readonly not: string };
+export const PAGE_CHAT: { readonly [K in Exclude<Extract<keyof SettingsModalProps, `on${Capitalize<string>}`>, "onChange">]: PageReach } = {
+  onEditShard: { setting: "plugin:moss/shell.appearance.shard" },
+  onSection: { not: "Moves between the pages." },
+  onClose: { not: "Closes the page." },
+  onOpenLanguage: { setting: "ui.language" },
+  onKeySave: { tool: "Secrets" },
+  onKeySignIn: { action: "plugin.auth.signIn" },
+  onKeyDialog: { tool: "Secrets" },
+  onKeyRemove: { setting: "key:*" },
+  onWatchScreen: { not: "Watching a screen, not a setting." },
+  onOpenSetup: { not: "Opens a page." },
+  onOpenFile: { not: "Opens a file." },
+  onOpenLink: { not: "Opens a page." },
+  onDeleteAccount: { action: "account.delete" },
+  onEraseEverything: { action: "home.erase" },
+  onOpenPluginManager: { not: "Opens a page." },
+  onOpenPluginLogs: { not: "Opens a page." },
+  onOpenPlugin: { not: "Opens a page." },
+  onRequestLevel: { setting: "computer.level" },
+  onRemoveDevice: { action: "device.revoke" },
+  onMakeMain: { action: "main.set" },
+  onSetToolType: { setting: "coding.toolType" },
+  onSetAttach: { setting: "computers.mode" },
+  onSetRelay: { action: "device.relay.set" },
+  onPairBegin: { action: "device.pair.begin" },
+  onPairJoin: { hand: "pairJoin" },
+  onPairCancel: { hand: "pairCancel" },
+  onEditBot: { action: "bot.edit" },
+  onSetTool: { action: "tool.setPermission" },
+  onSetAvailability: { action: "tool.setAvailability" },
+  onTakeBackRule: { action: "tool.takeBackRule" },
+  onPickActive: { action: "point.active.set" },
+};
+/** The page's own values, by the path its controls write through `onChange`: the setting with the same value. A path without a line here is no path. */
+export const PAGE_VALUES = {
+  theme: "ui.theme",
+  "appearance.theme": "ui.appearance",
+  "appearance.textSize": "plugin:moss/settings.appearance.textSize",
+  "appearance.appIcon": "window.appIcon",
+  "notifications.needsYou": "plugin:moss/notifications.needsYou",
+  "notifications.agentDone": "plugin:moss/notifications.agentDone",
+  "notifications.routineFailed": "plugin:moss/notifications.routineFailed",
+  "notifications.sounds": "plugin:moss/notifications.sounds",
+} as const;
+/** What `onChange` takes: those, a plugin's switch, and a switch of the phone's alerts (entries of the settings list by their own ids). */
+export type SettingsPath = keyof typeof PAGE_VALUES | `plugins.${string}.enabled` | `push.${string}`;
 
 /** A pairing under way: the code (and the picture a phone scans) to enter on the other device and when it stops working, then the
  *  engine's own card, which draws the four words. The joiner displays the words while waiting. */

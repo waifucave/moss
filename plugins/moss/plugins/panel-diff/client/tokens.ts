@@ -7,13 +7,11 @@
 export const CATALOG_TOKENS = [
   "color.attention",
   "color.attention.text",
-  "color.control",
   "color.diff.added",
   "color.diff.removed",
   "color.hairline",
   "color.hover",
   "color.raised",
-  "color.selected",
   "color.surface",
   "color.text",
   "color.text.muted",
@@ -21,12 +19,11 @@ export const CATALOG_TOKENS = [
   "font.mono",
   "font.sans",
   "font.size.caption",
+  "font.size.code",
   "font.size.control",
-  "font.size.label",
   "line.width",
   "radius.medium",
   "radius.round",
-  "radius.small",
   "space.m",
   "space.s",
   "space.xl",
@@ -36,9 +33,13 @@ export const CATALOG_TOKENS = [
 /** The `moss` plugin's own tokens (`plugin.moss.<name>`, B's rule for a plugin's own), each a request to
  *  B for a catalog entry (listed in the PR body). */
 export const PART_TOKENS: readonly string[] = [
+  "plugin.moss.code.call",
+  "plugin.moss.code.keyword",
+  "plugin.moss.code.number",
+  "plugin.moss.code.string",
+  "plugin.moss.code.type",
   "plugin.moss.diff.added.soft",
   "plugin.moss.diff.removed.soft",
-  "plugin.moss.line.code",
 ];
 
 export const TOKENS: readonly string[] = [...CATALOG_TOKENS, ...PART_TOKENS];

@@ -5,7 +5,7 @@
 // SDK's, and what reaches the bridge is what would reach the app. Any plugin's tests and galleries may use it; it names
 // no plugin. Rendering is the test's own (`@testing-library/react` or a gallery's root).
 import { useEffect, useMemo, type ReactNode } from "react";
-import { foldSessionEvents, type SessionSceneStep } from "@waifucave/moss-protocol";
+import { foldSessionEvents, isSecondaryApprove, type SessionSceneStep } from "@waifucave/moss-protocol";
 // The protocol's sample session scene and its fold, for a plugin's tests and gallery (no copy of them in a plugin).
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
@@ -15,9 +15,11 @@ import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginS
 import type { TokenValue } from "../catalogs/tokens";
 import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
-import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
+import type { OpenTalk, PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { pairCardOf } from "@waifucave/moss-protocol";
+import { cardMarks } from "./icons/art";
+import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, TITLED_STYLE, PAIR_WORDS_CSS, pairWordsHtml, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -64,7 +66,7 @@ export interface TestCore {
 }
 
 /** The composer spot's host (`useComposerHost`), each member optional. */
-export type TestComposerHost = Partial<Record<"models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand" | "listenStatus" | "listenStart" | "listenStop", (...args: any[]) => Promise<unknown>>>;
+export type TestComposerHost = Partial<Record<"models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand" | "listenStatus" | "listenStart" | "listenStop", (...args: any[]) => Promise<unknown>>>;
 
 /** Everything the fake layer answers from. Every member but `spot`, `entries` and `component` is optional. */
 export interface TestRuntime {
@@ -80,6 +82,8 @@ export interface TestRuntime {
   /** The core as a plugin's parts reach it (`useCore`, and the wire calls `usePluginApi` makes by name). */
   core?(pluginId: string): TestCore | undefined;
   /** The user's own words (`useUserSend`). */
+  /** Opens a talk (`useTalk`), or refuses it by throwing. */
+  talk?(pluginId: string): ((session: string, environment?: string) => Promise<OpenTalk> | OpenTalk) | undefined;
   userSend?(pluginId: string): ((to: UserSendTarget, message: { text: string }) => Promise<unknown> | unknown) | undefined;
   composerHost?(pluginId: string): TestComposerHost | undefined;
   tokens?(): Readonly<Record<string, TokenValue>>;
@@ -90,9 +94,10 @@ export interface TestRuntime {
   /** What a card's sealed element says (a field's words, a button's label), as the app's sealed page would: each sealed
    *  frame then shows a page with that text (a `data:` URL; `sealedTextOf` reads it back). Undefined: an empty page. */
   sealedText?(cardId: string, element: string): string | undefined;
-  /** The cards that ask with their title (the app draws the no-internet card so). */
+  /** The cards that ask with their title (in the app every card but a tool's). */
   titledCards?: readonly string[];
   /** The app's icon on a card that asks whether it may be used (a small PNG, base64); its first letter without one. */
+  /** "browser": the person's own browser, whose app the system hasn't named yet. */
   sealedIcon?(cardId: string): string | undefined;
   /** The host's OS, for `when.os` and the mount context. */
   os?: string;
@@ -310,7 +315,9 @@ export function sealedTextOf(frame: Element): string | undefined {
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
   // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
-  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  const command = /<div class="codeblock">([\s\S]*)<\/div>/.exec(body)?.[1]?.replace(/<[^>]*>/g, "");
+  const rows = [...body.matchAll(/<dt>([\s\S]*?)<\/dt><dd>([\s\S]*?)<\/dd>/g)].map((m) => `${m[1]}: ${m[2]}`).join("\n") || undefined;
+  const words = command ?? rows ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -474,7 +481,7 @@ const router: LayerBridge = new Proxy({} as LayerBridge, {
 });
 
 /** The bridge's calls that answer (a promise). */
-const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "appView"]);
+const ASKS = new Set(["describe", "resolve", "entries", "reload", "wake", "menu", "surfaceEnvironment", "open", "composer", "shell", "api", "terminalInput", "userSend", "dragOffer", "dragClaim", "sealedFrame", "cardPage", "cardKey", "cardNote", "appView"]);
 
 function attach(layer: Layer): void {
   if (layers.length === 0) {
@@ -594,6 +601,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const a = args as Record<string, unknown> | undefined;
       if (op === "setModel") return fn(a?.model, a?.effort);
       if (op === "setOption") return fn(a?.option, a?.value);
+      if (op === "setLevel") return fn((args as { level?: unknown } | undefined)?.level);
       if (op === "runCommand") return fn(a?.name, a?.args);
       return fn();
     },
@@ -619,22 +627,33 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       return core.call(method, params);
     },
     terminalInput: async (mount, terminalId, input) => void note("terminalInput", mount, [terminalId, input]),
+    async talk(mount, session, environment) {
+      note("talk", mount, [session, environment]);
+      const open = runtime.talk?.(pluginOf(mount));
+      if (open === undefined) throw new Error("the test gives no talk");
+      return { talk: await open(session, environment) };
+    },
     async userSend(mount, to, message) {
       note("userSend", mount, [to, message]);
       const send = runtime.userSend?.(pluginOf(mount));
       if (send === undefined) throw new Error("the test gives no userSend");
-      await send(to, { text: message.text, ...(message.images !== undefined ? { images: message.images } : {}) });
+      await send(to, { text: message.text, ...(message.wait === true ? { wait: true } : {}), ...(message.images !== undefined ? { images: message.images } : {}), ...(message.files !== undefined ? { files: message.files } : {}) });
       return {};
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
     dragClaim: async () => ({ error: "no drags in a test layer" }),
-    appView: async (mount, call, rect) => {
-      note("appView", mount, [call.session, call.callId, rect]);
+    appView: async (mount, call, rect, gone) => {
+      note("appView", mount, [call.session, call.callId, rect, ...(gone === true ? ["gone"] : [])]);
       return { state: "hidden" };
     },
+    cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },
+    cardNote: async (mount, cardId, text) => { note("cardNote", mount, [cardId, text]); },
     sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
-      const text = runtime.sealedText?.(cardId, element) ?? "";
+      const given = runtime.sealedText?.(cardId, element);
+      // A field the card doesn't have draws nothing, as in the app.
+      if (runtime.sealedText !== undefined && given === undefined && element.startsWith("field:")) return "";
+      const text = given ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
       const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
       // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
@@ -643,16 +662,36 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
         const note = runtime.sealedText?.(cardId, "field:reason");
         const icon = runtime.sealedIcon?.(cardId);
         const reach = runtime.sealedText?.(cardId, "say:always");
-        const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
+        const said = accessCardOf({ access: about.access, ...(icon === "browser" ? { accessRow: "opensky:browser-extension" } : {}), ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
-      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // A command stands in its own box in code's colours, as the app's preview of one does.
+      if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
+        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock">${shellLinesHtml(text.split("\n"))}</div>`, "seal-preview", true, SIZE_SCRIPT))}`;
+      }
+      // The question and the line for "Always allow", in the app's own type for each.
+      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
+      if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
+      // Labelled rows ("The device: Laptop", one to a line) stand in two columns, and a device's add card draws its words with the device's name and
+      // kind in the one frame of its sentence.
+      const rowsOf = (said: string | undefined) => { const lines = (said ?? "").split("\n").map((l) => /^([^:]+): (.+)$/.exec(l)); return lines.every((l) => l !== null) ? lines.map((l) => ({ label: l![1]!, value: l![2]! })) : undefined; };
+      const pair = element === "field:what" && about?.subject === "device-add" ? pairCardOf({ what: { type: "text", text }, detail: { type: "rows", rows: rowsOf(runtime.sealedText?.(cardId, "field:detail")) ?? [] } }) : undefined;
+      if (pair !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${PAIR_WORDS_CSS}</style>${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`, "seal-what", true, SIZE_SCRIPT))}`;
+      const rows = element === "field:detail" || element === "field:source" ? rowsOf(text) : undefined;
+      if (rows !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${ROWS_STYLE}<dl class="rows">${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // More than one sentence stands as the list the engine gives.
+      if (element === "field:detail" && text.includes("\n")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<ul class="list">${text.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`, "seal-detail", true, SIZE_SCRIPT))}`;
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
-      const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
+      const options = runtime.approvals?.cards().find((c) => c.id === cardId)?.options ?? [];
+      const offered = options.find((o) => o.id === option);
       const kind = offered?.kind === "deny" ? "deny" : "approve";
-      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve");
-      const button = `<button type="button" class="seal-button${quiet ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
+      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve") || isSecondaryApprove(options, option);
+      const says = look === "row" ? runtime.sealedText?.(cardId, "field:always") : look === "next" ? runtime.sealedText?.(cardId, "next:says") : undefined;
+      const label = look === "next" ? runtime.sealedText?.(cardId, "next:label") : text;
+      if (label === undefined) return "";
+      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), ...(look === "check" || look === "cross" || look === "open" ? { glyph: cardMarks[look] } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },

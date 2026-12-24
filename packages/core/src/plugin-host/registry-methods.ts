@@ -11,6 +11,7 @@
 // plugin's `when.bot` override).
 // `plugin.auth.*` are lane A's.
 import { CORE_VERSION } from "../version";
+import { verbs } from "../approvals/verbs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
@@ -19,7 +20,7 @@ import type { PluginHost } from "../contracts/plugin-host";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
-import { handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { toMethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { pluginPath } from "./paths";
 import { onCardYes } from "./card-yes";
 import { manifestIconOf } from "./ui";
@@ -32,6 +33,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
+import { connectorAt, connectorList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -55,7 +57,7 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
 /** A listed description's length, per language. */
 const DESCRIPTION_MAX = 500;
 
-export function summaryOf(r: PluginRecord): PluginSummary {
+export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   // The bundled `moss` tree is the app itself: its version is the app's (the generated VERSION), not its manifests'
   // unset "0.0.0".
   const app = r.source === "bundled" && topPluginIdOf(r.id) === "moss" && (r.manifest as { version?: unknown } | undefined)?.version === undefined;
@@ -68,15 +70,16 @@ export function summaryOf(r: PluginRecord): PluginSummary {
       ? Object.fromEntries(Object.entries(d as Record<string, string>).map(([k, v]) => [k, v.slice(0, DESCRIPTION_MAX)]))
       : undefined;
   // Its own icon (a top plugin's, from its manifest, a path inside its folder): the app serves it as a picture only.
-  const icon = r.parent === undefined ? manifestIconOf(r.manifest) : undefined;
+  // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
+  const icon = r.parent === undefined ? manifestIconOf(r.manifest) ?? kept : undefined;
   return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
-    ...summaryOf(r),
+    ...summaryOf(r, kept),
     manifest,
     provenance: r.provenance,
     capabilities: [...r.granted],
@@ -112,6 +115,7 @@ const notServed = (what: string, why: string): never => {
 export { forgetRemovedPlugin } from "../registry/leftovers";
 
 /** A component's install (`plugins.install`): the user's install door, the asking plugin its provenance. */
+export type PersonInstallDoor = (source: InstallSource, o: { asks: boolean }) => Promise<{ id: string; card?: string }>;
 export type ComponentInstallDoor = (pluginId: string, source: InstallSource) => Promise<{ id: string; state: string; treeHash: string; card?: string; more?: unknown[] }>;
 
 /** How long a plugin removal waits for the plugin's processes to stop. */
@@ -275,6 +279,10 @@ export function pluginRegistryMethods(o: {
   /** Raises a sensitive change's sealed card (lane C's broker, `brokerCardOpener`): a development folder added from
    *  the app waits for it. Absent until the daemon's broker is wired, when adding one from the app is refused. */
   openCard?: CardOpener;
+  /** The kept picture of a connector whose server gave one (`connector-icons.ts`). */
+  connectorIcon?: (pluginId: string) => { folder: string; icon: string } | undefined;
+  /** "Connect" was pressed for a connector of the list, and its card is up. */
+  connecting?: (pluginId: string, card: string) => void;
   /** Asked before a plugin is removed, after the checks and before its card: a part of the core that holds something the
    *  plugin runs (a cloud computer provider's machines, `CloudPoint.guardRemoval`) asks the person what to do with it, and
    *  throws to stop the removal. It may return what to do once the removal is confirmed (run just before the plugin's keys
@@ -301,6 +309,8 @@ export function pluginRegistryMethods(o: {
   /** Hands out the install door for a component's `plugins.install` (api/install.ts): the same door, its provenance
    *  the plugin that asked. */
   componentInstalls?: (door: ComponentInstallDoor) => void;
+  /** The person's own install door, for what they take over from another agent (take-over/service.ts); `asks`: `WrapOptions.asks`. */
+  personInstalls?: (door: PersonInstallDoor) => void;
   /** The synced plugin list (`registry/synced-list.ts`): where `plugin.setComputers` keeps the user's computers, and
    *  `plugin.get` reads them. Absent, `plugin.setComputers` isn't served. */
   pluginList?: {
@@ -331,7 +341,7 @@ export function pluginRegistryMethods(o: {
     onCardYes({ ...(o.emit ? { emit: o.emit } : {}), ...(o.log ? { log: o.log } : {}) }, card, change, allowed, apply);
   /** The one install door (`plugin.install` from the user, `plugins.install` from a component): whatever the source,
    *  the folder lands found and waits behind its sealed OK card; `who` is its provenance (the card's "from" line). */
-  const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }) => {
+  const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }, asks = false) => {
       if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this environment has no index client");
       if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this environment has no index client");
       const by = who.by;
@@ -382,7 +392,7 @@ export function pluginRegistryMethods(o: {
         // A bare item (§5.1): the core generates a plugin around it (one per server for an MCP config), and records what
         // it was made from. Each gets its own OK card.
         const made = await installWrapped({
-          ...target, kind: source.kind, value: source.value, by: "user",
+          ...target, kind: source.kind, value: source.value, by: "user", ...(asks ? { asks } : {}),
           homes: { user: o.userHome ?? homedir(), moss: o.home, os: target.os ?? (process.platform === "win32" ? "windows" : process.platform === "linux" ? "linux" : "macos") },
           ...(o.secrets?.set !== undefined ? { secrets: { set: o.secrets.set.bind(o.secrets), delete: o.secrets.delete.bind(o.secrets) } } : {}),
         });
@@ -404,7 +414,9 @@ export function pluginRegistryMethods(o: {
       await folders.installed(id, by, asker);
       return raise(id, treeHash);
   };
+  o.personInstalls?.((source, { asks }) => installDoor(source, { by: "user-app" }, asks));
   o.componentInstalls?.((pluginId, source) => installDoor(source, { by: "plugin", plugin: pluginId }));
+  const keptIcon = (id: string): string | undefined => o.connectorIcon?.(id)?.icon;
   const must = (id: string): PluginRecord => {
     const r = registry.get(id);
     if (r === undefined) throw new ContractError("not_found", `${id} isn't installed`);
@@ -418,11 +430,12 @@ export function pluginRegistryMethods(o: {
     [M.pluginList.name]: handler(M.pluginList, () => {
       const all = registry.list();
       const partly = partlyRemovedIds(o.home, all);
-      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r), partlyRemoved: true as const } : summaryOf(r))), adultConfirmed: registry.adultConfirmed };
+      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
@@ -461,7 +474,7 @@ export function pluginRegistryMethods(o: {
       }
       if (o.openCard === undefined) throw new ContractError("refused", "confirming your age from this page needs a sealed card, and this environment's approval broker isn't running");
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult", options: verbs("Yes, I am", "No"),
         fields: {
           title: { type: "text", text: "Are you 18 or older?" },
           detail: { type: "list", items: ["Yes lets plugins marked for adults be switched on, on this environment."] },
@@ -508,7 +521,7 @@ export function pluginRegistryMethods(o: {
       // there never deletes a plugin's keys by itself; only the yes on this sealed card does.
       if (o.openCard === undefined) notServed("removing a plugin from this page", "this environment's approval broker isn't running");
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove", options: verbs("Remove", "Keep it"),
         fields: {
           // The plugin's name is its own text: a row of its own (a name), never a word of the engine's title.
           // Always the fixed title: a bundled plugin is never removed here (refused above), so the name is always a third party's.
@@ -535,7 +548,7 @@ export function pluginRegistryMethods(o: {
       const r = registry.get(id);
       if (r === undefined || r.parent !== undefined) return {};
       const icon = manifestIconOf(r.manifest);
-      return icon === undefined ? {} : { folder: r.folder, icon };
+      return icon === undefined ? o.connectorIcon?.(id) ?? {} : { folder: r.folder, icon };
     }),
     [M.pluginDevList.name]: handler(M.pluginDevList, () => ({ folders: folders.devFolders().map(devView) })),
     [M.pluginDevAdd.name]: handler(M.pluginDevAdd, async ({ path }, ctx) => {
@@ -548,7 +561,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) notServed("adding a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev <folder>` in your terminal adds it");
       const checked = devFolderCheck(path);
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Load it"),
         fields: {
           title: { type: "text", text: "Load a plugin you're developing?" },
           detail: { type: "list", items: [checked, "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."] },
@@ -578,7 +591,7 @@ export function pluginRegistryMethods(o: {
       if (d === undefined) throw new ContractError("not_found", `${path} isn't a development folder`);
       if (o.openCard === undefined) notServed("renewing a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev renew <folder>` in your terminal renews it");
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Keep loading", "Let it end"),
         fields: {
           title: { type: "text", text: "Keep loading a plugin you're developing for another 24 hours?" },
           source: { type: "rows", rows: [{ label: "Its folder", value: d.path }] },
@@ -604,10 +617,13 @@ export function pluginRegistryMethods(o: {
     }),
     // From a folder on disk (the app's "install from folder", the terminal): copied in, validated, found, and its sealed
     // OK card raised at once (§5.1). The index and npm wait for their clients.
-    [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source }, ctx) => {
+    [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source, connect }, ctx) => {
       const user = requireUser(ctx, "install a plugin");
       // A half-done removal's mark is dealt with where the folder lands (`target.leftovers`): the old removal's leftovers are cleared and its mark goes.
-      return installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
+      const done = await installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
+      // "Connect" on one of the list: its maker's sign-in follows the person's yes (`agent/mcp/connect-through.ts`).
+      if (connect === true && user.client === "app" && source.from === "wrap" && source.kind === "mcp-url" && done.state === "found" && done.card !== undefined && connectorAt(source.value)?.access === "sign-in") o.connecting?.(done.id, done.card);
+      return done;
     }),
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {
       const user = requireUser(ctx, "update a plugin");
@@ -638,7 +654,7 @@ export function pluginRegistryMethods(o: {
           // Read now, for its Review: the staged folder goes once this answers.
           const tree = o.reviews !== undefined ? readReviewTree(c.root, { pluginId: c.id, treeHash: c.treeHash, okLines: folders.okText(c.id, o.os ?? "macos").lines }) : undefined;
           const opened = await o.openCard({
-            kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-update",
+            kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-update", options: verbs("Update", "Not now"),
             fields: {
               // The name, the versions and the source's name are the plugin's or its index's own text: rows, never words of the engine's title.
               // Where it comes from is said in the engine's own words (npm, or a plugin index); the name the index or package gives is a row.
@@ -758,7 +774,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) throw new ContractError("refused", "removing this index from this page needs a sealed card, and this environment's approval broker isn't running");
       const names = from.map(plainName).join(", ");
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove", options: verbs("Remove", "Keep it"),
         fields: {
           title: { type: "text", text: "Remove this index?" },
           detail: { type: "list", items: [checked, `${from.length} installed plugin${from.length === 1 ? "" : "s"} came from it and will get no more updates from it: ${names.length > 1000 ? `${names.slice(0, 999)}…` : names}.`] },
@@ -837,8 +853,8 @@ export const PLUGIN_METHOD_NAMES: readonly string[] = [
   "plugin.settings.get", "plugin.settings.set", "plugin.install", "plugin.remove", "plugin.update", "plugin.pin",
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",
-  "command.run", "glossary.query", "plugin.ui", "plugin.layer.api", "plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "notify.send", "plugin.iconSource",
-  "plugin.review",
+  "command.run", "glossary.query", "plugin.ui", "plugin.shown", "plugin.layer.api", "plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "notify.send", "plugin.iconSource",
+  "plugin.review", "plugin.connector.list",
 ];
 
 /** What a method answers before the registry opens. */
@@ -850,8 +866,10 @@ export function beforePluginsOpen(method: string): unknown {
   if (method === "plugin.dev.list") return { folders: [] };
   if (method === "plugin.index.list") return { indexes: [] };
   if (method === "plugin.index.search") return { entries: [] };
+  if (method === "plugin.connector.list") return { connectors: connectorList([]) };
   if (method === "point.list") return { points: [] };
   if (method === "point.active.list") return { points: [] };
   if (method === "command.list") return { commands: [] };
-  throw new ContractError("refused", "the plugin registry is still opening; try again in a moment");
+  // Thrown past the methods' own mapping (`handler`), so mapped here: a client reads the code in the error's data.
+  throw toMethodError(new ContractError("not_yet", "the plugin registry is still opening; try again in a moment"));
 }

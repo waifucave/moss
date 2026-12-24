@@ -8,33 +8,23 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Caller } from "@waifucave/moss-protocol";
-import { MossFence } from "../../src/fence/fence";
-import { fencedSpawner } from "../../src/fence/fenced-process";
-import { botSandboxSettings } from "../../src/fence/sandbox-settings";
-import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
-import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, realFirstRunFacts, startElevatedForReal } from "../../src/fence/win-first-run";
-import { forgetKeptWriteGrants, windowsDeps } from "../../src/fence/win-fenced";
-import { launcherProblem, srtWinArch } from "../../src/fence/win-sandbox";
+import { commandsNowEnd, forgetKeptWriteGrants, holdCommandsForSetup, windowsDeps } from "../../src/fence/win-fenced";
+import { elevatedGate, windowsMarks } from "../../src/fence/win-marks";
+import { installMarkerPath, launcherProblem, parseInstallMarker, srtWinArch } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { botRoot, botTools, moss, scratch } from "./win-first-run-bot";
 
 const run = process.platform === "win32" && process.env.MOSS_FIRST_RUN_E2E === "1";
 const install = process.env.MOSS_FIRST_RUN_INSTALL ?? "";
-const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
-const moss = join(home, ".moss-first-run");
-const BOT = "alpha";
-const scratch = join(moss, "scratch", BOT);
-const botRoot = join(moss, "bots", BOT);
-const CALLER = { kind: "session", sessionId: "first-run-bot", sessionKind: "bot", bot: BOT } as Extract<Caller, { kind: "session" }>;
 const logFile = join(moss, "logs", "sandbox-setup.log");
 
 describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed layout (windows-latest)", () => {
   let tools: Record<string, CoreToolDef>;
   let sid: string;
   const facts = () => realFirstRunFacts({ ownerSid: sid, execPath: join(install, "moss-core.exe") });
-  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), log: (l) => console.log(`[first-run] ${l}`) });
+  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), holdCommands: () => holdCommandsForSetup({ marks: windowsMarks(sid)! }), commandsEnd: () => commandsNowEnd(), gate: () => elevatedGate(windowsMarks(sid), crypto.randomUUID()), log: (l) => console.log(`[first-run] ${l}`) });
   const settled = async (s: FirstRunService, minutes: number) => {
     const until = Date.now() + minutes * 60_000;
     while (s.state().working && Date.now() < until) await Bun.sleep(2_000);
@@ -56,12 +46,7 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run"), join(moss, "logs")]) mkdirSync(d, { recursive: true });
     writeFileSync(join(moss, "settings.json"), "{\"level\":\"ask\"}\n");
-    const fence = new MossFence({ home, mossHome: moss });
-    const spawner = fencedSpawner({ fence });
-    tools = Object.fromEntries(windowsShellTools({
-      spawner, caller: CALLER, kind: "bot", cwd: () => scratch, userHome: home, temp: fence.temp, mossHome: moss,
-      sandbox: () => botSandbox(withBotKeyReads(withSecretReads(botSandboxSettings(fence.forCaller(CALLER).policy(), { mossHome: moss, userHome: home, level: undefined, windows: true, ownFolders: [scratch, botRoot], pathFolders: [] }), { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" }),
-    }).map((t) => [t.name, t]));
+    tools = botTools();
   });
   afterAll(() => { rmSync(moss, { recursive: true, force: true }); });
 
@@ -128,5 +113,44 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const b = await call(tools.Bash!, { command: "echo again" });
     expect(b.isError).toBe(false);
     expect(b.text).toContain("again");
+  }, 2_400_000);
+
+  test("Repair, pressed while an account's Startup folder is missing and others are being made new after their commands, leaves it ready, with each account's folder there and denied to it", async () => {
+    const accounts = parseInstallMarker(readFileSync(installMarkerPath(process.env.ProgramData ?? "C:\\ProgramData", sid), "utf8"))!.members;
+    const own = (principal: string) => join("C:\\Users", principal, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+    // One that ran no command yet is without its folder; two others have just run one, so their reset starts now.
+    rmSync(own(accounts[3]!.principal), { recursive: true, force: true });
+    expect(existsSync(own(accounts[3]!.principal))).toBe(false);
+    expect((await call(tools.Bash!, { command: "whoami" })).isError).toBe(false);
+    expect((await call(tools.PowerShell!, { command: "[Environment]::UserName" })).isError).toBe(false);
+    const s = service(startElevatedForReal);
+    clearLog();
+    s.start();
+    // Bots start a command in the middle, one in this app and one in the other (a process of its own): each waits, runs once Repair is over, and
+    // says how long it waited; the minute each may take is its own.
+    await Bun.sleep(40_000);
+    expect(s.state()).toMatchObject({ working: true, say: FIRST_RUN_SAY.workingAgain });
+    const otherApp = Bun.spawn([process.execPath, join(import.meta.dir, "win-first-run-bot.ts"), "echo from the other app"], { stdin: "ignore", stdout: "pipe", stderr: "inherit", env: process.env });
+    const [beside, otherSaid] = await Promise.all([call(tools.Bash!, { command: "echo meanwhile", timeout: 60_000 }), new Response(otherApp.stdout).text()]);
+    console.log(`[first-run] the other app's command -> ${otherSaid.slice(0, 400).replace(/\s+/g, " ")}`);
+    const after = await settled(s, 25);
+    showLog("Repair beside a reset");
+    const waited = /moss: waited \d+ (s|min) for the sandbox's Repair to finish/;
+    expect([beside.isError, beside.text.includes("meanwhile"), waited.test(beside.text)]).toEqual([false, true, true]);
+    expect([await otherApp.exited, otherSaid.includes("from the other app"), waited.test(otherSaid)]).toEqual([0, true, true]);
+    // The first commands after it can read the home folder like any other.
+    const noGrant = "the read grant on your profile didn't complete";
+    expect([beside.text.includes(noGrant), otherSaid.includes(noGrant)]).toEqual([false, false]);
+    expect(after).toMatchObject({ kind: "ready", working: false });
+    expect(after.last === undefined || after.last.result === "done").toBe(true);
+    for (const m of accounts) {
+      const list = Bun.spawnSync(["icacls", own(m.principal)], { stdout: "pipe", stderr: "pipe" });
+      const lines = new TextDecoder().decode(list.stdout);
+      expect([m.principal, list.exitCode, lines.split(/\r?\n/).some((l) => l.includes(`${m.principal}:`) && l.includes("(OI)(CI)(N)"))]).toEqual([m.principal, 0, true]);
+    }
+    const b = await call(tools.Bash!, { command: "echo once more" });
+    expect(b.isError).toBe(false);
+    expect(b.text).toContain("once more");
+    expect(b.text).not.toContain(noGrant);
   }, 2_400_000);
 });

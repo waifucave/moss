@@ -20,11 +20,18 @@
 // `card.answer` and `card.confirm` are on no list: a card is answered only on the sealed path. A part's OWN plugin's
 // settings are not here: every part reads and writes them through the plugin API (`settings.get`/`set`, the core's
 // `plugin.layer.call`), at every scope, as its host half does.
-import { RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { NOT_A_SETTING, RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
+import { startCall, START_CALLS } from "./start-calls";
+import { sessionExport } from "./session-export";
+import { startOver } from "./start-over";
+import { BESIDE_CALLS, besideCall } from "./beside-calls";
+import { MOVE_CALLS, moveCall } from "./move-calls";
+import { PROJECT_CALLS, projectCall } from "./project-calls";
+import { ROUTINE_CALLS, routineCall } from "./routine-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -35,7 +42,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -71,6 +78,9 @@ export interface TreeCall {
    *  conversation. Main asks the core for the session on its own connection; `needs` lists both, so only a holder of
    *  one of them gets that far. */
   byKind?: true;
+  /** How MOSS's own agent does the same when asked in a chat: for a call this app answers itself. One of the engine's says it in the protocol
+   *  (`defineMethod`'s `chat`). A change with neither fails packages/core/test/settings-list/chat-reach.test.ts. */
+  chat?: ChatReach;
 }
 
 const READ: Disposition = "read";
@@ -83,7 +93,7 @@ const KIND_READS = [kindCapability("conversation.*", "sessions"), kindCapability
 const SESSION_READ: TreeCall = { disposition: READ, needs: KIND_READS, byKind: true };
 const ARCHIVE_READ: TreeCall = { disposition: READ, needsAll: KIND_READS };
 
-const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+export const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Which of `ui.set`'s shapes a call is: a bot's tab lists (`editorListParams`) or the look (`settingsParams`). Decided
  *  from the params alone; each shape is checked again whole. */
@@ -93,7 +103,7 @@ export function uiSetShape(params: unknown): "lists" | "look" {
 }
 
 /** The pick uses each capability gives. */
-export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start";
+export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start" | "session.addFolder";
 const PICK_USES: Readonly<Record<string, readonly PickUse[]>> = {
   [PLUGINS_MANAGE]: ["plugin.install", "plugin.dev.add"],
   // A new session's folder (spec §9.4): the person picks it in main's own dialog; the page holds only the token.
@@ -106,7 +116,7 @@ const PICK_USES: Readonly<Record<string, readonly PickUse[]>> = {
 const namesBot = (params: unknown): boolean => obj(params).bot !== undefined;
 
 /** What the Plugins page's calls need: reads `plugins.read`, acts `plugins.manage` (which carries `plugins.read`). */
-const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
+const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
 const PLUGINS_ACTS = [
   "plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut",
   "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
@@ -136,27 +146,103 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A plugin's small button in a message's row: no capability. Main finds the entry among the active entries of the
   // `conversation.message.action` spot THE CALLING PART DECLARES (none: refused) and runs that plugin's own handler, which
   // chose to contribute it, with `{ session, seq }` only (`message-action.ts`).
-  "conversation.messageAction": { disposition: GESTURE },
+  "conversation.messageAction": { disposition: GESTURE, chat: NOT_A_SETTING.talk },
   // A session's reads, by the kind of the session named (`byKind`): its changes, outputs, context use and connectors.
   // The archive (the previous app's sessions, whose kind isn't kept): both kinds' capabilities.
+  // The person's coding sessions by words said in them (MOSS Code's search window).
+  "session.search": read(SESSIONS_READ),
   "session.diff": SESSION_READ,
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
+  // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
+  "session.pins": SESSION_READ,
+  "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
+  // Which plugins' panels the window shows: nothing comes back and nothing starts; those still waiting come up in that order.
+  "plugin.shown": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
+  // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
+  "session.offers": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,
   "session.diffLines": SESSION_READ,
+  "session.turnChanges": SESSION_READ,
   "session.branches": SESSION_READ,
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,
   "session.taskOutput": SESSION_READ,
+  // The messages its files can go back to, and what one does to each file, before the person says yes.
+  "session.points": SESSION_READ,
+  "session.pointLook": SESSION_READ,
+  "session.servers": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
+  "session.unlinkPr": press(SESSIONS_WORK),
+  // "Sign in" on a connector of the session: the engine starts it and has main open the page; the part never sees the address.
+  "session.connectorSignIn": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
+  // The conversation made short, a waiting message of theirs taken back or sent now: each their own press.
+  "session.compact": press(SESSIONS_WORK),
+  "session.takeBack": press(SESSIONS_WORK),
+  "session.sendWaiting": press(SESSIONS_WORK),
+  // The talk that is open (the person speaks with a session aloud): the box and the session's row show it, and a press there ends it.
+  "talk.list": read(SESSIONS_READ),
+  "talk.end": press(SESSIONS_WORK),
+  // The switch, from the page of the plugin that listens: a plugin that may send as the person is one that can open a talk.
+  "talk.allow": press(USER_SEND),
+  // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
+  "session.addFolder": press(SESSIONS_WORK),
+  // How its agent answers, by the name of a style there is.
+  "session.setStyle": press(SESSIONS_WORK),
+  "session.setCompactAt": press(SESSIONS_WORK),
+  // The folder's files back to before one of their messages, after the box showed what that does.
+  "session.goBack": press(SESSIONS_WORK),
+  // And the one it goes on in instead of its own.
+  "session.changeFolder": press(SESSIONS_WORK),
+  "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
+  // The person's own list: a session renamed, pinned, archived or taken back.
+  "session.organize": press(SESSIONS_WORK),
+  // An answer pinned under it, or taken off.
+  "session.pin": press(SESSIONS_WORK),
+  // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
+  "session.read": read(SESSIONS_READ),
+  // One session's own switches: its environment stays awake for it, a plugin off for it.
+  "session.keepAwake": press(SESSIONS_WORK),
+  "session.setPlugin": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
+  // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
+  "session.outputOpen": press(SESSIONS_WORK),
+  // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
+  "session.replyFileOpen": press(SESSIONS_WORK),
+  "session.folderOpen": press(SESSIONS_WORK),
+  // The library, over every coding session: its list, a small preview and one file to show are reads (what is in a file asks for
+  // `files` too); a file is opened at the press.
+  "library.list": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  "library.preview": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.read": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
+  "session.programs": read(SESSIONS_WORK),
+  // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
+  "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  // A fresh session beside this one, with its agent, model and folder (`start-over.ts`).
+  "session.startOver": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
+  // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
+  // press; what may go along comes as names and ids of this door's, never paths. MOSS's own parts' only.
+  "session.move": press(SESSIONS_WORK),
+  "session.moveStatus": read(SESSIONS_READ),
+  "session.moveGo": press(SESSIONS_WORK),
+  "session.moveStop": press(SESSIONS_WORK),
+  "session.moveCopy": press(SESSIONS_WORK),
+  // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
+  "session.sideChat": press(SESSIONS_WORK),
+  "session.branch": press(SESSIONS_WORK),
+  // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
+  // person alone). MOSS's own parts' only.
+  "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -168,9 +254,33 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // person's own press, in a folder they picked in main's dialog (a pick token, `agentStart`), with no prompt.
   "agent.backends": read(SESSIONS_READ),
   "agent.start": press(SESSIONS_START),
+  // Where it starts (`start-calls.ts`): the folders of an environment and the person's GitHub repositories, as tokens and
+  // names, never paths; a clone begun or stopped by the person's own press, and how it goes.
+  "agent.folders": read((p) => (obj(p).for === "session.addFolder" ? SESSIONS_WORK : SESSIONS_START)),
+  "agent.repositories": read(SESSIONS_START),
+  "agent.clone": press(SESSIONS_START),
+  "agent.cloneStatus": read(SESSIONS_START),
+  "agent.cloneStop": press(SESSIONS_START),
   "agent.listOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // The person's coding projects (`project-calls.ts`): made and changed by their own press; a folder comes as a pick token.
+  "projects.list": read(SESSIONS_READ),
+  "projects.get": read(SESSIONS_READ),
+  "projects.openSession": read(SESSIONS_READ),
+  "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.tell": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.moveSession": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // Their coding routines (`routine-calls.ts`), the same way.
+  "coderoutines.list": read(SESSIONS_READ),
+  "coderoutines.get": read(SESSIONS_READ),
+  "coderoutines.openRun": read(SESSIONS_READ),
+  "coderoutines.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.delete": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.runNow": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.stop": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -179,7 +289,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "app.openIn": press("shell.control"),
   // The setup guide again, from Settings (MOSS Code has no other door on Windows and Linux): the person's press, from a holder of
   // `app.settings`. It opens the app's own core page; the part is told nothing.
-  "app.openSetup": press(APP_SETTINGS),
+  "app.openSetup": { ...press(APP_SETTINGS), chat: NOT_A_SETTING.opens },
+  // "What's new" after an update (`news.ts`): whether there is any, and its release's page opened in the person's browser on their press.
+  "app.news": read("shell.control"),
+  "app.openNews": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -191,10 +304,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "tool.setAvailability": press(TOOLS_PERMISSIONS),
   "tool.takeBackRule": press(TOOLS_PERMISSIONS),
   // Main's own dialog, for the use the page names: `plugins.manage`'s folders (an install, a development folder). The token is redeemable by that one use only.
-  "ui.pick": press((p) => PICK_USES_FOR(obj(p).use)),
+  "ui.pick": { ...press((p) => PICK_USES_FOR(obj(p).use)), chat: { hand: "pluginFromFile" } },
   // The app's own key dialog for one plugin's one secret setting or `api-key` sign-in: any plugin's with
   // `plugins.manage`, the edited bot's own plugin's settings with `bots.edit` (`secret`). The key never passes the part.
-  "ui.secret": press([PLUGINS_MANAGE, BOTS_EDIT]),
+  "ui.secret": { ...press([PLUGINS_MANAGE, BOTS_EDIT]), chat: { tool: "Secrets" } },
   ...Object.fromEntries(PLUGINS_READS.map((m) => [m, read(PLUGINS_READ)])),
   // What the user does to plugins, each by their own press; a removal, an update, a sign-out and a renewal stay on a
   // sealed card for every holder (`pageParams` sets `card`), and an install lands behind the installed plugin's own OK card.
@@ -257,6 +370,15 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "reads.list": read(APP_SETTINGS),
   "reads.deny": press(APP_SETTINGS),
   "reads.remove": press(APP_SETTINGS),
+  // The settings file in the person's own editor (Settings, Account): their press.
+  "settings.openFile": press(APP_SETTINGS),
+  // What MOSS's coding agent is told of each project, and what it noted (Settings, Coding): the settings part's alone too.
+  "coding.list": read(APP_SETTINGS),
+  "coding.get": read(APP_SETTINGS),
+  "coding.set": press(APP_SETTINGS),
+  // Nothing of another agent is read before the person's own press.
+  "others.look": press(APP_SETTINGS),
+  "others.take": press(APP_SETTINGS),
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),
@@ -264,7 +386,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "release.status": read(APP_SETTINGS),
   "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
-  "models.catalog": { disposition: "unserved" },
+  "models.catalog": { disposition: "unserved", chat: { not: "The engine serves no such call." } },
   // Session control isn't this door's: it goes through the composer spot's callbacks (composer-calls.ts).
   "session.setModel": { disposition: "unserved" },
   "session.setConfig": { disposition: "unserved" },
@@ -360,11 +482,12 @@ export class PickTokens {
 }
 
 /** The `ui.set` keys the Settings page's controls write, each with the check on its value: nothing else of the core's
- *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. */
-const SETTINGS_PATCH: Readonly<Record<string, (v: unknown) => boolean>> = {
-  appearance: (v) => v === "light" || v === "dark" || v === "system",
-  globalTheme: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v),
-  language: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v),
+ *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. `setting`: the entry of the
+ *  settings list with the same value, so a chat changes it too. */
+export const SETTINGS_PATCH: Readonly<Record<string, { setting: string; ok: (v: unknown) => boolean }>> = {
+  appearance: { setting: "ui.appearance", ok: (v) => v === "light" || v === "dark" || v === "system" },
+  globalTheme: { setting: "ui.theme", ok: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v) },
+  language: { setting: "ui.language", ok: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v) },
 };
 
 /** The Settings page's `ui.set` as main sends it, or a refusal: only `patch`, only the keys above (any other key is
@@ -374,7 +497,7 @@ export function settingsParams(params: unknown): { params: { patch: Record<strin
   if (patch === null || typeof patch !== "object" || Array.isArray(patch)) return { why: "what should change?" };
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) {
-    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k] : undefined;
+    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k]!.ok : undefined;
     if (check === undefined) continue;
     if (!check(v)) return { why: `${k} isn't a value the Settings page sets` };
     out[k] = v;
@@ -486,7 +609,7 @@ export function pageParams(method: string, params: unknown, part: string, tokens
       return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "folder", path } } };
     }
     case "wrap": {
-      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src } };
+      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src, ...(p.connect === true ? { connect: true } : {}) } };
       if (typeof src.kind === "string" && PATH_WRAPS.has(src.kind)) {
         const path = tokens.redeem(src.value, part, "plugin.install");
         return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "wrap", kind: src.kind, value: path } } };
@@ -527,11 +650,15 @@ export interface TreeRoute {
   tokens?: PickTokens;
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
+  /** Main's native save dialog over the window: the path chosen, or undefined when the user cancels. */
+  saveAs?(windowId: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]): Promise<string | undefined>;
   /** Opens the app's own key dialog (the core page "key") for a plugin's secret setting or `api-key` sign-in, checked
    *  as one here. */
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide (the core page "welcome") over the window: `app.openSetup`, the person's press in Settings. */
   openGuide?(): Promise<void>;
+  /** What the last update changed (`app.news`, `app.openNews`): the release's page, and that the person has looked. */
+  news?: { page(): string | undefined; looked(): void };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
   confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
@@ -663,7 +790,9 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   // Only listing what is newer is a read; applying one is the user's press.
   // The recent folders as tokens, with no dialog, is a read too: it opens nothing and only offers what the person already picked.
   const recentOnly = r.method === "ui.pick" && obj(r.params).recent === true && obj(r.params).dialog === false;
-  const listing = recentOnly || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
+  // Whether a file a reply listed is still there opens nothing: a read as well.
+  const stillThere = r.method === "session.replyFileOpen" && obj(r.params).action === "stat";
+  const listing = recentOnly || stillThere || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
   // A call refused for what it says spends nobody's press: the shapes that can be checked without the core first.
   if (r.method === "bot.setUserLayer") {
     const why = userLayerWhy(r.params);
@@ -699,12 +828,50 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if ((r.method === "plugin.settings.get" || r.method === "plugin.settings.set") && namesBot(r.params) && verdict.by === BOTS_EDIT) return editorSetting(r, part);
   if (r.method === "ui.pick") return pick(r, part, c);
   if (r.method === "session.resend") return resend(r, part);
+  // Naming the environment, its folders and the person's repositories are the new session page's: MOSS's own parts'. An
+  // installed part's sessions.start covers picks and recent folders of this environment only. Such a call answers what was
+  // refused, and why, instead of throwing.
+  if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
+  if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (PROJECT_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Projects are MOSS Code's own.");
+    return projectCall(r, part, c);
+  }
+  if (ROUTINE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Coding routines are MOSS Code's own.");
+    return routineCall(r, part, c);
+  }
+  if (BESIDE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
+    return besideCall(r, has);
+  }
+  if (r.method === "session.skipQuestion") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
+    const { id, callId } = obj(r.params);
+    if (typeof id !== "string" || id === "" || typeof callId !== "string" || callId === "") throw r.refuse("which question?");
+    return r.request("session.answer", { id, callId, answers: {}, skipped: true });
+  }
+  if (MOVE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
+    return moveCall(r);
+  }
+  if (r.method === "session.export") return sessionExport(r, c.windowId);
+  if (r.method === "session.startOver") return startOver(r, c.windowId);
+  if (r.method === "session.addFolder" || r.method === "session.changeFolder") return folderFor(r, part, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
     if (r.openGuide === undefined) throw r.refuse("this app has no setup guide to open");
     await r.openGuide();
+    return { opened: true };
+  }
+  if (r.method === "app.news") return { any: r.news?.page() !== undefined };
+  if (r.method === "app.openNews") {
+    const page = r.news?.page();
+    if (page === undefined || r.openLink === undefined) throw r.refuse("there is nothing new to show");
+    r.openLink(page);
+    r.news!.looked();
     return { opened: true };
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
@@ -732,6 +899,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         throw r.refuse(why);
       }
     }
+    if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
   }
   // Who calls is the connection's, never a part's word for it.
@@ -793,6 +961,26 @@ async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true
   }
   r.openLink(page);
   return { opened: true };
+}
+
+/** `plugin.auth.signIn` from a part: a sign-in that goes on in the browser answers the page to open, and main opens it on the press that made
+ *  the call (the call used that press, so the part's own link would find none). A page that isn't opened is said, never passed over; the part
+ *  hears the state alone, not the address. */
+async function pluginSignIn(r: TreeRoute, part: string, params: unknown): Promise<unknown> {
+  const got = await r.request("plugin.auth.signIn", params);
+  const { authorizeUrl, ...rest } = obj(got);
+  if (authorizeUrl === undefined) return got;
+  let page: string | undefined;
+  try {
+    const u = new URL(String(authorizeUrl));
+    page = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u.toString() : undefined;
+  } catch { /* not an address */ }
+  if (page === undefined || r.openLink === undefined) {
+    r.log(`tree: ${part}: plugin.auth.signIn: ${page === undefined ? "the sign-in page isn't a secure web address" : "this app opens no pages"}, not opened`);
+    throw r.refuse(page === undefined ? "The sign-in page wasn't opened, because its address isn't a secure web address." : "This app can't open a sign-in page in your browser.");
+  }
+  r.openLink(page);
+  return rest;
 }
 
 /** The most log lines a part asks for at once. */
@@ -980,14 +1168,9 @@ export function homeTreePathOf(path: string, computer: string, home: string = ho
   return `home/${computer}/${rel.split(sep).join("/")}`;
 }
 
-/** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
- *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
- *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
- *  session starts with no prompt (the agent starts with the person's first message). The page gets back the session's
- *  id only. */
-async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ session: string }> {
-  const raw = obj(r.params);
-  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt", "projectName"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort, a project name and a first message, not ${k.slice(0, 40)}`);
+/** What a start says beside its place, checked: the agent, a model and effort it offers, a project's name and the first words
+ *  (which take the right to send as well). `computer`: the environment whose agent it is, this one when absent. */
+export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<string, unknown>, computer?: string): Promise<Record<string, unknown>> {
   if (raw.projectName !== undefined && (typeof raw.projectName !== "string" || !raw.projectName.trim() || raw.projectName.length > 120 || /[\r\n]/.test(raw.projectName))) throw r.refuse("Give the project a short name.");
   if (raw.model !== undefined && (typeof raw.model !== "string" || raw.model.length === 0 || raw.model.length > 200)) throw r.refuse("which model?");
   if (raw.effort !== undefined && (typeof raw.effort !== "string" || !/^[a-z][a-z0-9-]{0,31}$/.test(raw.effort))) throw r.refuse("which effort?");
@@ -1000,7 +1183,7 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   // What the agent offers, where it says (`agent.options` known): a model or effort it does not list never reaches it. Where its
   // options are unknown until it starts, the shape check above is all there is. Checked before the folder's token is spent.
   if (raw.model !== undefined || raw.effort !== undefined) {
-    const offered = obj(await r.request("agent.options", { backend: raw.backend }));
+    const offered = obj(await r.request("agent.options", { backend: raw.backend, ...(computer === undefined ? {} : { computer }) }));
     if (offered.known === true && Array.isArray(offered.models)) {
       const models = offered.models.map(obj);
       const dflt = obj(offered.default);
@@ -1012,18 +1195,55 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
       }
     }
   }
-  const path = (r.tokens ?? new PickTokens()).redeem(raw.root, part, "agent.start");
-  if (path === undefined) throw r.refuse("pick the session's folder first");
+  return {
+    backend: raw.backend,
+    ...(raw.projectName === undefined ? {} : { projectName: (raw.projectName as string).trim() }),
+    ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),
+  };
+}
+
+/** `session.addFolder` or `session.changeFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
+ *  press, and only its name goes back. It is a folder of this environment's home, as a new session's is. For a session that runs on
+ *  another environment it is one of that one's, as the token `agent.folders` gave this part for it. */
+async function folderFor(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
+  const p = obj(r.params);
+  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("a folder for a session names the session only: the person picks the folder");
+  if (p.folder !== undefined) {
+    const root = r.tokens?.redeem(p.folder, part, "session.addFolder");
+    if (root === undefined) throw r.refuse("the person picks the folder: choose it again");
+    await r.request(r.method, { id: p.id, folder: root });
+    return { name: pickedName(root) };
+  }
+  if (r.pick === undefined) throw r.refuse("this app has no picker for a part");
+  const path = await r.pick(windowId, "folder", undefined, "session.addFolder");
+  if (path === undefined) return { cancelled: true };
+  await r.request(r.method, { id: p.id, folder: await folderHere(r, path) });
+  return { name: pickedName(path) };
+}
+
+/** A picked folder as this environment's tree path. */
+async function folderHere(r: TreeRoute, path: string): Promise<string> {
   const listed = obj(await r.request("computer.list", {}));
   const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
   if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
   const root = homeTreePathOf(path, self.name);
   if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
-  const got = obj(await r.request("agent.start", {
-    backend: raw.backend, computer: self.name, root,
-    ...(raw.projectName === undefined ? {} : { projectName: raw.projectName.trim() }),
-    ...(raw.model === undefined ? {} : { model: raw.model }), ...(raw.effort === undefined ? {} : { effort: raw.effort }), ...(raw.prompt === undefined ? {} : { prompt: raw.prompt }),
-  }));
+  return root;
+}
+
+/** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
+ *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
+ *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
+ *  session starts with no prompt (the agent starts with the person's first message). The page gets back the session's
+ *  id only. */
+async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ session: string }> {
+  const raw = obj(r.params);
+  for (const k of Object.keys(raw)) if (!["backend", "root", "model", "effort", "prompt", "projectName"].includes(k)) throw r.refuse(`a part starts a session with a backend, a folder, a model, an effort, a project name and a first message, not ${k.slice(0, 40)}`);
+  const params = await startParams(r, c, raw);
+  const path = (r.tokens ?? new PickTokens()).redeem(raw.root, part, "agent.start");
+  if (path === undefined) throw r.refuse("pick the session's folder first");
+  const root = await folderHere(r, path);
+  const got = obj(await r.request("agent.start", { ...params, computer: root.split("/")[1], root }));
   if (typeof got.session !== "string") throw r.refuse("the session didn't start");
   r.openSession?.(c.windowId, got.session);
   return { session: got.session };

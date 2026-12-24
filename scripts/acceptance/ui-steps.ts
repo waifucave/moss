@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
 import type { Cdp } from "./cdp";
+import { PLUGINS_VIEW, pluginMenu, pluginsView, type PluginsView } from "./plugins-page";
 import { closeOwnPanel, openOwnPanel, type AimTrace } from "./example-steps";
 import { wrongLanding } from "./press-landing";
 import type { MossClient } from "./client";
@@ -46,7 +47,7 @@ export const UI_STEPS = [
   "a third-party plugin with UI installed from its folder as it is (a TSX client importing React and the UI SDK, no react shipped) renders in its own layer once OK'd, its client built by the registry at load; turned off in the Plugins page it leaves the window, and its layer's own connection to the core closes",
   "the bot editor opens the user's way, from MOSS's Edit button and from Settings → Bots → Edit, and draws its controls",
   GENERAL_POINTS_STEP,
-  "a bot's question card (AskUserQuestion) takes a pressed option and Send answer in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
+  "a bot's question card (AskUserQuestion) takes a pressed option in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
   FIGURE_PACK_STEP,
   FIGURE_RENDERER_STEP,
   FIGURE_REACTS_STEP,
@@ -361,7 +362,8 @@ export function alwaysLineProblem(words: string, rule: { thing: string; bot: str
   if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
   const act = line.slice(`Always: ${who} may `.length);
   if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
-  const tail = rule.thing.split("/").slice(-2).join("/");
+  // (A Windows path has backslashes; the card shortens it to the same "…/folder/name".)
+  const tail = rule.thing.split(/[\\/]/).slice(-2).join("/");
   const file = act.slice("change ".length).split(" on ")[0]!;
   if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
   const where = act.slice("change ".length + file.length);
@@ -460,7 +462,7 @@ export async function unshootWindow(cdp: Cdp, setAppearance?: (scheme: "dark" | 
 
 /** The Plugins page as a new user sees it (the bundled plugins only), on the first app, once signed in and before
  *  anything is installed (before the sign-in the welcome dialog covers the window):
- *  the sidebar's Plugins entry, the Installed tab, a picture per scheme. A render, never a check: it can't fail a step. */
+ *  the sidebar's Plugins entry, what is installed, a picture per scheme. A render, never a check: it can't fail a step. */
 export async function renderNewUser(cdp: Cdp, dir: string, setAppearance?: (scheme: "dark" | "light" | "system") => void): Promise<string> {
   try {
     const shell = await until("the shell's document", 20_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-window')"));
@@ -478,7 +480,7 @@ export async function renderNewUser(cdp: Cdp, dir: string, setAppearance?: (sche
         await until("the welcome guide gone", 5_000, async () => ((await cdp.evaluate(appRoot.session, `!document.querySelector('${skip}')`).catch(() => false)) === true ? true : undefined)).catch(() => undefined);
       }
     }
-    const click = async (selector: string, text: string) => {
+    const click = async (selector: string, text?: string) => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
         if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; }
@@ -488,12 +490,12 @@ export async function renderNewUser(cdp: Cdp, dir: string, setAppearance?: (sche
     let open: unknown;
     for (let attempt = 0; attempt < 3 && open === undefined; attempt++) {
       await click(SIDEBAR_ITEMS, "Plugins");
-      open = await until("the Plugins page's tabs", 8_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-plugin-index__tabs')")).catch(() => undefined);
+      open = await until("the Plugins page", 8_000, () => inTree<boolean>(cdp, "!!document.querySelector('[data-plugins-view]')")).catch(() => undefined);
     }
     if (open === undefined) return "the new user's render: the Plugins page didn't open";
-    await click("[role=tab]", "Installed");
+    await pluginsView({ read: async (js) => (await inTree<unknown>(cdp, js))?.value, press: (_what, selector, text) => click(selector, text) }, "installed").catch(() => undefined);
     await until("the installed list", 10_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-plugin-index__result')")).catch(() => undefined);
-    const names = await inTree<string>(cdp, "[...document.querySelectorAll('.cl-plugin-index__result')].map((li) => li.querySelector('.cl-plugin-index__meta')?.textContent?.split(' · ')[0] ?? '?').join(', ')");
+    const names = await inTree<string>(cdp, "[...document.querySelectorAll('.cl-plugin-index__result')].map((li) => li.dataset.plugin ?? '?').join(', ')");
     const shot = await shootWindow(cdp, dir, "new-user", setAppearance);
     return `rendered ${shot.join(", ")} (installed: ${names?.value ?? "?"})`;
   } catch (err) {
@@ -537,9 +539,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     }
     const moved = () => ctx.appLog().split("\n").filter((l) => l.includes("window: moved by its title area"));
     const was = moved().length;
-    // Pressed on MOSS's mark, which is part of the row and no control: a fixed point in the row can be under one of its
-    // buttons (the Bots/Code pair sits there in the open sidebar's first row; try 14k's packaged run pressed it at 160,20).
-    const at = (await cdp.evaluate(side.session, `(() => { const mark = document.querySelector('.cl-sidebar__top .cl-sidebar__brand'); if (!mark) return { x: 160, y: 20 }; const b = mark.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`)) as { x: number; y: number };
+    // Pressed in the middle of the widest stretch between the row's buttons, past the window's own controls (macOS): a fixed point can be under a button.
+    const at = (await cdp.evaluate(side.session, `(() => {
+      const row = document.querySelector('.cl-sidebar__top'), b = row.getBoundingClientRect(), own = Number.parseFloat(getComputedStyle(row).getPropertyValue('--cl-safe-left'));
+      let from = Math.max(b.left, Number.isNaN(own) ? 80 : own), best = { from, room: 0 };
+      for (const r of [...row.querySelectorAll('button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).sort((x, y) => x.left - y.left)) {
+        if (r.left - from > best.room) best = { from, room: r.left - from };
+        from = Math.max(from, r.right);
+      }
+      return { x: Math.round(best.from + best.room / 2), y: Math.round(b.top + b.height / 2), room: Math.round(best.room) };
+    })()`)) as { x: number; y: number; room: number };
+    if (at.room < 40) fail(`the sidebar's title row leaves ${at.room} px to take hold of the window by`);
     const press = (type: string, x: number, y: number, buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, side.session);
     await press("mouseMoved", at.x, at.y, 0);
     await press("mousePressed", at.x, at.y, 1);
@@ -587,14 +597,21 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   });
 
   // 2: the model picker.
-  // The menu's model rows, and its Effort section's (the current model's levels; none for a model that takes no effort).
-  const MODEL_ROWS = '[role=menu] [role=group]:not([aria-label="Effort"]) [role=menuitemradio]';
-  const EFFORT_ROWS = '[role=menu] [role=group][aria-label="Effort"] [role=menuitemradio]';
+  // The menu's model rows, the row that opens its Effort menu, and that menu's rows (the current model's levels; none for a model that takes no effort).
+  const MODEL_ROWS = '[role=menu]:not([data-second]) [role=menuitemradio]';
+  const EFFORT_OPENS = '[role=menu]:not([data-second]) [data-menu-item="effort"]';
+  const EFFORT_ROWS = '[role=menu][data-second][aria-label="Effort"] [role=menuitemradio]';
   await step(2, async () => {
-    const pill = await until("the model pill", 20_000, async () => {
+    // Pressed once it stands still: the session's first turn ends about now, and with it the context meter comes in beside the button and moves it. A press at the place
+    // it had before lands between two buttons and opens nothing.
+    let stood: { x: number; y: number; since: number } | undefined;
+    const pill = await until("the model pill standing still beside the context meter", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, ".cl-composer button[aria-label^=\"Model:\"]").catch(() => undefined);
-        if (c !== undefined) return { session: d.session, c };
+        if (c === undefined) continue;
+        if (await cdp.centerOf(d.session, ".cl-composer__meter").catch(() => undefined) === undefined) return undefined;
+        if (stood === undefined || Math.abs(stood.x - c.x) >= 1 || Math.abs(stood.y - c.y) >= 1) stood = { ...c, since: Date.now() };
+        return Date.now() - stood.since >= 500 ? { session: d.session, c } : undefined;
       }
       return undefined;
     }, () => dumpFrames(cdp));
@@ -638,7 +655,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const again = await until("the model pill, for the effort", 10_000, () => cdp.centerOf(pill.session, ".cl-composer button[aria-label^=\"Model:\"]").catch(() => undefined));
     await cdp.click(pill.session, again.x, again.y);
     await until("the picker open again", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${MODEL_ROWS}').length`)) > 0 ? true : undefined));
-    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.innerText || '').trim(), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
+    const opens = await cdp.centerOf(pill.session, EFFORT_OPENS).catch(() => undefined);
+    if (levels.length > 0 && opens === undefined) fail(`the picker has no Effort row for ${now}, whose levels are [${levels.join(", ")}]`);
+    if (opens !== undefined) {
+      await cdp.click(pill.session, opens.x, opens.y);
+      await until("the Effort menu open", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${EFFORT_ROWS}').length`)) > 0 ? true : undefined));
+    }
+    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.getAttribute('data-menu-item') || '').replace(/^effort-/, ''), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
     if (shown.map((e) => e.t).join(",") !== levels.join(",")) fail(`the picker's Effort section shows [${shown.map((e) => e.t).join(", ")}] for ${now}, whose levels are [${levels.join(", ")}]`);
     if (levels.length > 1) {
       const at = shown.findIndex((e) => e.c !== "true");
@@ -670,6 +693,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   // 3: Settings opens.
   const settingsOpen = async (): Promise<{ session: string }> => {
     const before = cdp.console.length;
+    // A Settings window still open is closed first, by its cross: a press on the gear under it is a press beside it, which closes it and opens nothing.
+    for (const d of await treeDocs(cdp)) {
+      const cross = await cdp.centerOf(d.session, ".cl-settings__close").catch(() => undefined);
+      if (cross === undefined) continue;
+      await cdp.click(d.session, cross.x, cross.y);
+      await until("Settings closed", 10_000, async () => ((await cdp.evaluate(d.session, "document.querySelector('.cl-settings') === null").catch(() => false)) === true ? true : undefined));
+    }
     const button = await until("the Settings button", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, "button[aria-label=Settings]").catch(() => undefined);
@@ -736,7 +766,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);
     ctx.onSetting?.("notifications.needsYou", kept);
-    // Leave Settings (the first sidebar item) and open it again.
+    // Leave Settings and open it again.
     await settingsOpen();
     await section();
     const again = await readSwitch();
@@ -963,8 +993,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     return `clear outside their own shape: ${said.join(", ")} of the window painted`;
   });
 
-  // 10: the slash menu. A / in the composer lists the installed echo plugin's command with its plugin's name; the line
-  // `/say <tag>` and a click on the command run it (the click is the user's gesture): the result row says the handler
+  // 10: the slash menu. A / in the composer opens it with the way to all commands; `/say` lists the installed echo plugin's command, whose
+  // note names its plugin; the line `/say <tag>` and a click on the command run it (the click is the user's gesture): the result row says the handler
   // heard the tag from the user, the box is empty, and neither the fake model nor the conversation got the tag.
   await step(10, async () => {
     const tag = `SLASH-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -981,14 +1011,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const asked = ctx.requests().length;
     await cdp.evaluate(s, `(() => { const t = document.querySelector('${COMPOSER_BOX}'); t.focus(); t.select(); return true; })()`);
     await cdp.send("Input.insertText", { text: "/" }, s);
-    const listShown = async () => String(await cdp.evaluate(s, "(document.querySelector('.cl-composer__slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
-    const rows = await until("the slash menu's echo command", 15_000, async () => {
-      const r = JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.cl-composer__slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
-      return r.some((t) => t.startsWith("/say") && t.includes("Acceptance echo")) ? r : undefined;
-    }, listShown);
+    const listShown = async () => String(await cdp.evaluate(s, "(document.querySelector('.cl-slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
+    const listed = async () => JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.cl-slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
+    await until("the slash menu", 15_000, async () => ((await listed()).includes("All commands") ? true : undefined), listShown);
     await cdp.send("Input.insertText", { text: `say ${tag}` }, s);
-    await sleep(300);
-    const item = await cdp.centerOf(s, ".cl-composer__slash-item", "/say");
+    const rows = await until("the slash menu's echo command", 15_000, async () => {
+      const r = await listed();
+      const note = String(await cdp.evaluate(s, "(document.querySelector('.cl-slash__note, .cl-slash__foot') || {}).innerText || ''"));
+      return r.includes("say") && note.includes("Acceptance echo") ? r : undefined;
+    }, listShown);
+    const item = await cdp.centerOf(s, ".cl-slash__row", "say");
     if (item === undefined) fail(`the menu has no /say row after typing (${await listShown()})`);
     await cdp.click(s, item!.x, item!.y);
     const result = await until("the command's result by the composer", 20_000, async () => {
@@ -1008,7 +1040,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const h = await rpc.request<{ events: Record<string, unknown>[] }>("session.history", { id: main, limit: 200 });
       if (JSON.stringify(h.events).includes(tag)) fail("the line is in the bot's conversation");
     }
-    return `the menu listed ${rows.length} command(s), /say among them with its plugin's name; a click ran it: "${result.t.slice(0, 120)}"; the box is empty and neither the model nor the conversation got ${tag}`;
+    return `the menu listed ${rows.length} command(s), /say among them, its note naming its plugin; a click ran it: "${result.t.slice(0, 120)}"; the box is empty and neither the model nor the conversation got ${tag}`;
   });
 
   // 11: the Theme choice. Chosen in Settings the user's way (the segmented Dark / Light / System in Appearance), it is the
@@ -1154,6 +1186,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       return at.session;
     };
     const waitText = (what: string, text: string, ms = 30_000) => until(what, ms, async () => ((await treeText(cdp)).includes(text) ? true : undefined), () => dumpFrames(cdp));
+    const view = (to: PluginsView) => pluginsView({ read: async (js) => (await inTree<unknown>(cdp, js))?.value, press: (what, selector, text) => clickText(what, selector, text) }, to);
     // The sidebar's Plugins entry (a dialog an earlier step left open is closed first: Escape, as a person would).
     const shell = await until("the shell's document", 20_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-window')"));
     for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, shell.session).catch(() => undefined);
@@ -1161,10 +1194,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     let page: { session: string; value: boolean } | undefined;
     for (let attempt = 0; attempt < 3 && page === undefined; attempt++) {
       await clickText("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-      page = await until("the Plugins page's tabs", 8_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-plugin-index__tabs')")).catch(() => undefined);
+      page = await until("the Plugins page", 8_000, () => inTree<boolean>(cdp, "!!document.querySelector('[data-plugins-view]')")).catch(() => undefined);
     }
     if (page === undefined) fail(`the Plugins page didn't open from the sidebar (frames: ${await dumpFrames(cdp)})`);
-    await clickText("the Add tab", "[role=tab]", "Add");
+    await view("add");
     await clickText("Choose a folder…", "button", "Choose a folder");
     await waitText("the chosen folder's name", `Chosen: ${pick!.path.split(/[\\/]/).pop()}`);
     const shownPath = await cdp.evaluate(page!.session, `document.body.innerText.includes(${JSON.stringify(pick!.path)})`);
@@ -1217,19 +1250,19 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     }
     await until("its status line, drawn by its own layer", 30_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith(`moss-plugin://${pick!.id}/`)) ? true : undefined), () => dumpFrames(cdp));
     const kept = await until("the Plugins page in the document loaded again", 15_000, () => inTree<string>(cdp,
-      "window.__acceptanceServedBefore === true || !document.querySelector('.cl-plugin-index__tabs') ? null : (document.querySelector('.cl-plugin-index [role=tab][aria-selected=true]')?.textContent ?? '(none)')"), () => dumpFrames(cdp));
-    // The page's own state comes back a moment after its first tabs are drawn (the first look can catch the default tab on a slow runner,
-    // as run 45227287282's Linux window-2 did): the Add tab must be there within 10 s, and a tab that never comes back still fails.
+      `window.__acceptanceServedBefore === true ? null : ${PLUGINS_VIEW}`), () => dumpFrames(cdp));
+    // The page's own state comes back a moment after its first drawing (the first look can catch the front page on a slow runner,
+    // as run 45227287282's Linux window-2 did): the Add view must be there within 10 s, and one that never comes back still fails.
     let tab = kept.value.trim();
-    for (const end = Date.now() + 10_000; tab !== "Add" && Date.now() < end; ) {
+    for (const end = Date.now() + 10_000; tab !== "add" && Date.now() < end; ) {
       await sleep(250);
-      tab = (await inTree<string>(cdp, "document.querySelector('.cl-plugin-index [role=tab][aria-selected=true]')?.textContent ?? null").catch(() => undefined))?.value?.trim() ?? tab;
+      tab = (await inTree<string>(cdp, PLUGINS_VIEW).catch(() => undefined))?.value?.trim() ?? tab;
     }
-    if (tab !== "Add") {
+    if (tab !== "add") {
       // What the page kept (its sessionStorage keys, the tab's among them) in each tree document, so a lost value reads as lost or as moved.
       const keptKeys: string[] = [];
       for (const d of await treeDocs(cdp)) keptKeys.push(String(await cdp.evaluate(d.session, "(() => { try { return Object.keys(sessionStorage).filter((k) => k.includes('plugins.tab')).map((k) => k + '=' + sessionStorage.getItem(k)).join(',') || 'none'; } catch (e) { return 'no storage'; } })()").catch(() => "gone")));
-      fail(`after the reload the Plugins page shows the ${tab} tab, not the Add tab the user was on (kept tab keys by tree document: ${keptKeys.join(" | ")}; the app's layer lines: ${ctx.appLog().split("\n").filter((l) => /layers: .*(loads again|bound to no mount)/.test(l)).slice(-4).map((l) => l.slice(0, 120)).join(" | ")})`);
+      fail(`after the reload the Plugins page shows its ${tab} view, not the Add view the user was on (kept tab keys by tree document: ${keptKeys.join(" | ")}; the app's layer lines: ${ctx.appLog().split("\n").filter((l) => /layers: .*(loads again|bound to no mount)/.test(l)).slice(-4).map((l) => l.slice(0, 120)).join(" | ")})`);
     }
     const stale = await inTree<boolean>(cdp, "window.__acceptanceServedBefore === true");
     if (stale !== undefined) await until("the document served before out of the window", 10_000, async () => ((await inTree<boolean>(cdp, "window.__acceptanceServedBefore === true")) === undefined ? true : undefined), () => dumpFrames(cdp));
@@ -1270,14 +1303,14 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     };
     try {
       if (renders) {
-        for (const [tab, name] of [["Installed", "installed"], ["Add", "add"], ["Updates", "updates"], ["Find plugins", "find"], ["Indexes", "indexes"]] as const) {
-          await clickText(`the ${tab} tab`, "[role=tab]", tab);
+        for (const name of ["installed", "add", "updates", "find", "indexes"] as const) {
+          await view(name);
           await sleep(1_500);
           await shoot(name);
         }
       }
       // Installed → Open: its tools. The row's Open says "Open"; its name is in its accessible name.
-      await clickText("the Installed tab", "[role=tab]", "Installed");
+      await view("installed");
       // Its own icon, decoded as a 16×16 picture in its row: running with a part of its own, it comes by its view's
       // picture route (`/_t/`); off or waiting for its OK it would come by the picture-only route (`/_icon/`, the
       // plugin-icon tests).
@@ -1358,11 +1391,11 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       };
       const openAdd = async () => {
         await clickScrolled("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-        await clickScrolled("the Add tab", "[role=tab]", "Add");
+        await view("add:dev");
       };
       const said: string[] = [];
 
-      // (c) A development folder: Add tab → Choose a development folder… → Add as a development folder → its sealed card.
+      // (c) A development folder: Add → Make one → Choose a development folder… → Add as a development folder → its sealed card.
       const devId = "acceptance-dev";
       const devDir = makePlugin(devId, "Acceptance dev plugin", {}, {});
       ctx.setPick!(devDir);
@@ -1379,8 +1412,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       if (!standing) {
         const text = (await treeText(cdp)).replace(/\s+/g, " ");
-        const at = text.indexOf("Development folders");
-        fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Development folders part: ${text.slice(Math.max(0, at), at + 400)}`);
+        const at = text.indexOf("again each time you save");
+        fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Make one page: ${text.slice(Math.max(0, at), at + 400)}`);
       }
       await clickScrolled(addLabel, "button", addLabel);
       // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
@@ -1406,9 +1439,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder").catch(async (err: unknown) => {
         const text = (await treeText(cdp).catch(() => "")).replace(/\s+/g, " ");
-        const at = text.indexOf("Development folders");
+        const at = text.indexOf("again each time you save");
         const lines = ctx.appLog().split("\n").filter((l) => /dev-folder|development folder|plugin\.dev/i.test(l)).slice(-6).join(" | ");
-        return fail(`${err instanceof Error ? err.message : String(err)} [its Development folders part: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
+        return fail(`${err instanceof Error ? err.message : String(err)} [its Make one page: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
       });
       const added = await until("the development folder listed", 30_000, async () => { const f = await mine(); return f?.pluginId === devId ? f : undefined; });
       const devState = await until(`${devId} running`, 30_000, async () => {
@@ -1416,7 +1449,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return r?.plugin.state === "running" ? r.plugin : undefined;
       });
       if (!devState.dev) fail("the development plugin isn't marked dev");
-      await waitText("the folder in the Development folders list", devDir);
+      await waitText("the folder in the list of those being written", devDir);
       // A saved file loads again with no card.
       const cardCount = async () => (await rpc.request<{ cards: { id: string }[] }>("card.list").catch(() => ({ cards: [] }))).cards.length;
       const cardsBefore = await cardCount();
@@ -1440,8 +1473,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         const m = await mine();
         return m?.lastReloadAt !== undefined ? m : undefined;
       });
-      await clickScrolled("the Installed tab, then the Add tab again", "[role=tab]", "Installed");
-      await clickScrolled("the Add tab, again", "[role=tab]", "Add");
+      await view("installed");
+      await view("add:dev");
       await waitText("the list's Loaded again line", "Loaded again");
       const lineSaid = "its list says Loaded again";
       const savesSaid = "the one save was read";
@@ -1451,7 +1484,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("expiresAt later", 30_000, async () => (((await mine())?.expiresAt ?? 0) > reloaded.expiresAt ? true : undefined));
       await clickScrolled("the folder's Remove", "[data-dev-folder] button", "Remove");
       await until("the folder gone from plugin.dev.list", 30_000, async () => ((await mine()) === undefined ? true : undefined));
-      said.push(`development folder: added through Add → Choose a development folder… on card ${devCard}, running as ${devId}, a saved file (its manifest) loaded it again with no card (plugin.get shows the new description, ${savesSaid}; ${lineSaid}), Keep on for 24 hours on card ${renewCard} moved expiresAt, Remove emptied plugin.dev.list`);
+      said.push(`development folder: added through Add → Make one → Choose a development folder… on card ${devCard}, running as ${devId}, a saved file (its manifest) loaded it again with no card (plugin.get shows the new description, ${savesSaid}; ${lineSaid}), Keep on for 24 hours on card ${renewCard} moved expiresAt, Remove emptied plugin.dev.list`);
 
       // (d) An adult plugin.
       const adultId = "acceptance-adult";
@@ -1462,7 +1495,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (await adultOf()) fail("the home already holds an adult confirmation");
       await rpc.request("plugin.install", { source: { from: "folder", path: adultDir } }, 60_000);
       const adultCard = await ctx.pressCard!("its adult plugin's OK card", (c) => c.kind === "plugin-ok" && c.pluginId === adultId);
-      await clickScrolled("the Installed tab", "[role=tab]", "Installed");
+      await view("installed");
       await clickScrolled("Open Acceptance adult plugin", `button[aria-label=${JSON.stringify("Open Acceptance adult plugin")}]`, undefined);
       await waitText("the adult plugin's For adults section", "I am 18 or older");
       // The adult confirm.
@@ -1646,7 +1679,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, shell.session).catch(() => undefined);
       await sleep(300);
       await clickText("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-      await clickText("the Installed tab", "[role=tab]", "Installed");
+      await pluginsView({ read: async (js) => (await inTree<unknown>(cdp, js))?.value, press: clickText }, "installed");
       await clickText("Open Acceptance UI", `button[aria-label=${JSON.stringify("Open Acceptance UI")}]`, undefined);
       await clickText("Turn off", "button", "Turn off");
       await until(`${id} off`, 20_000, async () => ((await stateOf()) === "off" ? true : undefined));
@@ -1833,8 +1866,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (ends.at(-1) !== "end_turn" || ends.at(-2) !== "error") fail(`the turns ended ${ends.slice(-3).join(", ")}, not an error then a completed turn`);
     const stale = await cdp.centerOf(button.session, ".cl-conv-note__retry").catch(() => undefined);
     if (stale !== undefined || (await treeText(cdp)).includes("Try again")) fail("Try again is still on screen after the turn completed");
-    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed and "Send answer"
-    // pressed, in the window. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
+    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed
+    // in the window, which is the answer. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
     // OK lists), so the answer is accepted, the card shows it answered, and the turn goes on with that answer as the tool's result.
     const qTag = `ACCEPTANCE-ASK-${randomBytes(3).toString("hex").toUpperCase()}`;
     const choice = "Blue sky";
@@ -1855,20 +1888,14 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const optSel = ".cl-conv-question[data-state=pending] .cl-conv-question__option";
     const optAt = await until("the first option on the card", 10_000, () => cdp.centerOf(pending.session, optSel, choice).catch(() => undefined));
     await cdp.click(pending.session, optAt.x, optAt.y);
-    await sleep(300);
-    const sendSel = ".cl-conv-question[data-state=pending] button.cl-conv-question__send";
-    const sendAt = await until("an enabled Send answer", 10_000, async () => {
-      const ok = await cdp.evaluate(pending.session, `(() => { const b = document.querySelector(${JSON.stringify(sendSel)}); return !!b && !b.disabled; })()`).catch(() => false);
-      return ok === true ? await cdp.centerOf(pending.session, sendSel).catch(() => undefined) : undefined;
-    });
-    await cdp.click(pending.session, sendAt.x, sendAt.y);
+    // One question of one choice: the press on the option is the answer.
     await until("the card answered and the turn gone on with the answer", 90_000, async () => {
       const failed = await cdp.evaluate(pending.session, `!!document.querySelector('.cl-conv-question__failed')`).catch(() => false);
       if (failed === true) return fail("the card said the answer didn't go through");
       return ctx.requests().some((r) => r.toolResult?.text.includes(choice) && r.lastUserText.length >= 0) && (await treeText(cdp)).includes("ACCEPTANCE-DONE") ? true : undefined;
     }, async () => `tool results: ${ctx.requests().slice(-3).map((r) => r.toolResult?.text.slice(0, 120)).join(" | ")}`);
     const asked = ctx.requests().filter((r) => r.lastUserText.includes(tag));
-    return `the bot's question card (${qTag}) took a pressed option and "Send answer" in the window and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
+    return `the bot's question card (${qTag}) took a pressed option in the window as the answer and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
   });
   // 17: the avatar plugin's figure beside a coding session: a third-party pack (the placeholder Live2D files), drawn by the
   // bundled 2D renderer in the session's Avatar panel (figure-steps.ts).
@@ -2266,7 +2293,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, SIDEBAR_ITEMS, "Plugins").catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; } }
         return undefined;
       }, () => dumpFrames(cdp));
-      await clickIn("the Installed tab", "[role=tab]", "Installed");
+      await pluginsView({ read: async (js) => (await inTree<unknown>(cdp, js))?.value, press: clickIn }, "installed");
       await clickIn("Open Acceptance media", `button[aria-label=${JSON.stringify("Open Acceptance media")}]`, undefined);
       const takeBack = `button[aria-label^="Take back "][aria-label$=${JSON.stringify(`${process.platform === "win32" ? "" : "/"}${picks.video.split(/[\\/]/).pop()}`)}]`;
       const shownGrants = async () => Number((await inTree<number>(cdp, `(() => { const n = document.querySelectorAll(${JSON.stringify(takeBack)}).length; return n > 0 ? n : null; })()`))?.value ?? 0);
@@ -2862,11 +2889,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // 5. The parts-beside-her switch: Desk goes, Scene stays.
       await escape();
       await press("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-      await until("the Plugins page", 15_000, () => inTree<boolean>(cdp, "!!document.querySelector('.cl-plugin-index__tabs')"), () => dumpFrames(cdp));
-      await press("the Installed tab", "[role=tab]", "Installed");
-      const toggle = `[role=switch][aria-label="Its parts beyond ${BOT_PARTS_BOT}'s tab"]`;
-      await until("the app-parts switch on her row", 20_000, () => inTree<boolean>(cdp, `!!document.querySelector(${JSON.stringify(toggle)})`), () => dumpFrames(cdp));
-      await press("the app-parts switch", toggle);
+      await until("the Plugins page", 15_000, () => inTree<boolean>(cdp, "!!document.querySelector('[data-plugins-view]')"), () => dumpFrames(cdp));
+      await pluginsView({ read: async (js) => (await inTree<unknown>(cdp, js))?.value, press }, "installed");
+      await press("her row's menu", pluginMenu(bot));
+      await press("the app-parts choice in it", "[role=menu] [role=menuitemradio][aria-checked=true]", `Its parts beyond ${BOT_PARTS_BOT}'s tab`);
       await until("her app parts off in the daemon", 30_000, async () => {
         const r = await rpc.request<{ plugin: { state: string; parts?: { app?: { enabled?: boolean } } } }>("plugin.get", { id: bot }).catch(() => undefined);
         return r?.plugin.state === "running" && r.plugin.parts?.app?.enabled === false ? true : undefined;
@@ -3014,13 +3040,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         await until(`${id} running`, 30_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
       }
       const before = (await asked(ACTIVE_IDS.deck)).active;
-      // Settings › Plugins: the picker, from the registry, titled by the point's own title. A layer installed a moment ago
-      // loads the window's document again, which closes a dialog opened before it: opened again until the picker shows.
-      let shown: Drawn | undefined;
-      for (let attempt = 0; attempt < 3 && shown === undefined; attempt++) {
-        await openPlugins().catch(() => undefined);
-        shown = await drawnPicker("the deck mode picker", (d) => d.options.length === 3).catch(() => undefined);
-      }
+      // Settings › Plugins: the picker, from the registry, titled by the point's own title. It stays open to the row's end.
+      await openPlugins();
+      const shown = await drawnPicker("the deck mode picker", (d) => d.options.length === 3).catch(() => undefined);
       if (shown === undefined) fail(`Settings › Plugins drew no picker titled "${ACTIVE_TITLE}" (point.active.list: ${JSON.stringify(await rpc.request("point.active.list", {}).catch((e: unknown) => String(e))).slice(0, 600)})`);
       // The user's press on the second, in the window.
       await clickIn(`the picker's ${ACTIVE_NAMES.two}`, `${group} [role=radio]`, ACTIVE_NAMES.two);
@@ -3030,7 +3052,6 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // The second turned off: the first stands in, the picker says so, and the daemon tells the user once.
       await rpc.request("plugin.setEnabled", { id: ACTIVE_IDS.two, enabled: false }, 30_000);
       const offActive = await until("the first standing in", 20_000, async () => { const a = (await asked(ACTIVE_IDS.deck)).active; return a.includes(ACTIVE_IDS.one) ? a : undefined; }).catch(async () => (await asked(ACTIVE_IDS.deck)).active);
-      await openPlugins().catch(() => undefined);
       const note = (await drawnPicker("the picker with the first standing in", (d) => d.note.includes("isn't running")).catch(() => undefined))?.note ?? "";
       const noticeLine = `${ACTIVE_POINT}: ${ACTIVE_NAMES.two} isn't running, so ${ACTIVE_NAMES.one} takes its place for now.`;
       const notice = ctx.daemonLog === undefined ? false : await until("the daemon's notice", 10_000, async () => (ctx.daemonLog!().includes(noticeLine) ? true : undefined)).catch(() => false);
@@ -3076,9 +3097,26 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         async () => `plugin.get: ${JSON.stringify(await rpc.request("plugin.get", { id }).catch((e: unknown) => String(e))).slice(0, 600)}`);
     };
     try {
-      for (const id of ids) await install(id);
-      // The code session's tab, where the composer's action parts are drawn.
       await escape();
+      // Both are installed while Settings is open with something typed in it, over the session the window shows (a card that waits in
+      // it would keep Settings shut): the window is loaded anew for their parts, and only once Settings is closed.
+      await clickIn("the Settings button", "button[aria-label=Settings]", undefined);
+      await clickIn("the Settings window's Plugins section", "button.cl-settings__section", "Plugins");
+      await clickIn("Settings' search", ".cl-settings__nav .cl-settings__search-input", undefined);
+      const open = await until("Settings on its Plugins page", 10_000, () => inTree<boolean>(cdp, "document.querySelector('.cl-settings__section[aria-current=page]')?.textContent === 'Plugins' || undefined"), () => dumpFrames(cdp));
+      await cdp.send("Input.insertText", { text: "plug" }, open.session);
+      await cdp.evaluate(open.session, "window.__accStays = true");
+      const waiting = `${MIC_IDS.holder} is placed once it lets go`;
+      const before = ctx.appLog().length;
+      for (const id of ids) await install(id);
+      await until("the app says the new part waits", 20_000, async () => (ctx.appLog().slice(before).includes(waiting) ? true : undefined), async () => ctx.appLog().split("\n").filter((l) => /layers:/.test(l)).slice(-5).join(" // "));
+      const stayed = await cdp.evaluate(open.session, "JSON.stringify([window.__accStays === true, document.querySelector('.cl-settings__section[aria-current=page]')?.textContent, document.querySelector('.cl-settings__nav .cl-settings__search-input')?.value])").catch(() => "the document is gone");
+      if (stayed !== JSON.stringify([true, "Plugins", "plug"])) fail(`with Settings open and "plug" typed in its search, two plugins were installed, and it was: ${String(stayed)}`);
+      if (ctx.appLog().slice(before).includes("loads again to frame a layer")) fail("the window was loaded anew while Settings was open");
+      said.push("two plugins with parts of their own were installed while Settings was open: it stayed on its page with what was typed");
+      await escape();
+      await until("the window loaded anew once Settings was closed", 20_000, async () => (ctx.appLog().slice(before).includes("loads again to frame a layer") && (await inTree<boolean>(cdp, "(window.__accStays !== true && !!document.querySelector('.cl-window')) || undefined")) !== undefined ? true : undefined), () => dumpFrames(cdp));
+      // The code session's tab, where the composer's action parts are drawn.
       const at = await until("the code session in the sidebar", 20_000, async () => {
         for (const d of await treeDocs(cdp)) {
           const c = await cdp.centerOf(d.session, SESSION_ROWS).catch(() => undefined);
@@ -3108,7 +3146,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
 
   await step(31, async () => {
     const id = "coding.toolType";
-    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string }[] }[] }>("settings.list", {});
+    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string; help?: string }[] }[] }>("settings.list", {});
     const local = settings.computers.find((c) => c.self) ?? fail("no local settings");
     const previous = local.entries.find((e) => e.id === id)?.value ?? fail("no coding tool type");
     const set = (value: string) => rpc.request("settings.set", { computer: local.computer, id, value });
@@ -3120,6 +3158,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
       const files = ["script-first.txt", "script-second.txt"];
       for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
+      // On Windows the runtime has no script tool: the same choice keeps the normal tools, one of them called here, and Settings says so.
+      if (process.platform === "win32") {
+        const help = local.entries.find((e) => e.id === id)?.help ?? "";
+        if (!help.includes("On Windows the script tool isn't available yet")) fail(`Settings doesn't say that the script tool isn't available here: ${help}`);
+        for (const file of files) {
+          const { result } = await f.callTool!(session, "Read", { file_path: join(dirname(ctx.home!), "alpha-code-work", file) });
+          if (result.isError || !result.text.includes(file)) fail(`with the script tool chosen, Read of ${file} gave: ${result.text.slice(0, 200)}`);
+        }
+        return "Windows has no script tool yet: the session kept its normal tools with the script tool chosen (both files read), and Settings says so";
+      }
       const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
       const { result } = await f.callTool!(session, "exec", { code });
       if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");

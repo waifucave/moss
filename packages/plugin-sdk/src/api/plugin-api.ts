@@ -15,7 +15,7 @@
 import {
   type BotView, type Caller, type CardMeta, type CommandView, type ComputerView, type MossWindow, type DeviceView, type FileStat, type HostProcess,
   type HoldTarget, type HoldView, type InstallSource, type MemoryEntry, type PlanReading, type PluginState, type RoutineRunView, type RoutineView,
-  type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
+  type BrowserPageReading, type BrowserPartWords, type BrowserPointArea, type Screenshot, type SessionView, type TabOwner, type TabView, type UsageRow, type Viewport, BUNDLED_ROOT_PLUGIN,
   topPluginIdOf, type ActivityState, type ActivityView, type DataKind, type PictureView, type PicturePublishMeta,
 } from "@waifucave/moss-protocol";
 
@@ -525,6 +525,50 @@ export interface StorageApi {
  *  Failures carry a closed code (`KEYED_FETCH_ERROR_CODES`) and never a key, a token or a response body. */
 export interface NetApi {
   fetch(url: string, init?: RequestInit, opts?: KeyedFetchOptions): Promise<Response>;
+  /**
+   * A WebSocket to a host the plugin's OK names, for sound and other live traffic (host halves only). As for `fetch`, the
+   * core adds the `auth` entry's key to the handshake and the plugin never sees it. `wss` only, public addresses only, and
+   * no redirect is followed; `network:public` doesn't open one. A refused handshake fails with the server's status number
+   * and nothing else of its answer.
+   *
+   * Four at once for one plugin, 1 MiB a message, 256 KiB on its way each way. It closes after five minutes without a
+   * message, and after 65 minutes in all: then `onclose` says `time`, nothing is wrong, and another can be opened. It
+   * closes too when the plugin stops, is turned off or its OK no longer names the host.
+   */
+  socket(url: string, init?: KeyedSocketInit, opts?: KeyedSocketOptions): Promise<KeyedSocket>;
+}
+
+/** The handshake's headers, the sub-protocols offered, and an abort for the opening only. */
+export interface KeyedSocketInit {
+  headers?: Record<string, string>;
+  protocols?: string[];
+  signal?: AbortSignal;
+}
+
+export interface KeyedSocketOptions {
+  /** As `KeyedFetchOptions.auth`; `"waifucave"` is for `fetch` alone. */
+  auth?: string | false;
+  /** How long it may be silent, both ways: five minutes, or less where asked. */
+  idleTimeoutMs?: number;
+  /** It carries binary messages too. Without it, one closes the socket (1003). */
+  bytes?: boolean;
+}
+
+/** An open keyed socket. Messages that come before their handler is set wait for it, in order. */
+export interface KeyedSocket {
+  /** The sub-protocol the server agreed to, "" for none. */
+  readonly protocol: string;
+  /** Sends a message; false when the socket is closed or the message is over 1 MiB. */
+  send(text: string): boolean;
+  /** As `send`, for bytes; only on a socket opened with `bytes`. */
+  sendBytes?(bytes: Uint8Array): boolean;
+  /** Bytes sent that haven't left for the server yet. */
+  readonly waiting?: number;
+  close(code?: number, reason?: string): void;
+  onmessage?: ((text: string) => void) | undefined;
+  onbytes?: ((bytes: Uint8Array) => void) | undefined;
+  /** `error`: it didn't close cleanly (`idle_timeout`, `network`, `refused`). `time`: it was open as long as one may be. */
+  onclose?: ((info: { code: number; reason: string; error?: Error & { code?: string }; time?: true }) => void) | undefined;
 }
 
 /** There is no per-call placement: where the key goes is the `auth` entry's own `placement` (§5.9, lane A's B1). */
@@ -640,7 +684,9 @@ export interface ConversationApi {
   get(session: string): Promise<SessionView>;
   /** Every session's view as it changes: a new one (a coding session started from the CLI, another window or a bot's agent), a status change, a title. */
   watch(listener: (session: SessionView) => void): Unsubscribe;
-  history(session: string, page: { before?: number; limit: number }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
+  /** `opened`: the person opens it in this page. A conversation that is only listed here (`SessionView.listed`) then comes first; without it such
+   *  a session reads as empty. From a page alone. */
+  history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   /** A follow whose replay can't read the session's history ends with one `{ type: "follow_ended", reason }` event. */
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
   note(session: string, note: { label?: string; text: string }): Promise<void>;
@@ -654,8 +700,25 @@ export interface SessionsApi {
   list(): Promise<SessionView[]>;
   get(session: string): Promise<SessionView>;
   watch(listener: (session: SessionView) => void): Unsubscribe;
-  history(session: string, page: { before?: number; limit: number }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
+  /** `opened`: the person opens it in this page. A conversation that is only listed here (`SessionView.listed`) then comes first; without it such
+   *  a session reads as empty. From a page alone. */
+  history(session: string, page: { before?: number; limit: number; opened?: true }): Promise<{ events: Record<string, unknown>[]; hasMore: boolean }>;
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
+}
+
+/** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
+export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number }
+
+/** `user.send`, host halves only: the talks the person opened in a part of this plugin's, with a press (`useTalk`). While one is open the plugin sends that one
+ *  session what it hears the person say, as their messages; the engine and the person end it whatever the plugin does. */
+export interface TalksApi {
+  /** Hears this plugin's open talks, now and each time one begins or ends. */
+  watch(listener: (talks: OpenTalk[]) => void): Unsubscribe;
+  /** What the person said. `cut`: with it they talked over the agent's answer before: how much of that had sounded and what hadn't, where the voice can tell. The
+   *  engine tells the agent so, in its own words. `through`, where a voice model talks with the person and hands work over: what it asks for, and what it said to them just
+   *  before; `text` is then still the person's own words. */
+  say(talk: string, words: { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }): Promise<{ seq: number }>;
+  close(talk: string): Promise<void>;
 }
 
 /** The activity feed (spec revision 19, §3.6, G4), by kind: `activity.read.sessions` for code sessions,
@@ -998,6 +1061,9 @@ export interface BrowserApi {
   /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
    *  `hide`; it only lets go, it can never take a tab. */
   giveBack(tab: string): Promise<void>;
+  /** What the person points at in the page: its parts, or with `of` (a part's place in that list, or an area) the words of what they
+   *  chose. A component's alone, one call for each press of theirs; it only reads, and never a field's value. */
+  point(tab: string, of?: number | BrowserPointArea): Promise<BrowserPageReading | BrowserPartWords>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
@@ -1294,6 +1360,7 @@ export interface PluginApi {
    *  `activity.read.bots`) and live pictures (`picture.read.sessions`, `picture.read.bots`) by kind. `pictures.publish`
    *  is a host half's alone, for a server whose manifest says `picture: true`. */
   readonly sessions?: SessionsApi;
+  readonly talks?: TalksApi;
   readonly activity?: ActivityApi;
   readonly pictures?: PicturesApi;
   /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */

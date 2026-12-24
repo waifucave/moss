@@ -74,10 +74,14 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
+      chats-menu) test=testChat ;;
+      chats-choose) test=testChatChoice ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
+      layout-options) test=testOptions ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      model-menu|model-menu-other) test=testModelMenu ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -123,6 +127,41 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
+# How long a frame takes when a message comes into a conversation of so many, and what the time went into: the app counts its own frames
+# (`-frameTimes`) with nothing attached to it, while its main thread is sampled. Only when PICTURES_ONLY names it ("moss-message-frames").
+message_frames() { # messages, args...
+  local stacks="$DD/stacks-$1.txt" times pid
+  times="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)/tmp/moss-frame-times"
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  rm -f "$times"
+  pid="$(xcrun simctl launch "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes "${@:2}" | sed -nE 's/^.*: ([0-9]+)$/\1/p')"
+  sleep 14
+  [ -n "$pid" ] && sample "$pid" 12 1 -mayDie -file "$stacks" >/dev/null 2>&1
+  sleep 14
+  echo "IW FRAMES $* messages: $(cat "$times" 2>/dev/null)"
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; return; }
+  python3 -I - "$stacks" "$1" <<'PY'
+import re, sys
+# The main thread's calls that took the most samples, each with how deep it stands, and the busiest leaves.
+text = open(sys.argv[1], errors="replace").read()
+graph = text.split("Call graph:")[1].split("Total number in stack")[0]
+main = re.split(r"\n    \d+ Thread_", graph)[1]
+rows = []
+for line in main.splitlines():
+    m = re.match(r"^([\s+!:|]*)(\d+) (.*?)  \(in ([^)]*)\)", line)
+    if m: rows.append((len(m[1]) // 2, int(m[2]), m[3], m[4]))
+floor = max(20, rows[0][1] // 100) if rows else 0
+for depth, n, name, lib in [r for r in rows if r[1] >= floor][:260]:
+    print(f"IW STACK {sys.argv[2]} {depth:3} {n:6} {name[:150]} [{lib}]")
+top = text.split("Sort by top of stack")[1].splitlines()[1:30]
+for line in top: print(f"IW LEAF {sys.argv[2]} {line.strip()[:170]}")
+PY
+}
+if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-frames | grep -Eq "$PICTURES_ONLY"; then
+  for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -allRows; done
+fi
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
@@ -159,8 +198,11 @@ for AP in light dark; do
   for part in choices all paragraphs list table; do
     shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
   done
-  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone; do
+  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone code-short code-long code-steps code-links; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  for part in sessions-gone sessions-three code-short; do
+    shoot "$AP" moss "$MOSS" "basic-$part-largest" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part" -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   done
   shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
   shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
@@ -224,6 +266,8 @@ for AP in light dark; do
     shoot $AP code $CODE layout-plus
     shoot $AP code $CODE layout-effort
     shoot $AP code $CODE layout-advanced
+    shoot $AP code $CODE model-menu
+    shoot $AP code $CODE model-menu-other
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
     # A comparison checkout can predate the two session panels.
@@ -233,6 +277,9 @@ for AP in light dark; do
     if [ "$LABEL" = after ] || grep -q 'func testFiles(' UITests/MOSSCode/CodeLayoutPictures.swift; then
       shoot $AP code $CODE layout-files
     fi
+    if [ "$LABEL" = after ] || grep -q 'func testOptions(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-options
+    fi
   fi
   shoot $AP code $CODE chat-home -screen home
   shoot $AP code $CODE project-create -screen home -scenario projects -open create-project
@@ -240,6 +287,25 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE chats-list -screen sessions -scenario chats
+  shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
+  shoot $AP code $CODE chats-start -screen home -scenario chats
+  shoot $AP code $CODE chats-start-session -screen home
+  shoot $AP code $CODE chats-level -screen session -open chat1 -scenario chats -controls permission
+  shoot $AP code $CODE chats-menu
+  shoot $AP code $CODE chats-choose
+  shoot $AP code $CODE chats-environments -screen environments -scenario chats
+  shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
+  shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
+  shoot $AP code $CODE new-replies-done -screen session -open c1 -scenario newRepliesDone -scrollTo 'c1#2'
+  shoot $AP code $CODE side-chats-list -screen sessions -scenario sideChats
+  shoot $AP code $CODE side-chats-session -screen session -open c1 -scenario sideChats
+  shoot $AP code $CODE side-chats-open -screen session -open c1 -scenario sideChatOpen
+  shoot $AP code $CODE box-hint -screen session -open c3 -scenario quiet
+  shoot $AP code $CODE box-commands -screen session -open c3 -scenario quiet -draft / -focus
+  shoot $AP code $CODE box-found -screen session -open c3 -scenario quiet -draft /re -focus
+  shoot $AP code $CODE box-waiting -screen session -open c1 -scenario messageBox
+  shoot $AP code $CODE box-working -screen session -open c1 -scenario messageBox -draft "Use the short name" -focus
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
@@ -270,7 +336,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
-  record $AP moss $MOSS bot-steps 13 -screen conversation -open alpha -scenario botSteps
+  record $AP moss $MOSS message-motion 14 -screen conversation -open alpha -scenario botSteps
+  record $AP moss $MOSS message-motion-step 38 -screen conversation -open alpha -scenario botStepStands
+  record $AP moss $MOSS message-motion-code 24 -screen conversation -open alpha -scenario botSteps -coded YES
+  record $AP moss $MOSS message-motion-long 14 -screen conversation -open alpha -scenario botStepsLong
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -280,17 +349,23 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
+  shoot $AP moss $MOSS model-refused -screen conversation -open alpha -scenario modelRefused
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-start-model -screen conversation -scenario startAgentModel
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
+    shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
+    shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
     shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+    shoot $AP code $CODE card-device-away -screen cards -scenario deviceAway
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
@@ -361,6 +436,7 @@ for AP in light dark; do
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
+  shoot $AP code $CODE sessions-unreachable-largest -screen sessions -scenario unreachable -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
@@ -370,6 +446,7 @@ for AP in light dark; do
   shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
+  shoot $AP code $CODE session-long-question-largest -screen session -open c5 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
   shoot $AP code $CODE composer-picker -screen session -open c3 -picker
   shoot $AP code $CODE needs-you -screen cards
@@ -561,6 +638,34 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   done
   wait "$test_pid" || echo "IW keyboard motion test failed"
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
+fi
+
+# The bots of the side panel live, one is dragged to its place, and a hold opens its menu.
+if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/RailOrderUITests/testFilm \
+    > "$DD/rail-order.log" 2>&1 &
+  test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+    flag="$container/tmp/moss-rail-order"
+    if [ -n "$container" ] && [ -f "$flag" ]; then
+      xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$OUT/moss-rail-order-light.mp4" >/dev/null 2>&1 &
+      video_pid=$!
+      for i in $(seq 1 60); do
+        [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -INT "$video_pid" 2>/dev/null || true
+      wait "$video_pid" || true
+      break
+    fi
+    sleep 0.5
+  done
+  wait "$test_pid" || echo "IW rail order film test failed"
+  grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
 fi
 
 # Inspect the actual installed primary as well as the two Appearance screens.

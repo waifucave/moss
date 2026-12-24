@@ -11,8 +11,9 @@
 //   view places its sealed frames.
 // Events the view doesn't know are skipped, as the inherited clients do.
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
+import { readEdits } from "./edits";
 import { S } from "./strings";
-import { knownTool, splitPluginTool } from "./tool-phrases";
+import { computerUse, knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -23,6 +24,8 @@ export type CoreEvent = Record<string, unknown>;
 export interface Projection {
   items: ConversationItem[];
   turn: TurnState;
+  /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
+  came: ReadonlyMap<string, number>;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -32,6 +35,10 @@ export interface ProjectOptions {
   name?: (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => string | undefined;
   /** An agent backend's display name by id; the id when absent. */
   backend?: (id: string) => string | undefined;
+  /** Whether the session shown started this one. */
+  nested?: (id: string) => boolean;
+  /** The person's waiting messages stand over the message box (a coding session): the conversation has each once a turn takes it, there. */
+  waitingAbove?: boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -56,6 +63,15 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
+ *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
+const STARTS = /(^|__|[/.: ])ProjectCreate$/;
+const readObject = (json: string | undefined): Record<string, unknown> => {
+  try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
+};
+const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
+
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
  *  isn't compared letter by letter, nor drawn again. */
 const pictureUrls = new WeakMap<CoreEvent, string>();
@@ -73,7 +89,7 @@ function pictureUrl(e: CoreEvent): string | undefined {
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
-export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command"> {
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "does" | "about" | "command" | "loads"> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(argsJson ?? "{}");
@@ -84,9 +100,13 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
-  const about = shell ? oneLine(args.description, 120) : undefined;
+  const does = computerUse(name, args);
+  // Only where the field is made for it: another connector's `title` is what it works on (an issue's), not what the step does.
+  const about = shell ? oneLine(args.description, 120) : does !== undefined ? oneLine(args.title, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
+    ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
+    ...(does ? { does } : {}),
     ...(about ? { about } : {}),
     ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
   };
@@ -160,9 +180,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // Keep nested calls in the working list until results, stops and approvals have updated them.
   const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
+  const came = new Map<string, number>();
+  let from: number | undefined;
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
     byId.set(item.id, item);
+    if (from !== undefined) came.set(item.id, from);
+    if (from !== undefined && item.kind === "tool") came.set(item.call.callId, from);
     return item;
   };
   let turn: TurnState = { running: false };
@@ -200,6 +224,16 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
 
+  /** The model has it now. One that stood over the box until then takes its place where that happened, not where it was typed. */
+  const taken = (item: (ConversationItem & { delivery?: Delivery }) | undefined): void => {
+    if (item?.delivery?.state !== "queued") return;
+    delete item.delivery;
+    const at = items.indexOf(item);
+    if (options.waitingAbove !== true || item.kind !== "user" || at < 0) return;
+    items.splice(at, 1);
+    items.push(item);
+  };
+
   // The pictures' small previews first: each comes after what it belongs to, which may be in a page read later.
   const pictures = new Map<string, { name: string; url: string }>();
   for (const e of events) {
@@ -211,6 +245,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     const type = str(e.type);
     const at = num(e.ts) ?? num(e.at) ?? 0;
     const seq = num(e.seq);
+    from = seq;
     const key = seq !== undefined ? String(seq) : `${at}-${items.length}`;
     switch (type) {
       case "user_message": {
@@ -227,10 +262,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "turn_started":
         // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
-        for (const n of seqsOf(e.messages)) {
-          const item = marked.get(n);
-          if (item?.delivery?.state === "queued") delete item.delivery;
-        }
+        for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
         turn = { running: true, phase: "thinking" };
@@ -297,6 +329,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
+        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : undefined;
+        if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;
         const picture = pictures.get(`c${callId}`);
@@ -311,7 +345,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           nested.add(call);
         }
         add<ToolItem>({ id: `c${callId}`, kind: "tool", at, call });
-        turn = { running: true, phase: "working" };
+        // (A step under a call that has ended is of an agent in the background: it goes on whether a turn runs or not.)
+        if (parent?.kind !== "tool" || parent.call.status === "running") turn = { running: true, phase: "working" };
         break;
       }
       case "tool_result": {
@@ -320,10 +355,18 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
+        if (item.call.started !== undefined) {
+          const member = str(readObject(item.call.output)["member"]);
+          if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
+          else delete item.call.started;
+        }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
         if (diff?.path && diff.diffId) item.call.diff = { path: diff.path, added: diff.added ?? 0, removed: diff.removed ?? 0, diffId: diff.diffId };
+        const edits = readEdits(e.edits);
+        if (edits) item.call.edits = edits;
+        else delete item.call.edits;
         const icons = e.siteIcons as { url: string; icon?: string }[] | undefined;
         if (Array.isArray(icons)) item.call.sites = icons.map((s) => ({ url: s.url, ...(s.icon ? { icon: s.icon } : {}) }));
         // MCP Apps: the engine stamped the page this result names (§5.5); `<AppView>` asks the core for it.
@@ -333,7 +376,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "card_pending":
       case "card_requested": {
-        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; subject?: string; access?: ApprovalItem["access"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
+        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; subject?: string; access?: ApprovalItem["access"]; computer?: string | null; away?: string; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
         if (!card?.id || byId.has(`a${card.id}`)) break;
         add<ApprovalItem>({
           id: `a${card.id}`, kind: "approval", at: card.issuedAt ?? at, cardId: card.id, state: "pending",
@@ -342,6 +385,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           ...(card.access ? { access: card.access } : {}),
           ...(card.options?.length ? { options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember ? { remember: o.remember } : {}), ...(o.more ? { more: o.more } : {}) })) } : {}),
           ...(card.computer ? { computer: card.computer } : {}),
+          ...(card.away ? { away: card.away } : {}),
           ...(card.pluginId ? { pluginId: card.pluginId } : {}),
           ...(card.expiresAt ? { expiresAt: card.expiresAt } : {}),
         });
@@ -416,7 +460,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "continuity_warning": {
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {
@@ -446,7 +490,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {
@@ -468,6 +512,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           status: coarseStatus(end),
           end,
           ...(str(e.text) ? { report: str(e.text)! } : {}),
+          ...(typeof e.tookMs === "number" && e.tookMs >= 0 ? { durationMs: e.tookMs } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
         }), seq, e);
         break;
@@ -507,7 +552,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) {
           const item = marked.get(n);
           if (item === undefined) continue;
-          if (state === "taken") { if (item.delivery?.state === "queued") delete item.delivery; }
+          if (state === "taken") taken(item);
+          else if (e.takenBack === true) { const at = items.indexOf(item); if (at >= 0) items.splice(at, 1); }
           else if (state === "waiting") item.delivery = { state: "queued" };
           else if (state === "not_delivered") item.delivery = { state: "not_delivered", ...(why ? { why } : {}) };
         }
@@ -528,6 +574,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
-  const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
-  return { items: visible, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
+  const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
+  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

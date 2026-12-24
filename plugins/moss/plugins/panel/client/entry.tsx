@@ -1,150 +1,92 @@
 // The column beside the conversation, on the runtime:
 // - `SessionColumn` fills the shell's `panel` keyed `session`, for a coding session or an agent: its agents, where it
-//   runs (the computer, its level, the root folder), context, connectors, outputs, and a coding session's changes
+//   runs (the computer, the root folder, the repositories), connectors, outputs, and a coding session's changes
 //   with the pull requests they became. Clicking an agent opens its live tab in the panel.
 // The session, its agents and the computers come through the plugin API. Its changes and pull requests, its tasks, its
-// branches, outputs, context use and connectors are the core's own calls (`session.changes` and the rest), each read from
+// branches, outputs and connectors are the core's own calls (`session.changes` and the rest), each read from
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
-import type { SessionAgentStatus, SessionKind, SessionTaskRow, SessionViewProps } from "./types";
+import { S } from "./strings";
+import { TasksPanel } from "./TasksPanel";
+import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
+import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
-/** `session.changes` and `session.tasks`, as the core answers them. */
-interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[] }
-interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string }[]; running: number; finished: number }
+/** `session.changes`, as the core answers it. */
+interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number; linked?: true }[] }
 
-const LEVEL_LABELS: Record<string, string> = {
-  "read-only": "Read only",
-  ask: "Ask before every action",
-  "ask-risky": "Ask before risky actions",
-  "accept-edits": "Ask before risky actions, edits allowed",
-  automatic: "Fully automatic",
-};
-
-function agentState(s: Session): SessionAgentStatus {
-  if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
-  switch (endOfSession(s)) {
-    case undefined: return "running";
-    case "finished": return "completed";
-    case "stopped": return "stopped";
-    case "stalled": return "stalled";
-    case "crashed": return "crashed";
-    case "sign-in": return "sign-in";
-    default: return "failed";
-  }
-}
+/** MOSS's own coding agent, as a session's backend names it. */
+const MOSS_CODE = "moss-code";
 
 /** The folder a tree path names (`home/Studio/projects/moss` → `moss`), with where it sits. */
-function folder(path: string): { name: string; path: string } {
+function folder(path: string): { name: string; path: string; at?: string } {
   const parts = path.split("/").filter(Boolean);
   const name = parts.pop() ?? path;
   const at = parts.length > 2 ? `~/${parts.slice(2).join("/")}` : undefined;
-  return { name: at ? `${name} · ${at}` : name, path };
+  return { name, path, ...(at ? { at } : {}) };
 }
 
 interface Loaded {
   session?: Session;
-  agents: Session[];
   computers: ComputerView[];
   changes?: Changes;
-  tasks?: Tasks;
-  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
-  context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
-  connectors?: { total: number; needSignIn: number };
+  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; off?: boolean }[] };
 }
 
-/** What of the session's row tells that its changes, or its tasks, moved. */
+/** What of the session's row tells that its changes moved. */
 const workKey = (v: Session) => JSON.stringify([v.branch, v.changes, v.added, v.removed, v.prs]);
-const taskKey = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.needsYou, v.title]);
-/** How long the changes of a busy moment gather before the column reads again. */
-export const GATHER = { ms: 250 };
 
-function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, (what: "changes" | "tasks") => Promise<void>] {
-  const [loaded, setLoaded] = useState<Loaded>({ agents: [], computers: [] });
-  const readers = useRef<Record<"changes" | "tasks", () => Promise<void>>>({ changes: async () => {}, tasks: async () => {} });
+function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, () => Promise<void>, (limit: number) => void, () => Promise<void>] {
+  const [loaded, setLoaded] = useState<Loaded>({ computers: [] });
+  const reader = useRef<() => Promise<void>>(async () => {});
+  const outputs = useRef<(limit: number) => void>(() => {});
+  const connected = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     if (!id) return;
     let live = true;
     const quiet = <T,>(p: Promise<T> | undefined) => (p ? p.catch(() => undefined) : Promise.resolve(undefined));
     const put = (next: Partial<Loaded>) => { if (live) setLoaded((l) => ({ ...l, ...next })); };
-    const isChild = (s: Session) => s.parent === id && (s.kind === "agent" || s.kind === "side-thread");
     const changes = async () => { if (withChanges) put({ changes: (await quiet(core?.call("session.changes", { id }))) ?? undefined }); };
-    const tasks = async () => { if (withChanges) put({ tasks: (await quiet(core?.call("session.tasks", { id }))) ?? undefined }); };
-    readers.current = { changes, tasks };
+    reader.current = changes;
+    outputs.current = (limit) => { void quiet(core?.call("session.outputs", { id, limit })).then((o) => { if (o) put({ outputs: o }); }); };
+    connected.current = async () => { const c = await quiet(core?.call("session.connectors", { id })); if (c) put({ connectors: c }); };
     void Promise.all([
       quiet(api.sessions?.get?.(id)),
-      quiet(api.sessions?.list?.()),
       quiet(api.computers?.list?.()),
       withChanges ? quiet(core?.call("session.changes", { id })) : Promise.resolve(undefined),
-      withChanges ? quiet(core?.call("session.tasks", { id })) : Promise.resolve(undefined),
-      quiet(core?.call("session.outputs", { id, limit: 4 })),
-      quiet(core?.call("session.context", { id })),
+      quiet(core?.call("session.outputs", { id, limit: 5 })),
       quiet(core?.call("session.connectors", { id })),
-    ]).then(([session, sessions, computers, first, running, outputs, context, connectors]) => {
+    ]).then(([session, computers, first, outputs, connectors]) => {
       if (!live) return;
       setLoaded({
         ...(session ? { session } : {}),
-        agents: (sessions ?? []).filter(isChild),
         computers: computers ?? [],
         ...(first ? { changes: first } : {}),
-        ...(running ? { tasks: running } : {}),
         ...(outputs ? { outputs } : {}),
-        ...(context !== undefined ? { context } : {}),
         ...(connectors ? { connectors } : {}),
       });
     });
-    // The session's own row, and those of the sessions it started, tell when to read again.
-    const was = new Map<string, [work: string, tasks: string]>();
-    const waits = new Map<"changes" | "tasks", ReturnType<typeof setTimeout>>();
-    const soon = (what: "changes" | "tasks", read: () => Promise<void>) => {
-      if (!waits.has(what)) waits.set(what, setTimeout(() => { waits.delete(what); void read(); }, GATHER.ms));
-    };
+    // The session's own row tells when to read its changes again.
+    let was: string | undefined, wait: ReturnType<typeof setTimeout> | undefined;
     const stop = api.sessions?.watch?.((v: Session) => {
-      const child = isChild(v) || (v.startedBy?.kind === "session" && v.startedBy.session === id);
-      if (!live || (v.id !== id && !child)) return;
-      const [work, running] = was.get(v.id) ?? [];
-      was.set(v.id, [workKey(v), taskKey(v)]);
-      if (v.id === id) {
-        put({ session: v });
-        if (work !== workKey(v)) soon("changes", changes);
-      } else if (isChild(v)) setLoaded((l) => ({ ...l, agents: l.agents.some((a) => a.id === v.id) ? l.agents.map((a) => (a.id === v.id ? v : a)) : [...l.agents, v] }));
-      if (running !== taskKey(v)) soon("tasks", tasks);
+      if (!live || v.id !== id) return;
+      put({ session: v });
+      if (was !== workKey(v)) wait ??= setTimeout(() => { wait = undefined; void changes(); }, GATHER.ms);
+      was = workKey(v);
     });
-    return () => {
-      live = false;
-      for (const t of waits.values()) clearTimeout(t);
-      stop?.();
-    };
+    // A connector's sign-in was made or ended.
+    const off = core?.on("moss.settings.invalidate", () => void quiet(core.call("session.connectors", { id })).then((c) => { if (c) put({ connectors: c }); }));
+    return () => { live = false; clearTimeout(wait); stop?.(); off?.(); };
   }, [api, core, id, withChanges]);
-  const again = useCallback((what: "changes" | "tasks") => readers.current[what](), []);
-  return [loaded, again];
+  const again = useCallback(() => reader.current(), []);
+  const more = useCallback((limit: number) => outputs.current(limit), []);
+  const reconnect = useCallback(() => connected.current(), []);
+  return [loaded, again, more, reconnect];
 }
-
-/** The agents and tasks, as rows: a session it started by its own state, the rest as the core lists them. */
-function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | undefined): SessionTaskRow[] {
-  const tasks = data.tasks?.tasks ?? [];
-  // An agent that is over and no longer among the tasks was cleared by the person: it leaves this list too.
-  const cleared = (a: Session) => data.tasks !== undefined && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
-  const agents = data.agents.filter((a) => !cleared(a)).map((a): SessionTaskRow => {
-    const t = tasks.find((x) => x.session === a.id);
-    return { id: a.id, title: a.title ?? nameOf(a.backend) ?? a.id, backend: nameOf(a.backend) ?? "", status: agentState(a), ...(t ? { startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop } : {}) };
-  });
-  const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t): SessionTaskRow => ({
-    id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
-    startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
-  }));
-  return [...agents, ...others].sort((a, b) => Number(b.endedAt === undefined) - Number(a.endedAt === undefined));
-}
-
-const contextOf = (c: Loaded["context"]): SessionViewProps["context"] =>
-  !c ? undefined
-    // The agent reports none: said as such, with no meter.
-    : "reported" in c ? { notReported: true }
-    : { used: c.used, ...(c.tokens && c.window ? { detail: `${c.tokens.toLocaleString("en-US")} of ${c.window.toLocaleString("en-US")} tokens. Older turns are summarized near the limit.` } : {}) };
 
 export interface ColumnProps {
   session?: string;
@@ -154,8 +96,25 @@ export interface ColumnProps {
   onOpenAgent?: (session: string) => void;
   /** Opens another panel of the session's (`diff`: its changes). */
   onOpenPanel?: (key: string) => void;
+  /** Opens an address in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
+  /** Goes to a message of the conversation, by its event's number. */
+  onShowMessage?: (seq: number) => void;
   /** Where `main` goes: the shell's (a question for B, as for the sidebar). */
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
+}
+
+/** The session's pinned answers, read again when its view says they changed; a side chat has none. */
+function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: number; text: string }[] {
+  const [pins, setPins] = useState<{ of: string; pins: { seq: number; text: string }[] } | undefined>(undefined);
+  const id = s?.sideOf === undefined ? s?.id : undefined, changed = s?.pins;
+  useEffect(() => {
+    if (core === undefined || id === undefined || changed === undefined) return setPins(undefined);
+    let live = true;
+    core.call("session.pins", { id }).then((r) => { if (live) setPins({ of: id, pins: r.pins }); }, () => undefined);
+    return () => { live = false; };
+  }, [core, id, changed]);
+  return pins !== undefined && pins.of === id ? pins.pins : [];
 }
 
 /** A coding session's or an agent's column: `panel` keyed `session`. */
@@ -164,24 +123,33 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const core = useCore();
   const nameOf = useBackendNames();
   const kind = props.sessionKind ?? "coding";
-  const [data, again] = useColumn(api, core, props.session, kind === "coding");
+  const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
+  const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
+  const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  useEffect(() => { setCreating(false); setProblem(undefined); }, [props.session, data.changes?.label]);
+  const [unopened, setUnopened] = useState<string | undefined>(undefined);
+  const [signingIn, setSigningIn] = useState<string | undefined>(undefined);
+  const waiting = data.connectors?.items?.filter((c) => c.canSignIn).map((c) => c.plugin).join(" ");
+  useEffect(() => setSigningIn(undefined), [props.session, waiting]);
+  useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
   const s = data.session;
   if (!s) return null;
   const computer = data.computers.find((c) => c.name === s.computer);
+  // Its folder's repository, and the others it has pull requests in.
+  const repositories = [...new Set([...(s.repository ? [s.repository] : []), ...(data.changes?.prs ?? []).map((p) => p.repo)])];
+  // What MOSS's own agent is told and remembers is this environment's; another agent has files of its own for both.
+  const own = kind === "coding" && s.backend === MOSS_CODE && computer?.link === "self";
+  const codingAt = (item: string) => props.navigate!({ route: "settings", params: { section: "coding", item } });
   const environment: SessionViewProps["environment"] = {
     computer: s.computer,
     here: computer?.link === "self",
-    // A level change is a sealed card from every layer (§5.5); Change opens Settings' Levels page, where the pick
-    // raises it.
-    ...(computer
-      ? { level: { label: LEVEL_LABELS[computer.level] ?? computer.level, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
-      : {}),
-    folders: s.root ? [folder(s.root)] : [],
-    ...(s.repository ? { repository: s.repository } : {}),
+    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
+    // A chat's own folder is MOSS's, under a name that says nothing.
+    folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
+    ...(repositories.length > 0 ? { repositories } : {}),
+    ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
     ...(s.branch && core && kind === "coding"
       ? {
@@ -193,38 +161,75 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
         }
       : {}),
   };
-  const createPr = () => {
+  const createPr = (draft: boolean) => {
     setCreating(true);
     setProblem(undefined);
-    core!.call("session.createPr", { id: s.id }).then(() => again("changes"), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
+    core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
   };
-  const stop = (task?: string) => void core?.call("session.stopTask", { id: s.id, ...(task === undefined ? {} : { task }) }).catch(() => undefined).then(() => again("tasks"));
-  const rows = rowsOf(data, nameOf);
+  // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
+  const rows = rowsOf(beside, nameOf);
+  const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
     <SessionView
       kind={kind}
-      agents={rows}
-      {...(core ? { onStopTask: stop } : {})}
-      {...(core && rows.filter((t) => t.canStop).length > 1 ? { onStopTasks: () => stop() } : {})}
-      {...(core && (data.tasks?.finished ?? 0) > 0 ? { onClearTasks: () => void core.call("session.clearTasks", { id: s.id }).catch(() => undefined).then(() => again("tasks")) } : {})}
+      agents={panel ? rows.filter((t) => !isOver(t)) : rows}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
+      {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
-      {...(data.context ? { context: contextOf(data.context)! } : {})}
-      {...(data.connectors ? { connectors: data.connectors } : {})}
-      {...(data.outputs && data.outputs.items.length > 0 ? { outputs: { items: data.outputs.items, onOpen: () => undefined, ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => undefined } : {}) } } : {})}
+      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
+        ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
+        ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
+      {...(data.outputs && data.outputs.items.length > 0 ? {
+        outputs: {
+          items: data.outputs.items,
+          onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
+          ...(unopened !== undefined ? { problem: unopened } : data.outputs.away !== undefined ? { problem: S.outputsAway(data.outputs.away) } : {}),
+          ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
+        },
+      } : {})}
       {...(changes
         ? {
             changes: {
-              label: changes.label, added: changes.added, removed: changes.removed, files: changes.files, creating,
+              label: changes.label, ...(s.root ? { name: folder(s.root).name } : {}), added: changes.added, removed: changes.removed, files: changes.files, creating,
               ...(problem === undefined ? {} : { problem }),
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
-              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}) })),
+              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
+              ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))) } : {}),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
+              onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
             },
           }
         : {})}
+    />
+  );
+}
+
+/** A coding session's background tasks: `panel` keyed `tasks`. */
+export function SessionTasks({ props }: { props: { session?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void } }) {
+  const api = usePluginApi();
+  const core = useCore();
+  const nameOf = useBackendNames();
+  const id = props.session;
+  const beside = useTasks(api, core, id, true);
+  if (id === undefined || core === undefined || beside.turn === 0) return null;
+  const rows = rowsOf(beside, nameOf);
+  const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
+  return (
+    <TasksPanel
+      tasks={rows} turn={beside.turn}
+      {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
+      read={(t: SessionTaskRow) => readInside(core, id, t)}
+      onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}
+      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
+      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
+      {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
+      {...(props.tools !== undefined ? { tools: props.tools } : {})}
+      {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
     />
   );
 }

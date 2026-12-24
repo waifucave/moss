@@ -18,11 +18,13 @@
 // column and composer (`--cl-axis-shift`): toward the main column's middle, as far as the column leaves
 // room.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { markKeyMoves } from "./key-moves";
 import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
-import { IconChevronDown, IconSidebar } from "./icons";
+import { IconChevronDown, IconPlaceBack, IconPlaceForward, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
 import { markScrolling } from "./scrolling";
+import { SearchLayer } from "./SearchLayer";
 import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
@@ -107,14 +109,28 @@ export interface WindowProps {
    *  (its list, its place, what it is watching) is there when it comes back. */
   sidebarHidden?: boolean;
   onShowSidebar?: () => void;
+  /** The places before and after the one shown: two buttons after the sidebar's, here while the sidebar is hidden (it has them at its own top).
+   *  Without them there are none; one with nowhere to go is grey. */
+  places?: { back?: () => void; forward?: () => void };
+  /** The search window, over everything else. `cards`: something sealed waits in the window, so the search lies over none of it. */
+  search?: { content: (beside: boolean) => ReactNode; cards: boolean; onClose: () => void };
   /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
   sidebarNotice?: boolean;
+  /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */
+  notices?: boolean;
+  /** That bell drawn by the shell, while the app's own is away. */
+  bell?: ReactNode;
   /** The open tab's name: a bot's, an agent's or a session's. */
   title: string;
   /** Opens the tab's menu (rename, fork, archive…) when the host has one. */
   onTitleMenu?: () => void;
   /** The strip of open sessions (`SessionTabs`): it takes the title's place at the bar's start, and a page's own line follows it. */
   tabs?: ReactNode;
+  /** Right after the tabs, and before the panel toggles: what belongs to the session shown (a project's menu; its tools). */
+  afterTabs?: ReactNode;
+  barTools?: ReactNode;
+  /** The conversation is the wide side of the split, the panel the narrow one. */
+  wideConversation?: boolean;
   /** The panel toggles, at the title bar's end. */
   toggles?: ReactNode;
   /** The `main` spot: the bot tab (conversation and composer), a settings page, or an app. */
@@ -143,11 +159,15 @@ export interface WindowProps {
   /** A page's own line and controls on the bar (the `page.bar` spot, filled by the plugin whose page `main` shows), in
    *  place of the title; the window's own controls (the toggles) stay. The page then runs up under the bar. */
   pageBar?: ReactNode;
+  /** The page has no line under the bar: the bar and the page are one ground (the page a session is started from). */
+  plainBar?: boolean;
   /** Told the bar's drawn height (whole CSS pixels) when the window first lays it out and whenever it changes. */
   onBarHeight?: (px: number) => void;
   /** How far the window's own controls reach (window coordinates, `shell.state`'s `safeArea`): a layout's CSS reads it as
    *  `--cl-safe-left` / `--cl-safe-top`. The macOS traffic lights by default. */
   safeArea?: { left: number; top: number };
+  /** What the window's own buttons take at the other end (Windows and Linux), where the bar's last controls would stand. */
+  controlsEnd?: number;
   /** A dialog over the window: settings, the language chooser. */
   dialog?: ReactNode;
   /** Any card (an approval or a question) this window will draw is waiting: the shown session's, an agent's
@@ -194,7 +214,11 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   // it goes away (a plugin's own section in Settings, removed with its plugin): the key then lands on the document, and the
   // dialog stayed open until something in it was pressed.
   const close = useRef(onClose);
-  close.current = onClose;
+  // Something typed in it and not kept yet: the dialog stays for it.
+  close.current = onClose && (() => {
+    const typed = layer.current?.querySelector<HTMLElement>("[data-unsaved]");
+    if (typed) typed.focus(); else onClose();
+  });
   useEffect(() => {
     const onDocKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || close.current === undefined) return;
@@ -208,9 +232,9 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The dialog handled it itself (an inner menu closing, say).
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && onClose) {
+    if (e.key === "Escape" && close.current) {
       e.preventDefault();
-      onClose();
+      close.current();
       return;
     }
     if (e.key !== "Tab") return;
@@ -238,7 +262,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, places, search, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, afterTabs, barTools, wideConversation = false, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -291,12 +315,13 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
   const needDrag = noBar && settled && !placed.has("drag") && provides?.drag !== true;
 
   // The window controls' reach (the macOS buttons the sidebar already leaves 80 px for): nothing of a layout's may sit under them.
-  const chromeVars: Record<string, string> = { ...shape.vars, "--cl-safe-left": safeArea ? `${safeArea.left}px` : "var(--cl-window-controls, 80px)", "--cl-safe-top": `${safeArea?.top ?? 44}px` };
+  const chromeVars: Record<string, string> = { ...shape.vars, "--cl-safe-left": safeArea ? `${safeArea.left}px` : "var(--cl-window-controls, 80px)", "--cl-safe-top": `${safeArea?.top ?? 44}px`, "--cl-safe-right": `${controlsEnd}px` };
 
   // The sidebar's drawn width, measured: said once laid out and again only when it changes (no width animates, so a fold is one report).
   const sidebarBox = useRef<HTMLDivElement>(null);
   const rootBox = useRef<HTMLDivElement>(null);
   useEffect(() => (rootBox.current ? markScrolling(rootBox.current) : undefined), []);
+  useEffect(() => (rootBox.current ? markKeyMoves(rootBox.current) : undefined), []);
   const panelBox = useRef<HTMLElement>(null);
   const barBox = useRef<HTMLElement>(null);
   const toldBar = useRef<((px: number) => void) | undefined>(onBarHeight);
@@ -344,6 +369,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
   const stockBar = (
     <>
           {tabs}
+          {afterTabs}
           {pageBar !== undefined ? (
             <div className="cl-window__page-bar">{pageBar}</div>
           ) : tabs !== undefined || placed.has("title") ? null : onTitleMenu ? (
@@ -359,6 +385,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
           <span className="cl-window__note" role="status">
             {cardPending && held ? S.dialogHeld : ""}
           </span>
+          {barTools}
           {toggles ? (
             <div className="cl-window__toggles" role="toolbar" aria-label={S.panelToggles}>
               {toggles}
@@ -371,8 +398,8 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
 
   return (
     <ChromeContext.Provider value={api}>
-    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
-      data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-reveal={reveal || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
+    <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-split={wideConversation ? "conversation" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-plain-bar={plainBar || undefined} data-skin={groupsOf(skin)}
+      data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-notices={notices || undefined} data-reveal={reveal || undefined} data-places={places !== undefined || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
       ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
         <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
@@ -382,12 +409,19 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
           {sideResize.handle}
         </UltraThinMaterial>
       )}
+      {bell}
       <section className="cl-window__main" aria-label={title}>
         {reveal && (
           <button type="button" className="cl-window__reveal" aria-label={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} title={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} aria-expanded={false} data-notice={sidebarNotice || undefined} onClick={onShowSidebar}>
             <IconSidebar />
             {sidebarNotice && <span className="cl-window__reveal-mark" aria-hidden="true" />}
           </button>
+        )}
+        {reveal && places !== undefined && (
+          <div className="cl-window__places">
+            <button type="button" className="cl-window__place" aria-label={S.back} title={S.back} disabled={places.back === undefined} onClick={places.back}><IconPlaceBack /></button>
+            <button type="button" className="cl-window__place" aria-label={S.forward} title={S.forward} disabled={places.forward === undefined} onClick={places.forward}><IconPlaceForward /></button>
+          </div>
         )}
         {!noBar && (
         <UltraThinMaterial as="header" surface="bar" className="cl-window__bar" ref={barBox}>
@@ -409,6 +443,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
       </section>
       {panel && !panelsPlaced && <aside className="cl-window__panel" ref={panelBox}>{full ? null : resize.handle}{panel}</aside>}
       {showDialog && <DialogLayer onClose={onCloseDialog}>{dialog}</DialogLayer>}
+      {search && <SearchLayer cards={search.cards} onClose={search.onClose}>{search.content}</SearchLayer>}
     </div>
     </ChromeContext.Provider>
   );

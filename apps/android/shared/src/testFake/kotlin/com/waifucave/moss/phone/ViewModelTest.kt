@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -66,6 +67,30 @@ class ViewModelTest {
         c.failNext = FakeEngineClient.Failure("down")
         m.send()
         assertEquals("keep me", m.draft); assertNotNull(m.errorText)
+    }
+
+    /** A conversation being opened: what is heard while its first page is on its way waits for it and stays, once, after it. */
+    @Test fun whatIsHeardWhileTheFirstPageIsOnItsWayStaysAfterIt() = runTest {
+        val c = fake(Scenario.quiet)
+        val arrives = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : com.waifucave.moss.phone.client.EngineClient by c {
+            override suspend fun conversation(bot: String, before: Long?, limit: Int): com.waifucave.moss.phone.client.MessagePage {
+                val read = c.conversation(bot, before, limit)
+                arrives.await()
+                return read
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        val loading = launch { m.load() }
+        testScheduler.runCurrent()
+        val later = ChatMessage("s_alpha#900", MessageRole.bot, "Meanwhile", SampleData.now)
+        val hearing = launch { m.hears(EngineEvent.Message(SampleData.bots[0].mainSession, later)) }
+        testScheduler.runCurrent()
+        arrives.complete(Unit)
+        loading.join(); hearing.join()
+        assertTrue("the page is there", m.messages.size > 1)
+        assertEquals("Meanwhile", m.messages.last().text)
+        assertEquals(1, m.messages.count { it.id == later.id })
     }
 
     /** The keyboard stays up after a send, so the next message can be begun while the first is on its way: its words stay, alone. */
@@ -398,8 +423,8 @@ class ViewModelTest {
         assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(0, 1).answers)
     }
 
-    /** A bot's open question can be skipped; a coding agent's can't (it holds the agent until answered). */
-    @Test fun aBotsQuestionCanBeSkippedAnAgentsCant() = runTest {
+    /** A bot's open question can be skipped, and an agent's where its environment takes a skip; an older one's shows none. */
+    @Test fun aQuestionCanBeSkippedWhereItsEnvironmentTakesASkip() = runTest {
         val c = fake()
         val luna = SampleData.bots.first { it.id == "luna" }
         val m = ConversationModel(ConversationModel.Source.OfBot(luna), c)
@@ -412,8 +437,16 @@ class ViewModelTest {
         assertEquals(listOf(luna.mainSession to q.callId), c.questionsSkipped)
         val agent = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), c)
         agent.loadComposer()
-        assertFalse(agent.canSkipQuestion)
-        assertFalse(agent.skipQuestion("ask_1"))
+        assertTrue(agent.canSkipQuestion)
+        assertTrue(agent.skipQuestion("ask_1"))
+        assertEquals("c4" to "ask_1", c.questionsSkipped.last())
+        val older = object : EngineClient by fake() {
+            override suspend fun pendingQuestion(session: String) = SampleData.questions["c4"]!!.copy(canSkip = false)
+        }
+        val before = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), older)
+        before.loadComposer()
+        assertFalse(before.canSkipQuestion)
+        assertFalse(before.skipQuestion("ask_1"))
     }
 
     /** Each closing record sets the state of the row where its question was asked, and is no row of its own. */

@@ -23,7 +23,7 @@ const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" ||
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render, fireEvent } = await import("@testing-library/react");
+const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
@@ -37,6 +37,8 @@ const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const homes: string[] = [];
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
+  // A row that fails before its own unmount leaves no page behind for the next file's rows.
+  cleanup();
   for (const c of closers.splice(0).reverse()) await c();
   for (const d of homes.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -59,10 +61,10 @@ async function botTab(r: { container: HTMLElement }, tab: string): Promise<void>
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[]; routinesAway?: string[]; routineOn?: string } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.routinesAway !== undefined ? { routinesAway: opts.routinesAway } : {}), ...(opts.routineOn !== undefined ? { routineOn: opts.routineOn } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -78,7 +80,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {},
+    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {}, placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
     editRoutine: (b, id, p) => engine.editRoutine(b, id, p), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
@@ -379,7 +381,8 @@ describe("Settings", () => {
     const { e, engine, used } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "devices", devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    await until(() => callsOf(e, "settings.list").length === 1);
+    // Read whole: a sample of a device the window has not heard of yet is a change (a new device), not a link sample.
+    await until(() => callsOf(e, "settings.list").length === 1 && r.container.querySelector("[data-item=devphone000000000001]") !== null);
     for (let rttMs = 1; rttMs <= 5; rttMs++) {
       engine.notification("core.event", { type: "device_changed", device: {
         id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000, link: { rttMs },
@@ -403,6 +406,38 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click([...group()!.querySelectorAll("button")].find((b) => b.textContent === "Script tool")!); });
     await until(() => group()?.querySelector("[aria-checked=true]")?.textContent === "Script tool");
     expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "bot:juniper.toolType", value: "script" }]);
+    r.unmount();
+  });
+
+  test("Voice: a press on a provider that waits for its key takes the key right there, once, and the provider is picked", async () => {
+    const { e } = await setup();
+    const bridge = (window as unknown as { moss: MossBridge }).moss;
+    const row = { pluginId: "moss/model-xai", name: "xAI models", index: 0, method: "api-key" as const, state: "signed-out" };
+    (window as unknown as { moss: MossBridge }).moss = { ...bridge, settings: async () => ({ ...(await bridge.settings()), signIns: [row] }) as never };
+    const r = render(h(SettingsPage, { bots: [], section: "voice" }));
+    const xai = () => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-voice-choice__pick")].find((b) => b.textContent!.startsWith("xAI"));
+    const field = () => r.container.querySelector<HTMLInputElement>("[data-key-field]");
+    await until(() => xai() !== undefined);
+    expect(field()).toBeNull();
+    await click(xai()!);
+    fireEvent.keyDown(field()!, { key: "Escape" });
+    await until(() => field() === null);
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([]);
+    await click(xai()!);
+    fireEvent.change(field()!, { target: { value: "dummy-key-123" } });
+    fireEvent.keyDown(field()!, { key: "Enter" });
+    await until(() => xai()?.getAttribute("aria-checked") === "true");
+    expect(field()).toBeNull();
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "moss/model-xai", index: 0, key: "dummy-key-123" }]);
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-xai#xai" }]);
+    expect(r.container.innerHTML).not.toContain("dummy-key-123");
+    // The language he speaks, on the same page.
+    const language = () => r.container.querySelector("[data-item='plugin:moss/voice.language']");
+    await until(() => language()?.textContent?.includes("This environment's") === true);
+    await click(language()!.querySelector("[data-pick-open]")!);
+    await click(r.container.querySelector("[data-pick='plugin:moss/voice.language'] [data-value=de]")!);
+    await until(() => callsOf(e, "settings.set").length === 2);
+    expect(callsOf(e, "settings.set")[1]).toEqual({ computer: "Studio", id: "plugin:moss/voice.language", value: "de" });
     r.unmount();
   });
 
@@ -436,9 +471,23 @@ describe("Settings", () => {
     await until(() => find("[aria-label='Speak replies']") !== null);
     await click(find("[aria-label='Speak replies']"));
     await until(() => find("[aria-label='Speak replies']")!.getAttribute("aria-checked") === "false");
+    // Who writes down what the person says to his bots and coding sessions: MOSS Voice's own list; one that can't now is no choice yet, and a press on it says why.
+    const listens = () => [...r.container.querySelectorAll<HTMLButtonElement>("[role=radiogroup][aria-label='Writes down what you say'] .cl-voice-choice__pick")];
+    await until(() => listens().length === 6);
+    expect(listens().map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
+      ["This Mac", "false"], ["Fish Audio", "true"], ["Google", "false"], ["OpenAI", null], ["OpenRouter", "false"], ["xAIadd your key", null],
+    ]);
+    expect(r.container.textContent).toContain("For your bots and your coding sessions. What you say goes to the one you pick.");
+    await click(listens()[3]!);
+    expect(find("[role=note]")!.textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
+    await click(listens()[3]!);
+    expect(find("[role=note]")).toBeNull();
+    await click(listens()[2]!);
+    await until(() => listens()[2]?.getAttribute("aria-checked") === "true");
     expect(callsOf(e, "settings.set")).toEqual([
       { computer: "Studio", id: "model.default", value: "anthropic/claude-haiku" },
       { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: false },
+      { computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-google#google" },
     ]);
 
     r.rerender(page("tools"));
@@ -688,7 +737,7 @@ describe("Settings", () => {
       await until(() => !!find(".messages [data-chat-pair] [data-pair-qr]"));
       expect(find(".banner [data-pairing]")).toBeNull();
       expect(find(".conversation__head") === header).toBe(true);
-      expect(find("[data-chat-pair]")?.previousElementSibling?.classList.contains("bubble-row--bot")).toBe(true);
+      expect(find("[data-chat-pair]")?.previousElementSibling?.lastElementChild?.classList.contains("bubble-row--bot")).toBe(true);
       expect(find("details.ma2-pair__text")?.hasAttribute("open")).toBe(false);
       await act(async () => { fireEvent.click(find("[data-pair-cancel]")!); });
       await until(() => !!find("[data-pair-ended]"));
@@ -924,7 +973,7 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
     const model = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
     expect(model.value).toBe("anthropic/claude-sonnet");
-    expect([...model.options].map((o) => o.textContent)).toContain("GPT-5.4 mini · OpenAI (not signed in)");
+    expect([...model.options].map((o) => o.textContent)).toContainEqual(expect.stringMatching(/^GPT-5\.4 mini · OpenAI \(not signed in\) · ends (18 \S+|\S+ 18)$/));
     await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "" } }); });
     await settle();
     expect(callsOf(e, "bot.edit").length).toBe(2);
@@ -945,6 +994,12 @@ describe("Settings", () => {
     // The bot's settings from plugins: the fake's voice plugin, drawn from its schema on its own tab.
     await botTab(r, "plugin:moss/voice");
     await until(() => r.container.querySelector("[data-plugin-settings=\"moss/voice\"] [data-bot-setting=voice] select") !== null);
+    // A choice says what it costs beside its name, and its sentence once it is the one picked.
+    const voiceModel = r.container.querySelector("[data-bot-setting=model]")!;
+    expect([...voiceModel.querySelectorAll("option")].map((o) => o.textContent)).toContain("S3 Pro Free · free");
+    expect(voiceModel.textContent).not.toContain("not Swahili");
+    await act(async () => { fireEvent.change(voiceModel.querySelector("select")!, { target: { value: "s3-pro-free" } }); });
+    expect(voiceModel.textContent).toContain("68 languages, not Swahili.");
     r.unmount();
   });
 
@@ -1271,6 +1326,15 @@ describe("a long conversation", () => {
 });
 
 describe("the side panel's routines", () => {
+  test("one that runs on another environment says where, and an environment that can't be reached is named", async () => {
+    const { engine } = await setup({ routineOn: "Laptop", routinesAway: ["Attic"] });
+    const bot = engine.view().bots.find((b) => b.id === "juniper")!;
+    const r = render(h(SidePanel, { bot, onClose: () => {} }));
+    await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
+    expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined]);
+    expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
+  });
+
   test("pause and resume, run now, and edit (name, schedule, what it does) each reach the engine's routine methods", async () => {
     const { e, engine } = await setup();
     const bot = engine.view().bots.find((b) => b.id === "juniper")!;
@@ -1421,18 +1485,27 @@ describe("making a bot", () => {
   });
 });
 
-describe("who runs the bots, in the list", () => {
-  test("here and elsewhere one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+describe("who runs the bots, in the person's menu", () => {
+  test("here and elsewhere one quiet line; unreachable paused, said on the person's button too, with the question mark saying the bots carry on when it is back", async () => {
     const { engine } = await setup();
     const base = engine.view();
-    const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
+    const open = async (botsRun: typeof base.botsRun) => {
+      const r = render(h(BotList, { view: { ...base, ...(botsRun !== undefined ? { botsRun } : {}) }, page: { page: "plugins" }, onPage: () => {} }));
+      expect(r.container.querySelector("[data-bots-run]")).toBeNull();
+      await click(r.container.querySelector("[data-person]"));
+      return r;
+    };
+    const here = await open(undefined);
     expect(here.container.querySelector("[data-bots-run]")?.textContent).toContain("Running on Studio");
     here.unmount();
-    const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const running = await open({ state: "running", name: "Laptop" });
     expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");
     expect(running.container.querySelector("[data-bots-run] [data-help-mark]")).toBeNull();
+    expect(running.container.querySelector("[data-paused-mark]")).toBeNull();
     running.unmount();
-    const paused = render(h(BotList, { view: { ...base, botsRun: { state: "paused" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const paused = await open({ state: "paused", name: "Laptop" });
+    expect(paused.container.querySelector("[data-paused-mark]")).not.toBeNull();
+    expect(paused.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("Paused: can't reach Laptop");
     const line = paused.container.querySelector("[data-bots-run='paused']")!;
     expect(line.textContent).toContain("Paused: can't reach Laptop");
     const mark = line.querySelector("[data-help-mark] button") as HTMLElement;
@@ -1481,7 +1554,7 @@ describe("a bot's own settings panel", () => {
     await act(async () => { fireEvent.contextMenu(row, { clientX: 40, clientY: 60 }); });
     const menu = r.container.querySelector("[data-bot-menu=juniper]")!;
     expect(menu.getAttribute("role")).toBe("menu");
-    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Juniper's settings", "Open conversation"]);
+    expect([...menu.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Juniper's settings", "Open conversation", "Pin"]);
     await act(async () => { fireEvent.keyDown(menu, { key: "Escape" }); });
     expect(r.container.querySelector("[data-bot-menu]")).toBeNull();
     expect(document.activeElement).toBe(row);

@@ -41,6 +41,7 @@
   --moss-color-attention-text: #8A5A00;
   --moss-color-danger: #C93C3C;
   --moss-color-success: #1E7F47;
+  --moss-color-branch: #6F52C4;
   --moss-color-diff-added: #1A7F37;
   --moss-color-diff-removed: #C2364F;
   --moss-color-focus: #7A7A7A;
@@ -69,7 +70,7 @@
   --moss-card-font-family: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
   --moss-card-font-size: 14px;
   --moss-font-sans: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
-  --moss-font-serif: ui-serif, "New York", "Iowan Old Style", "Noto Serif", Georgia, serif;
+  --moss-font-serif: ui-serif, "New York", "Iowan Old Style", "Noto Serif", Georgia, "Liberation Serif", "DejaVu Serif", serif;
   --moss-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   --moss-font-display: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
   --moss-font-size-tiny: 11px;
@@ -164,13 +165,13 @@
   --moss-plugin-moss-code-type: #8A5220;
   --moss-plugin-moss-size-meta: 11px;
   --moss-plugin-moss-sidebar-solid: #ECECEC; /* The sidebar with no material behind it: Linux, or a window without one. */
-  --moss-plugin-moss-bar-tint: #FFFFFFFC; /* The title bar over the transcript: the content plane at 99%, so nothing under it reads. */
-  --moss-plugin-moss-bar-blur: 24px; /* The title bar's backdrop blur. */
+  --moss-plugin-moss-bar-tint: #FFFFFFD9; /* The title bar over what scrolls under it: the content plane at 85%, so it comes through as a soft patch. */
+  --moss-plugin-moss-bar-blur: 20px; /* The title bar's backdrop blur. */
   --moss-plugin-moss-bar-height: 45px; /* The title bar's height, its rule included. */
   --moss-plugin-moss-scrim: #00000033; /* The layer behind a dialog (request: color.scrim). */
   --moss-plugin-moss-line-code: 1.4; /* Code and tool output's line height (request: font.line.code). */
-  --moss-plugin-moss-diff-added-soft: #1A7F371A; /* An added line's tint (request: color.diff.added.soft). */
-  --moss-plugin-moss-diff-removed-soft: #C2364F17; /* A removed line's tint (request: color.diff.removed.soft). */
+  --moss-plugin-moss-diff-added-soft: #1A7F3729; /* An added line's tint (request: color.diff.added.soft). */
+  --moss-plugin-moss-diff-removed-soft: #C2364F24; /* A removed line's tint (request: color.diff.removed.soft). */
   --moss-plugin-moss-branch: #6F52C4; /* A session's branch badge. */
   --moss-plugin-moss-unread: #8A8A8A; /* The unread dot: a neutral grey, apart from running's accent. */
   --moss-plugin-moss-mark: #161A33; /* MOSS's mark: Night on light (docs/moss-brand.md), Paper on dark. */
@@ -216,10 +217,11 @@
   --moss-color-accent-text: #F2F2F2;
   --moss-color-accent-soft: #FFFFFF1F;
   --moss-color-accent-contrast: #111111;
-  --moss-color-attention: #ECD575;
-  --moss-color-attention-text: #ECD575;
+  --moss-color-attention: #FAB41B;
+  --moss-color-attention-text: #FAB41B;
   --moss-color-danger: #D7706A;
   --moss-color-success: #8CC283;
+  --moss-color-branch: #B19EDE;
   --moss-color-diff-added: #8CC283;
   --moss-color-diff-removed: #DA6F80;
   --moss-color-focus: #8C8C8C;
@@ -259,10 +261,10 @@
   --moss-plugin-moss-code-call: #D6C784;
   --moss-plugin-moss-code-type: #DBB28B;
   --moss-plugin-moss-sidebar-solid: #262626;
-  --moss-plugin-moss-bar-tint: #191919FC;
+  --moss-plugin-moss-bar-tint: #191919D9;
   --moss-plugin-moss-scrim: #00000080;
-  --moss-plugin-moss-diff-added-soft: #8CC28324;
-  --moss-plugin-moss-diff-removed-soft: #DA6F8024;
+  --moss-plugin-moss-diff-added-soft: #56BA4429;
+  --moss-plugin-moss-diff-removed-soft: #EC445629;
   --moss-plugin-moss-branch: #B19EDE;
   --moss-plugin-moss-unread: #848484;
   --moss-plugin-moss-mark: #F6F4EE;

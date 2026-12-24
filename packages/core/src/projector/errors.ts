@@ -38,6 +38,8 @@ export type AgentErrorCode =
   | "max_turns" | "max_budget" | "structured_output_exhausted" | "tool_failure"
   // the runtime's own named verdicts (WS-23): a model refusal, and a paused turn MOSS stopped resuming
   | "refusal" | "pause_turn_limit"
+  // a model that needs data retention, asked for by an organisation that allows none
+  | "data_retention"
   // transport / lifecycle
   | "aborted" | "process_death" | "protocol_decode" | "connection_closed"
   // host-side storage
@@ -46,6 +48,9 @@ export type AgentErrorCode =
   | "unknown_error";
 
 export interface ClassifiedError { code: AgentErrorCode; message: string }
+
+/** What a chat with a model of its own says (`data_retention`). */
+export const DATA_RETENTION_TEXT = "this model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: pick it as the model";
 
 /** One sentence per class, user-facing. Never interpolates foreign text. */
 const CLASS_MESSAGE: Record<AgentErrorCode, string> = {
@@ -67,6 +72,7 @@ const CLASS_MESSAGE: Record<AgentErrorCode, string> = {
   tool_failure: "a tool failed while the turn was running",
   refusal: "the model declined to respond to this request",
   pause_turn_limit: "the model kept pausing its turn, and MOSS stopped resuming it",
+  data_retention: DATA_RETENTION_TEXT,
   aborted: "the turn was stopped before it finished",
   process_death: "the runtime process exited unexpectedly",
   protocol_decode: "the runtime sent a frame this daemon could not decode",
@@ -225,6 +231,16 @@ export function agentErrorDetail(code: string | undefined, message: string): str
   return detail.length > 0 ? detail : undefined;
 }
 
+/** Anthropic's 400 for a model that needs 30-day data retention, asked for by an organisation or workspace that allows none (Claude Opus 5.6, Fable 5.2;
+ *  https://platform.claude.com/docs/en/api/errors#data-retention-required, read 2026-12-23): "In order to access this model, your organization or
+ *  workspace must have data retention enabled." The same page names Claude Opus 5.5 as one that works without. Nothing structured tells it from
+ *  another refused request, so its words do; a changed wording reads as `bad_request` with the vendor's sentence, as before. */
+const DATA_RETENTION = /must have data retention enabled/i;
+/** Whether a failure's words are that refusal: the vendor's own, or this module's sentence for it. */
+export function isDataRetentionRefusal(text: string | undefined): boolean {
+  return text !== undefined && (DATA_RETENTION.test(text) || text.includes(DATA_RETENTION_TEXT));
+}
+
 /** SDK 0.0.14's wording for a ChatGPT Codex `usage_limit_reached` 429 (`provider-runtime/src/errors.ts`
  *  `normalizeHttpError`): a SPENT usage window that resets on a clock, not "you are going too fast". The
  *  class stays `rate_limit` (`routines/runner.ts` switches on it); only the human prefix changes. */
@@ -232,6 +248,7 @@ const USAGE_LIMIT_DETAIL = /usage limit reached/i;
 const USAGE_LIMIT_MESSAGE = "your plan's usage limit is reached";
 
 const compose = (code: AgentErrorCode, detail?: string): ClassifiedError => {
+  if (code === "bad_request" && detail !== undefined && DATA_RETENTION.test(detail)) return { code: "data_retention", message: CLASS_MESSAGE.data_retention };
   const prefix = code === "rate_limit" && detail !== undefined && USAGE_LIMIT_DETAIL.test(detail) ? USAGE_LIMIT_MESSAGE : CLASS_MESSAGE[code];
   return { code, message: detail === undefined ? prefix : `${prefix}: ${detail}` };
 };
@@ -347,6 +364,27 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
   return compose("unknown_error", detail);
 }
 
+/** What the person reads when a saved conversation couldn't be opened again. It is kept, and tried again at their next message. */
+export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again; your next message tries once more.";
+
+/** The same for one that was to begin a conversation. The runtime's own reason stays in the engine's log. */
+export const NOT_STARTED = "The agent couldn't start; your next message tries once more.";
+
+/** A runtime that ended before its first word: it was to go on with a saved conversation (`resumed`), or to begin one. */
+export class RuntimeNeverUp extends Error {
+  constructor(resumed: boolean) {
+    super(resumed ? NOT_OPENED_AGAIN : NOT_STARTED);
+    this.name = "RuntimeNeverUp";
+  }
+}
+
+/** Why a runtime ended before its first word, in its own (the agent SDK's `reason`, from 0.0.139), for the engine's log: nothing of the
+ *  conversation is read by then. Empty where it doesn't say. */
+export function earlyReason(err: unknown): string {
+  const reason = (err as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" && reason !== "" ? `: ${reason.replace(/\s+/g, " ").slice(0, 400)}` : "";
+}
+
 /**
  * Classify an exception the driver's `for await` caught. This door matters: §4.8 item 3 — an error
  * result is yielded AND THEN thrown (`ResultError` at `query.ts:1084`), so a host that never wraps
@@ -359,6 +397,7 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
  */
 export function classifyThrown(err: unknown): ClassifiedError {
   const name = err instanceof Error ? err.name : "";
+  if (name === "RuntimeNeverUp") return { code: "process_death", message: (err as Error).message };
   const detail = sanitizeDetail(err instanceof Error ? err.message : undefined);
   switch (name) {
     case "AbortError": return compose("aborted", detail);

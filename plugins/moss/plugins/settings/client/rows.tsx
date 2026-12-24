@@ -1,8 +1,9 @@
 // The rows and controls every Settings page is made of: a label with its control at the end, a switch, a choice, and each
 // control's save (busy, or the line that says it wasn't kept).
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
-import { createContext, useContext, useId, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { S } from "./strings";
+import { unsaved } from "./unsaved";
 
 /** What marks the row a place opened Settings at. */
 export const marks = (item: string | undefined, id: string) =>
@@ -88,5 +89,32 @@ export function Choice<T extends string>({ label, value, options, labels, onChan
         ))}
       </div>
     </span>
+  );
+}
+
+/** A longer text: Save and Cancel show while there is something to keep; Escape leaves it as it stands. */
+export function TextBox({ label, value, placeholder, onSave }: { label: string; value: string; placeholder?: string; onSave: (text: string) => Promise<unknown> }) {
+  const [draft, setDraft] = useState(value);
+  const [state, setState] = useState<"busy" | "failed" | undefined>(undefined);
+  useEffect(() => setDraft(value), [value]);
+  const changed = draft !== value;
+  return (
+    <div className="cl-settings__text-box">
+      <textarea
+        className="cl-settings__area" {...unsaved(changed)} aria-label={label} value={draft} spellCheck={false} rows={6} {...(placeholder === undefined ? {} : { placeholder })}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+      {changed || state === "failed" ? (
+        <span className="cl-settings__control">
+          {state === "failed" ? <SaveFailed label={label} /> : null}
+          <button type="button" className="cl-settings__button" onClick={() => setDraft(value)}>{S.cancel}</button>
+          <button type="button" className="cl-settings__button" aria-busy={state === "busy" || undefined} onClick={() => {
+            if (state === "busy") return;
+            setState("busy");
+            void onSave(draft).then(() => setState(undefined), () => setState("failed"));
+          }}>{S.save}</button>
+        </span>
+      ) : null}
+    </div>
   );
 }

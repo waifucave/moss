@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.client
 
+import com.waifucave.moss.phone.vm.NewSessionModel
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -22,6 +23,14 @@ class FakeEngineClient(
     enum class Scenario {
         /** Paired, everything quiet. */
         idle, projects,
+        /** Paired; the coding session c1 has two side chats, one with a question for the person. */
+        sideChats,
+        /** Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done. */
+        newReplies, newRepliesDone,
+        /** Paired; two chats among the sessions, one still without a title. */
+        chats,
+        /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
+        messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
@@ -50,13 +59,19 @@ class FakeEngineClient(
         startAgentOld,
         /** The same, from an engine that says the card in words. */
         startAgent,
+        /** The same on a model with no plain name, with a saved key. */
+        startAgentModel,
         /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
         wantedBy,
+        /** Paired; Alpha wants to change another bot: its look and its instructions on one card. */
+        editBot,
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
+        /** Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing. */
+        browserAsks, browserRefused, browserPermissions,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
@@ -168,6 +183,7 @@ class FakeEngineClient(
     var refuseNextSetting: String? = null
     val settingsSetCalls = mutableListOf<SettingsSetCall>()
     val settingsChoicesCalls = mutableListOf<Pair<String, String>>()
+    private val waiting = mutableMapOf<String, MutableList<MessageBox.Waiting>>()
     private val statusLines = linkedMapOf<String, String>()
     private val subscribers = mutableListOf<SendChannel<EngineEvent>>()
     private var connection: ConnectionState = ConnectionState.Connected
@@ -199,6 +215,36 @@ class FakeEngineClient(
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
             }
+            Scenario.chats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleChats.sessions)
+                conversations["chat1"] = SampleChats.messages.toMutableList()
+            }
+            Scenario.newReplies, Scenario.newRepliesDone -> {
+                val works = scenario == Scenario.newReplies
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleNewReplies.sessions(works))
+                conversations["c1"] = SampleNewReplies.messages.toMutableList()
+                if (works) statusLines["c1"] = "Working"
+            }
+            Scenario.messageBox -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null) })
+                statusLines["c1"] = "Running the tests"
+                waiting["c1"] = SampleMessageBox.waiting.toMutableList()
+            }
+            Scenario.sideChats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null) } + SampleSideChats.sessions)
+                conversations["side1"] = mutableListOf(ChatMessage("side1-1", MessageRole.user, "How many runs have passed so far?", clock() - 80_000))
+                conversations["side2"] = mutableListOf(
+                    ChatMessage("side2-1", MessageRole.user, "Why does the test wait at all?", clock() - 1_390_000),
+                    ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
+            }
             Scenario.quiet -> cardList = mutableListOf()
             Scenario.composerControls -> {}
             Scenario.noLevel -> sessionList.replaceAll { it.copy(level = null) }
@@ -223,10 +269,15 @@ class FakeEngineClient(
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
+            Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
+            Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
+            Scenario.browserAsks -> cardList = mutableListOf(SampleData.browserCards[0])
+            Scenario.browserRefused -> cardList = mutableListOf(SampleData.browserCards[1])
+            Scenario.browserPermissions -> cardList = mutableListOf(SampleData.browserCards[2])
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }
@@ -548,6 +599,32 @@ class FakeEngineClient(
         val b = botList.firstOrNull { it.id == bot } ?: throw Failure("no such bot")
         return page(b.mainSession, before, limit)
     }
+    /** What this environment keeps of the person's order; `null`, an older one that keeps none. */
+    var keptOrder: BotOrder? = BotOrder()
+    /** The person moved a bot at their desk. */
+    fun orderElsewhere(order: BotOrder) { keptOrder = order; emit(EngineEvent.BotOrderChanged(order)) }
+    override suspend fun botOrder(): BotOrder? { maybeFail(); return keptOrder }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? {
+        maybeFail()
+        if (keptOrder == null) return null
+        orderElsewhere(order)
+        return order
+    }
+    /** How far the person has seen each coding session, as it was told; an older environment ([keepsSeen] off) keeps nothing of it. */
+    val markedSeen = mutableListOf<Pair<String, Long>>()
+    var keepsSeen = true
+    override suspend fun markSeen(session: String, upTo: Long) {
+        maybeFail()
+        markedSeen.add(session to upTo)
+        if (keepsSeen) seeElsewhere(session, upTo)
+    }
+    /** The person saw a session up to here on another device. */
+    fun seeElsewhere(session: String, upTo: Long) {
+        val i = sessionList.indexOfFirst { it.id == session }
+        if (i < 0 || upTo <= (sessionList[i].seen ?: -1)) return
+        sessionList[i] = sessionList[i].copy(seen = upTo)
+        emit(EngineEvent.SessionChanged(sessionList[i]))
+    }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)
         val i = summaryList.indexOfFirst { it.id == bot }
@@ -695,6 +772,18 @@ class FakeEngineClient(
         emit(EngineEvent.SessionChanged(sessionList[index]))
     }
 
+    private val optionsBySession = mutableMapOf<String, SessionOptions>()
+    override suspend fun sessionOptions(id: String) = optionsBySession[id]
+        ?: SessionOptions(false, listOf(SessionConnector("calendar", "Calendar", true), SessionConnector("issues", "Issues", true)))
+    override suspend fun setSessionOption(id: String, change: SessionOption) {
+        maybeFail()
+        val now = sessionOptions(id)
+        optionsBySession[id] = when (change) {
+            is SessionOption.Awake -> now.copy(awake = change.on)
+            is SessionOption.Connector -> now.copy(connectors = now.connectors.map { if (it.id == change.id) it.copy(on = change.on) else it })
+        }
+    }
+
     override suspend fun sessionChanges(id: String) = SessionChanges(listOf(
         FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"),
             PatchLine("del", "Draft"), PatchLine("add", "Ready for review"))),
@@ -769,6 +858,57 @@ class FakeEngineClient(
         val line = if (bot != null) "${bot.name} is thinking" else "Working"
         statusLines[session] = line
         emit(EngineEvent.StatusLine(session, line))
+    }
+
+    // The message box
+
+    private var nextSeq = 1000L
+    /** What [messageBox] says beside the messages that wait; `null`: an older MOSS, which has none of it. */
+    var boxSays: MessageBox? = SampleMessageBox.box
+    val acts = mutableListOf<BoxAct>()
+
+    override suspend fun messageBox(session: String): MessageBox {
+        val row = sessionList.firstOrNull { it.id == session }
+        val box = boxSays ?: throw MessageBoxNotOffered()
+        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList())
+    }
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+        if (boxSays == null || statusLines[session] == null) return send(session, text, clientMessageId, images, files)
+        maybeFail()
+        if (sent.any { it.third == clientMessageId }) return
+        sent.add(Triple(session, text, clientMessageId))
+        nextSeq++
+        waiting.getOrPut(session) { mutableListOf() }.add(MessageBox.Waiting(nextSeq, text, images.size, files.size))
+        val m = ChatMessage("$session#$nextSeq", MessageRole.user, text, clock(), delivery = Delivery.Queued)
+        conversations.getOrPut(session) { mutableListOf() }.add(m)
+        emit(EngineEvent.Message(session, m))
+    }
+    override suspend fun act(session: String, act: BoxAct): String? {
+        maybeFail()
+        if (boxSays == null) throw MessageBoxNotOffered()
+        acts.add(act)
+        fun leaves(seq: Long, mark: Delivery?): MessageBox.Waiting {
+            val m = waiting[session]?.firstOrNull { it.seq == seq } ?: throw Failure("that message isn't waiting any more")
+            waiting[session]?.remove(m)
+            val id = "$session#$seq"
+            if (mark == Delivery.TakenBack) conversations[session]?.removeAll { it.id == id }
+            else conversations[session]?.replaceAll { if (it.id == id) it.copy(delivery = mark) else it }
+            emit(EngineEvent.Delivered(session, id, mark))
+            return m
+        }
+        return when (act) {
+            is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
+            is BoxAct.SendNow -> { leaves(act.seq, null); null }
+            BoxAct.Compact -> null
+            BoxAct.SideChat -> {
+                val row = sessionList.first { it.id == session }
+                val chat = row.copy(id = "side${++nextSeq}", title = null, status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(), needsYou = null, level = "read-only", sideOf = session)
+                sessionList.add(chat)
+                conversations[chat.id] = mutableListOf()
+                emit(EngineEvent.SessionChanged(chat))
+                chat.id
+            }
+        }
     }
 
     // Composer
@@ -980,6 +1120,9 @@ class FakeEngineClient(
     /** What a bot is doing right now; `null` once it answered. */
     fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
 
+    /** The next whole bubbles of the answer it is writing. */
+    fun bubble(session: String, text: String, first: Boolean = false) = emit(EngineEvent.ReplyBubble(session, text, first))
+
     /** A reply in the middle of a turn, which goes on. */
     fun reply(session: String, text: String) {
         val m = ChatMessage("reply-${conversations[session]?.size ?: 0}", MessageRole.bot, text, clock())
@@ -1048,16 +1191,18 @@ class FakeEngineClient(
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
-        val root = request.root.trim()
-        if (root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
+        val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
+        if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
         val project = request.projectName?.let { CodingProject(id, it) }
-        val row = SessionRow(id, computer = request.computer, title = project?.name ?: "New session",
+        val row = SessionRow(id, computer = request.computer, title = if (request.chat) null else project?.name ?: "New session",
             status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),
-            backend = request.backend, model = request.model, root = root, codingProject = project)
+            backend = request.backend, model = request.model, root = root, codingProject = project, chat = request.chat)
         sessionList.add(row)
         conversations[id] = mutableListOf()
+        // A chat's start is not kept, as on an environment.
+        if (request.chat) { emit(EngineEvent.SessionChanged(row)); return id }
         val last = RecentStart.Choice(request.backend, request.model, request.effort)
         recent = RecentStart(last = last, byBackend = listOf(last) + recent.byBackend.filter { it.backend != request.backend },
             roots = listOf(root) + recent.roots.filter { it != root })

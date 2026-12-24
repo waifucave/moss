@@ -39,7 +39,7 @@ const nameOf = (ex: Example): string => (JSON.parse(ex.files["moss.json"]!) as {
 test("the skill holds every example the entry skill promises", () => {
   expect(examples.map((e) => e.folder)).toEqual([
     "ex-tool", "ex-settings", "ex-theme", "ex-bot", "ex-model", "ex-trigger", "ex-point",
-    "ex-status", "ex-app", "ex-board", "ex-board-widget", "ex-buddy", "ex-timeline", "ex-fit", "ex-fit-tile",
+    "ex-status", "ex-app", "ex-board", "ex-board-widget", "ex-buddy", "ex-timeline", "ex-fit", "ex-fit-tile", "ex-listener",
   ]);
   for (const ex of examples) expect({ folder: ex.folder, manifest: "moss.json" in ex.files }).toEqual({ folder: ex.folder, manifest: true });
 });
@@ -143,6 +143,27 @@ describe("all of them load through the registry in a temp home", () => {
     expect(pluginToolReadOnly(opened.registry, "ex-timeline", "timeline", "TimelineRead", { fenced: true })).toBe(true);
     for (const t of ["TimelineAdd", "TimelineMove", "TimelineRemove"]) expect([t, pluginToolReadOnly(opened.registry, "ex-timeline", "timeline", t, { fenced: true })]).toEqual([t, false]);
   });
+});
+
+test("ex-listener: a recording whole, and one taken live, go to its service with the user's key named and never seen", async () => {
+  const dir = writeExample(realpathSync(mkdtempSync(join(tmpdir(), "moss-builder-listener-"))), examples.find((e) => e.folder === "ex-listener")!);
+  temps.push(dirname(dir));
+  const m = (await import(join(dir, "host", "index.ts"))) as Record<"listen" | "live", (args: unknown, ctx: unknown) => Promise<unknown>>;
+  const asked: string[] = [];
+  let status = 200;
+  const ctx = { signal: new AbortController().signal, api: { net: { fetch: async (url: string, init: RequestInit, opts: { auth: string }) => {
+    asked.push(`${init.method} ${new URL(url).pathname}${new URL(url).search} ${(init.body as Uint8Array | undefined)?.length ?? 0} ${opts.auth}`);
+    return Response.json({ text: "Run the tests." }, { status });
+  } } } };
+  expect(await m.listen({ audio: new Uint8Array(6_400), language: "en-US" }, ctx)).toEqual({ text: "Run the tests." });
+  await m.live({ take: "u1", audio: new Uint8Array(6_400) }, ctx);
+  expect(await m.live({ take: "u1", audio: new Uint8Array(100), end: true }, ctx)).toEqual({ text: "Run the tests." });
+  await m.live({ take: "u2", audio: new Uint8Array(0), drop: true }, ctx);
+  expect(asked).toEqual([
+    "POST /v1/transcribe?language=en 6400 ex-listener-key", "POST /v1/takes/u1 6400 ex-listener-key", "POST /v1/takes/u1/end 100 ex-listener-key", "DELETE /v1/takes/u2 0 ex-listener-key",
+  ]);
+  status = 401;
+  await expect(m.listen({ audio: new Uint8Array(6_400) }, ctx)).rejects.toThrow("the speech service didn't take your key");
 });
 
 // The timeline's host half, run as the plugin host runs it: a bot's tool calls change what the page reads back through
@@ -303,7 +324,7 @@ describe.skipIf(process.platform === "win32")("the examples' host halves run in 
   let opened: OpenedRegistry;
   let ph: Awaited<ReturnType<typeof startPluginHost>>;
   const USER = { kind: "user", client: "app" } as const;
-  const WITH_HOST = ["ex-tool", "ex-trigger", "ex-timeline"];
+  const WITH_HOST = ["ex-tool", "ex-trigger", "ex-timeline", "ex-listener"];
   beforeAll(async () => {
     home = realpathSync(mkdtempSync(join(tmpdir(), "moss-builder-realhost-")));
     temps.push(home);
@@ -344,6 +365,21 @@ describe.skipIf(process.platform === "win32")("the examples' host halves run in 
     expect((init!.result as { serverInfo: { name: string } }).serverInfo.name).toBe("ex-tool");
     expect((list!.result as { tools: { name: string }[] }).tools.map((t) => t.name)).toEqual(["hello"]);
     expect(call!.result).toEqual({ content: [{ type: "text", text: "Hello, Ada!" }] });
+  }, 60_000);
+
+  test("ex-listener: it says which languages it writes down and that a key is missing, and refuses in a sentence", async () => {
+    const call = (handler: string, args: unknown) => ph.host.invoke({ pluginId: "ex-listener", handler, args, caller: { kind: "core" } });
+    expect(await call("ready", { language: "sv" })).toEqual({ ready: false, why: "it doesn't write down this language", languages: ["de", "en", "fr", "ja"] });
+    // The daemon composes the keyed fetch, not this bare host: it stands in for one with no key saved.
+    const asked: unknown[] = [];
+    const off = ph.addApiHandlers({ "net.fetch": async (_ctx, args) => { asked.push([args[0], args[2]]); throw Object.assign(new Error("no key is saved"), { code: "no_credential" }); } });
+    try {
+      expect(await call("ready", { language: "de-CH" })).toMatchObject({ ready: false, needs: "key", why: "add your key in its settings" });
+    } finally {
+      off();
+    }
+    expect(asked).toEqual([["https://api.example.com/v1/me", { auth: "ex-listener-key" }]]);
+    expect(await call("listen", { audio: new Uint8Array(10), format: "pcm16-16k" })).toEqual({ note: "That was too short to write down." });
   }, 60_000);
 
   test("ex-trigger: its handler object arms a routine (refusing fields that don't read) and disarms it", async () => {

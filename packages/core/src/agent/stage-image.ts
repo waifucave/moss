@@ -342,6 +342,9 @@ export function stageSessionImage(
     /** The staged paths the session's recent messages still name — never pruned. Absent (every session but
      *  Dispatch): nothing is pruned. */
     keep?: () => Iterable<string>;
+    /** The session's own folder to keep it in, in place of its temp folder (which the system clears): MOSS's sessions'
+     *  `<home>-received/<session>` (`bots/staged-files.ts`), which goes when the session is deleted. */
+    folder?: string;
     /** TEST-ONLY: the prune's clock. */
     nowMs?: number;
     /** TEST-ONLY: runs right after the session directory's own check — the window a swap of that
@@ -350,7 +353,7 @@ export function stageSessionImage(
   } = {},
 ): string {
   const { bytes, ext } = validateStagedImage(input.mediaType, input.dataBase64);
-  const sessionDir = sessionTmpDirPath(input.sessionId);
+  const sessionDir = opts.folder ?? sessionTmpDirPath(input.sessionId);
   try { mkdirSync(sessionDir, { recursive: true, mode: 0o700 }); } catch { /* lstat below reports it */ }
   const root = sessionRootOf(sessionDir);
   requireRealDirectory(root);
@@ -403,6 +406,10 @@ export interface ImageRefContext {
    *  (`readDeniedByRuntime`). Absent (a server built without one — most tests): that rule cannot be
    *  applied and is skipped. */
   mossHome?: string | undefined;
+  /** Where this session's pictures are staged beside its temp folder (`stageSessionImage`'s `folder`). */
+  folder?: string;
+  /** Only pictures staged for the session: the message came from another computer, whose own files aren't here. */
+  stagedOnly?: boolean;
 }
 
 /** `home` and, when it differs, its realpath — the spellings a path under it can arrive in. */
@@ -509,7 +516,7 @@ function checkOriginalImage(ref: UserMessageImageRef, home: string | undefined):
 /**
  * `session.send`/`session.steer`'s `images` check — every entry, before anything is appended. Each `path`
  * is one of two things, told apart by its SHAPE alone:
- *   - a STAGED image: directly inside THIS session's `<root>/images/` and named `image_<k>.<ext>` — held to
+ *   - a STAGED image: directly inside THIS session's `<root>/images/` (its folder that is kept, or its temp folder) and named `image_<k>.<ext>` — held to
  *     the strict rules `stageSessionImage` writes by (a regular file, never a symlink, `lstat`; the root
  *     derived exactly as staging derives it, both directories real; spelled as its own realpath). A
  *     path of that shape that fails them is refused, never re-judged as an original;
@@ -536,22 +543,21 @@ export function validateImageRefs(
   }
   // Where a staged image would live — computed WITHOUT requiring the folder to exist (a draft of only
   // original files has no `images/` yet); the folder is checked only when a ref actually names it.
-  let stagedRoot: string | undefined;
-  try { stagedRoot = sessionRootOf(sessionTmpDirPath(sessionId)); } catch { stagedRoot = undefined; }
-  const stagedDir = stagedRoot === undefined ? undefined : join(stagedRoot, "images");
-  let stagedDirsChecked = false;
+  const roots = [...(ctx.folder === undefined ? [] : [ctx.folder]), sessionTmpDirPath(sessionId)].flatMap((dir) => { try { return [sessionRootOf(dir)]; } catch { return []; } });
+  const checked = new Set<string>();
   for (const ref of images) {
-    const staged = stagedDir !== undefined && dirname(ref.path) === stagedDir && NAME_RE.test(basename(ref.path));
-    if (!staged) { checkOriginalImage(ref, ctx.mossHome === "" ? undefined : ctx.mossHome); continue; }
+    const stagedRoot = NAME_RE.test(basename(ref.path)) ? roots.find((root) => dirname(ref.path) === join(root, "images")) : undefined;
+    if (stagedRoot === undefined && ctx.stagedOnly === true) return refuse(`[Image #${ref.n}] is not an image staged for this session`);
+    if (stagedRoot === undefined) { checkOriginalImage(ref, ctx.mossHome === "" ? undefined : ctx.mossHome); continue; }
     const notStaged = `[Image #${ref.n}] is not an image staged for this session`;
-    if (!stagedDirsChecked) {
+    if (!checked.has(stagedRoot)) {
       try {
-        requireRealDirectory(stagedRoot!);
-        requireRealDirectory(stagedDir!);
+        requireRealDirectory(stagedRoot);
+        requireRealDirectory(join(stagedRoot, "images"));
       } catch {
         return refuse("this session has no staged images");
       }
-      stagedDirsChecked = true;
+      checked.add(stagedRoot);
     }
     let st;
     try { st = lstatSync(ref.path); } catch { return refuse(notStaged); }

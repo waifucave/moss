@@ -50,9 +50,16 @@ describe("the root and the shell", () => {
     const s = setup();
     expect(s.root).toMatchObject({ pluginId: "core", spot: "app.root", context: { material: "vibrancy", os: "macos", safeMode: false } });
     const { item, info } = mountShell(s);
-    expect(item).toMatchObject({ kind: "frame", layer: "moss", ref: "moss/shell#app.root" });
+    expect(item).toMatchObject({ kind: "frame", layer: "moss", ref: "moss/shell#app.root", name: "MOSS Code" });
     expect(info).toMatchObject({ pluginId: "moss/shell", component: "Shell", module: "/_moss/moss.js", css: ["/_moss/moss.css"] });
     expect(info.context.bots).toEqual([{ id: "alpha", name: "Alpha" }]);
+  });
+
+  test("a session window's own page is told its session, as its shell is: its first row has no buttons to other places", () => {
+    const s = setup();
+    expect(s.root.props).toEqual({});
+    s.rt.openWindow(5, { material: "none", session: "s_one" });
+    expect(s.rt.describe(frame("moss-core://app/"), 5, undefined).props).toEqual({ session: "s_one" });
   });
 
   test("everything under moss renders inline in the shell's layer", () => {
@@ -91,7 +98,8 @@ describe("a part from another layer: a frame with a single-use token", () => {
 
   test("the installed composer wins and shows as a frame from its own origin", () => {
     const { item } = withFixture();
-    expect(item).toMatchObject({ kind: "frame", layer: "fixture-composer", ref: "fixture-composer#composer" });
+    // An entry with no title of its own is called by its plugin's name.
+    expect(item).toMatchObject({ kind: "frame", layer: "fixture-composer", ref: "fixture-composer#composer", name: "Fixture composer" });
     expect(item.url).toMatch(/^moss-plugin:\/\/fixture-composer\/\?mount=t\d+$/);
   });
 
@@ -442,6 +450,8 @@ describe("lane B's #179 hooks in the runtime", () => {
 
   test("only a part whose plugin holds user.send sends the user's words (no plugin's id decides it), and the door names each part by its plugin and capabilities", () => {
     const s = setup(composerFixture());
+    // The shell holds it for a side chat's first question; here it is taken from its manifest.
+    s.rt.setRegistry(s.rt.registry.map((p) => (p.id !== "moss/shell" ? p : { ...p, capabilities: new Set([...p.capabilities].filter((c) => c !== "user.send")) })));
     const shell = mountShell(s);
     expect(s.rt.partCaller(shell.shellFrame, shell.info.mount)).toMatchObject({ pluginId: "moss/shell" });
     // The bundled shell without the capability sends nothing: the tree's name is no key.
@@ -463,6 +473,10 @@ describe("lane B's #179 hooks in the runtime", () => {
     // It is a composer-spot entry, so it sends to its own session only (never anywhere else).
     s.rt.setProps(shell.shellFrame, composer.mount, { bot: { id: "alpha", name: "Alpha" }, session: "alpha:main" });
     expect(s.rt.userSender(child, composer.mount)).toMatchObject({ pluginId: "fixture-composer", only: { session: "alpha:main" } });
+    // A talk is only for a plugin that holds the capability: neither the tree's name nor the composer spot opens one.
+    expect(() => s.rt.talker(shell.shellFrame, shell.info.mount)).toThrow("user.send capability");
+    expect(() => s.rt.talker(child, composer.mount)).toThrow("user.send capability");
+    expect(granted.rt.talker(shell2.shellFrame, shell2.info.mount)).toEqual({ windowId: WIN, pluginId: "moss/shell" });
   });
 });
 
@@ -471,7 +485,8 @@ describe("a held key binding's documents (§5.4 `hold`)", () => {
     const id = (f: FrameRef) => `${f.processId}:${f.routingId}`;
     const open = (granted: string[]) => {
       const s = setup(composerFixture());
-      s.rt.setRegistry(s.rt.registry.map((p) => (!granted.includes(p.id) ? p : { ...p, capabilities: new Set([...p.capabilities, "user.send"]) })));
+      // Only the ones named hold it, whatever their manifests say.
+      s.rt.setRegistry(s.rt.registry.map((p) => ({ ...p, capabilities: new Set([...[...p.capabilities].filter((c) => c !== "user.send"), ...(granted.includes(p.id) ? ["user.send"] : [])]) })));
       const shell = mountShell(s);
       const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
       const composer = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0] as { url: string; mount: string };
@@ -749,6 +764,20 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     s.rt.holdAwake(child, false);
     expect(reloads()).toHaveLength(1);
     expect(reloads()[0]!.m).toMatchObject({ type: "child-reload", child: item.mount });
+  });
+
+  test("a panel that holds unsaved work keeps the window from being loaded again for a new layer, and what shows stays; once it is closed, what is new comes", () => {
+    const { s, shell, tab, item, child } = withFixtureFrame();
+    const second = composerFixture().map((p) => ({ ...p, id: "second-composer", topId: "second-composer", layer: "second-composer", enabledAt: p.enabledAt + 1_000, entries: p.entries.map((e) => ({ ...e, pluginId: "second-composer" })) }));
+    s.rt.holdAwake(child, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture(), ...second]);
+    s.sent.length = 0;
+    const now = () => s.rt.resolve(shell.shellFrame, tab.mount, "composer").items.map((i) => i.pluginId);
+    const reloads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+    expect([now(), reloads()]).toEqual([["fixture-composer"], 0]);
+    s.rt.release(shell.shellFrame, [item.mount]);
+    expect(s.sent.filter((x) => x.m.type === "respot").length).toBe(1);
+    expect([now(), reloads()]).toEqual([["second-composer"], 1]);
   });
 
   test("a document loaded again for a changed module is sent its address once: a load of the address it replaced, a moment later, sends it no second time (the parent would load the spent one twice)", () => {
@@ -1229,6 +1258,26 @@ describe("the E-M1 review's fixes", () => {
     const token = new URL(url).searchParams.get("mount")!;
     const again = s.rt.serveDocument("moss", token);
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
+  });
+
+  test("a document that holds something of the person's isn't loaded again for a new layer: what is new waits, what shows stays, and it comes once the document lets go", () => {
+    const s = setup();
+    const shell = mountShell(s);
+    const reloads = () => s.sent.filter((x) => x.m.type === "child-reload").map((x) => (x.m as { child: string }).child);
+    const respots = () => s.sent.filter((x) => x.m.type === "respot").length;
+    // Settings is open.
+    s.rt.holdAwake(shell.shellFrame, true, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
+    s.sent.length = 0;
+    const composer = () => {
+      const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+      return s.rt.resolve(shell.shellFrame, tab.mount, "composer").items.map((i) => i.pluginId);
+    };
+    expect([composer(), reloads(), respots()]).toEqual([["moss/composer"], [], 0]);
+    // Shut: the document asks for its parts again, and is loaded again for the new one.
+    s.rt.holdAwake(shell.shellFrame, false);
+    expect([reloads(), respots()]).toEqual([[], 1]);
+    expect([composer(), reloads()]).toEqual([["fixture-composer"], [shell.info.mount]]);
   });
 });
 

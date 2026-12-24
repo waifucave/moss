@@ -18,6 +18,7 @@
 // so the model gets a typed deny and the turn goes on; one from the user's own turn waits for them. The origin is read
 // when the question is asked, as the dispatch child's `dispatchCardTimeoutMs` reads its own.
 import type { CanUseTool, PermissionResult } from "@waifucave/clover-agent-sdk";
+import { codingRoutineRun } from "../contracts/approval-broker";
 import { UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
 import { QuestionBroker } from "../agent/questions";
 import { ASK_USER_QUESTION_TOOL, askUserQuestionBridge, askedQuestions } from "../runtime-sdk/question-bridge";
@@ -109,14 +110,19 @@ export interface BotQuestions {
   readonly broker: QuestionBroker;
   /** The session's `canUseTool` with its `AskUserQuestion` asked of the user; any other call goes to `inner`. */
   canUseTool(sessionId: string, inner: CanUseTool): CanUseTool;
+  /** The person skips a question an agent waits for: the agent is told so and goes on (`skippedReply`). The first answer or skip wins. */
+  skip(sessionId: string, callId: string): AnswerOutcome;
+  /** Whether the person can skip the question here: an open card of a bot's, or one an agent waits for on this computer. */
+  canSkip(sessionId: string, callId: string): boolean;
   /** `session.answer`: answers the question `callId` of `sessionId`, if it is still waiting, with answers and notes
    *  keyed by its own questions' texts. The first answer wins; a later one is `not_found`. */
   answer(sessionId: string, callId: string, answers: Record<string, string>, by: string, notes?: Record<string, string>): AnswerOutcome;
 }
 
-/** How long a question from a turn of `origin` waits: the user's own turn's, for them; any other's, 10 minutes. */
-export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: number = UNATTENDED_CARD_TIMEOUT_MS): number | undefined {
-  return origin === "user" ? undefined : unattendedMs;
+/** How long a question from a turn of `origin` waits: the user's own turn's, and one of a run of their coding routine (`routineRun`), for them;
+ *  any other's, 10 minutes. */
+export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: number = UNATTENDED_CARD_TIMEOUT_MS, routineRun = false): number | undefined {
+  return origin === "user" || routineRun ? undefined : unattendedMs;
 }
 
 /** How many of a conversation's newest records `replayUnsent` reads. */
@@ -152,7 +158,7 @@ export function botQuestions(o: {
     canUseTool(sessionId, inner) {
       const bridge = askUserQuestionBridge({
         sessionId, threadId: sessionId, questions: broker,
-        timeoutMs: () => questionTimeoutMs(o.host.turnOrigin(sessionId), o.unattendedMs),
+        timeoutMs: () => questionTimeoutMs(o.host.turnOrigin(sessionId), o.unattendedMs, codingRoutineRun(o.host.get(sessionId))),
         // The question and its answer go in the session's own log, as the driver's other events do.
         emit: (event: NewSessionEvent) => {
           if (event.type === "question_asked") asked.set(key(sessionId, event.callId), [...new Set(event.questions.map((q) => q.question))]);
@@ -226,6 +232,13 @@ export function botQuestions(o: {
         // The message could not be sent: the card is asked again, as it was, so nothing the person chose is lost or counted as sent.
         undo: () => { o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked }); },
       };
+    },
+    canSkip: (sessionId, callId) => openCardOf(sessionId, callId) !== undefined || (asked.has(key(sessionId, callId)) && broker.isPending(sessionId, callId)),
+    skip(sessionId, callId) {
+      if (asked.get(key(sessionId, callId)) === undefined || broker.respond(sessionId, callId, {}, "user", undefined, true).alreadyResolved) {
+        return { ok: false, code: "not_found", message: `no question ${callId} is waiting in ${sessionId}` };
+      }
+      return { ok: true };
     },
     answer(sessionId, callId, answers, by, notes) {
       const notWaiting = { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${sessionId}` };

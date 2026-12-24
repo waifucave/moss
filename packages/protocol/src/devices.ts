@@ -11,12 +11,22 @@ import {
   BotId, Caller, CardId, ChangeResult, ComputerName, DeviceId, DeviceOs, Empty, FencingToken, Ok, Os, SessionId, Text, Timestamp, TreePath,
 } from "./common";
 
+/** What a computer answers another of the person's about starting a session on it (`link.agent.place`): the `agent.*`
+ *  calls by their names, the two halves of a worktree (`agent.start` makes it before the session and drops it when the
+ *  session didn't start), and a file of the person's message for a session whose agent runs there. */
+export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put", "picture.put",
+  "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
+  "projects.begin",
+  "session.offer", "session.cards", "list.changed"] as const;
+export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
+
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
 export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-in"]);
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, UserMessageInput } from "./sessions";
+import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
  *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
@@ -24,6 +34,8 @@ import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, Ses
 export const ADD_CARD_WORDS_LEAD = "Check that these four words are the same on the other device's screen: ";
 /** The add card's rows: what the other device calls itself, what it says it is, and the computer it would join. */
 export const ADD_CARD_ROW_LABELS = { name: "The name it gives itself", kind: "What it says it is", joins: "It would join" } as const;
+/** What a device is, in the words every list of devices says it with (Settings, the phones): a card says it with the same. */
+export const deviceKindWords = (kind: string): string => (kind === "phone" ? "Phone" : kind === "browser" ? "Browser" : "Environment");
 /** The four words of an add card's `what` text, or `undefined` when the text is not the engine's own sentence with four words. */
 export function addCardWordsOf(what: unknown): readonly [string, string, string, string] | undefined {
   if (typeof what !== "string" || !what.startsWith(ADD_CARD_WORDS_LEAD)) return undefined;
@@ -261,6 +273,7 @@ export type PhonePush = z.infer<typeof PhonePush>;
 export const DEVICES_METHODS = {
   phonePush: defineMethod({
     name: "phone.push", owner: "H", roles: ["remote"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: PhonePush,
     result: z.object({
       v: z.literal(1), status: z.enum(["setup", "ready", "registered", "off"]),
@@ -276,32 +289,38 @@ export const DEVICES_METHODS = {
   }),
   deviceRename: defineMethod({
     name: "device.rename", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "core",
+    chat: { action: "device.rename" },
     params: z.object({ id: DeviceId, name: utf16(63, 1) }), result: ChangeResult,
     doc: "Renames a device; a computer keeps its old tree name as an alias (§9.1).",
   }),
   deviceRevoke: defineMethod({
     name: "device.revoke", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
+    chat: { action: "device.revoke" },
     params: z.object({ id: DeviceId }), result: ChangeResult,
     doc: "Revokes a device: its links are cut at once, and the person is told which keys and sign-ins that computer held (§8.1).",
   }),
   devicePairBegin: defineMethod({
     name: "device.pair.begin", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "device.pair.begin" },
     params: Empty, result: PairingView,
     doc: "Shows a pairing code and QR for a device to join, without an account (§8.1).",
   }),
   devicePairJoin: defineMethod({
     name: "device.pair.join", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { hand: "pairJoin" },
     params: z.object({ code: utf16(4096, 1) }), result: PairingView,
     doc: "Joins by code or QR. The joining app shows the returned name and words while the host approves its card. A terminal still confirms the words.",
   }),
   devicePairConfirm: defineMethod({
     name: "device.pair.confirm", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: NOT_A_SETTING.answer,
     params: z.object({ pairingId: utf16(128, 1), words: z.array(utf16(32)).length(4) }),
     result: ChangeResult,
     doc: "Confirms the four words typed by the user's own terminal (no card), or, from an app that holds them, asks for the sealed add card the engine raises anyway (once per pairing). The app's door does not offer this call to pages.",
   }),
   devicePairCancel: defineMethod({
     name: "device.pair.cancel", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { hand: "pairCancel" },
     params: z.object({ pairingId: utf16(128, 1) }), result: Ok,
     doc: "Cancels a pairing.",
   }),
@@ -312,6 +331,7 @@ export const DEVICES_METHODS = {
   }),
   deviceRelaySet: defineMethod({
     name: "device.relay.set", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "device.relay.set" },
     params: RelayView, result: RelayView,
     doc: "Chooses the relay (the setup guide's relay page, §8.3): `n0`, `off`, or `custom` with the relay server's `https://` address. The links use it at once; a relay sees which devices are online and how much they send, never what.",
   }),
@@ -322,12 +342,14 @@ export const DEVICES_METHODS = {
   }),
   accountSignIn: defineMethod({
     name: "account.signIn", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { hand: "accountSignIn" },
     params: z.object({ provider: z.enum(["email", "discord", "google"]) }),
     result: z.object({ url: z.string().url() }),
     doc: "Starts a sign-in; the client opens the URL. Signing in is enough to add a device (§8.1).",
   }),
   accountSignOut: defineMethod({
     name: "account.signOut", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "account.signOut" },
     params: Empty, result: Ok,
     doc: "Signs this computer out of the account: it leaves the account's device list first, then its sign-in ends here.",
   }),
@@ -337,6 +359,7 @@ export const DEVICES_METHODS = {
      *  CLI's own typed confirmation. Never a bot, an agent, a plugin, a phone, the web page or another computer: that is
      *  the engine's caller check, not the typing. */
     name: "account.delete", owner: "H", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { action: "account.delete" },
     params: z.object({ confirm: z.literal(true).optional(), typed: z.string().max(16).optional() }),
     result: z.union([
       z.object({ applied: z.literal(true), pending: z.array(AccountDeletionStep).max(4) }),
@@ -351,11 +374,13 @@ export const DEVICES_METHODS = {
   }),
   mainSet: defineMethod({
     name: "main.set", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
+    chat: { action: "main.set" },
     params: z.object({ device: DeviceId }), result: ChangeResult,
     doc: "Chooses the main computer; a new cloud computer becomes main only after the user confirms (§6.4).",
   }),
   mainHandOver: defineMethod({
     name: "main.handOver", owner: "H", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: Empty, result: z.object({ to: DeviceId.nullable() }),
     doc: "Releases the lease now so another computer takes the bots (Hand over and quit, a laptop's sleep; §3.1, §6.4).",
   }),
@@ -376,6 +401,7 @@ export const DEVICES_METHODS = {
     /** The first key applies at once. Replacing one is a sensitive change (#179's review, check 2): other computers
      *  trust that key with their cards, so it ends in a sealed card (`{ applied: false, card }`). */
     name: "device.answerKey.set", owner: "H", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({
       publicKey: Base64Key, held: AnswerKeyHolder, alg: AnswerKeyAlg.optional(), signature: Base64Key,
       /** Replacing a key this desktop already holds: the current key's hand-over, its signature over
@@ -442,6 +468,9 @@ export const DEVICES_METHODS = {
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
+        /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
+         *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
+        z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -473,6 +502,14 @@ export const DEVICES_METHODS = {
     result: z.object({ stopped: z.boolean() }),
     doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
   }),
+  linkAgentPlace: defineMethod({
+    /** Choosing where a session starts, on another of the person's computers. Taken only from a paired computer running
+     *  moss-core whose tree name is `computer`; what changes something there (a clone, a worktree) not while it is read only. */
+    name: "link.agent.place", owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, call: z.enum(AGENT_PLACE_CALLS), params: z.record(z.string(), z.unknown()) }),
+    result: z.object({ result: z.unknown() }),
+    doc: "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
+  }),
   linkSessionWork: defineMethod({
     /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers
      *  is answered there. Taken only from a paired computer running moss-core whose tree name is `computer`, for a session
@@ -497,6 +534,8 @@ export const DEVICES_METHODS = {
         title: utf16(200).optional(),
         /** The branches its turns ended on, as the receiver told them before. */
         branches: z.array(utf16(256, 1)).max(SESSION_WORK_BRANCHES_MAX),
+        /** The pull requests its agent made itself, as the keeper found them. */
+        linked: z.array(utf16(500, 1)).max(50).optional(),
       }).optional(),
     }),
     /** `branches`: of a kept session, the branches its turns ended on, for the keeper to keep. */
@@ -519,6 +558,9 @@ export const DEVICES_METHODS = {
       device: DeviceId,
       /** The relaying computer's stamp, in shared time; the receiver clamps it to its own clock (`clampSentAt`). */
       sentAt: Timestamp,
+      /** The person said it aloud in a talk at the relaying computer (`talk.open`): facts for the agent beside the message, as `UserMessageStamp` has them.
+       *  An older MOSS leaves them out. */
+      spoken: SpokenWords.optional(),
     }),
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "A user's message from another device, for a session that runs here: a bot's conversation that thinks here, or an agent or a coding session (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",

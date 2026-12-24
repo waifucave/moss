@@ -5,6 +5,7 @@
 //
 // Plugin tools come from lane B's registry (B-M2: the plugins scoped to `agents` or `both`); until then the source
 // is empty, and `BridgeToolSource` is the seam it plugs into.
+import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
 /** MCP Apps: a successful call's page, waiting for the agent's own record of the call (its id is the agent's, not the bridge's):
@@ -67,11 +68,15 @@ export interface AgentSessionFacts {
   computer: string;
   /** The agent's working folder, its real path. */
   root: string;
+  /** The plugins the person turned off for this session. */
+  off?: readonly string[];
   /** How this agent is given an on-demand tool (`agents/exposure.ts`); absent: up front, as every tool was. */
   exposure?: import("../exposure").AgentExposure;
   /** The bridge names of the on-demand tools this session has loaded (`exposure: "list"`): the manager's own set, so a load
    *  made after the facts were read is in it. */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`): the manager's own set, emptied by a compaction it hears of. */
+  told?: Set<string>;
 }
 
 /** What the bridge's `Glossary` answers: its findings and what each load gave, and the tools it loaded by their bridge names
@@ -80,6 +85,10 @@ export interface GlossaryAnswer {
   results: unknown[];
   loaded: unknown[];
   load?: string[];
+  /** The plugins' own texts that come with this load (`plugin-texts.ts`). */
+  texts?: string[];
+  /** The plugins still starting, in one line (`startingLine`). */
+  starting?: string;
   /** One plain line for the agent after the findings (what a load did on its list). */
   note?: string;
 }
@@ -167,10 +176,29 @@ export const GLOSSARY: BridgeToolDef = {
   },
 };
 
+/** `NotifyPerson`: a session the person started tells them one thing, on the devices and by the switches every other notice
+ *  goes by (`notify/core-updates.ts` `say`, where the limits are). Only for such a session: a bot's agent reports to its bot. */
+export const NOTIFY_PERSON: BridgeToolDef = {
+  name: "NotifyPerson",
+  preload: true,
+  description: [
+    "Send the user a notification on their phone, while they are away from this session: for something they would want to know now",
+    "(a long task is done, you found what they were waiting for, you can't go on without them). Not for progress, not for what they are",
+    `reading anyway, and not beside a question you ask them, which notifies by itself. Once in a turn, at most ${NOTES_PER_HOUR} an hour. It shows as this session's,`,
+    "in your words, and it is not an answer: say the same in your reply.",
+  ].join(" "),
+  inputSchema: {
+    type: "object",
+    properties: { message: { type: "string", description: `One or two plain sentences that stand on their own, the point first; at most ${NOTE_MAX} characters are shown.` } },
+    required: ["message"],
+    additionalProperties: false,
+  },
+};
+
 /** What `Glossary` answers on the bridge: its findings as JSON, and each loaded skill's words after it as they are, in
  *  the skill's `<skill name="…">` tag (as a bot's Glossary gives them), never escaped inside a JSON string. With no
  *  skill loaded, the JSON alone, as before. */
-export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; note?: string }): string {
+export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; texts?: string[]; starting?: string; note?: string }): string {
   const skills: string[] = [];
   const loaded = r.loaded.map((item) => {
     const it = item as { kind?: unknown; text?: unknown };
@@ -181,15 +209,18 @@ export function glossaryResultText(r: { results: unknown[]; loaded: unknown[]; n
     }
     return item;
   });
-  const { note, ...rest } = r;
+  const { note, texts, starting, ...rest } = r;
   const json = JSON.stringify({ ...rest, loaded }, null, 2);
-  const out = skills.length === 0 ? json : [json, ...skills].join("\n\n");
+  const out = [json, ...skills, ...(texts ?? []), ...(starting === undefined ? [] : [starting])].join("\n\n");
   return note === undefined ? out : `${out}\n\n${note}`;
 }
 
 /** The bridge's own tools: the same for every agent session, a bot's agent or one the person drives (§9.5). What a session
  *  may message is not in the list: it is the rule's (`reachRefusal`), applied at each call. */
 export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SESSIONS, GLOSSARY];
+
+/** Whether the bridge serves this tool itself, for the sessions it lists it to: never a plugin's. */
+export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
 export function bridgeInstructions(a: { bot?: string; serverName: string }): string {

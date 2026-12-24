@@ -12,12 +12,14 @@
 // * `secrets.get` answers only a plugin the core put in a process of its own (`hostProcessFor` from the install
 //   record), and only for a secret its own `auth` entries name.
 import type { ApiHandlers } from "../../plugin-host/api/router";
-import { pinnedFetch, PinnedFetchRefused } from "../../plugin-host/pinned-fetch";
+import { pinnedConnect, pinnedFetch, PinnedFetchRefused } from "../../plugin-host/pinned-fetch";
+import { SOCKET_LIMITS } from "../../plugin-host/socket-wire";
 import { ipAddressClass } from "../../agent/tools/web";
 import { originOf } from "./user-endpoint";
-import { maskError, maskResponse, noteKeys } from "./key-redaction";
+import { maskError, maskResponse, maskSocket, noteKeys } from "./key-redaction";
 import { publicFetch } from "./public-fetch";
 import { mayUseWaifucaveAuth, reachesPublicNetwork, WAIFUCAVE_AUTH, type WaifucaveTarget } from "@waifucave/moss-plugin-sdk";
+import { OWN_ADDRESS_DETAIL } from "@waifucave/moss-plugin-sdk/own-address";
 import { hostAllowed, hostRules } from "../../plugin-host/net-proxy";
 
 /** Whether a URL's host is on the plugin's declared `network:` list (the keyed fetch's hosts), read as B's gate and the
@@ -32,13 +34,21 @@ function declaredHost(record: Pick<PluginRecord, "capabilities">, raw: string): 
     return false;
   }
 }
+
+/** Whether a socket's host is one the plugin's OK granted by name, read as `declaredHost` reads one. */
+function socketHostGranted(record: Pick<PluginRecord, "granted">, raw: string): boolean {
+  const u = new URL(raw);
+  return u.protocol === "wss:" && hostAllowed(hostRules(record.granted), u.hostname, u.port === "" ? 443 : Number(u.port));
+}
+
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { secretTokenSource, type KeyedTokenSource as AccountTokenSource, type SecretStore } from "../../contracts/secret-store";
-import { clampKeyedIdleTimeoutMs, createKeyedFetch, isLoopbackHost, type KeyedFetch, type KeyedFetchInit, type KeyedFetchOptions, type KeyedTokenSource, type KeyPlacement } from "@waifucave/clover-provider-runtime";
+import { clampKeyedIdleTimeoutMs, createKeyedFetch, createKeyedSocket, isLoopbackHost, type HostKeyedSocket, type KeyedFetch, type KeyedFetchInit, type KeyedFetchOptions, type KeyedSocketInit, type KeyedSocketOptions, type KeyedTokenSource, type KeyPlacement, type WsConnect } from "@waifucave/clover-provider-runtime";
 
 export interface ModelPluginApiOptions {
-  registry: Pick<PluginRegistry, "get">;
+  /** With `watch`, a plugin's open sockets close when it is turned off or its OK no longer names their host. */
+  registry: Pick<PluginRegistry, "get"> & Partial<Pick<PluginRegistry, "watch">>;
   /** Where one `auth` entry's key or token comes from (the core's credential store and refresher). */
   tokens(pluginId: string, authName: string): KeyedTokenSource;
   /** A plugin's own secret's value, for a process of its own. */
@@ -46,6 +56,8 @@ export interface ModelPluginApiOptions {
   /** The platform fetch under the keyed fetch: the pinned fetch (`plugin-host/pinned-fetch.ts`), which reaches only
    *  public addresses, unless a test passes its own. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The connection under `net.socket`: by default the pinned one, which reaches only public addresses. A test passes its own. */
+  socketConnect?: WsConnect;
   /** The keyed fetch's idle limit (a test seam), held to the keyed fetch's own bounds (`clampKeyedIdleTimeoutMs`). */
   idleTimeoutMs?: number;
   /** A `network:public` fetch's audit line (`<home>/audit.jsonl`) and the user's dangerous-domain additions
@@ -55,7 +67,8 @@ export interface ModelPluginApiOptions {
   /** The daemon's log: a public fetch's refusal detail the plugin doesn't get. */
   log?: (line: string) => void;
   /** The origin the USER set for a plugin's provider (`providers.<id>.baseUrl`, `user-endpoint.ts`), read at each
-   *  call: the plugin's fetch reaches that origin (with its key: the provider's API calls) beside its declared hosts. */
+   *  call: the plugin's fetch reaches that origin with its key (the provider's API calls), and its declared hosts
+   *  without it. */
   userEndpoint?: (pluginId: string) => string | undefined;
   /** The platform fetch to a host on this computer a plugin declared (`withThisComputer`): by default the pinned fetch
    *  reaching loopback addresses only. A test passes its own. */
@@ -261,7 +274,7 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       }
       // The user pointed this plugin's provider at an endpoint of their own: a request to that origin (the provider's API
       // calls, which carry its key) goes there; every other request keeps the plugin's declared hosts (a token
-      // exchange, discovery), below.
+      // exchange, discovery), below, without the key: that one belongs to the user's address.
       const userOrigin = opts.userEndpoint?.(ctx.record.id);
       if (userOrigin !== undefined && originOf(url) === userOrigin) {
         // Plain http reaches only this computer (the keyed fetch's rule); say so in words, not as `insecure_url`.
@@ -273,6 +286,9 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         } catch (err) {
           throw maskError(err, keys);
         }
+      }
+      if (userOrigin !== undefined && (fetchOpts as { auth?: unknown } | undefined)?.auth !== false && authEntriesOf(ctx.record).size > 0 && declaredHost(ctx.record, url)) {
+        throw new ContractError("refused", `you set this provider to an address of your own (${userOrigin}): its key goes there and nowhere else`, OWN_ADDRESS_DETAIL);
       }
       try {
         // A host on the plugin's declared network: list goes through its keyed fetch; any other only with
@@ -286,6 +302,47 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       } catch (err) {
         throw maskError(err, keys);
       }
+    },
+    // The same hosts and keys as `net.fetch`'s, without its other ways: no `network:public`, no account token, no address of
+    // the person's own (which its key would have to follow), no host on this computer. The caller (`socketChannel`) holds
+    // it and its messages' limits.
+    "net.socket": async (ctx, args): Promise<HostKeyedSocket> => {
+      const [url, init, socketOpts] = args as [string, KeyedSocketInit | undefined, KeyedSocketOptions | undefined];
+      const record = ctx.record;
+      if (new URL(url).protocol !== "wss:") throw Object.assign(new Error("net.socket takes a wss URL"), { code: "insecure_url" });
+      if (!socketHostGranted(record, url)) throw Object.assign(new Error("that host isn't on the plugin's network list"), { code: "host_not_declared" });
+      const userOrigin = opts.userEndpoint?.(record.id);
+      if (userOrigin !== undefined && socketOpts?.auth !== false && authEntriesOf(record).size > 0) {
+        throw new ContractError("refused", `you set this provider to an address of your own (${userOrigin}): its key goes there and nowhere else`, OWN_ADDRESS_DETAIL);
+      }
+      const keys = keysOf(record.id);
+      const auth: Record<string, { source: KeyedTokenSource; placement?: KeyPlacement }> = {};
+      for (const [name, a] of authEntriesOf(record)) auth[name] = { source: noteKeys(opts.tokens(record.id, name), keys), ...(a.placement !== undefined ? { placement: a.placement } : {}) };
+      const open = createKeyedSocket({
+        hosts: networkHostsOf(record), auth, connect: opts.socketConnect ?? pinnedConnect(),
+        maxMessageBytes: SOCKET_LIMITS.messageBytes, maxLifetimeMs: SOCKET_LIMITS.lifetimeMs, idleTimeoutMs: SOCKET_LIMITS.idleMs,
+      });
+      let socket: HostKeyedSocket;
+      try {
+        socket = await open(url, init, socketOpts);
+      } catch (err) {
+        throw maskError(err, keys);
+      }
+      // It ends when the plugin is turned off or its OK no longer names the host. (One whose plugin stops goes with its host half.)
+      let off: (() => void) | undefined;
+      let over = false;
+      const held = maskSocket(socket, keys, () => {
+        over = true;
+        off?.();
+      });
+      const check = () => {
+        const now = opts.registry.get(record.id);
+        if (now === undefined || !now.enabled || !socketHostGranted(now, url)) held.refuse("the plugin is off, or its OK no longer names this host");
+      };
+      // One that has ended already (the server spoke and left) has nothing to watch.
+      if (!over) off = opts.registry.watch?.(check);
+      check();
+      return held;
     },
     "secrets.get": async (ctx, args) => {
       // B's gate already holds it to a process of the plugin's own; said again here, where the secret is read.

@@ -19,11 +19,13 @@
   "capabilities": [
     "conversation.read",
     "sessions.read",
+    "sessions.work",
     "conversation.post",
     "approvals",
     "approvals.all",
     "devices.read",
     "user.send",
+    "files",
     "network:api.currencyapi.com",
     "network:api.twelvedata.com",
     "network:api.tomorrow.io",
@@ -67,9 +69,30 @@
   "contributes": {
     "ui": [
       {
+        "spot": "file.view",
+        "id": "view-markdown",
+        "extensions": [
+          "md",
+          "markdown"
+        ],
+        "text": true,
+        "component": "MarkdownFile"
+      },
+      {
         "spot": "conversation",
         "component": "ConversationEntry",
         "declares": {
+          "composer.action": {
+            "shape": "keyed",
+            "props": {
+              "type": "object",
+              "properties": {}
+            },
+            "context": [
+              "bot"
+            ],
+            "doc": "The microphone beside the person's own answer to a question, the composer's own spot: only an entry keyed `voice` shows, with `insert`."
+          },
           "conversation.message": {
             "shape": "keyed",
             "props": {

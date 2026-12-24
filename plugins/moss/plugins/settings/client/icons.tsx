@@ -8,6 +8,7 @@ export const SECTION_ICONS: Record<SettingsSection, ReturnType<typeof iconCompon
   devices: iconComponent("devices", 16, "cl-settings-icon"),
   appearance: iconComponent("palette", 16, "cl-settings-icon"),
   notifications: iconComponent("bell", 16, "cl-settings-icon"),
+  coding: iconComponent("file-text", 16, "cl-settings-icon"),
   plugins: iconComponent("plugin", 16, "cl-settings-icon"),
   tools: iconComponent("tools", 16, "cl-settings-icon"),
   opensky: iconComponent("computer-use", 16, "cl-settings-icon"),
@@ -20,6 +21,8 @@ export const IconVoice = iconComponent("microphone", 16, "cl-settings-icon");
 export const IconChevron = iconComponent("chevron-down", 16, "cl-settings-icon");
 export const IconToolType = iconComponent("prompt", 16, "cl-settings-icon");
 export const IconClose = iconComponent("close", 18, "cl-settings-icon");
+export const IconSun = iconComponent("sun", 18, "cl-settings-icon");
+export const IconMoon = iconComponent("moon", 18, "cl-settings-icon");
 export const IconSearch = iconComponent("search", 16, "cl-settings-icon");
 export const IconCheck = iconComponent("check", 16, "cl-settings-icon");
 const sections = new Map<string, MossIconName>([

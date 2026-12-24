@@ -1,7 +1,8 @@
+import { fullest, planLine } from "../client/AccountMenu";
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
-import type { SidebarProps } from "../client/types";
+import type { SidebarProject, SidebarProps } from "../client/types";
 import { ACCOUNT, APPS, PROJECTS } from "../gallery/fixtures";
 
 afterEach(cleanup);
@@ -41,7 +42,7 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     for (const [name, fn] of [
       ["New session", h.onNew],
       ["Search", h.onSearch],
-      ["Outputs", h.onOutputs],
+      ["Library", h.onOutputs],
       ["Plugins", h.onPlugins],
       ["More", h.onMore],
     ] as const) {
@@ -50,22 +51,82 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     }
   });
 
-  test("the account and the gear at the bottom open settings", () => {
-    const h = setup();
+  test("back and forward stand at the top where the window has a way to walk, each grey with nowhere to go", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    cleanup();
+    const back = mock(() => undefined);
+    setup({ onToggleCollapsed: () => undefined, places: { back } });
+    const top = [...document.querySelectorAll<HTMLButtonElement>(".cl-sidebar__top button")];
+    expect(top.map((b) => [b.getAttribute("aria-label"), b.disabled])).toEqual([["Hide the sidebar", false], ["Back", false], ["Forward", true]]);
+    fireEvent.click(top[1]!);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  test("the account at the bottom opens its menu, with Settings and Usage; the gear opens settings at once", () => {
+    const onOpenUsage = mock(() => undefined);
+    const h = setup({ onOpenUsage });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const account = screen.getByRole("button", { name: "Account: Sam" });
+    fireEvent.click(account);
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    // The window's own key stands beside it.
+    expect(["⌘ ,", "Ctrl+,"]).toContain(document.querySelector("[role=menuitem] .cl-menu__end")!.textContent!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect([h.onOpenSettings.mock.calls.length, document.querySelector("[role=menu]")]).toEqual([2, null]);
+    fireEvent.click(account);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usage" }));
+    expect(onOpenUsage).toHaveBeenCalledTimes(1);
+  });
+
+  test("the account's menu: what MOSS has of it, each row with its place; one it isn't given has no row", () => {
+    const links = { onLanguage: mock(() => undefined), onDevices: mock(() => undefined), onKeys: mock(() => undefined), onHelp: mock(() => undefined), onApps: mock(() => undefined) };
+    setup({ onOpenUsage: () => undefined, accountLinks: links });
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
+    open();
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Get the apps", "Devices", "Keys and sign-ins"]);
+    for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Get the apps", links.onApps], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
+      if (document.querySelector("[role=menu]") === null) open();
+      fireEvent.click(screen.getByRole("menuitem", { name }));
+      expect(on).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test("with a plan read, a ring stands at the foot and opens Usage; the menu says how much is used", () => {
+    const onOpenUsage = mock(() => undefined);
+    setup({ onOpenUsage, plan: { usedPercent: 43.2 } });
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plan: 43%" }));
+    expect(onOpenUsage).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
-    expect(h.onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("menuitem", { name: /Usage/ }).textContent).toBe("Usage43%");
+  });
+
+  test("the fullest window that still runs is the one shown", () => {
+    const now = 1_000_000;
+    expect(fullest([{ usedPercent: 99, resetsAt: now - 1 }, { usedPercent: 20 }, { usedPercent: 61, resetsAt: now + 1 }], now)).toEqual({ usedPercent: 61, resetsAt: now + 1 });
+    expect(fullest([], now)).toBeUndefined();
+    expect(planLine({ usedPercent: 60.6, resetsAt: now + 200_000_000 }, now)).toMatch(/^61% · resets \S+$/);
   });
 });
 
 describe("the code side", () => {
+  test("the page that is open is marked: Plugins while its page is, New session while its is", () => {
+    setup({ route: { kind: "plugins" }, onPlugins: () => undefined });
+    const marked = () => [...document.querySelectorAll(".cl-sidebar__action[aria-current]")].map((b) => b.textContent);
+    expect(marked()).toEqual(["Plugins"]);
+    cleanup();
+    setup({ route: { kind: "new" }, onPlugins: () => undefined });
+    expect(marked()).toEqual(["New session"]);
+  });
+
   test("sessions sit under their project folder, with their branch and change count", () => {
     const h = setup({ route: { kind: "agent", agentId: "session-panels" } });
     const row = screen.getByRole("button", { name: /The panels as plugins/ });
     expect(row.getAttribute("aria-current")).toBe("page");
     // The row names its session by id (what never changes as its title lands), for whatever finds it.
     expect(row.getAttribute("data-session")).toBe("session-panels");
-    expect(within(row).getByLabelText("On lane/f-m1, 14 files changed").textContent).toBe("14");
+    expect(document.querySelector('[title$="On lane/f-m1, 14 files changed"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New session in moss" }));
     expect(h.onNewSession).toHaveBeenCalledWith("moss");
     expect(screen.getByText("No sessions here yet")).toBeTruthy();
@@ -80,6 +141,61 @@ describe("the code side", () => {
     expect(screen.getByText("Three-card spread layout")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Fold moss" }));
     expect(screen.queryByText("The panels as plugins")).toBeNull();
+  });
+});
+
+describe("a row's end", () => {
+  const row = (id: string, more: Partial<SidebarProject["sessions"][number]> = {}) => ({ id, title: id, status: "idle" as const, ...more });
+  const group = (sessions: SidebarProject["sessions"]) => [{ id: "p", name: "p", path: "home/Studio/p", sessions }];
+  const end = (id: string) => document.querySelector<HTMLElement>(`[data-session="${id}"] .cl-sidebar__end`)!;
+
+  test("one mark, never a number beside it: what asks for the person, else that it can't be reached, else that it is new", () => {
+    setup({ projects: group([
+      row("asks", { status: "needs-you", needsYou: { cards: 2, questions: 1 }, offline: true, computer: "Laptop" }),
+      row("away", { offline: true, unread: true, computer: "Laptop" }), row("new", { unread: true }), row("quiet"),
+    ]) });
+    expect(document.querySelector("[data-session] .cl-sidebar__count")).toBeNull();
+    expect(["asks", "away", "new", "quiet"].map((id) => end(id).childElementCount)).toEqual([1, 1, 1, 1]);
+    expect([end("asks").querySelector("[data-status=needs-you]"), end("away").querySelector(".cl-sidebar__offline"), end("new").querySelector("[data-unread]")].every((e) => e !== null)).toBe(true);
+    expect([end("new").hasAttribute("data-empty"), end("quiet").hasAttribute("data-empty")]).toEqual([false, true]);
+  });
+
+  test("a session with sessions of its own folds them away with its arrow, all the levels; one that waits in there is told on its row", () => {
+    sessionStorage.clear();
+    const list = group([row("lead"), row("one", { depth: 1 }), row("deep", { depth: 2, needsYou: { cards: 1, questions: 0 } }), row("two", { depth: 1 }), row("other")]);
+    const h = setup({ projects: list });
+    const shown = () => [...document.querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+    expect(screen.getAllByRole("button", { name: /^Fold (lead|one|deep|two|other)$/ }).map((e) => e.getAttribute("aria-label"))).toEqual(["Fold lead", "Fold one"]);
+    fireEvent.click(screen.getByRole("button", { name: "Fold one" }));
+    expect(shown()).toEqual(["lead", "one", "two", "other"]);
+    expect([end("one"), end("lead")].map((e) => e.querySelector("[data-status=needs-you]") !== null)).toEqual([true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "Fold lead" }));
+    expect(shown()).toEqual(["lead", "other"]);
+    expect(end("lead").querySelector("[data-status=needs-you]")).not.toBeNull();
+    expect(h.onNavigate).not.toHaveBeenCalled();
+    // Kept across a reload; opened again, the one inside is still folded.
+    reload(() => void setup({ projects: list }));
+    fireEvent.click(screen.getByRole("button", { name: "Unfold lead" }));
+    expect(shown()).toEqual(["lead", "one", "two", "other"]);
+    fireEvent.click(screen.getByRole("button", { name: "Unfold one" }));
+    expect(shown()).toEqual(["lead", "one", "deep", "two", "other"]);
+  });
+});
+
+describe("a label inside a folder's list", () => {
+  test("its name stands over its sessions and folds them; folded, it says that one of them waits; the others stay", () => {
+    sessionStorage.clear();
+    const row = (id: string, more: Partial<SidebarProject["sessions"][number]> = {}) => ({ id, title: id, status: "idle" as const, ...more });
+    setup({ projects: [{ id: "p", name: "p", path: "home/Studio/p", sessions: [
+      row("label:p:work in progress", { title: "Work in progress", heading: true }), row("one", { depth: 1 }), row("two", { depth: 1, status: "needs-you", needsYou: { cards: 1, questions: 0 } }), row("alone"),
+    ] }] });
+    const shown = () => [...document.querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+    expect(shown()).toEqual(["one", "two", "alone"]);
+    const fold = screen.getByRole("button", { name: "Fold Work in progress" });
+    expect([fold.getAttribute("aria-expanded"), fold.querySelector("[data-status=needs-you]")]).toEqual(["true", null]);
+    fireEvent.click(fold);
+    expect(shown()).toEqual(["alone"]);
+    expect(screen.getByRole("button", { name: "Unfold Work in progress" }).querySelector("[data-status=needs-you]")).not.toBeNull();
   });
 });
 
@@ -211,4 +327,17 @@ describe("the sidebar across a reload of the window's document (a plugin with it
       delete (proto as { clientHeight?: number }).clientHeight;
     }
   });
+});
+
+test("the session the person talks with has the wave as its mark, and a press on it ends the talk; what asks for them comes first", () => {
+  const onEndTalk = mock(() => undefined);
+  const withTalk = (needsYou: boolean) => PROJECTS.map((p) => ({ ...p, sessions: p.sessions.map((s) => (s.id === "session-panels" ? { ...s, talks: true as const, ...(needsYou ? { needsYou: { cards: 1, questions: 0 } } : { needsYou: undefined }) } : s)) })) as SidebarProject[];
+  const h = setup({ projects: withTalk(false), onEndTalk });
+  expect(screen.getByRole("img", { name: "You are talking with it" })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  expect(onEndTalk).toHaveBeenCalledTimes(1);
+  expect(h.onNavigate).not.toHaveBeenCalled();
+  cleanup();
+  setup({ projects: withTalk(true), onEndTalk });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
 });

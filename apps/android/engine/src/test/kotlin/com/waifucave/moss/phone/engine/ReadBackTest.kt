@@ -34,6 +34,15 @@ class ReadBackTest {
     private fun bot(id: String, name: String) = Bot(id, name, mainSession = "s_$id")
 
     @Test
+    fun aChatIsReadBackAsAChatWhateverItsFolder() {
+        val chat = StartRequest("moss-code", "Studio", "", chat = true)
+        val rows = listOf(row("plain"), row("chat", root = "home/Studio/chats/chat-7f3a").copy(chat = true))
+        assertEquals("chat", ReadBack.startedSession(emptySet(), rows, chat, 1_000_000))
+        assertNull(ReadBack.startedSession(setOf("chat"), rows, chat, 1_000_000))
+        assertEquals("plain", ReadBack.startedSession(emptySet(), rows, request, 1_000_000))
+    }
+
+    @Test
     fun aStartThatTimedOutButHappenedIsReadBackNotStartedAgain() = runTest {
         var calls = 0
         val id = ReadBack.afterUncertain({ calls++; throw Timeout() }, uncertain) {

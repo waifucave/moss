@@ -126,6 +126,21 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
+  test.each(["session.addFolder", "session.changeFolder"])("another folder for a session (%s): main asks for it in its own dialog; the page names the session and hears the folder's name", async (method) => {
+    const sent: [string, unknown][] = [];
+    const go = (params: unknown, picked: string | undefined) => {
+      const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["sessions.work"], method, params, gesture: true, pick: async () => picked, request: async (m, p) => { sent.push([m, p]); return m === "computer.list" ? { computers: [{ name: "Studio", link: "self" }] } : { ok: true }; } });
+      return routeCall(r).catch((e: Error) => e.message);
+    };
+    expect(await go({ id: "s_1" }, join(homedir(), "site"))).toEqual({ name: "site" });
+    expect(sent.at(-1)).toEqual([method, { id: "s_1", folder: "home/Studio/site" }]);
+    const before = sent.length;
+    expect(await go({ id: "s_1" }, undefined)).toEqual({ cancelled: true });
+    expect(await go({ id: "s_1", folder: "home/Studio/site" }, join(homedir(), "site"))).toContain("the person picks the folder");
+    expect(sent).toHaveLength(before);
+    expect(await go({ id: "s_1" }, "/opt/elsewhere")).toContain("pick one inside it");
+  });
+
   test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this environment's home, never a path", async () => {
     const tokens = new PickTokens();
     const sent: unknown[] = [];
@@ -463,7 +478,11 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.diff": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
+  "session.nextMessages": { needs: ["sessions.work"], gesture: false },
+  "plugin.shown": { needs: ["sessions.work"], gesture: false },
+  "session.pins": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
+  "session.offers": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "ui.set": { needs: ["app.settings"], gesture: true },
   "ui.secret": { needs: ["plugins.manage", "bots.edit"], gesture: true },
   "plugin.settings.get": { needs: ["plugins.read"], gesture: false },
@@ -478,9 +497,19 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "device.relay.set": { needs: ["devices.relay"], gesture: true },
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
-  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
+  "talk.list": { needs: ["sessions.read"], gesture: false },
+  "talk.end": { needs: ["sessions.work"], gesture: true },
+  "talk.allow": { needs: ["user.send"], gesture: true },
+  "library.list": { needs: ["sessions.read"], gesture: false },
+  "library.own": { needs: ["sessions.read"], gesture: false },
+  "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
+  ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
+  "library.open": { needs: ["sessions.work"], gesture: true },
+  "session.programs": { needs: ["sessions.work"], gesture: false },
+  "session.read": { needs: ["sessions.read"], gesture: false },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
   "account.signOut": { needs: ["data.delete"], gesture: true },
@@ -497,6 +526,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
+  "app.news": { needs: ["shell.control"], gesture: false },
+  "app.openNews": { needs: ["shell.control"], gesture: true },
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
@@ -506,9 +537,15 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "settings.choices": { needs: ["app.settings"], gesture: false },
   "settings.icon": { needs: ["app.settings"], gesture: false },
   "settings.set": { needs: ["app.settings"], gesture: true },
+  "settings.openFile": { needs: ["app.settings"], gesture: true },
   "reads.list": { needs: ["app.settings"], gesture: false },
   "reads.deny": { needs: ["app.settings"], gesture: true },
   "reads.remove": { needs: ["app.settings"], gesture: true },
+  "coding.list": { needs: ["app.settings"], gesture: false },
+  "coding.get": { needs: ["app.settings"], gesture: false },
+  "coding.set": { needs: ["app.settings"], gesture: true },
+  "others.look": { needs: ["app.settings"], gesture: true },
+  "others.take": { needs: ["app.settings"], gesture: true },
   "device.rename": { needs: ["devices.manage"], gesture: true },
   "cli.path.get": { needs: ["app.settings"], gesture: false },
   "release.status": { needs: ["app.settings"], gesture: false },
@@ -518,11 +555,41 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.listOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "projects.list": { needs: ["sessions.read"], gesture: false },
+  "projects.get": { needs: ["sessions.read"], gesture: false },
+  "projects.openSession": { needs: ["sessions.read"], gesture: false },
+  "projects.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.tell": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.moveSession": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.list": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.get": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.openRun": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.delete": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.runNow": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.stop": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "session.export": { needs: ["sessions.read"], gesture: true },
+  "session.move": { needs: ["sessions.work"], gesture: true },
+  "session.moveStatus": { needs: ["sessions.read"], gesture: false },
+  "session.search": { needs: ["sessions.read"], gesture: false },
+  "session.moveGo": { needs: ["sessions.work"], gesture: true },
+  "session.moveStop": { needs: ["sessions.work"], gesture: true },
+  "session.moveCopy": { needs: ["sessions.work"], gesture: true },
+  "session.sideChat": { needs: ["sessions.work"], gesture: true },
+  "session.branch": { needs: ["sessions.work"], gesture: true },
+  "session.skipQuestion": { needs: ["sessions.work"], gesture: true },
+  "agent.repositories": { needs: ["sessions.start"], gesture: false },
+  "agent.clone": { needs: ["sessions.start"], gesture: true },
+  "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
+  "agent.cloneStop": { needs: ["sessions.start"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
   "agent.recent": { needs: ["sessions.start"], gesture: false },
-  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
+  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
   ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
 };
 /** One active message action, as the part's own spot resolves it. */
@@ -542,7 +609,7 @@ async function appConnection(method: string, params?: unknown): Promise<unknown>
   }
   if (method === "agent.recent") return { backend: "codex", model: "gpt-6", effort: "high", computer: "Studio", roots: [{ root: "home/Studio/projects/recent-a", at: 3 }, { root: "home/Studio/projects/gone-b", at: 2 }, { root: "home/Laptop/projects/other", at: 1 }, { root: "home/Studio/../../etc", at: 1 }] };
   // The core's own session, for a read by kind: a bot's conversation (`b_…`), else a code session.
-  if (method === "session.get") return { session: { kind: String((params as { id?: unknown } | undefined)?.id ?? "").startsWith("b_") ? "bot" : "coding" } };
+  if (method === "session.get") return { session: { kind: String((params as { id?: unknown } | undefined)?.id ?? "").startsWith("b_") ? "bot" : "coding", backend: "moss-code", root: "home/Studio/code/app", computer: "Studio" } };
   if (method === "plugin.get") return { plugin: { id: "tarot", manifest: { settings: { k: { type: "string" }, region: { type: "string" }, token: { type: "secret" } } } } };
   if (method === "bot.list") return { bots: [{ id: "alpha" }, { id: "tarot-panel" }] };
   if (method === "session.resend") return { seq: 9 };
@@ -558,18 +625,56 @@ const WORST: Record<string, Worst> = {
   "ui.settings": "read", // the app's settings as the parts show them
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
+  "talk.list": "read", // whether the person speaks with a session aloud, with which, and since when
+  "talk.allow": "harmless change", // the switch for talks: on, one still opens by the person's own press alone, and the app shows it
+  "talk.end": "harmless change", // that talk is over: nothing listens or speaks any more
+  "library.list": "read", // names, sizes and times of what the coding sessions made
+  "library.own": "read", // the folder the person's own library files lie in
+  "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
+  "library.preview": "read", // a small picture or the first lines of one of them
+  "library.read": "read", // one of them, to show beside the list
+  "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
   "session.context": "read", // a session's last measured prompt size against its model's window
+  "session.pins": "read", // a session's pinned answers, each with its first line
+  "session.nextMessages": "read", // up to three short lines the light model wrote after an answer; nothing is sent or changed
+  "plugin.shown": "read", // which plugins' panels the window shows: the order of those still coming up, nothing started
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
+  "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
+  "session.compact": "starts a model turn", // the conversation becomes a summary, as it does by itself when it is full
+  "session.startOver": "harmless change", // a new coding session where this one works, with no prompt: as agent.start, in a folder the person already chose
+  "session.addFolder": "harmless change", // another folder for a session of the person's, picked in main's own dialog; what may change in it goes by the session's level, as before
+  "session.changeFolder": "harmless change", // the folder a session of the person's goes on in, picked in main's own dialog; what may change in it goes by the session's level, as before
+  "session.removeFolder": "harmless change", // that folder taken back from the session; the folder itself stays as it is
+  "session.points": "read", // the first lines of the person's own messages in that session, and when they were
+  "session.pointLook": "read", // the names of files in the session's folder, and how many of their lines differ
+  "session.goBack": "harmless change", // files of the session's folder as they were before a message; how they are now is kept first, so it can be taken back
+  "session.setCompactAt": "harmless change", // when a session's agent summarizes its own conversation
+  "session.setStyle": "harmless change", // which of the answer styles there are a session's agent follows
+  "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them
+  "session.sendWaiting": "starts a model turn", // the person's own waiting message, a turn earlier
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
   "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
+  "session.turnChanges": "read", // the lines the session's own edits changed, never of a file its read rules keep closed
   "session.branches": "read", // the branch names of a session's repository
   "session.tasks": "read", // what runs beside a session: names, times and states
   "session.taskSteps": "read", // the titles of one task's tool calls and how each ended
   "session.taskOutput": "read", // what one background command printed
+  "session.servers": "read", // which web servers the session has, by address and program
   "session.switchBranch": "user's permission press", // git's own switch in the session's folder, which loses nothing: refused where it can't carry the changes, and while an agent works there
+  "session.connectorSignIn": "user's permission press", // starts a connector's sign-in in the person's own browser: their own press on Sign in; the part never sees the address
   "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
+  "session.unlinkPr": "harmless change", // takes a pull request out of the session's list; the pull request stays as it is
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
+  "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
+  "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
+  "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
+  "session.programs": "read", // the names of the editors and terminals installed on this environment
+  "session.pin": "harmless change", // an answer pinned in the person's own overview, or taken off
+  "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
+  "session.read": "harmless change", // takes the unread mark off the session the person has open
+  "session.keepAwake": "harmless change", // the environment doesn't sleep while the session isn't archived; the same press takes it back
+  "session.setPlugin": "harmless change", // a plugin's tools off for one session, or back to what they are everywhere
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
   "plugin.settings.get": "read", // a key's value never: only whether one is set
@@ -585,6 +690,7 @@ const WORST: Record<string, Worst> = {
   "plugin.ui": "read",
   "plugin.index.list": "read",
   "plugin.index.search": "read",
+  "plugin.connector.list": "read",
   "models.list": "read",
   "plugin.setEnabled": "sealed card", // turning a found plugin on raises its OK card; turning an OK'd plugin back on (or off) is a gesture (accepted)
   "plugin.logs": "read", // its own file only, key-looking runs cut to "…"
@@ -612,6 +718,8 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.list": "read",
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
+  "app.news": "read", // whether the last update has something to show: yes or no
+  "app.openNews": "harmless change", // that release's page, the app's own address, in the person's browser
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
   "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
@@ -621,8 +729,14 @@ const WORST: Record<string, Worst> = {
   "settings.list": "read", // every environment's settings entries; a key only as set
   "settings.choices": "read", // a long choice list (the models) of one environment
   "settings.icon": "read", // an app's icon on its row, a small picture
+  "settings.openFile": "user's permission press", // the person's own settings file, in the editor that opens it by hand
   "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
   "reads.list": "read", // the files bots and coding sessions may not read, as the person wrote them
+  "coding.list": "read", // the projects of the coding sessions, their instruction files and the names of the notes
+  "coding.get": "read", // one of those texts
+  "coding.set": "harmless change", // the same text as the person typed it, in the one file it came from; the settings part's alone
+  "others.look": "harmless change", // changes nothing; pressed for, since it reads files of other programs: what other coding agents have set up here, without any key; the settings part's alone, and only inside a press
+  "others.take": "sealed card", // what the person ticked: a connector and a skill each wait on a card of their own; the settings part's alone
   "reads.deny": "harmless change", // one more place kept from them
   "reads.remove": "user's permission press", // one place they may read again, the person's own press in Settings; the settings part's alone
   "device.rename": "harmless change", // a device's name: no grant hangs on it
@@ -631,8 +745,38 @@ const WORST: Record<string, Worst> = {
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
   "agent.listOutside": "user's permission press",
+  "agent.folders": "read", // folder names of one of the person's environments, as tokens; MOSS's own parts only
+  "agent.repositories": "read", // the names of their GitHub repositories
+  "session.move": "starts a model turn", // its agent gets ready in a turn of its own; nothing is copied before moveGo
+  "session.moveStatus": "read",
+  "session.search": "read", // a line of each coding session whose messages hold the words, never a bot's conversation
+  "session.moveGo": "user's permission press", // copies its folder and what the person ticked to another of their environments; the old folder stays
+  "session.moveStop": "harmless change",
+  "session.moveCopy": "harmless change",
+  "session.sideChat": "harmless change",
+  "session.branch": "harmless change",
+  "session.skipQuestion": "harmless change", // the agent that waits is told to go on without an answer
+  "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
+  "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
+  "agent.cloneStatus": "read",
+  "agent.cloneStop": "harmless change",
   "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
+  "projects.list": "read", // the person's projects; MOSS's own parts only, as each of these
+  "projects.get": "read",
+  "projects.openSession": "read", // a copy here of a session another of the person's environments keeps
+  "projects.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "projects.tell": "starts a model turn", // the person's own words to their sessions, right after their press
+  "projects.moveSession": "harmless change", // which project a session of theirs is in
+  "projects.edit": "harmless change", // what the person says about a project
+  "coderoutines.list": "read", // the person's coding routines; MOSS's own parts only, as each of these
+  "coderoutines.get": "read",
+  "coderoutines.openRun": "read", // a copy here of a run's session another of the person's environments keeps
+  "coderoutines.create": "starts a model turn", // at its times, as agent.start would, in a folder the person picked
+  "coderoutines.edit": "starts a model turn",
+  "coderoutines.delete": "harmless change", // the routine only: the sessions of its runs stay
+  "coderoutines.runNow": "starts a model turn",
+  "coderoutines.stop": "harmless change", // ends the run going on; its session stays, as with a stopped task
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -696,6 +840,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { id: cap === "bots.edit" ? "alpha" : "tarot", key: "token" };
     case "account.signIn":
       return { provider: "discord" };
+    case "session.search":
+      return { query: "words" };
     case "session.resend":
       return { session: "b_alpha" };
     case "conversation.messageAction":
@@ -708,16 +854,29 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
+    case "plugin.shown":
+      return { open: ["office"], listed: ["office", "media"], opened: "office" };
+    case "session.export":
     case "session.diff":
     case "session.outputs":
     case "session.context":
+    case "session.nextMessages":
+    case "session.pins":
     case "session.connectors":
+    case "session.offers":
+    case "session.startOver":
+    case "session.addFolder":
+    case "session.changeFolder":
+    case "session.points":
+    case "session.pointLook":
     case "session.changes":
     case "session.diffLines":
+    case "session.turnChanges":
     case "session.branches":
     case "session.tasks":
     case "session.taskSteps":
     case "session.taskOutput":
+    case "session.servers":
       // A bot's conversation for a holder of conversation.read, a code session for any other.
       return { id: cap === "conversation.read" ? "b_alpha" : "s_code" };
     default:
@@ -726,7 +885,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
 }
 
 describe("the one settings list (G1) on the door", () => {
-  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"] as const;
   const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
   /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
   function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
@@ -837,9 +996,36 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, news: { page: () => "https://example.com/new", looked: () => undefined }, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
+          // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
+          if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("coderoutines.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Coding routines are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("projects.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Projects are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method === "session.skipQuestion") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Skipping a question is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            const own = route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method, params: { id: "s_code", callId: "c1" }, gesture, request: async (m, p) => JSON.stringify([m, p]) });
+            expect(await routeCall(own.r).catch((e: Error) => e.message)).toEqual(gesture ? '["session.answer",{"id":"s_code","callId":"c1","answers":{},"skipped":true}]' : expect.stringContaining("only right after"));
+            continue;
+          }
+          if (["session.sideChat", "session.branch"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Side chats and branches are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Choosing an environment's folders is MOSS Code's own new session page's." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method === "agent.listOutside" || method === "agent.adoptOutside") {
             expect([got, calls]).toEqual(["Saved agent sessions are available in MOSS Code's own session picker.", []]);
             const own = route({ tree: { windowId: 1, pluginId: "moss/sidebar" }, method, params: paramsFor(method, THIRD, tokens), gesture, request: async () => "ok" });
@@ -870,14 +1056,16 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
-      [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
-      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks"],
-      "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],
+      [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
+      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/canvas": ["app.news", "app.openNews"],
+      "moss/browser-view": ["session.servers"],
+      "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);
@@ -1033,6 +1221,41 @@ describe("the account's sign-in and sign-out", () => {
   });
 });
 
+describe("a plugin's sign-in that goes on in the browser", () => {
+  const go = (answer: unknown, over: Partial<Parameters<typeof route>[0]> = {}) => {
+    const opened: string[] = [];
+    let presses = 1;
+    const { r } = route({
+      tree: { windowId: 1, pluginId: "moss/plugin-index" }, method: "plugin.auth.signIn", params: { id: "notes", index: 0 }, gesture: true,
+      request: async () => answer, openLink: (u) => { opened.push(u); }, ...over,
+    });
+    r.takeGesture = () => presses-- > 0;
+    return { run: routeCall(r).then((v) => v, (e: Error) => e.message), opened };
+  };
+
+  test("one press does it all: the engine is asked, the app opens its page, and the part hears the state without the address", async () => {
+    const c = go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize?x=1" });
+    expect(await c.run).toEqual({ state: "refreshing" });
+    expect(c.opened).toEqual(["https://notes.example/authorize?x=1"]);
+    const local = go({ state: "refreshing", authorizeUrl: "http://127.0.0.1:4100/authorize" });
+    expect(await local.run).toEqual({ state: "refreshing" });
+    expect(local.opened).toHaveLength(1);
+  });
+
+  test("a sign-in with no page is answered as it is", async () => {
+    const c = go({ state: "signed-in" });
+    expect([await c.run, c.opened]).toEqual([{ state: "signed-in" }, []]);
+  });
+
+  test("a page that isn't opened is said: an address that isn't secure, or an app that opens none", async () => {
+    for (const url of ["http://notes.example/authorize", "javascript:alert(1)", "not an address"]) {
+      const c = go({ state: "refreshing", authorizeUrl: url });
+      expect([await c.run, c.opened]).toEqual(["The sign-in page wasn't opened, because its address isn't a secure web address.", []]);
+    }
+    expect(await go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize" }, { openLink: undefined }).run).toBe("This app can't open a sign-in page in your browser.");
+  });
+});
+
 describe("a part's own sign-ins", () => {
   const ask = (id: unknown, method = "plugin.auth.list") => {
     const sent: unknown[] = [];
@@ -1098,6 +1321,9 @@ describe("the Plugins page's calls as main sends them", () => {
     const pasted = page("plugin.install", { source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }, { tokens });
     await routeCall(pasted.r);
     expect(pasted.sent).toEqual([{ source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }]);
+    const listed = page("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true, more: 1 }, { tokens });
+    await routeCall(listed.r);
+    expect(listed.sent).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true }]);
     const npm = page("plugin.install", { source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }, { tokens });
     await routeCall(npm.r);
     expect(npm.sent).toEqual([{ source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }]);
@@ -1154,6 +1380,17 @@ describe("the Plugins page's calls as main sends them", () => {
     await expect(routeCall(call(true, ["files"]))).rejects.toThrow("capability");
     await expect(routeCall(call(true, ["app.settings"], false))).rejects.toThrow("no setup guide");
     expect(opened).toBe(1);
+  });
+
+  test("app.news and app.openNews: whether an update has something to show; its page opens on the person's press, and never one the page named", async () => {
+    const did: string[] = [];
+    let page: string | undefined = "https://example.com/v2";
+    const call = (method: string, gesture = true) => routeCall(route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["shell.control"], method, params: { url: "https://example.com/other" }, gesture, news: { page: () => page, looked: () => { did.push("looked"); page = undefined; } }, openLink: (u) => { did.push(u); } }).r);
+    expect(await call("app.news", false)).toEqual({ any: true });
+    await expect(call("app.openNews", false)).rejects.toThrow("only right after the user's own");
+    expect(await call("app.openNews")).toEqual({ opened: true });
+    expect([did, await call("app.news")]).toEqual([["https://example.com/v2", "looked"], { any: false }]);
+    await expect(call("app.openNews")).rejects.toThrow("nothing new");
   });
 
   test("app.openIn (Open in MOSS): the other program's window or a bot, from a holder of shell.control (a bot also bots.read), on the user's press; the page never names the program", async () => {
@@ -1416,6 +1653,14 @@ describe("Try again on the conversation: main forwards the session to the daemon
     expect(err?.message).not.toContain("/Users");
     expect([...(err?.message ?? "")].length).toBeLessThanOrEqual(300);
     expect(t.sent.map((c) => c.method)).toEqual(["session.resend"]);
+  });
+
+  test("a file a reply listed opens at the person's press; asking whether it is still there needs none", async () => {
+    const call = (action: string, gesture: boolean) => route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method: "session.replyFileOpen", params: { id: "s_code", seq: 1, n: 1, action }, gesture });
+    expect(await routeCall(call("open", true).r)).toBe("app");
+    expect(await routeCall(call("stat", false).r)).toBe("app");
+    await expect(routeCall(call("open", false).r)).rejects.toThrow("only right after the user's own key press or click");
+    await expect(routeCall(call("reveal", false).r)).rejects.toThrow("only right after the user's own key press or click");
   });
 
   test("a call for a session while one is under way is refused; one gesture, one call", async () => {

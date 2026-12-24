@@ -10,6 +10,8 @@ public struct AppLaunch {
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
     var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
+    /// Pictures: the side chat to show over its session.
+    var sideChat: String?
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
     public init(screen: Screen = .home) { self.screen = screen }
@@ -33,6 +35,8 @@ public struct AppLaunch {
             case "midTurn": l.scenario = .midTurn
             case "toolActivity": l.scenario = .toolActivity
             case "botSteps": l.scenario = .botSteps
+            case "botStepsLong": l.scenario = .botStepsLong
+            case "botStepStands": l.scenario = .botStepStands
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable
@@ -42,16 +46,21 @@ public struct AppLaunch {
             case "sendFails": l.scenario = .sendFails
             case "startAgentOld": l.scenario = .startAgentOld
             case "startAgent": l.scenario = .startAgent
+            case "startAgentModel": l.scenario = .startAgentModel
             case "inventedCard": l.scenario = .inventedCard
             case "wantedBy": l.scenario = .wantedBy
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "browserAsks": l.scenario = .browserAsks
+            case "browserRefused": l.scenario = .browserRefused
+            case "browserPermissions": l.scenario = .browserPermissions
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
             case "noInternet": l.scenario = .noInternet
+            case "modelRefused": l.scenario = .modelRefused
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
@@ -64,8 +73,15 @@ public struct AppLaunch {
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
             case "projects": l.scenario = .projects
+            case "deviceAway": l.scenario = .deviceAway
+            case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "chats": l.scenario = .chats
+            case "newReplies": l.scenario = .newReplies
+            case "newRepliesDone": l.scenario = .newRepliesDone
+            case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
+            case "newModels": l.scenario = .newModels
             case "tabBarMany": l.scenario = .tabBarMany
             case "thinking": l.scenario = .thinking
             case "multiHost": l.scenario = .multiHost
@@ -92,13 +108,14 @@ public struct AppLaunch {
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
         if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
+        if let i = args.firstIndex(of: "-dictation"), i + 1 < args.count { l.composer.dictation = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
         if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab", "-environmentScreen"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-dictation", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab", "-environmentScreen"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -149,11 +166,13 @@ public struct AppLaunch {
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
     /// The bar the person already made (for the picture of a long bar).
     var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
+    var chatLast: Bool { scenario == .chats }
     var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
     var barQuery: String { "" }
     var barSeed: [String]? { nil }
+    var chatLast: Bool { false }
     #endif
 }
 
@@ -167,7 +186,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -437,6 +456,9 @@ public struct MossRoot: View {
                 PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        #if DEBUG
+        .modifier(AuditBox(page: real ? nil : launch.settingsTab))
+        #endif
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
@@ -468,6 +490,7 @@ public struct MossRoot: View {
         .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
+        .environment(\.dictationEar, launch.composer.ear)
         .task {
             if real || (launch.unpaired && launch.screen == .home) {
                 if let p = await pairing.restore(), paired == nil { switchToHost(p) }
@@ -576,8 +599,9 @@ public struct MossCodeRoot: View {
         _drafts = State(initialValue: draftStore)
         let list = SessionsListModel(client: c)
         _sessions = State(initialValue: list)
+        let barStore: BarStore = real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
         let tabBar = TabBarModel(client: c, sessions: list,
-                                 store: real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:]),
+                                 store: barStore,
                                  computer: real ? "" : Fake.computerName,
                                  hostID: "default",
                                  draftStore: draftStore)
@@ -594,7 +618,7 @@ public struct MossCodeRoot: View {
         let st = SettingsModel(client: c, app: .code, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         // On the real engine the client names the computer it is linked to.
-        _newSession = State(initialValue: NewSessionModel(client: c, computer: real ? "" : Fake.computerName))
+        _newSession = State(initialValue: NewSessionModel(client: c, computer: real ? "" : Fake.computerName, places: barStore))
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
@@ -608,7 +632,11 @@ public struct MossCodeRoot: View {
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
-        if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+        if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            #if DEBUG
+            // As the list gives it: how far the person has seen it.
+            if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)
         }
@@ -633,10 +661,11 @@ public struct MossCodeRoot: View {
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
+            let newStore: BarStore = real ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
             let newBar = TabBarModel(
                 client: client,
                 sessions: newSessions,
-                store: real ? DefaultsBarStore(hostID: next.id) : MemoryBarStore(),
+                store: newStore,
                 computer: next.name,
                 hostID: next.id,
                 draftStore: drafts
@@ -646,7 +675,7 @@ public struct MossCodeRoot: View {
             newBar.link = newLink
             let newNotices = NoticesModel(client: client)
             let newCards = real ? CardsModel(client: client, app: .code) : CardsModel(client: client, app: .code, now: { Fake.now })
-            let newSessionModel = NewSessionModel(client: client, computer: real ? "" : next.name)
+            let newSessionModel = NewSessionModel(client: client, computer: real ? "" : next.name, places: newStore)
             sessions = newSessions
             bar = newBar
             link = newLink
@@ -680,9 +709,7 @@ public struct MossCodeRoot: View {
                 case .environments:
                     NavigationStack {
                         EnvironmentList(sessions: sessions, client: client, open: openRow, draft: newSession) { row in
-                            newSession.typedFolder = ""
-                            newSession.pickedFolder = row.root
-                            newSession.environment = row.computer
+                            startBeside(row)
                             path = []
                             tab = .home
                         }
@@ -718,6 +745,15 @@ public struct MossCodeRoot: View {
         }
     }
 
+    /// A new session in this one's folder, or a new chat.
+    private func startBeside(_ row: SessionRow) {
+        newSession.begin(chat: row.chat)
+        guard !row.chat else { return }
+        newSession.typedFolder = ""
+        newSession.pickedFolder = row.root
+        newSession.environment = row.computer
+    }
+
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -730,7 +766,7 @@ public struct MossCodeRoot: View {
                 if let row = path.last {
                     conversation(sessions.sessions.first { $0.id == row.id } ?? row)
                 } else {
-                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated)
+                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, hour: real ? nil : 19)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
@@ -762,9 +798,7 @@ public struct MossCodeRoot: View {
                         },
                         client: client, onClose: { sidebarOpen = false },
                         onProject: { row in
-                            newSession.typedFolder = ""
-                            newSession.pickedFolder = row.root
-                            newSession.environment = row.computer
+                            startBeside(row)
                             path = []
                             tab = .home
                             sidebarOpen = false
@@ -792,13 +826,19 @@ public struct MossCodeRoot: View {
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow))
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards, opens: { panel in
+                switch panel {
+                case .changes: sessions.openingChanges = s.id
+                case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .model, .permissions: break
+                }
+            }))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
-            .onChange(of: path) { _, p in bar.show(p.last?.id) }
+            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) } }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -845,7 +885,7 @@ public struct MossCodeRoot: View {
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -905,6 +945,7 @@ public struct MossCodeRoot: View {
         .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
+        .environment(\.dictationEar, launch.composer.ear)
         .task {
             if real || (launch.unpaired && launch.screen == .home) {
                 if let p = await pairing.restore(), paired == nil { switchToHost(p) }
@@ -940,7 +981,11 @@ public struct MossCodeRoot: View {
             showNotices = false
             if let id = route.session, let row = try? await client.sessions().first(where: { $0.id == id }), !Task.isCancelled {
                 showNew = false
-                openRow(row)
+                // A side chat opens over the session it stands beside.
+                if let of = row.sideOf {
+                    await sessions.load()
+                    if let main = sessions.sessions.first(where: { $0.id == of }) { openRow(main); sessions.openingSideChat = row.id }
+                } else { openRow(row) }
             }
             if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
@@ -952,6 +997,7 @@ public struct MossCodeRoot: View {
             }
             #endif
             #if DEBUG
+            if let chat = launch.sideChat { sessions.openingSideChat = chat }
             if launch.startNew {
                 await newSession.load()
                 if let id = await newSession.start() { await sessions.load(); if let row = sessions.sessions.first(where: { $0.id == id }) { path = [row] } }

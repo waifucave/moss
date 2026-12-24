@@ -249,6 +249,23 @@ describe("PluginFolders", () => {
     ]);
   });
 
+  test("a tree's OK is kept once for itself and all its children, at the first scan and after an update", async () => {
+    const w = world();
+    const own = join(w.bundledDir, "own");
+    w.write(own, { "moss.json": manifest("own"), ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`plugins/part-${i}/moss.json`, JSON.stringify({ manifest: 1, name: `Part ${i}` })])) });
+    const kept: string[] = [];
+    const save = w.store.saveOk.bind(w.store);
+    w.store.saveOk = (id, snapshot) => { kept.push(id); save(id, snapshot); };
+    await w.folders.scan();
+    expect(w.core.list().filter((p) => p.state === "running")).toHaveLength(21);
+    expect(kept).toEqual(["own"]);
+    expect(w.store.loadOk("own")?.okHash).toBe(w.core.get("own")!.treeHash!);
+    w.write(own, { "README.md": "newer" });
+    await w.folders.refresh(own);
+    expect(kept).toEqual(["own", "own"]);
+    expect(w.store.loadOk("own")?.okHash).toBe(w.core.get("own")!.treeHash!);
+  });
+
   test("a bundled bot plugin updated with its tools and commands moved inside the bot and a new setting runs again on the next scan with no card (Alpha's own-bot step, 2026-11-14)", async () => {
     const w = world();
     const alpha = join(w.bundledDir, "alpha");

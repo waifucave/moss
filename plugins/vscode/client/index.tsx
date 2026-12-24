@@ -7,6 +7,7 @@ import { useTabTitle, useHoldAwake, usePluginApi, useTokens } from "@waifucave/m
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { foldedAt, lookOf } from "../shared/look";
 import { BEAT_MS, DIRTY_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+import { drawWhileStarting } from "./still-frame";
 
 export interface EditorPanelProps { session?: string }
 
@@ -28,6 +29,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
    *  never again: the fold it drives is the editor's start-up hiding of its side bar, and chasing every later resize would churn
    *  the editor's settings for no later effect. */
   const box = useRef<HTMLDivElement | null>(null);
+  /** The frame with the editor's page. */
+  const page = useRef<HTMLIFrameElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
     const el = box.current;
@@ -140,6 +143,9 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     void api.host.call("look", { settings: look.current.settings }).catch(() => undefined);
   }, [api, looked, view.kind, loadingPage]);
 
+  // The page came: it starts its parts now (`still-frame.ts`).
+  useEffect(() => (page.current === null || loadedKey !== frameKey ? undefined : drawWhileStarting(page.current)), [loadedKey, frameKey]);
+
   // The token's load always ends (a load event, or an error page): if neither comes, the page is framed after a few seconds anyway.
   useEffect(() => {
     if (view.kind !== "ready" || primed) return;
@@ -172,8 +178,8 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
         )}
         {/* The server's address with the token sets its token cookie and sends the person on; the app's frames can't follow that redirect, so it
             is loaded first, out of sight, and the page the frame shows is the one it sends them to, which the cookie lets in. */}
-        {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" title="" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
-        {primed && <iframe key={frameKey} data-vscode="frame" title="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
+        {!primed && <iframe key={`prime-${frameKey}`} data-vscode="prime" aria-hidden="true" tabIndex={-1} src={view.src} onLoad={() => setPrimedKey(frameKey)} style={{ position: "absolute", width: 0, height: 0, border: 0, visibility: "hidden" }} />}
+        {primed && <iframe key={frameKey} ref={page} data-vscode="frame" aria-label="MOSS Editor" src={view.page} onLoad={() => setLoadedKey(frameKey)} style={{ flex: 1, width: "100%", border: 0 }} />}
       </div>
     );
   }

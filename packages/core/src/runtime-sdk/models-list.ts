@@ -5,6 +5,9 @@
 //
 // * **Every model of a provider plugin that is on,** signed in or not (`signedIn` says which), less blocked and
 //   vendor-retired rows and every row of a blocked provider: a picker never offers what `session.setModel` refuses.
+//   One a bot, the session or the default still runs on (`inUse`) is listed all the same, last of its provider: it goes on
+//   working, and its picker names it.
+// * **Newest first** within each provider (`model-order.ts`).
 // * **Only models a session can run:** `llm` providers, and never a row a real turn would refuse tools on
 //   (`toolsRefusedFor`), since every MOSS session offers tools.
 // * **`plugin`** is the plugin that contributes the provider (the installed one's id from its install record, else the
@@ -20,11 +23,12 @@
 import { z } from "zod";
 import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./model-plugins/family-defaults";
 import { ModelListing, SESSIONS_METHODS, Text, type SessionOption } from "@waifucave/moss-protocol";
-import type { WinterCatalog, WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
+import { modelEnded, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { ContractError } from "../contracts/common";
 import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { activeCatalog } from "./model-plugins/catalog-source";
+import { newestFirst, newestOf } from "./model-order";
 import { modelPluginId } from "./model-plugins/bundled";
 import { installedModelPlugins } from "./model-plugins";
 import { effortVocabularyOf, imagesAcceptedBy, toolsRefusedFor } from "./provider-selection";
@@ -47,6 +51,10 @@ export interface ModelsListDeps {
   defaultModel?(): string | undefined;
   /** What a session's runtime takes (lanes D and K); without it every session takes the catalog. */
   sessionModels?(session: string): SessionModels | undefined | Promise<SessionModels | undefined>;
+  /** The models bots run on now: a vendor-retired one among them stays listed. */
+  inUse?(): Iterable<string>;
+  /** The model a session has of its own. */
+  modelOf?(session: string): string | undefined;
   /** Test seam: the catalog. */
   catalog?: () => WinterCatalog;
 }
@@ -109,13 +117,27 @@ export function variantOfRow(catalog: WinterCatalog, row: WinterModelDescriptor,
 /** The longest model id and name the protocol carries for a live local model. */
 const MAX_LOCAL_ID = 200;
 
-/** Every model a picker may offer, in catalog order. `local`: the local servers that answer (the installed prober's
+/** The day a model's provider ends it, once that is a month or less away: a picker's row says it. A day given only as the earliest possible says nothing. */
+export function endsSoon(row: Pick<WinterModelDescriptor, "status" | "endsOn">, now: Date = new Date()): string | undefined {
+  const day = row.endsOn;
+  if (day === undefined || day.confidence === "inferred" || modelEnded(row, now)) return undefined;
+  const from = new Date(`${day.value}T00:00:00Z`);
+  const date = from.getUTCDate();
+  from.setUTCDate(1);
+  from.setUTCMonth(from.getUTCMonth() - 1);
+  // The same day a month before, or that month's last.
+  from.setUTCDate(Math.min(date, new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0)).getUTCDate()));
+  return now >= from ? day.value : undefined;
+}
+
+/** Every model a picker may offer, newest first within its provider; a deprecated one only when it is `inUse`, last. `local`: the local servers that answer (the installed prober's
  *  last answer when left out; with no prober, a local server's catalog rows as before). */
 export function catalogModelListings(
   catalog: WinterCatalog,
   signedIn: ReadonlySet<string>,
   local: ReadonlyMap<string, LocalServerAnswer> | undefined = localServers()?.answers(),
   accountTiers: AccountTiers | undefined = installedAccountTiers,
+  inUse: ReadonlySet<string> = new Set(),
 ): ModelListing[] {
   const out: ModelListing[] = [];
   for (const p of catalog.providers) {
@@ -125,8 +147,6 @@ export function catalogModelListings(
     if (p.id === LOCAL_PROVIDER_ID && own === undefined) continue;
     const facts = providerFacts(p.id, p.displayName);
     const families = (catalog.families ?? []).filter(f => f.vendorProviders?.includes(p.id));
-    const usual = new Set(families
-      .flatMap(f => [...choicesOf(FAMILY_DEFAULTS[f.id]), ...choicesOf(FAMILY_LIGHT_MODELS[f.id])]).map(c => c.model));
     if (local !== undefined && isLocalServerProvider(catalog, p.id)) {
       // Its live models replace its catalog rows; a server that doesn't answer offers none.
       // Only models that can chat: an embedding model a server lists too is left out (`chatModels`).
@@ -138,9 +158,15 @@ export function catalogModelListings(
       }
       continue;
     }
-    for (const row of catalog.models) {
-      if (row.providerId !== p.id || (own !== undefined && row.key !== own.model)) continue;
-      if (row.status === "blocked" || row.status === "deprecated") continue;
+    const rows = newestFirst(catalog.models.filter((row) => row.providerId === p.id && (own === undefined || row.key === own.model) && row.status !== "blocked"), catalog);
+    const retired = rows.filter((row) => modelEnded(row) && inUse.has(row.key));
+    // What a phone shows before "Other models": each family's default and light model, its current ones by its own list, and its newest.
+    const usual = new Set(families.flatMap((f) => [
+      ...[...choicesOf(FAMILY_DEFAULTS[f.id]), ...choicesOf(FAMILY_LIGHT_MODELS[f.id])].map((c) => c.model),
+      ...f.slots.map((slot) => slot.canonicalModelId),
+      newestOf(rows.filter((row) => row.modelFamily === f.id && !modelEnded(row)))?.canonicalModelId ?? "",
+    ]));
+    for (const row of [...rows.filter((r) => !modelEnded(r)), ...retired]) {
       if (toolsRefusedFor(row)) continue;
       const variant = variantOfRow(catalog, row, accountTiers);
       if (variant === null) continue;
@@ -159,6 +185,7 @@ export function catalogModelListings(
         images: imagesAcceptedBy(row),
         signedIn: own !== undefined || signedIn.has(p.id),
         ...(variant !== undefined ? { variantOf: variant } : {}),
+        ...((day) => (day === undefined ? {} : { endsOn: day }))(endsSoon(row)),
       });
     }
   }
@@ -222,7 +249,9 @@ export async function listModels(deps: ModelsListDeps, params: { session?: strin
   await localServers()?.refresh().catch(() => undefined);
   // And the accounts' own model lists, for the faster modes an account's plan decides (the Codex tiers).
   await refreshAccountTiers?.().catch(() => undefined);
-  return withDefault(catalogModelListings(catalog, await deps.signedIn()));
+  const session = params.session === undefined ? undefined : deps.modelOf?.(params.session);
+  const inUse = new Set([...(deps.inUse?.() ?? []), ...(def === undefined ? [] : [def]), ...(session === undefined ? [] : [session])]);
+  return withDefault(catalogModelListings(catalog, await deps.signedIn(), undefined, undefined, inUse));
 }
 
 /** The handler lane C's server mounts. */

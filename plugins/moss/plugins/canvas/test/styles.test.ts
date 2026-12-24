@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
-const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+const css = ["styles.css", "new-session.css", "projects.css", "routines.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
 const rules = parseCss(css);
 
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
@@ -13,6 +13,7 @@ const LEAVES = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cv-summary", ".cv-title", ".cv-meta", ".cv-status__text", ".cv-last", ".cv-step__value",
   ".cv-ring::before", // the light round a running block (rotates)
+  ".cl-voice-talk__status", ".cl-voice-talk__note", // the microphone's short line on the new session page, a text's end too
   ".cv-dot", // the status dot (breathes while waiting)
   ".cv-card", // an ended block, dimmed
   ".cv-ring[data-handover]::before", // the running light taking over from an arriving message (appears at its point)
@@ -23,6 +24,9 @@ const LEAVES = [
   ".cv-part", // reduced motion: the line highlighted
   ".cv-port", // a point showing as the cursor comes near
   ".cv-send", // disabled
+  ".cv-start__word", // a choice's name on the new session page (the fade)
+  ".cv-routine__said", // what a run said at its end, on its row
+  ".cv-projects__name", ".cv-projects__goal", // a project's name and goal on its card (the fade)
   ".cv-chip", // an agent this computer lacks
   ".cv-create", // disabled
 ];
@@ -32,6 +36,8 @@ const LEAVES = [
 const POSITIONED = [
   ".cv-viewport", ".cv-world", ".cv-lines,\n.cv-over", ".cv-node", ".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-march", ".cv-react", ".cv-react__from,\n.cv-react__to",
   ".cv-port", ".cv-panel", ".cv-empty",
+  // A menu of the new session page: over that page only, which holds no sealed frame and scrolls what doesn't fit.
+  ".cv-start__menu",
 ];
 const INSIDE_THE_WORLD = new Set([".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-react", ".cv-react__from,\n.cv-react__to"]);
 
@@ -55,11 +61,21 @@ describe("the canvas stylesheet", () => {
   test("positions only its listed elements; what reaches past a block stays inside the clipped viewport", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector)).map((p) => p.selector)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector) && p.selector !== ".cv-start__menu").map((p) => p.selector)).toEqual([]);
     const viewport = rules.find((r) => r.prelude === ".cv-viewport")!;
-    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "hidden" });
+    // `clip`: a `hidden` box the browser still scrolls to what gets the focus, behind the canvas's back.
+    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "clip" });
     // The points sit at -6px through calc(), which the escape check doesn't read: they are inside the world too.
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
+  });
+
+  test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
+    const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
+    // A block is no layer of its own: its card is one, above the "near" area of any other.
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect([node, of(node, "z-index")]).toEqual([node, undefined]);
+    expect(of(".cv-node::before", "z-index")).toBe("0");
+    expect(of(".cv-card", "z-index")).toBe("var(--cv-z)");
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect(Number(of(node, "--cv-z"))).toBeGreaterThan(0);
   });
 
   test("a text that does not fit fades, never an ellipsis", () => {

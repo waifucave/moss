@@ -7,7 +7,7 @@
 //   unknown speech-to-text model as `transcribe-1` (`calls[].billedModel` shows which);
 // * the body fields, their ranges and the audio formats and sample rates;
 // * the prices: `s2.1-pro-free` at $0, `s2.1-pro`, `s2-pro` and `s1` at $15 per million bytes of text, `drama-3` at $50,
-//   speech-to-text at $0.36 per hour; 402 when the balance can't pay;
+//   speech-to-text at its price per hour (`ASR_PRICE_PER_HOUR`); 402 when the balance can't pay;
 // * 429 at the account's concurrency limit (5 on the starter tier), with no `Retry-After`;
 // * speech-to-text's refusal of raw, headerless PCM (`invalid_audio`), and its error bodies with `code`.
 //
@@ -54,7 +54,8 @@ export interface FakeCall {
 const TTS_PRICE_PER_BYTE: Readonly<Record<string, number>> = {
   "s2.1-pro-free": 0, "s2.1-pro": 15 / 1e6, "s2-pro": 15 / 1e6, s1: 15 / 1e6, "drama-3": 50 / 1e6,
 };
-const ASR_PRICE_PER_SECOND = 0.36 / 3600;
+/** Dollars per hour of audio, from docs.fish.audio on December 23, 2026 (`transcribe-2-pro`: $0.16 from January 1, 2027). */
+const ASR_PRICE_PER_HOUR = { "transcribe-2-pro": 0.06, "transcribe-1-pro": 0.36, "transcribe-1": 0.36 };
 const RATES: Readonly<Record<string, readonly number[]>> = {
   pcm: [8000, 16000, 24000, 32000, 44100], wav: [8000, 16000, 24000, 32000, 44100], mp3: [32000, 44100], opus: [48000],
 };
@@ -109,6 +110,8 @@ function mp3Of(seconds: number, sampleRate: number): Uint8Array {
 export class FakeFish {
   readonly calls: FakeCall[] = [];
   balanceUsd: number;
+  /** The account may not use speech-to-text: 403. */
+  asrForbidden = false;
   freeModelNeedsCredit: boolean;
   concurrency: number;
   /** The next this many requests get 503 ("high load"). */
@@ -227,20 +230,23 @@ export class FakeFish {
   }
 
   async #asr(headers: Headers, init: RequestInit, call: FakeCall): Promise<Response> {
-    if (!(init.body instanceof FormData)) return json(415, cassette.errors["415"]);
+    // A form as the platform sends one, or its bytes with their own boundary (the SDK's call, which goes through the core's keyed fetch as bytes).
+    const form = init.body instanceof FormData ? init.body : await new Response(init.body as BodyInit, { headers }).formData().catch(() => undefined);
+    if (form === undefined) return json(415, cassette.errors["415"]);
     const modelHeader = headers.get("model");
-    const billed = modelHeader === "transcribe-1-pro" || modelHeader === "transcribe-1" ? modelHeader : "transcribe-1";
+    const billed = modelHeader === "transcribe-2-pro" || modelHeader === "transcribe-1-pro" ? modelHeader : "transcribe-1";
+    if (this.asrForbidden) return json(403, { status: 403, message: `not for ${headers.get("authorization")}` });
     call.billedModel = billed;
-    const audios = init.body.getAll("audio");
+    const audios = form.getAll("audio");
     const file = audios[0];
     if (audios.length !== 1 || !(file instanceof Blob)) return json(400, cassette.errors.asr_invalid_request);
-    const language = init.body.get("language");
+    const language = form.get("language");
     if (language !== null && !/^[a-z]{2}$/.test(String(language))) return json(400, cassette.errors.asr_invalid_parameter);
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (sniffAudio(bytes) === "unknown") return json(400, cassette.errors.asr_invalid_audio);
     const wav = readWav(bytes);
     const duration = wav ? wav.pcm.length / (2 * wav.sampleRate * wav.channels) : bytes.length / 16_000;
-    const cost = Math.ceil(duration) * ASR_PRICE_PER_SECOND;
+    const cost = (Math.ceil(duration) * ASR_PRICE_PER_HOUR[billed]) / 3600;
     if (this.balanceUsd < cost) return json(402, cassette.errors["402"]);
     if (this.#busy()) return json(429, cassette.errors["429"]);
     this.balanceUsd -= cost;
@@ -252,15 +258,18 @@ export class FakeFish {
       this.inFlight--;
     }
     const heard = (wav && this.#spoken.get(sha(wav.pcm))) ?? cassette.transcript.text;
-    const timestamps = String(init.body.get("ignore_timestamps") ?? "true").toLowerCase() === "false";
+    // The pro models mark who speaks and what else is heard, unless told not to.
+    const on = (field: string): boolean => billed !== "transcribe-1" && form.get(field) !== "false";
+    const text = `${on("diarize") ? "<|speaker:0|>" : ""}${on("tag_audio_events") ? "[noise] " : ""}${heard}`;
+    const timestamps = String(form.get("ignore_timestamps") ?? "true").toLowerCase() === "false";
     const words = heard.split(/\s+/).filter(Boolean);
     return json(200, {
-      text: heard,
+      text,
       duration: Math.round(duration * 1000) / 1000,
       segments: timestamps ? words.map((w, i) => ({ text: w, start: (i * duration) / words.length, end: ((i + 1) * duration) / words.length })) : [],
       language: cassette.transcript.language,
       language_code: cassette.transcript.language_code,
-      ...(billed === "transcribe-1-pro" ? { request_id: "req_fake" } : {}),
+      ...(billed !== "transcribe-1" ? { request_id: "req_fake" } : {}),
     });
   }
 

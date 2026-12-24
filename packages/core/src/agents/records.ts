@@ -6,9 +6,11 @@
 // A reattach takes who the session is (kind, bot, parent, backend, root, computer) from the session host's own view,
 // and checks this record against it; the record adds only what the host doesn't keep: the agent's own session id and
 // a routine's raised level. The root is resolved and checked again (`checkAgentRoot`) as if the agent were new.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
+import type { SessionFork } from "../contracts/agent-backend";
 
 export interface DaemonAgentRecord {
   v: 1;
@@ -24,6 +26,22 @@ export interface DaemonAgentRecord {
   computer: string;
   /** The root's tree path. */
   root: string;
+  /** The folders the person gave the session beside it (`session.addFolder`), as tree paths. */
+  folders?: string[];
+  /** They changed since the agent was last told of them: its next prompt says which they are now. */
+  foldersUntold?: true;
+  /** The folder it worked in until the person changed it (`session.changeFolder`), until its agent was told. */
+  rootWas?: string;
+  /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
+  wentBack?: true;
+  /** The answer style the person chose for the session (`session.setStyle`), by name; none: the agent's own way. */
+  style?: string;
+  /** It changed since the agent last heard from them. */
+  styleUntold?: true;
+  /** The size, in tokens, at which the agent makes the conversation short, where the person chose one (`session.setCompactAt`). */
+  compactSize?: number;
+  /** The same as it was kept before 2026-12-23, a share of the model's window: it becomes the size it meant. */
+  compactAt?: number;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the
@@ -31,8 +49,20 @@ export interface DaemonAgentRecord {
   chosen?: Level;
   /** The agent's own session id, for `session/load` or `session/resume`. */
   agentSessionId?: string;
+  /** Whether the agent has said anything on that saved session (`heard.ts`): one it has is opened again, never replaced by an empty one.
+   *  Absent in a record from before 2026-12-24, and in one copied or moved here: the session's own record then says. */
+  heard?: boolean;
+  /** An older saved session of the conversation that its agent said it can't open: it isn't tried at every start (`heard.ts`, `placeTaken`). */
+  gaveUp?: string;
+  /** A side chat or a session gone on from another (beside.ts), whose agent hasn't started yet: the saved session it begins as
+   *  a copy of. Gone once it has one of its own (`agentSessionId`). */
+  fork?: SessionFork;
+  /** What its agent is told ahead of the person's first message there, until it has answered. */
+  first?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** A chat (`agents/chat.ts`): it sees its own folder alone. */
+  chat?: true;
   /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
    *  OpenUI Lang: its instructions carry the visual answers section, at each start of the session (a reattach too). */
   visual?: true;
@@ -43,6 +73,15 @@ export interface DaemonAgentRecord {
   bridge?: string;
   startedAt: number;
 }
+
+/** What of it goes with a session handed to another computer (moves.ts): who its agent is, never a level, a folder or a computer. */
+export const HandedRecord = z.object({
+  backend: z.string().min(1).max(200), pluginId: z.string().max(200).optional(), definition: z.string().max(400).optional(), visual: z.literal(true).optional(),
+  bridge: z.string().regex(/^moss_[0-9a-f]{16}$/).optional(), agentSessionId: z.string().regex(/^[\w-]{1,128}$/).optional(), startedAt: z.number().finite(),
+});
+export type HandedRecord = z.infer<typeof HandedRecord>;
+
+const SavedFork = z.object({ from: z.string().min(1).max(256), at: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), nth: z.number().int().positive() }).optional() });
 
 /** A bridge server name as the manager mints it: `moss_` and 16 hex digits. */
 export const BRIDGE_NAME_RE = /^moss_[0-9a-f]{16}$/;
@@ -61,6 +100,34 @@ export function writeAgentRecord(home: string, rec: DaemonAgentRecord): void {
   writeFileSync(tmp, JSON.stringify(rec), { mode: 0o600 });
   renameSync(tmp, path);
 }
+
+const beganPath = (home: string, sessionId: string): string => agentRecordPath(home, sessionId).replace(/\.json$/, ".began");
+
+/** Writes down that the session began, or was given, the agent session `agentSession`. The record names the last one alone, and goes when the
+ *  session stops for good; this stays as long as the session does, so deleting it takes every one along (`deletion/agent-sessions.ts`). */
+export function noteAgentSession(home: string, sessionId: string, agentSession: string): void {
+  if (!/^[\w-]{1,128}$/.test(agentSession) || beganSessions(home, sessionId).includes(agentSession)) return;
+  mkdirSync(join(home, "run", "agents"), { recursive: true, mode: 0o700 });
+  appendFileSync(beganPath(home, sessionId), `${agentSession}\n`, { mode: 0o600 });
+}
+
+/** The computer that opened the session's agent here for a session it keeps itself: the last one to, after a takeover (`agent.open`). */
+export function noteOpener(home: string, sessionId: string, device: string): void {
+  if (/\s/.test(device) || openerOf(home, sessionId) === device) return;
+  mkdirSync(join(home, "run", "agents"), { recursive: true, mode: 0o700 });
+  appendFileSync(beganPath(home, sessionId), `for ${device}\n`, { mode: 0o600 });
+}
+
+export function openerOf(home: string, sessionId: string): string | undefined {
+  try { return readFileSync(beganPath(home, sessionId), "utf8").split("\n").filter((l) => l.startsWith("for ")).at(-1)?.slice(4); } catch { return undefined; }
+}
+
+/** Every agent session the session began or was given, as written down (`noteAgentSession`). */
+export function beganSessions(home: string, sessionId: string): string[] {
+  try { return readFileSync(beganPath(home, sessionId), "utf8").split("\n").filter((l) => /^[\w-]{1,128}$/.test(l)); } catch { return []; }
+}
+
+export function removeBegan(home: string, sessionId: string): void { rmSync(beganPath(home, sessionId), { force: true }); }
 
 export function readAgentRecord(home: string, sessionId: string): DaemonAgentRecord | undefined {
   const r = readAgentRecordFully(home, sessionId);
@@ -98,10 +165,31 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r.v !== 1 || r.sessionId !== sessionId || typeof r.backend !== "string" || typeof r.root !== "string" || typeof r.computer !== "string") return { kind: "malformed" };
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
   if (r.chosen !== undefined && !(LEVELS as readonly string[]).includes(r.chosen)) delete r.chosen;
+  if (r.first !== undefined && typeof r.first !== "string") delete r.first;
+  if (r.fork !== undefined && !SavedFork.safeParse(r.fork).success) return { kind: "malformed" };
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;
+  if (r.heard !== undefined && typeof r.heard !== "boolean") delete r.heard;
+  if (r.gaveUp !== undefined && typeof r.gaveUp !== "string") delete r.gaveUp;
   return { kind: "ok", record: r as DaemonAgentRecord };
+}
+
+const movingPath = (home: string, sessionId: string): string => `${agentRecordPath(home, sessionId)}.moving`;
+
+/** A session's move is about to change two records, the host's view and this one: both states are kept until both are written. */
+export function markMoving(home: string, before: DaemonAgentRecord, after: DaemonAgentRecord): void {
+  writeFileSync(movingPath(home, before.sessionId), JSON.stringify([before, after]), { mode: 0o600 });
+}
+export function unmarkMoving(home: string, sessionId: string): void { rmSync(movingPath(home, sessionId), { force: true }); }
+
+/** After a stop in between: the record follows the host's view, whichever of the two states that has. */
+export function settleMoving(home: string, view: { id: string; computer: string; root?: string }): void {
+  let states: DaemonAgentRecord[];
+  try { states = JSON.parse(readFileSync(movingPath(home, view.id), "utf8")) as DaemonAgentRecord[]; } catch { return; }
+  const now = states.find((r) => r.sessionId === view.id && r.computer === view.computer && r.root === view.root);
+  if (now !== undefined) writeAgentRecord(home, now);
+  unmarkMoving(home, view.id);
 }
 
 export function removeAgentRecord(home: string, sessionId: string): void {

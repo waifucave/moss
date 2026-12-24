@@ -1864,6 +1864,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -1935,7 +1941,9 @@
                       "session-delete",
                       "bot-delete",
                       "home-erase",
-                      "local-model"
+                      "local-model",
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -2059,7 +2067,9 @@
                       "session-delete",
                       "bot-delete",
                       "home-erase",
-                      "local-model"
+                      "local-model",
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -2608,6 +2618,44 @@
                 "properties": {
                   "from": {
                     "type": "string",
+                    "const": "note"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "core"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "from",
+                  "label",
+                  "text",
+                  "by"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
                     "const": "routine"
                   },
                   "routine": {
@@ -2804,6 +2852,88 @@
         "additionalProperties": false
       }
     },
+    "link.agent.place": {
+      "doc": "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "call": {
+            "type": "string",
+            "enum": [
+              "agent.backends",
+              "agent.options",
+              "agent.folders",
+              "agent.repositories",
+              "agent.clone",
+              "agent.cloneStatus",
+              "agent.cloneStop",
+              "worktree.make",
+              "worktree.drop",
+              "file.put",
+              "picture.put",
+              "move.look",
+              "move.pack",
+              "move.read",
+              "move.same",
+              "move.plan",
+              "move.begin",
+              "move.write",
+              "move.place",
+              "move.keep",
+              "move.drop",
+              "move.session",
+              "move.take",
+              "move.settle",
+              "session.act",
+              "session.told",
+              "session.begin",
+              "session.file",
+              "session.made",
+              "session.delete",
+              "projects.begin",
+              "session.offer",
+              "session.cards",
+              "list.changed"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "computer",
+          "call",
+          "params"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "result": {}
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
     "link.session.work": {
       "doc": "Answers one of a coding session's folder calls (its changes, branches, pull request, tasks) for the person on another of their computers.",
       "owner": "H",
@@ -2832,6 +2962,7 @@
             "enum": [
               "session.diff",
               "session.diffLines",
+              "session.turnChanges",
               "session.changes",
               "session.branches",
               "session.switchBranch",
@@ -2841,7 +2972,12 @@
               "session.taskSteps",
               "session.taskOutput",
               "session.stopTask",
-              "session.clearTasks"
+              "session.clearTasks",
+              "session.servers",
+              "session.points",
+              "session.pointLook",
+              "session.goBack",
+              "session.openPage"
             ]
           },
           "params": {
@@ -2889,6 +3025,15 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256
+                }
+              },
+              "linked": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               }
             },
@@ -2971,6 +3116,9 @@
                       "minLength": 1,
                       "maxLength": 200
                     },
+                    "worktree": {
+                      "type": "boolean"
+                    },
                     "changes": {
                       "type": "integer",
                       "minimum": 0,
@@ -3027,6 +3175,45 @@
                               "passed",
                               "failed"
                             ]
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "done": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "failed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "total",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "linked": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [
@@ -3148,6 +3335,10 @@
                   ]
                 }
               },
+              "wait": {
+                "type": "boolean",
+                "const": true
+              },
               "clientMessageId": {
                 "type": "string",
                 "minLength": 1,
@@ -3177,6 +3368,40 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "spoken": {
+            "type": "object",
+            "properties": {
+              "cut": {
+                "type": "object",
+                "properties": {
+                  "heard": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "unheard": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              },
+              "through": {
+                "type": "object",
+                "properties": {
+                  "asks": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "said": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "asks"
+                ]
+              }
+            }
           }
         },
         "required": [

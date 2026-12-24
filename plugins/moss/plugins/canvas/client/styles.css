@@ -90,7 +90,7 @@
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: none;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
@@ -128,7 +128,9 @@
 .cv-viewport {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* `clip`, not `hidden`: a hidden box is still scrolled by the browser, to show what gets the focus, and the canvas's own view knows
+     nothing of it (every block then left the window as it was zoomed out). The canvas shows the focused block itself. */
+  overflow: clip;
   touch-action: none;
   cursor: grab;
   background-image: radial-gradient(var(--cv-line) 1px, transparent 1px);
@@ -190,33 +192,36 @@
 
 /* ---- A block ---- */
 
+/* No layer of its own (no z-index): `--cv-z` orders the cards and what lies on them, over every block's "near" area. */
 .cv-node {
   position: absolute;
-  z-index: 1;
+  --cv-z: 1;
   box-sizing: border-box;
   cursor: default;
   --c1: var(--brand, var(--moss-color-text));
   --c2: var(--brand2, var(--c1));
 }
 
-/* The cursor is "near" a block within 30px of it: the unjoined points show then. */
+/* The cursor is "near" a block within 30px of it: the unjoined points show then. Under every card: a press on a block that
+   stands closer than that to another is that block's. */
 .cv-node::before {
   position: absolute;
+  z-index: 0;
   inset: -30px;
   content: "";
 }
 
 .cv-node[data-open] {
-  z-index: 6;
+  --cv-z: 4;
 }
 
 .cv-node[data-dragging] {
-  z-index: 7;
+  --cv-z: 5;
 }
 
 .cv-card {
   position: relative;
-  z-index: 1;
+  z-index: var(--cv-z);
   box-sizing: border-box;
   min-height: var(--bh);
   border: 1px solid var(--moss-color-hairline-raised);
@@ -225,7 +230,7 @@
 }
 
 .cv-node[data-type="bot"] .cv-card {
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cv-node[data-open] .cv-card {
@@ -425,7 +430,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 2;
+  z-index: calc(var(--cv-z) + 1);
   width: 100%;
   height: 100%;
   overflow: visible;
@@ -499,7 +504,7 @@
 
 .cv-port {
   position: absolute;
-  z-index: 3;
+  z-index: calc(var(--cv-z) + 2);
   box-sizing: border-box;
   width: 10px;
   height: 10px;
@@ -512,7 +517,7 @@
 }
 
 .cv-port[data-port="l"] {
-  top: calc(var(--bh) / 2 - 5px);
+  top: calc(var(--up, 0px) + var(--bh) / 2 - 5px);
   left: -5px;
 }
 
@@ -522,7 +527,7 @@
 }
 
 .cv-port[data-port="t"] {
-  top: -5px;
+  top: calc(var(--up, 0px) - 5px);
   left: calc(var(--bw) / 2 - 5px);
 }
 
@@ -600,13 +605,13 @@
 .cv-react {
   position: absolute;
   inset: -2px;
-  border-radius: calc(var(--moss-radius-large) + 2px);
+  border-radius: var(--moss-radius-large);
   pointer-events: none;
   --f: var(--from, var(--c1));
 }
 
 .cv-node[data-type="bot"] .cv-react {
-  border-radius: 16px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cv-react__from,
@@ -754,7 +759,7 @@
   margin: 0;
   padding: 6px 8px;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-raised);
   color: var(--moss-color-text-secondary);
   font-family: var(--moss-font-mono);
@@ -773,12 +778,12 @@
   gap: 6px;
   padding: 6px 6px 6px 10px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 9px;
+  border-radius: var(--moss-radius-large);
   background: var(--moss-color-surface);
 }
 
 .cv-composer:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--moss-color-hairline-raised));
 }
 
 .cv .cv-composer__field {
@@ -799,7 +804,7 @@
 .cv-send {
   padding: 3px 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-text);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -822,7 +827,7 @@
 .cv-button {
   padding: 3px 9px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -852,7 +857,7 @@
   padding: 14px;
   overflow: auto;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
   background: var(--moss-color-float);
   box-shadow: var(--moss-shadow-float);
   cursor: default;
@@ -901,7 +906,7 @@
   gap: 7px;
   padding: 4px 9px 4px 4px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 9px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -934,7 +939,7 @@
   gap: var(--moss-space-s);
   padding: 8px 11px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 10px;
+  border-radius: var(--moss-radius-medium);
 }
 
 .cv-step__value {
@@ -982,22 +987,12 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cv-project-list { max-height: 132px; overflow-y: auto; }
-.cv-project-name { margin-top: 12px; }
-.cv-project-open {
-  display: block;
-  max-width: 100%;
-  margin-top: 4px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: left;
-}
 .cv-field input { font: inherit; color: var(--moss-color-text); }
 .cv-field input,
 .cv-field select {
   padding: 5px 6px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
 }
 
@@ -1028,7 +1023,7 @@
   margin-top: 12px;
   padding: 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-text);
   font-weight: var(--moss-font-weight-semibold);
   cursor: pointer;

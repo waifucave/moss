@@ -297,7 +297,22 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.123 v0.0.124 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.124 → 0.0.125 (a second stop of the local engine waits for its end): checked 2026-12-22 with
     // `git diff v0.0.124 v0.0.125 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.125");
+    // 0.0.125 → 0.0.126 (new models): checked 2026-12-23 with
+    // `git diff v0.0.125 v0.0.126 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.126 → 0.0.127 (a resumed session's task list; Linux: a command starts while settings are saved): checked 2026-12-23 the same way, EMPTY.
+    // 0.0.127 → 0.0.129 (a withdrawn tool offered again; ended models' successors; speech to text): checked 2026-12-23 with
+    // `git diff v0.0.127 v0.0.129 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.129 → 0.0.130 (the tokens of a running answer; xAI's address): checked 2026-12-23 the same way, EMPTY.
+    // 0.0.130 → 0.0.132 (text to speech; the keyed socket's bytes; Bun 1.4.4): checked 2026-12-23 the same way, EMPTY.
+    // 0.0.132 → 0.0.135 (what a session's context holds, a live spoken conversation): checked 2026-12-23 with
+    // `git diff v0.0.132 lane/ctl-sdk-0.0.135 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.135 → 0.0.137 (MCP servers' own instructions, Gemini Live 1): checked 2026-12-23 with
+    // `git diff v0.0.132 v0.0.137 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.137 → 0.0.139 (a stopped writer's session opens again; a spoken conversation as a plugin's handlers): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.139 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.139 → 0.0.140 (Linux: a project inside a folder too full to look through keeps its shell): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.140 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.140");
   });
 
 

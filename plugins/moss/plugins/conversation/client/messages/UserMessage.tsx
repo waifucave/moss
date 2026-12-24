@@ -1,5 +1,5 @@
 import { safeAsset } from "../links";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { IconFile, IconImage } from "../icons";
@@ -7,6 +7,7 @@ import { S } from "../strings";
 import type { Attachment, UserItem } from "../types";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { AskedSigns, canEdit, EditMessage, Versions } from "./asked";
 import { DeliveryMark } from "./DeliveryMark";
 
 const TOKEN = /\[(Image|File) #(\d+)\]/g;
@@ -53,6 +54,9 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
   // Plugins' buttons for the user's own messages (`on: "user"` or `"both"`), when the message is in the log.
   const plugged = item.seq !== undefined ? actionsFor(ctx, "user") : [];
   const [note, setNote] = useMessageNote();
+  const [editing, setEditing] = useState(false);
+  if (editing && canEdit(item, ctx)) return <article className="cl-conv-user" data-kind="user" data-editing="" aria-label={S.you}><EditMessage item={item} ctx={ctx} onDone={() => setEditing(false)} /></article>;
+  const files = item.seq !== undefined && ctx.asked?.versions[item.seq]?.files === true;
   return (
     <article className="cl-conv-user" data-kind="user" aria-label={S.you}>
       {images.length > 0 && (
@@ -86,11 +90,14 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
         <time dateTime={new Date(item.at).toISOString()}>{time}</time>
         {item.late && <span>{S.arrivedLate}</span>}
         <div className="cl-conv-user__actions">
+          <AskedSigns item={item} ctx={ctx} onNote={setNote} onEdit={() => setEditing(true)} />
           {words.trim() !== "" && <CopyButton text={words} label={S.copyMessage} onCopy={ctx.actions.onCopy} />}
+          <Versions item={item} ctx={ctx} />
           {plugged.length > 0 && ctx.actions.onMessageAction && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
         </div>
       </div>
       <DeliveryMark delivery={item.delivery} />
+      {files && <div className="cl-conv-user__note">{S.versionFiles}</div>}
       {note !== undefined && (
         <div className="cl-conv-user__note" role="status">
           {note}

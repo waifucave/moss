@@ -4,17 +4,19 @@
 // OK, a sealed card the core raises; the page says the plugin waits on it. Opened from a placeholder, `params.spot`
 // and `params.key` say what the user is looking for, and the first search is for the key.
 import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
-import { type TypedCore, typedCore } from "./core-answers";
+import { type CoreAnswers, type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
-import { IconBack } from "./icons";
-import { Detail, Installed } from "./Installed";
+import { WithMenu } from "./controls";
+import { IconBack, IconMore } from "./icons";
+import { Page, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
+import { AddMenu, Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
 import { S } from "./strings";
-import type { AddSource, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
+import type { AddedSignIn, AddPart, AddSource, AddWay, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, PopularPlugin, SettingControl, UpdateRow } from "./types";
 
 export interface PluginIndexEntryProps {
   route?: string;
@@ -127,6 +129,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icon
       : url !== undefined ? { icon: { url } }
       : typeof (p as { icon?: unknown }).icon === "string" ? { icon: { url: `/_icon/${encodeURIComponent(p.id)}${p.treeHash !== undefined ? `?v=${encodeURIComponent(p.treeHash)}` : ""}`, mayFail: true as const } } : {}),
     source: SOURCES[p.source] ?? p.source,
+    ...(p.source === "bundled" ? { bundled: true as const } : {}),
     state: p.state,
     ...(p.reason ? { reason: p.reason } : {}),
     enabled: p.enabled,
@@ -239,7 +242,7 @@ export function toDetail(
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
       method: a.method as "api-key" | "oauth-pkce" | "custom",
-      signedIn: a.state === "signed-in" || a.state === "refreshing",
+      signedIn: a.state === "signed-in",
       state: a.state,
       ...(a.account ? { account: a.account } : {}),
     })),
@@ -284,6 +287,19 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   // tab or plugin starts there, and the same route after a reload is where the user left it.
   const place = JSON.stringify(props.params ?? {});
   const [tab, setTab] = useKept<PluginsTab>(`plugins.tab:${place}`, () => (props.params?.spot ? "find" : TABS.find((t) => t === props.params?.tab) ?? "installed"));
+  const [addWay, setAddWay] = useKept<AddWay>(`plugins.add.way:${place}`, "folder");
+  // A view the menus lead to, or the front page again: each reads what it shows when it is opened.
+  const view = (to: PluginsTab) => {
+    setTab(to);
+    setStatus(undefined);
+    setRevision((n) => n + 1);
+  };
+  const addFrom = (part: AddPart) => {
+    if (part === "index") return view("find");
+    setAddWay(part);
+    setAddStatus(undefined);
+    view("add");
+  };
   const [updates, setUpdates] = useState<UpdateRow[]>([]);
   const [checking, setChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<DetailStatus | undefined>(undefined);
@@ -309,13 +325,25 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [devPicked, setDevPicked] = useKept<{ token: string; name: string } | undefined>(`plugins.devPicked:${place}`, undefined);
   const [adultConfirmed, setAdultConfirmed] = useState<boolean | undefined>(undefined);
 
+  // The connectors MOSS knows by itself, each with the plugin it is added as; and those connected here, whose sign-in the page offers once their
+  // maker asks for it. A list this core doesn't have is no list, never an error.
+  const [known, setKnown] = useState<CoreAnswers["plugin.connector.list"]["connectors"]>([]);
+  const [connected, setConnected] = useKept<string[]>("plugins.connected", () => []);
+  const [connecting, setConnecting] = useState<Record<string, "asking" | "sent">>({});
+  const [connectFailed, setConnectFailed] = useState<Record<string, string>>({});
+  /** The OK card of each "Connect" pressed here: what its yes couldn't do is said at that connector. */
+  const pressedCards = useRef(new Map<string, string>());
+  const [signIns, setSignIns] = useState<Record<string, { index: number; state: string }>>({});
+
   // What is installed: `plugin.list` alone, never a call per plugin.
   useEffect(() => {
     if (!core) return;
     let live = true;
-    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] }))]).then(
-      ([r, ui]) => {
+    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] })), core.call("plugin.connector.list", {}).catch(() => ({ connectors: [] }))]).then(
+      ([r, ui, connectors]) => {
         if (!live) return;
+        setKnown(connectors.connectors);
+        setConnecting((all) => Object.fromEntries(Object.entries(all).filter(([, step]) => step === "asking")));
         const next: Record<string, string> = {};
         for (const v of ui.plugins) if (typeof (v as { icon?: unknown }).icon === "string") next[v.pluginId] = (v as { icon: string }).icon;
         setIcons(next);
@@ -328,6 +356,17 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       live = false;
     };
   }, [core, revision]);
+
+  // The sign-ins of those connected here, and of no other.
+  useEffect(() => {
+    if (!core || tab !== "installed" || connected.length === 0) return;
+    let live = true;
+    void Promise.all(connected.map((of) => core.call("plugin.auth.list", { id: of }).then((r) => {
+      const a = r.auth.find((x) => x.method === "oauth-pkce");
+      return a === undefined ? [] : [[of, { index: a.index, state: a.state }] as const];
+    }, () => []))).then((all) => { if (live) setSignIns(Object.fromEntries(all.flat())); });
+    return () => { live = false; };
+  }, [core, tab, connected, revision]);
 
   // The one opened: its record, settings, sign-ins and log (each may be refused: what's there is shown).
   useEffect(() => {
@@ -370,6 +409,21 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     };
   }, [core, open, revision]);
 
+  // A browser sign-in: the app opens its page in the person's own browser on this press (or says why not), and the engine finishes it there.
+  const signIn = (of: string, index: number) => core!.call("plugin.auth.signIn", { id: of, index });
+  // What was added here and asks for a sign-in once its card had the yes: offered on this tab at once.
+  const [added, setAdded] = useState<string[]>([]);
+  const [addedSignIns, setAddedSignIns] = useState<AddedSignIn[]>([]);
+  useEffect(() => {
+    if (!core || tab !== "add" || added.length === 0) return;
+    let live = true;
+    void Promise.all(added.map((of) => core.call("plugin.auth.list", { id: of }).then(
+      (r) => r.auth.filter((a) => a.method === "oauth-pkce").map((a): AddedSignIn => ({ id: of, index: a.index, name: of, state: a.state })),
+      () => [] as AddedSignIn[],
+    ))).then((all) => { if (live) setAddedSignIns(all.flat()); });
+    return () => { live = false; };
+  }, [core, tab, added, revision]);
+
   // The development folders, read when the Add tab shows and again after each change.
   useEffect(() => {
     if (!core || tab !== "add") return;
@@ -406,7 +460,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       if (note === undefined) return;
       const shown: DetailStatus = { tone: "danger", text: note };
       const change = String(e.change ?? "");
-      if (change === "plugin-update") setUpdateStatus(shown);
+      const connector = pressedCards.current.get(String(e.card ?? ""));
+      if (connector !== undefined) setConnectFailed((all) => ({ ...all, [connector]: S.failed(note) }));
+      else if (change === "plugin-update") setUpdateStatus(shown);
       else if (change === "plugin-index-remove") setIndexStatus(shown);
       else if (change === "dev-folder") {
         setAddStatus(shown);
@@ -453,6 +509,42 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       (done) => setInstalls((s) => ({ ...s, [r.id]: done.state === "found" ? "waiting" : "installed" })),
       () => setInstalls((s) => ({ ...s, [r.id]: "failed" })),
     );
+  };
+
+  const popular = known.map((c): PopularPlugin => {
+    const plugin = c.plugin;
+    const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
+    const at = row?.state;
+    const sign = plugin === undefined ? undefined : signIns[plugin]?.state;
+    const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
+      : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
+    return {
+      id: c.id, name: c.name, about: c.about, site: new URL(c.address).host,
+      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : {}), ...(step !== undefined ? { step } : {}),
+      ...(connectFailed[c.id] !== undefined ? { failed: connectFailed[c.id]! } : {}),
+    };
+  });
+  /** A press on one: what went wrong the last time goes, and what goes wrong now stands there. */
+  const onKnown = (id: string, run: () => Promise<unknown>, after?: () => void) => {
+    const say = (text?: string) => setConnectFailed(({ [id]: _, ...others }) => (text === undefined ? others : { ...others, [id]: S.failed(text) }));
+    say();
+    run().then(undefined, (err: unknown) => { after?.(); say(why(err)); }).then(() => setRevision((n) => n + 1));
+  };
+  const connect = (id: string) => {
+    const c = known.find((x) => x.id === id);
+    if (!core || c === undefined) return;
+    const step = (to?: "asking" | "sent") => setConnecting(({ [id]: _, ...others }) => (to === undefined ? others : { ...others, [id]: to }));
+    step("asking");
+    onKnown(id, () => core.call("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: c.address }, ...(c.access === "sign-in" ? { connect: true } : {}) }).then((r) => {
+      if (r.card !== undefined) pressedCards.current.set(r.card, id);
+      setConnected((all) => [...all.filter((x) => x !== r.id), r.id]);
+      step("sent");
+    }), step);
+  };
+  const signInTo = (id: string) => {
+    const plugin = known.find((x) => x.id === id)?.plugin;
+    const at = plugin === undefined ? undefined : signIns[plugin];
+    if (core && at !== undefined) onKnown(id, () => core.call("plugin.auth.signIn", { id: plugin, index: at.index }));
   };
 
   // The Updates tab: what is newer (a read), each with why; Apply one at a time; Hold back (a pin).
@@ -550,6 +642,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
         setPicked(undefined);
         const waiting = [r, ...(r.more ?? [])].filter((x) => x.state === "found").length;
         setAddStatus({ tone: "info", text: waiting > 0 ? S.addAsked(waiting) : S.addInstalled });
+        setAdded([r, ...(r.more ?? [])].map((x) => x.id));
         setRevision((n) => n + 1);
       },
       (err: unknown) => {
@@ -606,90 +699,103 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       {...(looking ? { looking } : {})}
       installs={installs}
       onInstall={install}
-      onOpenInstalled={() => setTab("installed")}
+      onOpenInstalled={() => view("installed")}
       now={props.now ?? Date.now()}
     />
   );
 
   const id = open;
   return (
-    <div className="cl-plugin-index">
-      <div className="cl-plugin-index__page">
-        {id !== undefined && detail === undefined && core ? (
-          // The plugin the user pressed Open on: the page shows that the press took (it is opening, or why it could not),
-          // never the list as if nothing was pressed.
-          <div className="cl-plugin-index__opening" role="status" aria-live="polite">
-            <button type="button" className="cl-plugin-index__back" onClick={() => { setOpen(null); setStatus(undefined); }}><IconBack />{S.back}</button>
-            <p className="cl-plugin-index__opening-text">{openFailed === undefined ? S.opening : S.openFailed(openFailed)}</p>
-            {openFailed !== undefined ? <button type="button" className="cl-plugin-index__retry" onClick={() => { setOpenFailed(undefined); setRevision((n) => n + 1); }}>{S.tryAgain}</button> : null}
-          </div>
-        ) : id !== undefined && detail !== undefined && core ? (
-          <Detail
-            // Its picture may come after its record (plugin.ui answers on its own).
-            plugin={{
-              ...(detail.icon === undefined && icons[detail.id] !== undefined && iconUrl(detail.id, icons[detail.id]!) !== undefined ? { ...detail, icon: { url: iconUrl(detail.id, icons[detail.id]!)! } } : detail),
-              // Its parts this build can't run yet, as the list read them.
-              ...(installed?.find((i) => i.id === detail.id)?.notYetParts !== undefined ? { notYetParts: installed.find((i) => i.id === detail.id)!.notYetParts! } : {}),
-            }}
-            onBack={() => {
-              setOpen(null);
-              setStatus(undefined);
-            }}
-            onSwitch={(on) => act(() => core.call("plugin.setEnabled", { id, enabled: on }))}
-            onAppParts={(on) => act(() => core.call("plugin.setEnabled", { id, enabled: on, part: "app" }))}
-            onRestart={() => act(() => core.call("plugin.restart", { id }))}
-            onRemove={() => act(async () => {
-              const r = await core.call("plugin.remove", { id });
-              if ((r as { applied?: unknown }).applied !== false) setOpen(null);
-              return r;
-            }, S.removeAsked)}
-            onRemoveWithData={() => act(async () => {
-              const r = await core.call("plugin.remove", { id, deleteData: true });
-              if ((r as { applied?: unknown }).applied !== false) setOpen(null);
-              return r;
-            }, S.removeAsked)}
-            onKey={(target) => act(() => core.call("ui.secret", { id, ...target } as never))}
-            onSignIn={(index) => act(() => core.call("plugin.auth.signIn", { id, index }))}
-            onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}
-            onPin={(pinned) => act(() => core.call("plugin.pin", { id, pinned }))}
-            onMute={(muted) => act(() => core.call("notify.setMuted", { pluginId: id, muted }))}
-            onSetting={(key, value, asks) => act(() => core.call("plugin.settings.set", { id, key, value }), asks ? S.settingAsked : undefined)}
-            {...(adultConfirmed !== undefined ? { adultConfirmed } : {})}
-            onConfirmAdult={() => act(() => core.call("plugin.confirmAdult", {}))}
-            onGrantRemove={(token) => act(() => core.call("plugin.grant.remove", { pluginId: id, token }))}
-            {...(status ? { status } : {})}
-          />
-        ) : (
-          <>
-            <header className="cl-plugin-index__head">
-              <h1 className="cl-plugin-index__title">{S.title}</h1>
-            </header>
-            <p className="cl-plugin-index__intro">{S.intro}</p>
-            <div className="cl-plugin-index__tabs" role="tablist" aria-label={S.tabsLabel}>
-              {TABS.map((t) => (
-                <button key={t} type="button" role="tab" className="cl-plugin-index__tab" aria-selected={tab === t} onClick={() => {
-                  setTab(t);
-                  // Each tab reads what it shows again when it is opened.
-                  setRevision((n) => n + 1);
-                }}>
-                  {S.tabs[t]}
-                </button>
-              ))}
-            </div>
-            {tab === "installed" ? (
-              <Installed plugins={installed ?? []} {...(installed === undefined ? { loading: true } : {})} query={mine} onQuery={setMine} onOpen={(p) => setOpen(p)} onAppParts={(pid, on) => void act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))} />
-            ) : tab === "updates" ? (
-              <Updates updates={updates} checking={checking} onCheck={check} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
-            ) : tab === "indexes" ? (
-              <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
-            ) : tab === "add" ? (
-              <Add {...(picked ? { picked } : {})} onPick={pick} onInstall={add} onFind={() => setTab("find")} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
-            ) : (
-              find
-            )}
-          </>
-        )}
-      </div>
-    </div>
+    <Page
+      className="cl-plugin-index"
+      {...(id !== undefined && core ? {} : {
+        title: tab === "add" ? S.addFrom[addWay] : S.tabs[tab],
+        ...(tab === "installed" ? {
+          actions: (
+            <WithMenu label={S.moreViews} sections={[{ items: (["updates", "find", "indexes"] as const).map((t) => ({ id: t, label: S.tabs[t], action: true, onPick: () => view(t) })) }]}>
+              {(opener) => <PageIconButton {...opener} label={S.moreViews} icon={<IconMore />} />}
+            </WithMenu>
+          ),
+        } : {
+          mark: <PageIconButton label={S.back} icon={<IconBack />} onClick={() => view("installed")} />,
+          // The other ways stay a press away.
+          ...(tab === "add" ? { actions: <AddMenu onAdd={addFrom} /> } : {}),
+        }),
+      })}
+    >
+      {id !== undefined && detail === undefined && core ? (
+        // The plugin the user pressed Open on: the page shows that the press took (it is opening, or why it could not),
+        // never the list as if nothing was pressed.
+        <div className="cl-plugin-index__opening" role="status" aria-live="polite">
+          <button type="button" className="cl-plugin-index__back" onClick={() => { setOpen(null); setStatus(undefined); }}><IconBack />{S.back}</button>
+          <p className="cl-plugin-index__opening-text">{openFailed === undefined ? S.opening : S.openFailed(openFailed)}</p>
+          {openFailed !== undefined ? <button type="button" className="cl-plugin-index__retry" onClick={() => { setOpenFailed(undefined); setRevision((n) => n + 1); }}>{S.tryAgain}</button> : null}
+        </div>
+      ) : id !== undefined && detail !== undefined && core ? (
+        <Detail
+          // Its picture may come after its record (plugin.ui answers on its own).
+          plugin={{
+            ...(detail.icon === undefined && icons[detail.id] !== undefined && iconUrl(detail.id, icons[detail.id]!) !== undefined ? { ...detail, icon: { url: iconUrl(detail.id, icons[detail.id]!)! } } : detail),
+            // Its parts this build can't run yet, as the list read them.
+            ...(installed?.find((i) => i.id === detail.id)?.notYetParts !== undefined ? { notYetParts: installed.find((i) => i.id === detail.id)!.notYetParts! } : {}),
+          }}
+          onBack={() => {
+            setOpen(null);
+            setStatus(undefined);
+          }}
+          onSwitch={(on) => act(() => core.call("plugin.setEnabled", { id, enabled: on }))}
+          onAppParts={(on) => act(() => core.call("plugin.setEnabled", { id, enabled: on, part: "app" }))}
+          onRestart={() => act(() => core.call("plugin.restart", { id }))}
+          onRemove={() => act(async () => {
+            const r = await core.call("plugin.remove", { id });
+            if ((r as { applied?: unknown }).applied !== false) setOpen(null);
+            return r;
+          }, S.removeAsked)}
+          onRemoveWithData={() => act(async () => {
+            const r = await core.call("plugin.remove", { id, deleteData: true });
+            if ((r as { applied?: unknown }).applied !== false) setOpen(null);
+            return r;
+          }, S.removeAsked)}
+          onKey={(target) => act(() => core.call("ui.secret", { id, ...target } as never))}
+          onSignIn={(index) => act(() => signIn(id, index))}
+          onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}
+          onPin={(pinned) => act(() => core.call("plugin.pin", { id, pinned }))}
+          onMute={(muted) => act(() => core.call("notify.setMuted", { pluginId: id, muted }))}
+          onSetting={(key, value, asks) => act(() => core.call("plugin.settings.set", { id, key, value }), asks ? S.settingAsked : undefined)}
+          {...(adultConfirmed !== undefined ? { adultConfirmed } : {})}
+          onConfirmAdult={() => act(() => core.call("plugin.confirmAdult", {}))}
+          onGrantRemove={(token) => act(() => core.call("plugin.grant.remove", { pluginId: id, token }))}
+          {...(status ? { status } : {})}
+        />
+      ) : (
+        <div className="cl-plugin-index__view" data-plugins-view={tab === "add" && addWay !== "folder" ? `add:${addWay}` : tab}>
+          {tab === "installed" ? (
+            <Installed
+              plugins={installed ?? []}
+              {...(installed === undefined ? { loading: true } : {})}
+              query={mine}
+              onQuery={setMine}
+              onOpen={(p) => { setStatus(undefined); setOpen(p); }}
+              onSwitch={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on }))}
+              onAppParts={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))}
+              onRemove={(pid) => act(() => core!.call("plugin.remove", { id: pid }), S.removeAsked)}
+              onAdd={addFrom}
+              popular={popular}
+              onConnect={connect}
+              onSignIn={signInTo}
+              {...(status ? { status } : {})}
+            />
+          ) : tab === "updates" ? (
+            <Updates updates={updates} checking={checking} onCheck={check} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
+          ) : tab === "indexes" ? (
+            <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
+          ) : tab === "add" ? (
+            <Add way={addWay} signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
+          ) : (
+            find
+          )}
+        </div>
+      )}
+    </Page>
   );
 }

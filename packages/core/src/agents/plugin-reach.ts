@@ -26,9 +26,10 @@ import type { Caller, TurnOrigin } from "@waifucave/moss-protocol";
 import type { BotSessionContext } from "../bots/service";
 import type { HereJudgeOp } from "../tree/here-judge";
 import { ContractError } from "../contracts/common";
-import { toolOffMessage } from "../approvals/tool-settings";
+import { loadAgainMessage, toolOffMessage, type LoadsForgotten } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
+import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -95,8 +96,12 @@ export interface AgentPluginReachDeps {
   registry: Pick<PluginRegistry, "entries" | "get" | "list" | "points">;
   /** Tells `fn` when the plugins changed (`registry.watch`), for the parts placed in running sessions. */
   watch?(fn: () => void): () => void;
+  /** The tools turned off since a session loaded them (`LoadsForgotten`): MOSS's own agent loads them again. */
+  loads?: Pick<LoadsForgotten, "loaded" | "mustLoad">;
   /** Waits for the plugin servers installed or enabled a moment ago to list their tools (`PluginMcp.settled`). */
   settled?(timeoutMs: number): Promise<void>;
+  /** The plugins whose tools aren't listed yet (`PluginMcp.stillStarting`), for `Glossary`. */
+  stillStarting?(): { id: string; name: string }[];
   /** Where a tool left off the bridge is said (its name shared, or with characters MCP clients refuse), so its author can find out why. */
   log?: (line: string) => void;
 }
@@ -114,14 +119,15 @@ export interface AgentEnvironments {
 /** The servers a session's bridge offers: one home's list for an attached session (`PluginMcp.servers`' `oneHome`). */
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
-  return d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
+  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
+  return s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
 }
 
 /** The tools only other environments have, for an attached session; none otherwise. */
 function sessionOthers(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts): readonly OtherTool[] {
   const env = d.environments;
   if (env === undefined || env.of(s.id) === undefined) return [];
-  try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)); } catch { return []; }
+  try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)).filter((t) => s.off?.includes(t.plugin) !== true); } catch { return []; }
 }
 
 /** Whether an attached session's bridge offers `run_tool`: another environment runs the engine. */
@@ -417,6 +423,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         if (off?.tool.off === true) return text(toolOffMessage(`mcp__${off.server.server}__${off.tool.name}`));
         return text(`No tool named ${c.tool} is available to this agent.`);
       }
+      if (s.exposure === "host-search" && found.tool.load !== "preload" && d.loads?.mustLoad(s.id, `mcp__${found.server.server}__${found.tool.name}`) === true) return text(loadAgainMessage(c.tool));
       if (c.input !== undefined && (typeof c.input !== "object" || c.input === null || Array.isArray(c.input))) return text(`${c.tool} was refused: its input must be an object.`);
       // An attached session: a built-in that acts on a machine's screen runs where it is attached, or answers one line.
       const place = placeOf(s, found);
@@ -460,6 +467,8 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         const display = r.out.isError ? undefined : toolDisplay(r.result.structuredContent);
         // MCP Apps: a successful call of a tool that names a page: the page waits for the agent's own record of this call, whose
         // id is the agent's (`PendingApp.bind`), and its doors are this call's own: the server's, and this session's gate.
+        const texts = s.told === undefined || r.final.isError ? [] : textsWithLoad([found.server], (_server, tool) => tool === found.tool.name, s.told);
+        if (texts.length > 0) r.final.content = [...r.final.content, ...texts.map((t) => ({ type: "text", text: t }))];
         const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: r.out });
         return (display === undefined && app === undefined) || r.final.isError ? r.final : { ...r.final, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };
       } catch (err) {
@@ -492,18 +501,23 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
     },
     ...(d.settled === undefined ? {} : { settled: (ms: number) => d.settled!(ms) }),
     judge: (s, ctx, call) => d.judge(s, ctx, call),
+    // Of a plugin with no tool always loaded, one line; its text comes with the first load or use of one of its tools (`plugin-texts.ts`).
     async instructions(_sessionId, session) {
       if (session === undefined) return "";
       const seen = new Set<string>();
       const parts: string[] = [];
-      const servers = sessionServers(d, session);
+      const all = sessionServers(d, session);
+      const servers = all.filter(textInPrompt);
+      const about = (id: string) => pluginLine((d.registry.get(id)?.manifest as { description?: unknown } | undefined)?.description);
+      const lines = pluginLines(all.filter((s) => !textInPrompt(s)).map((s) => ({ plugin: s.plugin, about: about(s.plugin) })));
+      if (lines.length > 0) parts.push([session.exposure === "list" || session.exposure === "host-search" ? NOT_LOADED_LEAD : LISTED_LEAD, ...lines].join("\n"));
       const listed = [...bridgeToolsOf(servers).values()];
       for (const s of servers) {
         if (s.instructions === undefined || s.instructions.trim() === "" || seen.has(s.server)) continue;
         seen.add(s.server);
         // A shortened name doesn't start with its server's: named here too.
         const short = listed.filter((t) => t.server.server === s.server && t.name !== t.full).map((t) => t.name);
-        parts.push(`Tools named ${s.server}__…${short.length > 0 ? ` and ${short.join(", ")}` : ""} (the plugin ${s.plugin}):\n${s.instructions.trim()}`);
+        parts.push(`Tools named ${s.server}__…${short.length > 0 ? ` and ${short.join(", ")}` : ""} (the plugin ${s.plugin}). ${PLUGIN_TEXT_RULE}\n${s.instructions.trim()}`);
       }
       return parts.join("\n\n");
     },
@@ -532,7 +546,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
  *  a bot's delegated agent takes `bots` parts, its own bot's `own-bot` ones) and its `onlyBackends` its backend. A plugin
  *  that isn't running here gives no active entry at all. */
 function servesSession(d: Pick<AgentPluginReachDeps, "registry">, s: AgentSessionFacts, pluginId: string, entryScope?: unknown): boolean {
-  return partsServe(d.registry, pluginId, s, entryScope);
+  return s.off?.includes(pluginId) !== true && partsServe(d.registry, pluginId, s, entryScope);
 }
 
 /** Each plugin folder's real path, resolved once per start (a slow folder held a card's build on it). A folder swapped
@@ -592,6 +606,7 @@ export function agentPluginParts(d: Pick<AgentPluginReachDeps, "registry" | "wat
       }
       // Agent definitions as Glossary reads them (its `agent` items carry the file's words).
       for (const item of glossaryIndex({ tools: () => [], registry: d.registry, serves: (pluginId, entryScope) => servesSession(d, session, pluginId, entryScope) })) {
+        if (item.kind === "skill") (parts.skillNames ??= []).push({ name: item.name, description: item.description });
         if (item.kind !== "agent") continue;
         const [pluginId, id] = [item.name.slice(0, item.name.lastIndexOf(":")), item.name.slice(item.name.lastIndexOf(":") + 1)];
         const markdown = agentMarkdown(d.registry, pluginId, id);
@@ -638,9 +653,11 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  name), the plugins and what each offers, the skills, agent definitions and points in this session's scope. A load of a
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
-export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "environments">) {
+export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "environments" | "settled" | "stillStarting" | "loads">) {
   return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
+    const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
+      (id) => d.registry.get(id) !== undefined && servesSession({ registry: d.registry }, session, id));
     const servers = sessionServers(d, session);
     const listing = bridgeToolsOf(servers);
     const names = bridgeNamesOf(listing);
@@ -680,7 +697,10 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     });
     // A tool item names its bridge name already; a plugin's `loads` are the engine's names, which the bridge names again.
     const load = asked.toolNames.map((n) => names.toBridge(n) ?? (names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
-    return { results, loaded, ...(load.length > 0 ? { load } : {}) };
+    d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
+    const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
+    const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
+    return { results, loaded, ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
   };
 }
 

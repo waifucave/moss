@@ -3,6 +3,9 @@
 // (apps/desktop/src/main/sealed-pages.ts) and the test layer's sealed frames (`ui/testing.tsx`) both draw from this module, so a test or
 // a gallery shows a sealed frame as the app does. Moved from sealed-pages.ts without a change.
 import type { TokenValue } from "./catalogs/tokens";
+import { sealedEscape } from "@waifucave/moss-protocol";
+import type { SealedLook } from "./api/ui-api";
+import { byLine, pieces, type Piece } from "./ui/code-pieces";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
@@ -101,15 +104,54 @@ function cssSafe(text: string): string | undefined {
 /** A field page tells its own frame how tall its words are (`postMessage`, numbers only), so the part's frame fits the
  *  words and nothing sealed is cut unseen; the document that placed the frame learns a size, never a word. */
 export const SIZE_SCRIPT = `(() => {
-  const send = () => { try { parent.postMessage({ mossSealedSize: { height: Math.ceil(document.body.getBoundingClientRect().height) } }, "*"); } catch (e) { /* no parent */ } };
+  const send = () => { try { parent.postMessage({ mossSealedSize: { height: Math.ceil(document.body.getBoundingClientRect().height), ...(window.mossShort === true ? { short: true } : {}) } }, "*"); } catch (e) { /* no parent */ } };
   addEventListener("DOMContentLoaded", () => { new ResizeObserver(send).observe(document.body); send(); });
   addEventListener("load", send);
 })();`;
+
+/** Beside `SIZE_SCRIPT`: the page's words leave something out, which its size report says too (one flag, never a word). */
+export const SHORT_MARK = "window.mossShort = true;";
 
 /** The page's text stays text: `&`, `<`, quotes escaped once, and nothing unescapes later. */
 export function esc(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
+
+const colouredHtml = (cut: readonly { text: string; is?: Piece }[]): string =>
+  cut.map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
+/** The caps of the key that allows a card, drawn as marks: Command or Ctrl, then Return. */
+const RETURN = `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2"/></svg>`;
+
+export interface SealedButton { option: string; kind: "approve" | "deny"; label: string; look?: SealedLook; /** A glyph's mark. */ glyph?: string; quiet?: boolean; review?: boolean; /** What a menu's row does, under its label. */ says?: string; mac?: boolean }
+
+/** A button's markup, as every sealed button is drawn: its label, and what its look adds. */
+export function sealedButtonHtml(b: SealedButton): string {
+  const look = b.look === "compact" || b.look === "split" || b.look === "key" || b.look === "row" || b.look === "next" ? b.look : undefined;
+  const row = look === "row" || look === "next";
+  const label = esc(sealedEscape(b.label));
+  const wears = [b.glyph !== undefined && "glyph", b.quiet === true && !row && "quiet", look !== undefined && (row ? "row-look" : "compact"), (look === "split" || look === "key") && "split"].filter(Boolean).map((c) => ` ${c}`).join("");
+  const more = look === "key" ? `<span class="caps" aria-hidden="true"><kbd>${b.mac === true ? "⌘" : "Ctrl"}</kbd><kbd>${RETURN}</kbd></span>` : b.says !== undefined ? `<span class="says">${esc(sealedEscape(b.says))}</span>` : "";
+  return `<button type="button" class="seal-button${wears}"${b.review === true ? ' data-review="yes"' : ""} data-option="${esc(b.option)}" data-kind="${b.kind}" aria-label="${label}"${look === "key" ? ` aria-keyshortcuts="${b.mac === true ? "Meta" : "Control"}+Enter"` : ""}>${b.glyph ?? ""}
+  <span class="label">${label}</span>${more}
+</button>`;
+}
+
+/** One line of a command, in the colours code wears in the conversation. The line is escaped whole first and then cut, so what is read is, letter
+ *  for letter, what the frame shows without colours. What a program is given wears one colour, what joins programs none. */
+export function commandLineHtml(line: string): string {
+  const shown = sealedEscape(line);
+  return colouredHtml(pieces(shown, "sh") ?? [{ text: shown }]);
+}
+
+/** The lines of one command, each as `commandLineHtml` draws one, read together: words in quotes over several lines keep their colour in every one. */
+export function commandLinesHtml(lines: readonly string[]): string[] {
+  const shown = lines.map((l) => sealedEscape(l));
+  const cut = shown.some((l) => l.includes("\n")) ? undefined : pieces(shown.join("\n"), "sh");
+  return cut === undefined ? lines.map(commandLineHtml) : byLine(cut).map(colouredHtml);
+}
+
+/** A shown command's lines in their box: the prompt's mark before the first, and what wraps under the line's own first letter. */
+export const shellLinesHtml = (lines: readonly string[]): string => commandLinesHtml(lines).map((l, i) => `<div class="line"><span class="prompt" aria-hidden="true">${i === 0 ? "$" : ""}</span><span class="text">${l}</span></div>`).join("");
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text
@@ -119,15 +161,17 @@ export const PAGE_CSS = `
   color-scheme: light dark;
   --seal-surface: #FFFFFF; --seal-raised: #F7F7F7; --seal-hairline: #DCDCDC; --seal-text: #1F1F1F; --seal-muted: #6B6B6B;
   --seal-control: #EDEDED; --seal-accent: #0A0A0A; --seal-accent-text: #FFFFFF;
+  /* The conversation's own code colours (the base theme's plugin.moss.code tokens). */
+  --seal-code-keyword: #7D3F98; --seal-code-string: #2F6B3A; --seal-code-number: #0B6B6B; --seal-code-call: #6F5A00; --seal-code-type: #8A5220;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
 /* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; }
+  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
 }
 :root[data-scheme="dark"] { color-scheme: dark }
 :root[data-scheme="light"] { color-scheme: light }
-:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; }
+:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; --seal-accent: #F2F2F2; --seal-accent-text: #111111; --seal-code-keyword: #B68ACD; --seal-code-string: #9CC79B; --seal-code-number: #84D0D0; --seal-code-call: #D6C784; --seal-code-type: #DBB28B; }
 html, body { margin: 0; background: transparent; }
 :root { accent-color: var(--seal-text); }
 /* Two-tone, inside the frame (the page is iframed and a button fills it): the outline, and beside it a band of the surface colour, so the ring shows on a button filled with the accent as on one on the surface. */
@@ -136,6 +180,8 @@ body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
   font-size: var(--moss-card-font-size, 14px);
   line-height: 1.38;
+  /* A frame of its own is drawn heavier than the page around it on a Mac: the same thin strokes on both. */
+  -webkit-font-smoothing: antialiased;
   color: var(--moss-card-text, var(--seal-text));
   padding: 0;
   overflow-wrap: anywhere;
@@ -149,8 +195,17 @@ body {
 .always { margin: 0 0 8px; font-size: 0.85em; line-height: 1.35 }
 .ask .note, .always { color: var(--moss-card-muted, var(--seal-muted)); font-weight: 500 }
 .diff, .codeblock, .plainblock, .rowsblock { margin: 0; font-family: var(--seal-mono); font-size: 0.93em; line-height: 1.45; border-radius: 8px; padding: 6px 8px; background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent); }
+/* A command or a file's start stands in a box of its own, with a rim: on the card's ground, or on the one a part gives it (a card that is lifted off the page). */
+.codeblock { padding: 5px 12px; background: var(--moss-card-code-background, transparent); border: 1px solid color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
 .plainblock { font-family: inherit }
+[data-code="keyword"] { color: var(--seal-code-keyword) }
+[data-code="string"] { color: var(--seal-code-string) }
+[data-code="number"] { color: var(--seal-code-number) }
+[data-code="call"] { color: var(--seal-code-call) }
+[data-code="type"] { color: var(--seal-code-type) }
+[data-code="comment"] { color: var(--moss-card-muted, var(--seal-muted)) }
 .line { display: flex; gap: 6px; white-space: pre-wrap; overflow-wrap: anywhere }
+.line .prompt { flex: none; width: 1ch; margin-right: calc(1ch - 6px); color: var(--moss-card-muted, var(--seal-muted)); user-select: none }
 .line .sign { flex: none; width: 1ch; opacity: 0.8 }
 .line.del { color: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 45%, #E5484D); background: color-mix(in srgb, #E5484D 14%, transparent) }
 .line.add { color: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 45%, #30A46C); background: color-mix(in srgb, #30A46C 14%, transparent) }
@@ -174,6 +229,16 @@ body {
   cursor: pointer;
   white-space: nowrap;
 }
+/* A button 28 high, as the window's own are, and the first half of a split one: its other half, the arrow, is the view's and stands against it. */
+.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 7px; font-weight: 400; white-space: nowrap }
+.seal-button.split { border-radius: 7px 0 0 7px }
+.seal-button .caps { display: flex; gap: 2px }
+.seal-button kbd { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; font: inherit; font-size: 11px; line-height: 1 }
+/* A row of the menu: what it is, and under it one line of what it does. */
+.seal-button.row-look { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 12px; border-width: 0; border-radius: 10px; background: transparent; color: var(--moss-card-text, var(--seal-text)); font-weight: 400; text-align: left; white-space: normal }
+.seal-approve .seal-button.row-look:not(.glyph) { width: 100vw; max-width: none }
+.seal-button.row-look:hover { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 8%, transparent) }
+.seal-button .says { font-size: 0.93em; color: var(--moss-card-muted, var(--seal-muted)) }
 .seal-button.glyph { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100vw; height: 100vh; min-width: 24px; min-height: 24px; padding: 0; border-radius: 50% }
 .seal-button.glyph .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 .seal-button.glyph svg { display: block }
@@ -192,10 +257,12 @@ body:has(.seal-button.glyph) { overflow: hidden }
 /* The own card (the fallback card, the window's strip) may run taller than its window (the window's cap); it scrolls under its
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
-.own .seal-button { box-sizing: border-box; max-width: 100%; white-space: normal }
+/* The same measures as every other question's row of answers (ui/answers/answers.css). */
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 7px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }
+.seal-reason body, .seal-step body { color: var(--moss-card-muted, var(--seal-muted)) }
 .seal-title body, .seal-computer body, .seal-expires body, .seal-source body { font-size: 0.87em; font-weight: 600; color: var(--moss-card-muted, var(--seal-muted)) }
 .seal-deny .seal-button { background: var(--moss-card-deny-background, var(--seal-control)); color: var(--moss-card-deny-text, var(--seal-text)) }
 .seal-button[data-again] { animation: seal-again 600ms ease-out 2 }
@@ -220,7 +287,8 @@ body:has(.seal-button.glyph) .state { display: none }
 .own details.all { border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own details.all > summary { cursor: pointer; color: var(--seal-muted); font-size: 0.92em; margin-bottom: 8px }
 .own-foot { position: sticky; bottom: 0; margin: auto -16px 0; padding: 10px 16px 12px; background: var(--seal-surface); border-top: 1px solid var(--seal-hairline) }
-.own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
+.own .buttons { display: flex; flex-wrap: wrap; gap: 8px 12px; justify-content: flex-end }
+.own .buttons > .seal-button[data-kind="approve"]:last-child:not(:first-child) { margin-left: 4px }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
 /* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */
@@ -260,18 +328,62 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
     const folded = innerHeight > 0 && innerHeight < height && innerHeight < 2 * parseFloat(getComputedStyle(title).lineHeight);
     document.body.style.height = folded ? height + "px" : "";
     document.documentElement.style.overflow = folded ? "hidden" : "";
-    if (folded) title.style.whiteSpace = "nowrap";
+    title.style.maskImage = "";
+    if (!folded) return;
+    title.style.whiteSpace = "nowrap";
+    if (title.scrollWidth > title.clientWidth + 1) title.style.maskImage = "linear-gradient(to right, #000 calc(100% - 32px), transparent)";
   };
   title.style.overflow = "hidden";
-  title.style.textOverflow = "ellipsis";
   title.title = title.textContent;
   addEventListener("resize", fit);
   fit();
 });`;
 
+/** For a frame a part gives less room than its words need (`lines`): the page says so itself, inside the frame, where nothing lies over it. One line
+ *  (a question, or the start of a command with its line ends as marks) runs out at its end; more lines of a reason run out at their last one. The
+ *  page goes on telling its whole height, so more room brings every word back. */
+export const CUT_LOOK = `<style>
+[data-cut], [data-cut] body { overflow: hidden }
+[data-cut="one"] :is(.ask, .text) { white-space: nowrap; overflow: hidden }
+[data-cut="one"] :is(.ask .note.also, .label-line, .more) { display: none }
+[data-cut="one"] :is(.codeblock, .diff, .plainblock, .rowsblock) { white-space: nowrap; overflow: hidden }
+[data-cut="one"] :is(.line, .row, .line .text, .line .prompt, .row .v) { display: inline; white-space: pre; background: none }
+[data-cut="one"] .line:first-child .prompt::after { content: " " }
+[data-cut="one"] :is(.line + .line, .row + .row)::before { content: " \\21B5 "; color: var(--seal-muted) }
+[data-cut="one"][data-over] :is(.ask, .codeblock, .diff, .plainblock, .rowsblock) { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent) }
+.seal-reason[data-cut] :is(.text, .code) { box-sizing: border-box; height: 100vh; overflow: hidden; white-space: normal; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent) }
+</style>
+<script>addEventListener("DOMContentLoaded", () => {
+  const root = document.documentElement, body = document.body;
+  const block = document.querySelector(".codeblock, .diff, .plainblock, .rowsblock"), words = block || document.querySelector(".ask, .text, .code");
+  if (words === null) return;
+  const fit = () => {
+    delete root.dataset.cut; delete root.dataset.over; body.style.height = "";
+    const whole = body.getBoundingClientRect().height;
+    if (!(innerHeight > 0) || innerHeight >= whole - 1) return;
+    const line = parseFloat(getComputedStyle(words).lineHeight) || 19;
+    root.dataset.cut = innerHeight < (block ? 3 : 2) * line ? "one" : "some";
+    body.style.height = whole + "px";
+    if (words.scrollWidth > words.clientWidth + 1) root.dataset.over = "";
+  };
+  addEventListener("resize", fit);
+  fit();
+});</script>
+`;
+
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
-export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
+export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 400 } .ask .target { font-weight: 500 }</style>\n";
+/** Labelled rows as two columns from the question's own edge (a list keeps its inset: its marks stand in it), the label quiet and the value in the text's colour whatever field they stand in, and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
+export const ROWS_STYLE = `<style>
+.ask .note.also { display: block; margin-top: 2px }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
+body:has(> dl.rows) { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }
+dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+</style>`;
+/** A card that asks with its title: the question in the text's colour and regular weight, as a tool card's question. The sentence under it is a field's plain text, on every card alike. */
+export const TITLED_STYLE = "<style>.seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */

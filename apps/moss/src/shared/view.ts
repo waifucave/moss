@@ -1,9 +1,10 @@
 // What MOSS's main process hands its window (spec §3.6 "What the engine gives MOSS as plain data", §6.10): plain data,
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
-import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
-import type { RemoteScreenPort } from "./remote-screen";
+import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
+import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -29,6 +30,8 @@ export interface BotRow {
   step?: string | null;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
+  /** One of the pinned, which stand on top. */
+  pinned?: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */
   default?: true;
 }
@@ -44,6 +47,8 @@ export interface CardRow {
   short?: true;
   /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
   small?: true;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -75,7 +80,7 @@ export interface MossView {
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
-  talk?: { ready: true; speaking?: boolean } | { ready: false; why: string };
+  talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: where he can change it, the system's own page of the microphone or Settings' Voice page. */ said?: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */
@@ -275,6 +280,12 @@ export interface Message {
   /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
    *  (with the engine's reason when it gave one). Absent: nothing to say. The same id again is the same message, changed. */
   delivery?: MessageDelivery;
+  /** The whole bubbles there are of an answer the bot is still writing; there is one at most, and each comes with all of them. */
+  coming?: true;
+  /** The answer those bubbles begin: it takes their place. */
+  came?: true;
+  /** It was there before this window followed the conversation: it stands, without coming in. */
+  stood?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
@@ -308,6 +319,8 @@ export interface RoutineRow {
   /** A run of it waits for the internet now. */
   waitsForInternet?: true;
   nextRunAt?: number;
+  /** The environment it runs on, when that is another one. */
+  on?: string;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
@@ -384,7 +397,8 @@ export interface BotSetting {
   type: "string" | "number" | "boolean" | "enum" | "color" | "secret";
   title: string;
   description?: string;
-  options?: { value: string; title: string }[];
+  /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
+  options?: { value: string; title: string; detail?: string; help?: string }[];
   min?: number;
   max?: number;
   value?: unknown;
@@ -431,6 +445,13 @@ export interface ModelRow {
   /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
    *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
   variantOf?: { model: string; label: string };
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before (`models.list`'s `endsOn`). */
+  endsOn?: string;
+}
+
+/** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
+export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
+  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
@@ -492,7 +513,11 @@ export interface MossBridge {
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
-  routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
+  /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void;
+  pinBot(bot: string, pinned: boolean): void;
+  /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
+  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */
@@ -513,8 +538,10 @@ export interface MossBridge {
   onCardHeight(fn: (cardId: string, height: number) => void): () => void;
   /** Why a press on a card's button was refused, in plain words, to show beside the card. */
   onCardSaid(fn: (cardId: string, words: string) => void): () => void;
-  /** The microphone button: held down and let go (main runs the voice plugin's talk command). */
-  talk(phase: "down" | "up"): void;
+  /** The microphone button in `bot`'s conversation: held down and let go (main runs the voice plugin's talk command, for that bot alone). */
+  talk(phase: "down" | "up", bot: string): void;
+  /** Opens the system's own settings where he lets MOSS use the microphone. */
+  openMicrophoneSettings?(): Promise<boolean>;
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */
@@ -644,6 +671,116 @@ export interface MossBridge {
   noticesSeen(id?: string): Promise<boolean>;
   noticesDismiss(id?: string): Promise<boolean>;
 }
+
+/** Whether each of these changes a setting, and then how MOSS's own agent does the same when asked in a chat (the protocol's chat-reach.ts): `call`: it is a
+ *  call of the engine, which says so itself; `none`: it changes no setting (it reads, draws, talks or opens something). The type asks for a line for every member. */
+export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReach | "call" | "none" } = {
+  menuDraft: "none",
+  menuPreferences: { setting: "window.menuBar" },
+  menuAction: "none",
+  view: "none",
+  onView: "none",
+  showing: "none",
+  pendingShow: "none",
+  onShow: "none",
+  conversation: "none",
+  onMessage: "none",
+  onConversationReset: "none",
+  send: "none",
+  pickAttachments: "none",
+  dropAttachments: "none",
+  releaseAttachments: "none",
+  createBot: "call",
+  markRead: "none",
+  placeBot: "none",
+  pinBot: "none",
+  routines: "none",
+  routineInstructions: "none",
+  runRoutine: "call",
+  editRoutine: "call",
+  botHome: "none",
+  memory: "none",
+  memoryFile: "none",
+  pictures: "none",
+  openPicture: "none",
+  closePicture: "none",
+  onPictureFrame: "none",
+  cardFrame: "none",
+  onCardPaint: "none",
+  onCardHeight: "none",
+  onCardSaid: "none",
+  talk: "none",
+  openMicrophoneSettings: "none",
+  plugins: "none",
+  setAvailability: "call",
+  addPlugin: { hand: "pluginFromFile" }, // a link of an MCP server or an npm name is plugin.install's
+  settings: "none",
+  botSettings: "none",
+  setBotSetting: "call",
+  guideStep: "none",
+  retryEngine: "none",
+  appearance: "none",
+  setAppearance: "call",
+  appIcon: "none",
+  setAppIcon: { setting: "window.appIcon" },
+  notifications: "none",
+  setNotification: "call",
+  setLevel: "call",
+  settingsCall: "call",
+  setAttachMode: "call",
+  setBotToolType: "call",
+  submitSecret: "call",
+  pairBegin: "call",
+  pairJoin: { hand: "pairJoin" },
+  pairCancel: { hand: "pairCancel" },
+  removeDevice: "call",
+  setPermission: "call",
+  signIn: "call",
+  signOut: "call",
+  renewHere: "call",
+  accountSignIn: { hand: "accountSignIn" },
+  accountSignOut: "call",
+  botRecord: "none",
+  botInstructions: "none",
+  editBot: "call",
+  archiveBot: "call",
+  deleteBot: "call",
+  deleteConversation: "call",
+  deleteAccount: "call",
+  eraseEverything: "call",
+  archivedBots: "none",
+  restoreBot: "call",
+  retry: "none",
+  answer: "none",
+  skipQuestion: "none",
+  stop: "none",
+  openLink: "none",
+  openCodingSession: "none",
+  codingSessions: "none",
+  showPlaces: "none",
+  streetTiles: "none",
+  openReplyFile: "none",
+  pictureInput: "none",
+  takeOver: "none",
+  remoteScreen: "none",
+  models: "none",
+  setup: "none",
+  setupProviders: "none",
+  openTerms: "none",
+  setDefaultModel: "call",
+  skipSetup: "none",
+  sandbox: "none",
+  setUpSandbox: { hand: "sandboxSetup" },
+  screenGrants: "none",
+  askScreenGrants: { hand: "screenPermission" },
+  cliPath: "none",
+  version: "none",
+  setCliPath: "call",
+  relay: "none",
+  setRelay: "call",
+  noticesSeen: "none",
+  noticesDismiss: "none",
+};
 
 /** The notices' words (the window's list), in one place. */
 export const NOTICE_WORDS = {

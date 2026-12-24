@@ -411,6 +411,13 @@ export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity" | "windows_s
 /** The sources the `moss` unit presses on: the shell plugin's code and the base theme (not their tests, nor the shell's gallery). */
 const MOSS_UNIT_PATHS: readonly Pattern[] = ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"];
 
+/** What the `browser` unit's row about apps presses on (app-access-step.ts): the OpenSky plugins, with the version they pin, and the engine's cards about apps
+ *  and the person's browser. A new pin and new cards came in together, their own run left this unit out, and row 74 went red on the integration branch. */
+const APP_CARD_PATHS: readonly Pattern[] = [
+  "plugins/moss/plugins/opensky/", "plugins/moss/plugins/opensky-browser/", "!plugins/moss/plugins/opensky/test/", "!plugins/moss/plugins/opensky-browser/test/",
+  "packages/core/src/approvals/app-access.ts", "packages/core/src/approvals/app-access-link.ts", "packages/core/src/approvals/browser-choice.ts", "packages/protocol/src/access-card.ts",
+];
+
 /** The acceptance units an own run starts for a source that is not a step file (rule 4's "the unit's own sources"), beside what
  *  acceptance-scope.ts maps (a step file starts its unit; the harness every unit): MOSS Code's window (the shell plugin's own code, not
  *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
@@ -422,11 +429,13 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
   // The `moss` unit presses on the shell's bar and the base theme's colours (its glass-bar row reads the bar; lane g5-top-layers changed the shell's bar,
   // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
   { paths: MOSS_UNIT_PATHS, units: ["moss"] },
+  { paths: APP_CARD_PATHS, units: ["browser"] },
 ];
 
 /** The acceptance units a lane's own scope also starts on WINDOWS (`acceptance-windows`, which a run starts only when asked: `scripts/ci/lane start` asks for
- *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. */
-export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }];
+ *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. Apps are found and
+ *  opened by each system's own driver, so the `browser` unit too. */
+export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }, { paths: APP_CARD_PATHS, units: ["browser"] }];
 
 /** The units of OWN_WINDOWS_UNITS a diff needs on Windows (test files never count), in ON_GITHUB's order. */
 export function windowsUnitsFor(changed: readonly string[] | undefined): string[] {
@@ -613,6 +622,19 @@ export function testHomes(path: string, named: { mac: boolean; windows: boolean 
   return homes.length === 0 ? undefined : homes;
 }
 
+/** Whether a changed file is one of the app's window tests (a `bun test` step over the built app names it) or a helper such a test starts or imports (its text names
+ *  the helper's file). Lane ctl-machine-job-hang's own run 51319176294 was green with every app step skipped: a fixture beside its tests made the diff "code". */
+export function touchesAppTests(path: string, steps: readonly StepTests[], read: ReadFile): boolean {
+  const root = /^apps\/[^/]+\/test\//.exec(path)?.[0];
+  if (root === undefined) return false;
+  const tests = steps.filter((s) => s.os.includes("linux") && /\bAPP\b|app-build|moss-build/.test(s.cond)).flatMap((s) => s.exact);
+  if (tests.includes(path)) return true;
+  if (TEST_FILE.test(path)) return false;
+  const file = path.split("/").at(-1)!;
+  const bare = path.slice(root.length).replace(/\.[cm]?[jt]sx?$/, "");
+  return tests.some((t) => t.startsWith(root) && (read(t)?.includes(`"${file}"`) === true || read(t)?.includes(`"./${bare}"`) === true));
+}
+
 export interface OwnScope {
   areas: Record<CiArea, boolean>;
   outputs: Record<OwnOutput, boolean>;
@@ -668,6 +690,8 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   const windowsBy = files.find((p) => named.get(p)!.windows);
   const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
   const areas: Record<CiArea, boolean> = { ...none };
+  // The app's window tests and their helpers in a diff of code: they run on Linux; the Mac and the Windows machine stay for the app's build.
+  let appTestsOnly = false;
   for (const a of TIP_AREAS) areas[a] = true;
   for (const o of OWN_OUTPUTS) outputs[o] = false;
   outputs.own = true;
@@ -694,12 +718,13 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
     // Rule 4: builds, packages and the compiled gates for their own sources only (the installers' area is only that already).
     for (const a of ["daemon", "app", "packages", "verify"] as CiArea[]) areas[a] = scoped[a] && touches(OWN_SOURCES[a]!);
+    if (!areas.app && files.some((p) => touchesAppTests(p, steps, opts.read))) { areas.app = true; appTestsOnly = true; }
     for (const a of ["installers", "fenceguard", "link"] as const) areas[a] = touches(OWN_SOURCES[a]!);
     outputs.parity_rows = touches(OWN_SOURCES.parity!);
     // The macOS job: a core, CLI, link or adapters file that names macOS, the scripts' macOS tests, or the compiled gates.
     outputs.macos_legs = areas.core || areas.scriptsmac || areas.verify || ["cli", "link", "adapters"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "mac"));
     // The Windows twins (machine-windows, link-windows, tree-windows, cli-windows): a file of theirs that names Windows; machine-windows builds too.
-    outputs.windows_legs = ["workspaces", "link", "tree", "cli"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "windows")) || areas.daemon || areas.app;
+    outputs.windows_legs = ["workspaces", "link", "tree", "cli"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "windows")) || areas.daemon || (areas.app && !appTestsOnly);
     // The Windows fence workflow runs the core's Windows-only tests: its own sources (the `windows` area), or a core or CLI file that names Windows.
     outputs.windows_fence = areas.windows || ((scoped.core || scoped.cli) && (namesIn("core", "windows") || namesIn("cli", "windows")));
   }
@@ -716,12 +741,13 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     // A package name requests its Linux suite. Platform-specific files still add their own legs above.
     if (a === "core") { areas.corelinux = true; continue; }
     areas[a as CiArea] = true;
+    if (a === "app") appTestsOnly = false;
     if (["scriptsmac", "verify", "link", "adapters"].includes(a)) outputs.macos_legs = true;
     if (["workspaces", "link", "tree", "daemon", "app"].includes(a)) outputs.windows_legs = true;
     if (a === "windows") outputs.windows_fence = true;
     if (a === "workspaces") outputs.workspaceslinux = true;
   }
-  if (areas.daemon || areas.app) outputs.windows_legs = true;
+  if (areas.daemon || (areas.app && !appTestsOnly)) outputs.windows_legs = true;
   // The core's Linux shards for a diff that only feeds the core's scans: one job of the test files that read the change (the core's own sources,
   // packages/core, are not in the diff, and the lane named neither core nor corelinux). A change to the core, protocol, plugin-sdk or update-feed
   // takes `scoped.core`; a changed file of packages/core (a test, a fixture) is the core's own as well.
@@ -745,7 +771,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   // the link's tests (two legs' work) are not in it.
   const off: MacOff[] = [];
   const workspacesMac = areas.workspaces && (force.includes("workspaces") || files.some((p) => named.get(p)!.mac && matchesAny(p, WORKSPACE_FILES)));
-  if (!workspacesMac && !areas.daemon && !areas.app) off.push("machine");
+  if (!workspacesMac && !areas.daemon && (!areas.app || appTestsOnly)) off.push("machine");
   if (!areas.daemon) off.push("sealed-core");
   if (!areas.installers) off.push("installers");
   if (!areas.mount) off.push("mount");
@@ -809,7 +835,7 @@ if (import.meta.main) {
   // `--only-area <name>`: no area but that one (a manual `only: preview-device`), no acceptance unit.
   const onlyArea = flag("--only-area") as CiArea | undefined;
   if (onlyArea !== undefined && !CI_AREA_NAMES.includes(onlyArea)) { console.error(`ci-changes: --only-area takes an area (${CI_AREA_NAMES.join(", ")}), not ${onlyArea}`); process.exit(2); }
-  // `--only-none`: no area and no acceptance unit (a manual `only: bridge-proof` or `only: transfer-speed`, whose own job runs without any area of this file).
+  // `--only-none`: no area and no acceptance unit (a manual `only: bridge-proof`, `only: transfer-speed` or `only: macos`, whose own job runs without any area of this file).
   const onlyNone = argv.includes("--only-none");
   const base = flag("--base");
   const parkedBase = flag("--parked-base");

@@ -242,6 +242,10 @@
                 "icon": {
                   "type": "string",
                   "maxLength": 16384
+                },
+                "failed": {
+                  "type": "string",
+                  "maxLength": 200
                 }
               },
               "required": [
@@ -544,6 +548,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -780,6 +788,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -998,6 +1010,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -1190,6 +1206,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -1336,6 +1356,145 @@
           "ok"
         ],
         "additionalProperties": false
+      }
+    },
+    "browser.point": {
+      "doc": "What the person points at in a shown page: its parts, or the words of the one they chose. It only reads.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "layer"
+      ],
+      "capability": "browser",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "of": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "number"
+                  },
+                  "y": {
+                    "type": "number"
+                  },
+                  "width": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "height": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "x": {
+                      "type": "number"
+                    },
+                    "y": {
+                      "type": "number"
+                    },
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "x",
+                    "y",
+                    "width",
+                    "height",
+                    "kind",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "title",
+              "url",
+              "width",
+              "height",
+              "parts"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "words": {
+                "type": "string"
+              },
+              "place": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "words",
+              "place"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "browser.screenshot": {
@@ -1648,6 +1807,10 @@
                 "icon": {
                   "type": "string",
                   "maxLength": 16384
+                },
+                "failed": {
+                  "type": "string",
+                  "maxLength": 200
                 }
               },
               "required": [
@@ -2130,6 +2293,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [
@@ -2476,6 +2643,10 @@
                 "icon": {
                   "type": "string",
                   "maxLength": 16384
+                },
+                "failed": {
+                  "type": "string",
+                  "maxLength": 200
                 }
               },
               "required": [
@@ -2660,6 +2831,10 @@
                         "icon": {
                           "type": "string",
                           "maxLength": 16384
+                        },
+                        "failed": {
+                          "type": "string",
+                          "maxLength": 200
                         }
                       },
                       "required": [
@@ -2940,6 +3115,10 @@
               "icon": {
                 "type": "string",
                 "maxLength": 16384
+              },
+              "failed": {
+                "type": "string",
+                "maxLength": 200
               }
             },
             "required": [

@@ -476,6 +476,20 @@ export function descriptionMatches(description: string | null, ownerSid: string)
   return description !== null && description.trim() === ownerSid;
 }
 
+/** Whose the principal is, by its description: this user's, another's (it names another SID), or not known. A question Windows fails, or a description that
+ *  names nobody (an account just being remade has srt-win's own for a moment), is asked again for about five seconds. What stays unknown is never treated as
+ *  this user's, and never said to be another's (a person was sent to set the sandbox up again for it). */
+export async function principalOwner(ask: () => Promise<{ code: number; out: string }>, ownerSid: string, pause: (ms: number) => Promise<unknown> = Bun.sleep): Promise<"mine" | "another" | "unread"> {
+  for (let i = 0; i < 6; i++) {
+    if (i > 0) await pause(1_000);
+    const got = await ask();
+    if (got.code !== 0) continue;
+    if (descriptionMatches(got.out, ownerSid)) return "mine";
+    if (/^S-1-[0-9-]+$/.test(got.out.trim())) return "another";
+  }
+  return "unread";
+}
+
 /** The owner SID in `whoami /user /fo csv /nh` output (`"DOMAIN\\user","S-1-5-21-…"`), or null.
  *  Kept as the portable reader; on Windows the CLI prefers core's token-based `currentUserSid`. */
 export function parseWhoamiSid(stdout: string): string | null {
@@ -1084,6 +1098,93 @@ export function setupProfileSteps(o: {
     { name: "create-startup", argv: mkdirArgs(startup[0]!), required: true },
     ...startup.map((path, i) => ({ name: `deny-startup-${i}`, argv: icaclsDenyArgs(path, o.sid), required: true })),
   ];
+}
+
+/** How long setup waits for an account's lock: a reset under way (10-30 s an account, more on a busy machine) or a command. As `remove` does. */
+export const SETUP_ACCOUNT_LOCK_MS = 180_000;
+
+/** Setup's work on one account's profile, all of it under the account's lock (the OS lock a command holds for its whole run and the reset
+ *  while it remakes the profile): the old profile deleted, a fresh one made by the first logon, each Startup folder made and denied to the
+ *  account, and the profile marked new, so the reset has nothing to do on it. Repair runs this while bots' commands run and end: without
+ *  the lock a reset asked for by a command's end deletes the profile again under setup's hands (run 51482880395: the Startup folder was
+ *  made, and gone when it was to be denied), and one that comes later takes the deny away with the profile. */
+export async function setUpAccountProfile(o: {
+  run(argv: readonly string[]): Promise<{ code: number; out: string }>;
+  store: Pick<LeaseStore, "tryLock">;
+  files: { lock: string; gen: string; used: string };
+  write(path: string, text: string): Promise<void>;
+  newGeneration(): Promise<string>;
+  /** The account's live SID, and its profile's folder by SID; null when there is none. */
+  sidOf(): Promise<string | null>;
+  profileOf(sid: string): Promise<string | null>;
+  launcher: string;
+  systemRoot: string;
+  principal: string;
+  allowLoopback: boolean;
+  realUserProfile: string;
+  commonStartup: string;
+  say(line: string): void;
+  sleep?(ms: number): Promise<void>;
+  now?(): number;
+}): Promise<{ ok: true; principalSid: string } | { ok: false; reason: string }> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = o.now ?? Date.now;
+  const detail = (out: string) => (out.trim() ? `\n${out.trim().slice(0, 2000)}` : "");
+  let said = false;
+  const take = async (): Promise<PoolLockGuard | null> => {
+    for (const until = now() + SETUP_ACCOUNT_LOCK_MS; ; await sleep(500)) {
+      const g = o.store.tryLock(o.files.lock);
+      if (g !== null || now() >= until) return g;
+      if (!said) { o.say("a command, or the reset after one, has the account; waiting for it (up to three minutes)"); said = true; }
+    }
+  };
+  const held = "a command, or the reset after one, still has the account";
+  let guard = await take();
+  if (guard === null) return { ok: false, reason: held };
+  try {
+    // A profile left from before (a setup run again over commands' profiles) goes first, so the warm-up's logon
+    // makes a fresh one: the pool starts with every principal remade and unused (its generation, below).
+    const before = await o.sidOf();
+    if (before !== null) {
+      // What a command left running can still have the profile loaded: the delete is asked again for up to two minutes (said once) before
+      // the account is given up on, the lock let go in between, so the reset can end those processes.
+      let gone = await o.run(deleteProfileArgs(before));
+      if (gone.code !== 0) {
+        o.say("its old profile is in use; waiting for it (up to two minutes)");
+        for (const until = now() + 120_000; gone.code !== 0 && now() < until; ) {
+          guard.release();
+          await sleep(3_000);
+          guard = await take();
+          if (guard === null) return { ok: false, reason: held };
+          gone = await o.run(deleteProfileArgs(before));
+        }
+      }
+      if (gone.code !== 0) return { ok: false, reason: `its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it` };
+    }
+    const warm = await o.run(warmUpArgs({ launcher: o.launcher, systemRoot: o.systemRoot, user: o.principal, allowLoopback: o.allowLoopback }));
+    if (warm.code !== 0) return { ok: false, reason: `the first logon failed (exit ${warm.code})${detail(warm.out)}` };
+    const principalSid = await o.sidOf();
+    if (principalSid === null) return { ok: false, reason: "the principal's SID isn't reported; set up again" };
+    const profileRoot = await o.profileOf(principalSid);
+    const check = profileLaunchCheck(profileRoot === null ? null : { sid: principalSid, path: profileRoot });
+    if (!check.ok) return { ok: false, reason: `${check.reason}; set up again` };
+    const all = startupFolders({ profileRoot: profileRoot!, realUserProfile: o.realUserProfile, commonStartup: o.commonStartup });
+    const startups = o.realUserProfile !== profileRoot ? all : [all[0]!, all[2]!];
+    for (const path of startups) {
+      const made = await o.run(mkdirArgs(path));
+      if (made.code !== 0) return { ok: false, reason: `creating ${path} failed (exit ${made.code})${detail(made.out)}` };
+    }
+    for (const path of startups) {
+      const deny = await o.run(icaclsDenyArgs(path, principalSid));
+      if (deny.code !== 0) return { ok: false, reason: `denying ${path} failed (exit ${deny.code})${detail(deny.out)}` };
+    }
+    // New and unused, before anyone else can take the account: the profile is the warm-up's, under a new generation.
+    try {
+      await o.write(o.files.used, "");
+      await o.write(o.files.gen, await o.newGeneration());
+    } catch (e) { return { ok: false, reason: `its pool state can't be written (${(e as Error).message})` }; }
+    return { ok: true, principalSid };
+  } finally { guard?.release(); }
 }
 
 /** The status verdict. `launcher`/`user`/`wfp`/`profile` are what the OS reports; `ready` is the single

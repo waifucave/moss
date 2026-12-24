@@ -21,7 +21,7 @@
 // The header. Lane F's panel host hands each panel its header row (`header`); the tab row is drawn there, inside
 // `.cl-panel__head-own`, and the host's title steps aside. Without a host row (the gallery, another host) the panel
 // draws the row itself, above the toolbar.
-import { usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
+import { useCore, useMenu, useOpenLink, usePluginApi, useViewFrame } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { BrowserChrome } from "./BrowserChrome";
@@ -30,6 +30,8 @@ import { deviceViewport, FIT, type DeviceChoice, type DeviceKind } from "./devic
 import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
 import { usePresenting } from "./presenting";
+import type { Found, FoundServer } from "./Servers";
+import { around, cutOut, pointed, type Area, type PageReading, type PartWords } from "./point";
 import { S } from "./strings";
 import type { BrowserApi, BrowserEntryProps, BrowserTab, TabOwner, TabView, Viewport } from "./types";
 import { normalizeAddress, tabName } from "./url";
@@ -58,10 +60,17 @@ function describe(lead: string, error: unknown): string {
   return reason === "" ? lead : `${lead} ${reason}`;
 }
 
+/** How the id of a tab begins that runs in another environment's browser (the protocol's `AWAY_TAB_PREFIX`). */
+export const AWAY = "away_";
+
 export function BrowserPanel({ props }: BrowserEntryProps) {
   // A component's browser: its panel's members too (`show`, `hide`, `watch`, `onCdpEvent`, which the SDK serves a
   // component), though the SDK's `PluginApi` types them absent, as for a host half.
-  const api = usePluginApi()?.browser as unknown as BrowserApi | undefined;
+  const plugin = usePluginApi();
+  const api = plugin?.browser as unknown as BrowserApi | undefined;
+  const core = useCore();
+  const menu = useMenu();
+  const openLink = useOpenLink();
   const bot = props?.bot;
   const session = props?.session;
   const header = props?.header ?? null;
@@ -79,10 +88,13 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   // The live view's place: the host draws the browser's native view over this frame (lane E's `useViewFrame`).
   const viewFrame = useViewFrame(VIEW);
+  // The person points at a part of the page: the picture they choose in stands in the frame, and the live view has no place there meanwhile.
+  const [pointing, setPointing] = useState<{ tab: string; url: string; picture: string; page: PageReading } | undefined>(undefined);
   const frameRef = useCallback((el: HTMLDivElement | null) => {
     setFrame(el);
-    viewFrame(el);
-  }, [viewFrame]);
+  }, []);
+  const pointingNow = pointing !== undefined;
+  useEffect(() => viewFrame(pointingNow ? null : frame), [viewFrame, frame, pointingNow]);
   // The device area (a phone or a tablet draws its bezel in it), and what the panel measured: the frame in Fit, the
   // area in a device.
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
@@ -150,7 +162,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // The tab shown: the one picked, else the one already in a view, else the first.
   const active = host !== undefined ? tabs.find((t) => t.id === host.page) : (tabs.find((t) => t.id === picked) ?? tabs.find((t) => t.place === "shown") ?? tabs[0]);
 
-  const choice = (active && devices[active.id]) || FIT;
+  // A page in another environment's browser: its picture is here, its DevTools aren't, so what needs them is off.
+  const away = active?.id.startsWith(AWAY) === true;
+  const choice = (active && !away && devices[active.id]) || FIT;
   const shaped = choice.kind !== "fit";
 
   // What the panel measures, in whole CSS pixels, never larger than the element; none while it has no area (a hidden
@@ -186,7 +200,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     [refresh],
   );
 
-  const live = useLiveView(api, VIEW, active && size ? { id: active.id, size } : null, {
+  // A page that didn't load has nothing to show, and the live view would cover the words about it: it steps aside until the page is there.
+  const failed = active?.failed;
+  const live = useLiveView(api, VIEW, active && size && failed === undefined ? { id: active.id, size } : null, {
     onError: (e) => fail(S.failed.show, e),
     // What the browser says about a tab after it moved it. A tab this panel no longer lists stays gone.
     onTab: (tab) => {
@@ -196,12 +212,12 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   });
 
   // Paused: this panel had the tab in the view, and it has left (another panel took the live view, R8).
-  const paused = active !== undefined && size !== null && liveHere === active.id && active.place !== "shown";
+  const paused = active !== undefined && failed === undefined && size !== null && liveHere === active.id && active.place !== "shown";
   const pausedId = paused ? active.id : undefined;
 
   // The page acts like the device chosen, on the tab shown here and no other, while the view is at the size it wants
   // (a tab on its way to another size or out of the view gets nothing).
-  usePresenting(api, active !== undefined && size !== null && liveHere === active.id && active.place === "shown" ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
+  usePresenting(api, active !== undefined && size !== null && liveHere === active.id && active.place === "shown" && !away ? active.id : null, choice.kind, (e) => fail(S.failed.device, e));
 
   // R8: becoming the panel the person used last takes the live view back, if another panel has it.
   const wasUsedLast = useRef(usedLast);
@@ -226,7 +242,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const activeUrl = active?.url;
   const activeLoading = active?.loading;
   useEffect(() => {
-    if (!api || activeId === undefined) {
+    if (!api || activeId === undefined || activeId.startsWith(AWAY)) {
       setSteps({});
       return;
     }
@@ -295,16 +311,25 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // each page's name, and gets a handle that closes a page.
   const hostTab = host?.tab;
   const hostPage = host?.page;
+  const hostAddress = host?.address;
+  /** The tab whose given address was opened: once each. */
+  const opened = useRef<string | undefined>(undefined);
   const taken = host?.taken.join("\n");
   useEffect(() => {
     if (host === undefined || !api || !loaded || hostTab === undefined || hostPage !== undefined) return;
+    if (hostAddress !== undefined) {
+      if (opened.current === hostTab) return;
+      opened.current = hostTab;
+      void navigate(hostAddress);
+      return;
+    }
     const free = tabs.find((t) => !host.taken.includes(t.id) && !closed.current.has(t.id));
     if (free !== undefined) {
       host.onPage(hostTab, free.id);
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, loaded, hostTab, hostPage, tabs, taken]);
+  }, [api, loaded, hostTab, hostPage, hostAddress, tabs, taken]);
   useEffect(() => {
     if (host !== undefined && loaded) host.onList(tabs.map((t) => t.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,6 +344,21 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     control.current = { close: async (page) => { closed.current.add(page); setTabs((cur) => cur.filter((t) => t.id !== page)); await api.close(page); } };
     return () => { control.current = null; };
   }, [control, api]);
+
+  /** Opens one of the session's servers: here, or, of another environment, its page in the session's browser there. */
+  const openServer = async (server: FoundServer): Promise<void> => {
+    if (server.elsewhere === undefined) return void navigate(server.url);
+    if (!api) return;
+    setError(null);
+    try {
+      const tab = await api.open({ owner, url: server.url, computer: server.elsewhere, ...(size ? { show: { view: VIEW, viewport: size } } : {}) });
+      setTabs((cur) => upsert(cur, tab));
+      if (host !== undefined && hostTab !== undefined && hostPage === undefined) host.onPage(hostTab, tab.id);
+      else setPicked(tab.id);
+    } catch (e) {
+      setError(describe(S.failed.open, e));
+    }
+  };
 
   const navigate = async (input: string): Promise<boolean> => {
     const url = normalizeAddress(input);
@@ -367,6 +407,56 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     }
   };
 
+  /** The session's web servers, looked for on the environment that runs it: only one of this environment is this browser's `localhost`. */
+  const detect = core === undefined || session === undefined ? undefined : async (): Promise<Found> => {
+    type Answer = { servers: { url: string; computer: string; title: string; inside?: boolean }[]; notice?: string };
+    const [found, all] = await Promise.all([core.call("session.servers", { id: session }) as Promise<Answer>, Promise.resolve(plugin?.computers?.list?.()).catch(() => undefined)]);
+    const here = all?.find((c) => c.link === "self")?.name;
+    return {
+      servers: found.servers.map((s) => ({ url: s.url, title: s.title, ...(s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.inside === true ? { inside: true } : {}) })),
+      ...(found.notice !== undefined ? { notice: found.notice } : {}),
+    };
+  };
+
+  /** What can be done with the page, in the system's own menu: one drawn here would lie under the live view. */
+  const more = async (tab: TabView, at: { x: number; y: number }) => {
+    // An address of another environment may mean something else in the person's own browser here (`localhost`).
+    const pick = await menu([{ id: "copy", label: S.copyAddress }, ...(away ? [{ label: S.noCopy(tab.computer), enabled: false }] : [{ id: "outside", label: S.openOutside }, { id: "reload", label: S.reloadAll }])], at).catch(() => null);
+    // Both go by a press the app has just seen: chosen long after the menu opened, it may not count any more, and the panel says so.
+    if (pick === "copy") await Promise.resolve(globalThis.navigator?.clipboard?.writeText(tab.url)).catch(() => setError(S.notCopied));
+    else if (pick === "outside") { if (!await openLink(tab.url).catch(() => false)) setError(S.notOpened); }
+    else if (pick === "reload") devtools(S.failed.reload, "Page.reload", { ignoreCache: true });
+  };
+
+  // Pointing: the picture and the places of its parts are read together, and the person chooses in the picture. The page gets no press,
+  // so nothing is taken over and nobody is told. Another page, another tab or another size ends it.
+  const onPointed = props?.onPointed;
+  const pointable = api?.point !== undefined && onPointed !== undefined && active !== undefined && active.place === "shown" && !away && !active.loading && failed === undefined && active.url !== "" && active.url !== "about:blank";
+  const pointAt = pointing !== undefined && pointing.tab === active?.id && pointing.url === active.url ? pointing : undefined;
+  useEffect(() => { if (pointing !== undefined && pointAt === undefined) setPointing(undefined); }, [pointing, pointAt]);
+  useEffect(() => setPointing(undefined), [size?.width, size?.height]);
+  const startPointing = async (tab: TabView) => {
+    setError(null);
+    try {
+      const page = (await api!.point!(tab.id)) as PageReading;
+      const shot = await api!.screenshot(tab.id, { format: "png" });
+      setPointing({ tab: tab.id, url: tab.url, picture: `data:image/${shot.format};base64,${shot.data}`, page });
+    } catch (e) {
+      fail(S.failed.point, e);
+    }
+  };
+  const choose = async (now: NonNullable<typeof pointing>, index: number | undefined, marked: Area) => {
+    setPointing(undefined);
+    try {
+      const { page } = now;
+      const said = (await api!.point!(now.tab, index ?? marked)) as PartWords;
+      const picture = await cutOut(now.picture, index === undefined ? marked : around(marked, page), page);
+      if (onPointed?.(pointed(page, index === undefined ? undefined : page.parts[index], marked, said, picture)) !== true) setError(S.failed.pointed);
+    } catch (e) {
+      fail(S.failed.point, e);
+    }
+  };
+
   const rows: BrowserTab[] = tabs.map((t) => ({
     id: t.id,
     title: tabName(t.title, t.url) || S.newTab,
@@ -390,13 +480,27 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
+        failed={active !== undefined && failed !== undefined ? { reason: failed, onRetry: () => void navigate(active.url) } : undefined}
         error={error ?? (api ? null : S.unavailable)}
         frameRef={frameRef}
-        device={active ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}
+        device={active && !away ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}
         onBack={steps.back !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.back }) : undefined}
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
-        onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
+        onReload={active ? (away ? () => void navigate(active.url) : () => devtools(S.failed.reload, "Page.reload")) : undefined}
         onNavigate={navigate}
+        who={bot !== undefined ? "bot" : session !== undefined ? "agent" : "none"}
+        onDetect={detect}
+        onServer={(s) => void openServer(s)}
+        runsOn={away ? active?.computer : undefined}
+        point={onPointed === undefined ? undefined : {
+          onStart: pointable ? () => void startPointing(active!) : undefined,
+          onStop: () => setPointing(undefined),
+          ...(pointAt !== undefined ? { layer: {
+            picture: pointAt.picture, page: pointAt.page, onCancel: () => setPointing(undefined),
+            onPart: (i: number) => void choose(pointAt, i, pointAt.page.parts[i]!), onArea: (a: Area) => void choose(pointAt, undefined, a),
+          } } : {}),
+        }}
+        onMore={current !== undefined && current.url !== "" && active !== undefined ? (at) => void more(active, at) : undefined}
         onGiveBack={active !== undefined && api?.giveBack !== undefined ? () => void giveBack(active.id) : undefined}
       />
     </div>

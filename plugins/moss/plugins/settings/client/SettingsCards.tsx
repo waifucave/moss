@@ -23,13 +23,21 @@ export function SettingsCards() {
     <section className="cl-settings__cards" aria-label={S.cardsLabel} data-settings-cards>
       {mine.map((c) => (
         <Card key={c.id} id={c.id}>
+          {/* The shape of a session's permission card: the question on a strip of its own, what it is about under it, the answers at its foot. */}
           <div className="cl-settings__card" data-subject={c.subject}>
-            <Card.Field name="title" lines={2} />
-            <Card.Field name="what" />
-            {/* A device's add card draws its rows with its words (one frame); every other card's rows are its own field. */}
-            {c.subject === "device-add" ? null : <><Card.Field name="detail" lines={8} /><Card.Field name="reason" lines={2} /></>}
+            {/* The question is never cut: it takes the lines it needs (no `lines`). */}
+            <div className="cl-settings__card-head"><Card.Field name="title" /></div>
+            <div className="cl-settings__card-body">
+              {/* A device's add card draws its rows with its words (one frame). Every other card's rows say which one it is about (the title never
+                  carries a name): a plugin's stand first in `source`, a device's in `detail`. */}
+              {c.subject === "device-add" ? <Card.Field name="what" />
+                : c.subject === "device-revoke" ? <><Card.Field name="detail" lines={8} /><Card.Field name="what" /></>
+                : <><Card.Field name="source" lines={6} /><Card.Field name="what" /><Card.Field name="detail" lines={8} /></>}
+              {c.subject === "device-add" ? null : <Card.Field name="reason" lines={2} />}
+            </div>
+            {/* No key presses an answer here: the app gives a key to an agent's request alone, and most of these can't be taken back. */}
             <div className="cl-settings__card-buttons">
-              {c.options.map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} /> : <Card.Deny key={o.id} option={o.id} />))}
+              {[...c.options.filter((o) => o.kind === "deny"), ...c.options.filter((o) => o.kind !== "deny")].map((o) => (o.kind === "approve" ? <Card.Approve key={o.id} option={o.id} look="compact" /> : <Card.Deny key={o.id} option={o.id} look="compact" />))}
             </div>
           </div>
         </Card>

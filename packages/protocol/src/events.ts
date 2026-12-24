@@ -251,6 +251,21 @@ export const FileDiffSummary = z.object({
 });
 export type FileDiffSummary = z.infer<typeof FileDiffSummary>;
 
+/** One file a coding agent's call changed, as the engine counted it from the file's text before and after (`agents/edits.ts`).
+ *  `path`: its place in the session's folder, as `session.diff` lists it, or the path as the agent wrote it for a file outside.
+ *  No numbers: its lines couldn't be counted (too large, or changed on another environment with no text of it from before). Numbers and names only, never a text. */
+export const FILE_EDIT_PATH_MAX = 1024;
+export const FileEdit = z.object({
+  path: utf16(FILE_EDIT_PATH_MAX, 1),
+  added: z.number().int().nonnegative().optional(),
+  removed: z.number().int().nonnegative().optional(),
+  change: z.enum(["added", "deleted", "renamed"]).optional(),
+}).strict();
+export type FileEdit = z.infer<typeof FileEdit>;
+/** `ToolResultEvent.edits` bounds: the files of one call, and the length of all their paths together. */
+export const FILE_EDITS_MAX = 200;
+export const FILE_EDITS_PATHS_MAX = 32 * 1024;
+
 /** `ToolResultEvent.siteIcons` bounds. Load-bearing for the same reason as `FileDiffSummary`'s: the
  *  field rides a PERSISTED, remote-streamed event. At the maximum (10 entries × 2 urls × 2048) the
  *  field is ~41 KiB, so with `tool_result.output` at `capEvent`'s 64 KiB per-string cap the event
@@ -293,6 +308,9 @@ export const ToolResultEvent = ThreadBase.extend({
   parentCallId: utf16(256, 1).optional(),
   /** Set only by the daemon engine for edit/write/notebook_edit; chat-mode engines never produce it. */
   fileDiff: FileDiffSummary.optional(),
+  /** Set only by the engine, for a coding agent's finished call that changed files. A call's result can come again with the same
+   *  `callId` and other `edits`: the later one counts. `sync.push` strips it. */
+  edits: z.array(FileEdit).min(1).max(FILE_EDITS_MAX).optional(),
   /** Set only by the daemon for a web tool (its own `Search`; the runtime's `WebFetch`/`WebSearch`
    *  when the runtime reports icons), in result order, one per page url. Absent when no icon is
    *  known — every older event, every other tool. The phone's chat engine never produces it, and
@@ -540,7 +558,7 @@ export const QuestionResolvedEvent = ThreadBase.extend({
   // CC AskUserQuestion parity: free-text notes ("press n to add notes"), keyed by question text
   // like `answers`. Optional/additive — older-shaped resolutions without notes still parse.
   notes: z.record(z.string(), z.string()).optional(),
-  // A bot's question that the person SKIPPED (`answers` is empty, `by` is "user"): additive, so an older client draws it as an
+  // A bot's or an agent's question that the person SKIPPED (`answers` is empty, `by` is "user"): additive, so an older client draws it as an
   // answer with nothing chosen. A client that knows the field (the phone's question card included) draws a card another device
   // skipped as closed and "Skipped", with the question and options as asked and no chosen answer, never as answered.
   skipped: z.boolean().optional(),

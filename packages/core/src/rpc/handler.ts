@@ -27,7 +27,9 @@ export function toMethodError(err: unknown): MethodError {
     }[err.code as string] ?? ERR.INTERNAL;
     // `invalid_args` carries where the args failed, so a client can point at the field (never the value).
     const where = err.code === "invalid_args" ? { path: err.detail?.path, keyword: err.detail?.keyword } : {};
-    return new MethodError(code, err.message, { code: err.code, ...where });
+    // What a refused start is about (`START_ABOUT`), so a page says it at the right place.
+    const about = typeof err.detail?.about === "string" ? { about: err.detail.about } : {};
+    return new MethodError(code, err.message, { code: err.code, ...where, ...about });
   }
   return new MethodError(ERR.INTERNAL, err instanceof Error ? err.message : String(err));
 }
@@ -36,7 +38,11 @@ export function toMethodError(err: unknown): MethodError {
  *  what it follows, each with the unsubscribe the connection's close runs. */
 export interface MethodContext {
   caller: Caller;
+  /** What the connection's client said it can do (`MossHelloParams.features`). */
+  features?: readonly string[];
   stream?: { send(event: unknown): void; follows: Map<string, Unsubscribe> };
+  /** The person made the call on another of their environments (its device), which carried it here (links/one-door.ts); `phone`: from a phone there. */
+  from?: { device: string; phone?: true };
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;

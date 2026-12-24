@@ -11,7 +11,7 @@ import type { MossHelloParams } from "@waifucave/moss-protocol";
 import { daemonEndpoint } from "../src/main/protocol/client";
 import { parseAutostartStatus, type DaemonLauncher } from "../src/main/pair/login";
 import { Pair, daemonProof, type PairState } from "../src/main/pair/pair";
-import { mayLeave, quitQuestion, unsavedQuitQuestion } from "../src/main/pair/quit";
+import { mayLeave, quitQuestion, SYSTEM_ENDS_MS, systemEnds, unsavedQuitQuestion } from "../src/main/pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo, startFilePath } from "../src/main/pair/start";
 import { readCalls, startFakeDaemon, type FakeDaemon } from "./fake-core/fake-daemon";
 
@@ -626,6 +626,14 @@ describe("quit with unsaved work", () => {
     expect(unsavedQuitQuestion(["Sheets", "Sheets", "MOSS Editor"]).detail).toBe("Sheets and MOSS Editor have changes that aren't saved. Quitting loses them.");
     expect(unsavedQuitQuestion(["A", "B", "C", "D"]).detail).toContain("A, B and 2 more have changes");
     expect(unsavedQuitQuestion([""]).detail).toContain("A panel has changes");
+  });
+
+  test("a quit the Mac asks for is the system's right after it said it is ending, and the person's otherwise", () => {
+    const now = 1_000_000;
+    expect(systemEnds(now - 1_000, now)).toBe(true);
+    // The Dock's Quit, and one long after a restart that was called off.
+    expect(systemEnds(0, now)).toBe(false);
+    expect(systemEnds(now - SYSTEM_ENDS_MS, now)).toBe(false);
   });
 
   test("leaving: nothing held asks nothing; Keep open stops it; Quit anyway goes on; a logout or another process's quit never asks", async () => {

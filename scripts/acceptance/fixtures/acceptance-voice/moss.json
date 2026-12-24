@@ -18,6 +18,32 @@
         "name": "Acceptance voice",
         "speak": "speak",
         "listen": "listen"
+      },
+      {
+        "id": "live",
+        "name": "Acceptance live voice",
+        "listen": "listen",
+        "live": "live",
+        "about": "It writes down what you say while you speak."
+      }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "stand-in",
+        "name": "Acceptance conversation",
+        "talk": "talk",
+        "models": [
+          {
+            "id": "stand-in",
+            "title": "Stand-in",
+            "words": "agent"
+          },
+          {
+            "id": "stops",
+            "title": "that stops",
+            "words": "agent"
+          }
+        ]
       }
     ]
   }

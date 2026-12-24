@@ -1,7 +1,7 @@
 /* The diff panel. Every colour, face and size is a theme token from lane B's catalog; the soft line
    tints are the moss plugin's own (`plugin.moss.diff.added.soft`, `plugin.moss.diff.removed.soft`),
-   a request to B. Sizes follow the reference app's (as measured for lane G's base theme): a 30 px notice
-   row, then 32 px file rows on the raised plane, 13 px text. */
+   a request to B. Measured from the owner's reference of 2026-12-22 in points: file rows of 32 on the raised plane, code of 13 in lines
+   of 20, a changed line marked by a bar of 4 at the panel's edge and its ground. */
 
 .cl-diff {
   display: flex;
@@ -15,8 +15,7 @@
   font-size: var(--moss-font-size-control);
 }
 
-.cl-diff button,
-.cl-diff-switch button {
+.cl-diff button {
   font: inherit;
 }
 
@@ -40,14 +39,15 @@
 }
 
 .cl-diff-file {
-  border-bottom: 1px solid var(--moss-color-surface);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
 .cl-diff-file__row {
   display: flex;
   align-items: center;
+  padding-right: 10px;
   background: var(--moss-color-raised);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-diff-file__toggle {
@@ -82,11 +82,18 @@
 }
 
 .cl-diff-file__name {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 6ch;
   margin-left: 2px;
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
+/* Where a row is too narrow its folder gives way first, then a note, then the name. */
 .cl-diff-file__folder {
+  flex: 0 1000 auto;
   min-width: 0;
   margin-left: 4px;
   overflow: hidden;
@@ -98,9 +105,14 @@
 }
 
 .cl-diff-file__note {
-  flex: none;
+  flex: 0 10 auto;
+  min-width: 0;
   margin-left: 4px;
+  overflow: hidden;
   color: var(--moss-color-text-muted);
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 /* A file that holds hidden characters says so, in the row, before anyone opens it. */
@@ -127,13 +139,17 @@
   line-height: 1.2;
 }
 
+.cl-diff-file__push {
+  flex: 1 1 0;
+}
+
 .cl-diff-file__added,
 .cl-diff-file__removed {
   flex: none;
+  margin-left: 4px;
 }
 
 .cl-diff-file__added {
-  margin-left: auto;
   color: var(--moss-color-diff-added);
 }
 
@@ -141,14 +157,14 @@
   color: var(--moss-color-diff-removed);
 }
 
-.cl-diff-file__open {
+.cl-diff-file__open,
+.cl-diff-tool {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-right: 6px;
   padding: 0;
   border: none;
   border-radius: var(--moss-radius-medium);
@@ -157,14 +173,30 @@
   cursor: pointer;
 }
 
-.cl-diff-file__open:hover {
+/* A deleted file has nothing to open: its row keeps the arrow's room, so the numbers stay in one column. */
+.cl-diff-file__room {
+  flex: none;
+  width: 28px;
+}
+
+.cl-diff-file__open:hover,
+.cl-diff-tool:hover,
+.cl-diff-file__open[aria-expanded="true"],
+.cl-diff-tool[aria-expanded="true"] {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
 }
 
-/* A file the person has seen: its mark is lit and its name steps back. */
-.cl-diff-file__seen {
-  margin-right: 0;
+/* A circle to press once a file is seen: it takes a tick and the file's name steps back. */
+.cl-diff-file__circle {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
 }
 
 .cl-diff-file__seen[aria-pressed="true"] {
@@ -175,14 +207,41 @@
   color: var(--moss-color-text-muted);
 }
 
+/* A button with a menu of its own, under it at its end. */
+.cl-diff-with {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-diff-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  width: 220px;
+  padding-top: 4px;
+}
+
+/* The title's own hangs from its left edge. */
+.cl-diff-menu[data-start] {
+  right: auto;
+  left: 0;
+}
+
 /* The unchanged lines a diff leaves out, unfolded by a press. */
-.cl-diff-unfold {
-  display: block;
+.cl-diff .cl-diff-unfold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
-  padding: 4px var(--moss-space-m);
+  min-height: 32px;
+  padding: 0 12px;
   border: none;
-  background: var(--moss-color-raised);
+  background: transparent;
   color: var(--moss-color-text-muted);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
   text-align: left;
   cursor: pointer;
 }
@@ -196,8 +255,8 @@
   padding-bottom: var(--moss-space-s);
   overflow-x: auto;
   font-family: var(--moss-font-mono);
-  font-size: var(--moss-font-size-caption);
-  line-height: var(--moss-plugin-moss-line-code);
+  font-size: var(--moss-font-size-code);
+  line-height: 20px;
 }
 
 .cl-diff-hunk {
@@ -206,16 +265,26 @@
   color: var(--moss-color-text-muted);
 }
 
+/* Between two places of a file, where nothing says what lies between them. */
+.cl-diff-part {
+  height: var(--moss-line-width);
+  margin: 6px 0;
+  background: var(--moss-color-hairline);
+}
+
 .cl-diff-line {
   display: flex;
   min-width: 0;
+  border-left: 4px solid transparent;
 }
 
 .cl-diff-line[data-kind="add"] {
+  border-left-color: var(--moss-color-diff-added);
   background: var(--moss-plugin-moss-diff-added-soft);
 }
 
 .cl-diff-line[data-kind="del"] {
+  border-left-color: var(--moss-color-diff-removed);
   background: var(--moss-plugin-moss-diff-removed-soft);
 }
 
@@ -225,24 +294,28 @@
 
 .cl-diff-line__num {
   flex: none;
-  width: 40px;
-  padding-right: var(--moss-space-s);
-  color: var(--moss-color-text-placeholder);
+  box-sizing: border-box;
+  min-width: 36px;
+  padding-right: 6px;
+  color: var(--moss-color-text-muted);
   text-align: right;
 }
 
 .cl-diff-line__mark {
+  /* The bar and the ground say it; whoever asks for more contrast gets the sign as well. */
   flex: none;
-  width: 16px;
-  color: var(--moss-color-text-muted);
+  width: 12px;
+  color: transparent;
 }
 
-.cl-diff-line[data-kind="add"] .cl-diff-line__mark {
-  color: var(--moss-color-diff-added);
-}
+@media (prefers-contrast: more) {
+  .cl-diff-line[data-kind="add"] .cl-diff-line__mark {
+    color: var(--moss-color-diff-added);
+  }
 
-.cl-diff-line[data-kind="del"] .cl-diff-line__mark {
-  color: var(--moss-color-diff-removed);
+  .cl-diff-line[data-kind="del"] .cl-diff-line__mark {
+    color: var(--moss-color-diff-removed);
+  }
 }
 
 .cl-diff-line__text {
@@ -253,62 +326,89 @@
   overflow-wrap: anywhere;
 }
 
+.cl-diff-line [data-code="keyword"] { color: var(--moss-plugin-moss-code-keyword); }
+.cl-diff-line [data-code="string"] { color: var(--moss-plugin-moss-code-string); }
+.cl-diff-line [data-code="number"] { color: var(--moss-plugin-moss-code-number); }
+.cl-diff-line [data-code="call"] { color: var(--moss-plugin-moss-code-call); }
+.cl-diff-line [data-code="type"] { color: var(--moss-plugin-moss-code-type); }
+.cl-diff-line [data-code="comment"] { color: var(--moss-color-text-muted); }
+
 .cl-diff-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .cl-diff-split > .cl-diff-line + .cl-diff-line {
-  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
+  box-shadow: calc(-1 * var(--moss-line-width)) 0 0 var(--moss-color-hairline);
 }
 
 /* The header's parts. */
 .cl-diff-title {
-  display: inline-flex;
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 6px;
   min-width: 0;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
 }
 
-.cl-diff-title__arrow {
-  color: var(--moss-color-text-muted);
-}
-
-.cl-diff-title__select {
-  padding: 2px var(--moss-space-xs);
+/* What the panel shows, once one turn's changes were asked for: a title that opens the choice. */
+.cl-diff-shows {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: var(--moss-space-s);
+  padding: 2px 0;
   border: none;
-  border-radius: var(--moss-radius-small);
   background: transparent;
   color: var(--moss-color-text);
-  font: inherit;
-}
-
-.cl-diff-switch {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
   font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-diff-switch__option {
-  min-height: 22px;
-  padding: 0 var(--moss-space-s);
-  border: none;
-  border-radius: var(--moss-radius-small);
-  background: transparent;
-  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.cl-diff-switch__option[aria-checked="true"] {
-  background: var(--moss-color-selected);
+.cl-diff-shows > .cl-diff-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-diff-title__push {
+  flex: 1 1 auto;
+}
+
+.cl-diff-title__arrow {
+  display: inline-flex;
+  color: var(--moss-color-text-muted);
+}
+
+/* What it is compared with: the words and a small arrow, a press opens the list. */
+.cl-diff-title__select {
+  min-width: 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
   color: var(--moss-color-text);
+  font: inherit;
+  appearance: none;
+  field-sizing: content;
+}
+
+.cl-diff-title__pick {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.cl-diff-title__pick > .cl-diff-title__select {
+  margin-right: -14px;
+  padding-right: 20px;
+}
+
+.cl-diff-title__more {
+  color: var(--moss-color-text-muted);
+  pointer-events: none;
 }
 
 .cl-diff-icon {

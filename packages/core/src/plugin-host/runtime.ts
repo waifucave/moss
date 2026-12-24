@@ -21,13 +21,14 @@ import type { Caller, HostProcess } from "@waifucave/moss-protocol";
 // What a host half's `api` has (the catalog's rule), shared with the contracts' fake host.
 import { apiHas, apiMemberValue, isDataFolder } from "./api-members";
 export { apiHas, apiMember, HARMLESS_KEYS, isDataFolder } from "./api-members";
-import { ContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import { MCP_INVOCATION_META, resolveHandler } from "../contracts/plugin-host";
 import type { HandlerContext, HostModule, McpServerTransport, PluginApi } from "../contracts/sdk-types";
 import { acceptStreams, openOutsideProcess, openPicture, openFromEngine, openIntoEngine, openStream, pointStream, publishPicture, STREAM_CHUNK_MAX, type StreamsTransport } from "@waifucave/moss-plugin-sdk/streams";
 import { LISTENER_ARG } from "./api-channel";
 import type { RpcPeer } from "./link";
 import { WorkerFetches } from "./fetch-worker";
+import { WorkerSockets } from "./socket-worker";
 
 export interface StartParams {
   pluginId: string;
@@ -138,6 +139,9 @@ function apiFailure(err: unknown, call: string): unknown {
   return err;
 }
 
+/** How soon a watch the engine couldn't take yet is asked for again (`not_yet`). */
+const WATCH_AGAIN_MS = 1_000;
+
 /** The calls that move a stream's bytes: they carry no caller (see `#streamsOf`). */
 const STREAM_DATA_CALLS: ReadonlySet<string> = new Set(["streams.write", "streams.end", "streams.cancel", "streams.ack"]);
 
@@ -151,11 +155,14 @@ export class HostRuntime {
   readonly #early = new Map<string, unknown[]>();
   /** The plugins' `net.fetch` across the link (fetch-worker.ts). */
   readonly #fetches: WorkerFetches;
+  /** The plugins' `net.socket`, likewise (socket-worker.ts). */
+  readonly #sockets: WorkerSockets;
 
   constructor(o: HostRuntimeOptions) {
     this.#o = o;
     const p = o.peer;
     this.#fetches = new WorkerFetches(p);
+    this.#sockets = new WorkerSockets(p);
     p.handle("pluginHost.start", (x: StartParams) => this.#start(x));
     p.handle("pluginHost.stop", (x: { pluginId: string; reason: string }) => this.#stop(x.pluginId, x.reason));
     p.handle("pluginHost.invoke", (x: InvokeParams) => this.#invoke(x));
@@ -551,6 +558,8 @@ export class HostRuntime {
           const inside = invocation ?? this.#scope.getStore();
           // `net.fetch` crosses as its own messages: a RequestInit and a Response can't go as call arguments.
           if (call === "net.fetch") return this.#fetches.fetch(pluginId, inside, args).catch((err: unknown) => { throw apiFailure(err, call); });
+          // So does `net.socket`: what the plugin holds is an object over them.
+          if (call === "net.socket") return this.#sockets.socket(pluginId, inside, args).catch((err: unknown) => { throw apiFailure(err, call); });
           // `turns.take` answers a `Turn` once the turn comes: a watch on the wire, whose events make it.
           if (call === "turns.take") return this.#turnTake(pluginId, inside, args);
           // A stream's two ends and a handler's stream are Web streams made from watches (the SDK's streams.ts).
@@ -567,21 +576,27 @@ export class HostRuntime {
           if (call === "points.stream") return pointStream(this.#streamsOf(pluginId, inside), args[0] as string, args[1], args[2] as string, args[3], args[4] as never, args[5] as never);
           const listeners = args.filter((a) => typeof a === "function");
           const wire = args.map((a) => (typeof a === "function" ? { [LISTENER_ARG]: true } : a));
-          const params = { pluginId, callId: `api_${++this.#apiSeq}`, call, args: wire, ...(inside === undefined ? {} : { invocation: inside }) };
-          if (listeners.length === 0) return peer.request("pluginHost.api", params).then((r) => (r as { result: unknown }).result, (err: unknown) => { throw apiFailure(err, call); });
+          const ask = () => peer.request("pluginHost.api", { pluginId, callId: `api_${++this.#apiSeq}`, call, args: wire, ...(inside === undefined ? {} : { invocation: inside }) });
+          if (listeners.length === 0) return ask().then((r) => (r as { result: unknown }).result, (err: unknown) => { throw apiFailure(err, call); });
           // A watch: the listener stays here and the Unsubscribe is returned at once.
           const listener = listeners[0] as (v: unknown) => void;
           let subscription: string | undefined;
           let stopped = false;
-          void peer.request("pluginHost.api", params).then(
+          const open = (): void => void ask().then(
             (r) => {
               subscription = ((r as { result?: { subscription?: string } }).result ?? {}).subscription;
               if (subscription === undefined) return;
               if (stopped) return void peer.request("pluginHost.unwatch", { pluginId, subscription }).catch(() => {});
               this.#listen(pluginId, subscription, listener);
             },
-            () => {},
+            (err: unknown) => {
+              // The engine is still starting (it held the ask as long as it does): asked again until that side is up.
+              if (!isContractError(err, "not_yet")) return;
+              const again = setTimeout(() => { if (!stopped && this.#running.has(pluginId)) open(); }, WATCH_AGAIN_MS);
+              (again as { unref?: () => void }).unref?.();
+            },
           );
+          open();
           return () => {
             stopped = true;
             if (subscription === undefined) return;

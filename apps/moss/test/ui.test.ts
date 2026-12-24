@@ -8,7 +8,7 @@
 // never come to the front (a copy with LSBackgroundOnly on macOS: `bun run scripts/background-electron.ts <dir>`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -117,10 +117,12 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(f.bridge).toBe("object");
       // The three columns.
       expect(f.columns).toEqual(["list", "conversation", "panel"]);
-      // Eight bots, each with a face and its mood in words (eight moods).
+      // Eight bots, each with a face and its mood in words. Two need the person: Kite asks, and a card of Juniper's is open while she
+      // works; the other six each do something else.
       expect(f.rows).toBe(8);
       expect(f.faces).toBeGreaterThanOrEqual(9); // the rows' and the header's
-      expect(new Set(f.moods).size).toBe(8);
+      expect(f.moods.filter((m) => m === "Needs you").length).toBe(2);
+      expect(new Set(f.moods).size).toBe(7);
       // The conversation, its attachment, the composer.
       expect(f.bubbles).toBe(4);
       expect(f.attachments).toBe(1);
@@ -146,10 +148,53 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
     }
   }, 120_000);
 
+  // The system ends MOSS as each one does it: Linux tells every process of it to end together, a Mac says so and then has MOSS quit, Windows says it to the window.
+  test("a logout or a restart: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit", async () => {
+    const home = mkdtempSync(join(tmpdir(), "mu-"));
+    tmp.push(home);
+    const ends = join(home, "system-ends");
+    const linux = process.platform === "linux";
+    let child: ReturnType<typeof spawn> | undefined;
+    const e = await startFakeEngine({ home, peerPid: () => child?.pid });
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_SYSTEM_ENDS: ends, ELECTRON_ENABLE_LOGGING: "1" };
+      delete env.MOSS_PROFILE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      delete env.MOSS_APP_TOKEN;
+      // Its own process group on Linux, so the signal reaches MOSS and its helpers and nothing else.
+      child = spawn(electron(), [root, "--moss-headless"], { env, stdio: ["ignore", "pipe", "pipe"], detached: linux });
+      let output = "";
+      child.stdout!.on("data", (d: Buffer) => { output += d.toString(); });
+      child.stderr!.on("data", (d: Buffer) => { output += d.toString(); });
+      const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => child!.on("exit", (status, signal) => resolve({ status, signal })));
+      const end = Date.now() + 60_000;
+      while (!e.calls().some((c) => c.method === "bot.records") && Date.now() < end) await Bun.sleep(100);
+      expect(e.calls().some((c) => c.method === "bot.records"), output.slice(-4000)).toBe(true);
+      await Bun.sleep(2_000);
+      expect(child.exitCode, output.slice(-4000)).toBeNull();
+      if (linux) process.kill(-child.pid!, "SIGTERM"); else writeFileSync(ends, "now");
+      // On Linux its helpers end with it, so it ends itself on the spot (SIGKILL, by its own hand); a crash is another signal.
+      const left = await Promise.race([exited, Bun.sleep(20_000).then(() => undefined)]);
+      expect(left, `still running 20 s after the system's word, or crashed\n${output.slice(-4000)}`).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
+      expect(output).not.toContain("GPU process isn't usable");
+      expect(e.calls().some((c) => c.method === "pair.quit")).toBe(false);
+      // The next start draws as before: a drawing process that ended with MOSS is no sign of a broken one.
+      expect(output).not.toContain("the next start draws in software");
+    } finally {
+      try { if (linux) process.kill(-child!.pid!, "SIGKILL"); else child?.kill("SIGKILL"); } catch { /* already gone */ }
+      await e.close();
+    }
+  }, 120_000);
+
   test("the list rests, one thinking bot stays under budget, hides completely and wakes to work", async () => {
     const home = mkdtempSync(join(tmpdir(), "mu-idle-"));
     tmp.push(home);
     const e = await startFakeEngine({ home, noCards: true, peerPid: () => pid });
+    // Ten bots, a full strip.
+    for (const name of ["Wren", "Pip"]) {
+      const made = await e.bots.create({ name }, { kind: "user" });
+      e.feed.set({ subject: { kind: "bots", id: made.id }, state: "idle", name, since: Date.now() - 3_600_000 });
+    }
     // Put all bots idle (Onyx stays asleep) so the bot list is genuinely idle.
     for (const b of BOTS) {
       e.feed.set({ subject: { kind: "bots", id: botId(b.name) }, state: b.mood === "asleep" ? "asleep" : "idle", name: b.name, since: Date.now() - b.ago * 60_000 });
@@ -181,7 +226,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(existsSync(out), output.slice(-6000)).toBe(true);
       interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
       interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
-      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; working: Phase }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; reference: { drawn: number; gpuSeconds: number }; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
       console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
@@ -194,8 +239,10 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(m.start.hiddenLightMs).toBe(0);
       // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
       expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
-      expect(m.idle.faces).toBeGreaterThanOrEqual(9);
+      expect(m.idle.faces).toBe(11);
       console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
+      console.log(`REFERENCE-MEASURE [${m.platform}] a fixed drawing cost the graphics process ${(1000 * m.reference.gpuSeconds / m.reference.drawn).toFixed(2)} ms a picture, ${JSON.stringify(m.reference)}`);
+      expect(m.reference.drawn).toBeGreaterThan(0);
       expect(m.thinking.visible).toBe(true);
       for (const surface of ["face face--list", "face face--header"]) {
         expect((m.thinking.thinkingDraws[surface] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);

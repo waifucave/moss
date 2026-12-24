@@ -116,6 +116,7 @@ enum Records {
         let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed, material: $0.material) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
+    static func order(_ o: MossPhoneCore.BotOrder) -> MossPhoneKit.BotOrder { MossPhoneKit.BotOrder(pinned: o.pinned, others: o.others) }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {
         let last = s.last.map { l -> MossPhoneKit.BotSummary.Last in
             let from: MossPhoneKit.BotSummary.Last.From
@@ -140,10 +141,10 @@ enum Records {
         return MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
-                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived, pinned: r.pinned,
+                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure)
+                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -185,9 +186,10 @@ enum Records {
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
+        case .replyBubble(let text, let first): return .replyBubble(text, first: first)
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
-            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }
+            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
         case .agentStartRefused(let backend, let reason):
@@ -320,7 +322,7 @@ enum Records {
         }
     }
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
-    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual) }
+    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual, endsOn: m.endsOn) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
         MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
@@ -340,7 +342,7 @@ enum Records {
         return MossPhoneKit.AskQuestion(callId: q.callId, questions: q.questions.map { part in
             .init(header: part.header, text: part.question,
                   options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect)
-        })
+        }, canSkip: q.canSkip)
     }
 }
 
@@ -368,6 +370,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .cardRequested(let card): return .cardRequested(Self.shown(card))
         case .cardResolved(let id, let outcome): return .cardResolved(id: id, outcome: outcome)
         case .botChanged(let bot): return .botChanged(Records.bot(bot))
+        case .botOrderChanged(let order): return .botOrderChanged(Records.order(order))
         case .botSummaryChanged(let summary): return .botSummaryChanged(Records.summary(summary))
         case .botRemoved(let id): return .botRemoved(id: id)
         case .sessionChanged(let session): return .sessionChanged(Records.session(session))
@@ -401,8 +404,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
 
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 {
-        try await mapped { try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files) }
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 {
+        try await mapped {
+            wait ? try await c.sendWaitingMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+                : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+        }
     }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }
@@ -439,7 +445,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         try await mapped { Records.page(try await c.conversation(bot: bot, before: beforeSeq, limit: limit)) }
     }
+    func botOrder() async throws -> MossPhoneKit.BotOrder? { try await mapped { try await c.botOrder().map(Records.order) } }
+    func setBotOrder(_ order: MossPhoneKit.BotOrder) async throws -> MossPhoneKit.BotOrder? {
+        try await mapped { try await c.setBotOrder(order: .init(pinned: order.pinned, others: order.others)).map(Records.order) }
+    }
     func markRead(bot: String, at: Int64) async throws { try await mapped { try await c.markRead(bot: bot, at: at) } }
+    func markSeen(session: String, upTo: Int64) async throws { try await mapped { try await c.sessionSeen(session: session, upTo: upTo) } }
     func notices() async throws -> [MossPhoneKit.EngineNotice] { try await mapped { try await c.notices().notices.map(Records.notice) } }
     func noticesSeen(id: String?) async throws { try await mapped { _ = try await c.noticesSeen(id: id) } }
     func noticesDismiss(id: String?) async throws { try await mapped { _ = try await c.noticesDismiss(id: id) } }
@@ -493,6 +504,26 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let json = try await mapped { try await c.call(method: "session.files", paramsJson: params) }
         return try JSONDecoder().decode(SessionFilePage.self, from: Data(json.utf8))
     }
+    func options(session: String) async throws -> SessionOptions {
+        struct Shown: Decodable { struct View: Decodable { let awake: Bool? }; let session: View }
+        struct Connectors: Decodable { struct Item: Decodable { let plugin: String; let name: String; let off: Bool? }; let items: [Item]? }
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let shown = try await mapped { try await c.call(method: "session.get", paramsJson: params) }
+        let connectors = try await mapped { try await c.call(method: "session.connectors", paramsJson: params) }
+        let items = try JSONDecoder().decode(Connectors.self, from: Data(connectors.utf8)).items ?? []
+        return SessionOptions(awake: try JSONDecoder().decode(Shown.self, from: Data(shown.utf8)).session.awake == true,
+                              connectors: items.map { .init(id: $0.plugin, name: $0.name, on: $0.off != true) })
+    }
+    func setOption(session: String, _ change: SessionOption) async throws {
+        struct Awake: Encodable { let id: String; let on: Bool }
+        struct Plugin: Encodable { let id: String; let plugin: String; let on: Bool }
+        let method: String, body: Data
+        switch change {
+        case .awake(let on): (method, body) = ("session.keepAwake", try JSONEncoder().encode(Awake(id: session, on: on)))
+        case .connector(let plugin, let on): (method, body) = ("session.setPlugin", try JSONEncoder().encode(Plugin(id: session, plugin: plugin, on: on)))
+        }
+        _ = try await mapped { try await c.call(method: method, paramsJson: String(decoding: body, as: UTF8.self)) }
+    }
     func organize(session: String, edit: SessionEdit) async throws {
         struct Request: Encodable { let id: String; let edit: SessionEdit }
         let params = String(decoding: try JSONEncoder().encode(Request(id: session, edit: edit)), as: UTF8.self)
@@ -527,7 +558,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped {
             let o = try await c.startOptions(backend: backend, computer: computer)
             return MossPhoneKit.BackendOptions(backend: o.backend, known: o.known,
-                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort, variantOf: Records.variant($0.variantOf)) },
+                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort, variantOf: Records.variant($0.variantOf), endsOn: $0.endsOn) },
                                                defaultModel: o.defaultModel, defaultEffort: o.defaultEffort)
         }
     }
@@ -540,7 +571,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func startSession(_ r: MossPhoneKit.StartRequest) async throws -> String {
         try await mapped {
-            let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil)
+            let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil, chat: r.chat)
             if let name = r.projectName { return try await c.startProject(request: start, name: name) }
             return try await c.startSession(request: start)
         }
@@ -551,7 +582,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func models(session: String?) async throws -> NewBotOptions {
         try await mapped {
             let l = try await c.models(session: session)
-            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: Records.variant($0.variantOf)) }, defaultModel: l.defaultModel)
+            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: Records.variant($0.variantOf), endsOn: $0.endsOn) }, defaultModel: l.defaultModel)
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }

@@ -23,6 +23,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CLIPPED_AWAY_JS, type Cdp } from "./cdp";
+import { pluginsView } from "./plugins-page";
 import type { MossClient } from "./client";
 import { scaled } from "./time-scale";
 import { toolNamed } from "./fake-anthropic";
@@ -140,7 +141,8 @@ export const panelFacts = (title: string, panelId?: string) => `(() => {
   const matches = id !== null ? tabs.filter(tab => key(tab) === id || (key(tab).startsWith(id + ':') && /^\\d+$/.test(key(tab).slice(id.length + 1))))
     : typed.length ? typed : tabs.filter(tab => tab.title === title);
   const tab = matches.find(tab => tab.getAttribute('aria-selected') === 'true') ?? matches[0];
-  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
+  // A row says its panel's name on a line of its own; what the panel holds and its keys may stand after it.
+  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').split('\\n').some((l) => l.trim() === title));
   return JSON.stringify({ tab: tab && key(tab), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option });
 })()`;
 type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
@@ -279,24 +281,28 @@ export async function escape(cdp: Cdp): Promise<void> {
   await sleep(300);
 }
 
-/** The Plugins page from the sidebar, on a tab. */
-export async function pluginsPage(cdp: Cdp, tab: "Add" | "Installed"): Promise<void> {
+/** The Plugins page from the sidebar, on one of its views. */
+export async function pluginsPage(cdp: Cdp, view: "add" | "installed"): Promise<void> {
   await escape(cdp);
   // A Settings dialog an earlier step left open, which the key didn't close: its own close button (the sidebar is under it).
   for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, "document.querySelector('.cl-settings__close')?.click()").catch(() => undefined);
   // The window's document can load again just after a plugin with a layer is installed, which puts the route back to the
-  // shell's first page: the sidebar's entry is pressed again until the page's tabs stand (the Plugins page step does the same).
+  // shell's first page: the sidebar's entry is pressed again until the page stands (the Plugins page step does the same).
   // The first press waits 30 s: the first thing a fresh app does in a shard of its own took ~20 s to open the page under load.
   let up = false;
   for (let attempt = 0; attempt < 3 && !up; attempt++) {
     await clickTree(cdp, "the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-    up = await until("the Plugins page's tabs", attempt === 0 ? 30_000 : 8_000, async () => {
-      for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('.cl-plugin-index__tabs')").catch(() => false)) === true) return true;
+    up = await until("the Plugins page", attempt === 0 ? 30_000 : 8_000, async () => {
+      for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-plugins-view]')").catch(() => false)) === true) return true;
       return undefined;
     }).then(() => true, () => false);
   }
-  if (!up) throw new Error(`the Plugins page's tabs: not after 3 presses of the sidebar's Plugins entry (frames: ${await frames(cdp)})`);
-  await clickTree(cdp, `the ${tab} tab`, "[role=tab]", tab);
+  if (!up) throw new Error(`the Plugins page: not after 3 presses of the sidebar's Plugins entry (frames: ${await frames(cdp)})`);
+  const read = async (js: string): Promise<unknown> => {
+    for (const d of await treeDocs(cdp)) { const v = await cdp.evaluate(d.session, js).catch(() => null); if (v !== null && v !== undefined) return v; }
+    return undefined;
+  };
+  await pluginsView({ read, press: (what, selector, text) => clickTree(cdp, what, selector, text) }, view);
 }
 
 /** Installs a folder through the Plugins page (Add, Choose a folder…, Install) and returns its OK card's id and text,
@@ -316,7 +322,7 @@ export async function installFromPage(ctx: ExampleCtx, folder: string, id: strin
   for (let attempt = 0; ; attempt++) {
     const before = reloads();
     ctx.pick(folder);
-    await pluginsPage(cdp, "Add");
+    await pluginsPage(cdp, "add");
     await clickTree(cdp, "Choose a folder…", "button", "Choose a folder");
     const chosen = await until(`the chosen folder's name (${name})`, 15_000, async () => {
       for (const d of await treeDocs(cdp)) if (String(await cdp.evaluate(d.session, "document.body.innerText").catch(() => "")).includes(`Chosen: ${name}`)) return true;
@@ -338,7 +344,7 @@ export async function installFromPage(ctx: ExampleCtx, folder: string, id: strin
     const page: string[] = [];
     for (const d of await treeDocs(cdp)) {
       const t = String(await cdp.evaluate(d.session, "document.body.innerText").catch(() => ""));
-      if (t.includes("Choose the folder")) page.push(`${t.includes(`Chosen: ${name}`) ? `still says "Chosen: ${name}"` : "no longer says what was chosen"}, ${(await cdp.evaluate(d.session, `[...document.querySelectorAll('button')].some((b) => (b.textContent || '').includes(${JSON.stringify(`Install ${name}`)}))`).catch(() => false)) === true ? `has its "Install ${name}" button` : `has no "Install ${name}" button`}`);
+      if (t.includes("the original stays as it is")) page.push(`${t.includes(`Chosen: ${name}`) ? `still says "Chosen: ${name}"` : "no longer says what was chosen"}, ${(await cdp.evaluate(d.session, `[...document.querySelectorAll('button')].some((b) => (b.textContent || '').includes(${JSON.stringify(`Install ${name}`)}))`).catch(() => false)) === true ? `has its "Install ${name}" button` : `has no "Install ${name}" button`}`);
     }
     const logged = cdp.console.filter((e) => e.level === "exception" || e.level === "error").slice(-4).map((e) => e.text.slice(0, 140)).join(" | ");
     throw new Error(`${(err as Error).message} (at the end of the wait: ${said}; its folder ${existsSync(join(ctx.home, "plugins", id)) ? "is" : "is not"} in the plugins folder; pending cards: ${cards}; the Add page ${page.join("; ") || "was not found"}; the page logged: ${logged || "nothing"})`);
@@ -353,7 +359,7 @@ const stateOf = async (rpc: MossClient, id: string) => (await rpc.request<{ plug
 
 /** Opens a plugin's detail on the Plugins page (Installed → its row's Open). */
 export async function openDetail(cdp: Cdp, name: string): Promise<void> {
-  await pluginsPage(cdp, "Installed");
+  await pluginsPage(cdp, "installed");
   await clickTree(cdp, `Open ${name}`, `button[aria-label=${JSON.stringify(`Open ${name}`)}]`);
 }
 
@@ -487,6 +493,9 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   // 3. Its tools, in the code session: contained and readOnly with no card, the third with a card; the tool rows' titles
   //    and a result's display (the core's display seam).
   // (Unfenced, the two tools are not contained or read-only by the registry's own predicates, so each asks.)
+  // A turn waits a few seconds at its start for a plugin just switched on (PluginMcp.settled) and then goes ahead; on a slow runner its worker
+  // takes longer (run 51232156656), and this row is about the tools, not that wait.
+  await waitToolListed(ctx, "add_note");
   const added = await callTurn(ctx, session, "add_note", { text: "Buy oat milk" });
   if (fenced && added.cards.length > 0) fail(`add_note (contained) raised ${added.cards.join("; ")} at the default level`);
   if (!fenced && added.cards.length === 0) fail("add_note ran with no card, where its host code is not fenced");
@@ -700,17 +709,19 @@ async function slashCommand(ctx: ExampleCtx, name: string, arg: string, pluginNa
   await focusBox();
   await cdp.evaluate(box, "document.querySelector('.cl-composer textarea').select()");
   await cdp.send("Input.insertText", { text: "/" }, box);
-  const listShown = async () => String(await cdp.evaluate(box, "(document.querySelector('.cl-composer__slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
-  await until(`the slash menu's /${name}`, 15_000, async () => {
-    const rows = JSON.parse(String(await cdp.evaluate(box, "JSON.stringify([...document.querySelectorAll('.cl-composer__slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
-    return rows.some((t) => t.startsWith(`/${name}`) && t.includes(pluginName)) ? true : undefined;
-  }, listShown);
+  const listShown = async () => String(await cdp.evaluate(box, "(document.querySelector('.cl-slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
+  const listed = async () => JSON.parse(String(await cdp.evaluate(box, "JSON.stringify([...document.querySelectorAll('.cl-slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
+  await until("the slash menu", 15_000, async () => ((await listed()).includes("All commands") ? true : undefined), listShown);
   await focusBox();
   await cdp.send("Input.insertText", { text: `${name} ${arg}` }, box);
   await sleep(300);
   const typed = String(await cdp.evaluate(box, "document.querySelector('.cl-composer textarea').value").catch(() => "?"));
   if (typed !== `/${name} ${arg}`) fail(`the composer holds "${typed.slice(0, 80)}", not the line typed (/${name} ${arg})`);
-  const item = await cdp.centerOf(box, ".cl-composer__slash-item", `/${name}`);
+  await until(`the slash menu's /${name}`, 15_000, async () => {
+    const note = String(await cdp.evaluate(box, "(document.querySelector('.cl-slash__note, .cl-slash__foot') || {}).innerText || ''"));
+    return (await listed()).includes(name) && note.includes(pluginName) ? true : undefined;
+  }, listShown);
+  const item = await cdp.centerOf(box, ".cl-slash__row", name);
   if (item === undefined) fail(`the menu has no /${name} row after typing (${await listShown()})`);
   await cdp.click(box, item!.x, item!.y);
   const result = await until(`/${name}'s result by the composer`, 20_000, async () => {

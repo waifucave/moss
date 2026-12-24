@@ -8,7 +8,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { harnessPrompt } from "../../runtime-sdk/turn-loop/prompt";
 import { instructionsFile, recordFile } from "../records";
-import { BOT_REPLIES, BOT_WAYS, BOT_WORKING, BOT_WRITING } from "../basic-replies";
+import { besideMessage, BOT_REPLIES, BOT_TURN_LINE, BOT_WORKING, BOT_WRITING, waysOf } from "../basic-replies";
 import { VISUAL_ANSWERS_TEXT, visualAnswersOn, withVisualAnswers } from "../visual-answers";
 import { boot, removeTemps, REPO, tempDir } from "./fixtures";
 
@@ -76,7 +76,7 @@ describe("a bot's instructions", () => {
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
     // On with no field in the record.
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${waysOf(true)}`);
     expect(readFileSync(instructionsFile(home, "nova"), "utf8")).toBe("You are Nova.");
     expect(await call("bot.instructions.get", { id: "nova" })).toEqual({ text: "You are Nova." });
     const list = async () => ((await call("bot.records", {})).bots as { id: string; visualAnswers?: boolean }[]).find((x) => x.id === "nova")!;
@@ -86,25 +86,28 @@ describe("a bot's instructions", () => {
     await call("bot.edit", { id: "nova", patch: { visualAnswers: false } });
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBe(false);
     expect((await list()).visualAnswers).toBe(false);
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${waysOf(false)}`);
     // Another field's edit leaves the switch where it was.
     await call("bot.edit", { id: "nova", patch: { greeting: "Hello" } });
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${waysOf(false)}`);
 
     // On again, by true and by null (which clears the field).
     await call("bot.edit", { id: "nova", patch: { visualAnswers: true } });
     expect((await list()).visualAnswers).toBe(true);
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${waysOf(true)}`);
     await call("bot.edit", { id: "nova", patch: { visualAnswers: false } });
     await call("bot.edit", { id: "nova", patch: { visualAnswers: null } });
     expect(JSON.parse(readFileSync(recordFile(home, "nova"), "utf8")).visualAnswers).toBeUndefined();
-    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`You are Nova.\n\n${waysOf(true)}`);
     await b.shutdown();
   });
 
   test("how a bot writes: short, no headings, links with a name; its own instructions and the person's wish go first", () => {
-    for (const said of ["go before this", "under 60 words", "No headings, ever", "[Release notes](https://", "what you could not check", "not a pattern to follow"]) expect(BOT_WRITING).toContain(said);
+    for (const said of ["go before this", "one turn, not the whole answer", "no headings, no lists unless", "[Model 3](https://", "what you could not check", "Don't match them"]) expect(BOT_WRITING).toContain(said);
     expect(BOT_WRITING).not.toMatch(/^#/m);
+    // The owner, 2026-12-24: no hard limit on words.
+    expect(BOT_WRITING).not.toMatch(/\d+ words/);
+    expect([besideMessage("hi", "[Sent from Alpha (phone)]\nhi"), besideMessage("/compact", "/compact")]).toEqual([`${BOT_TURN_LINE}\n[Sent from Alpha (phone)]\nhi`, "/compact"]);
   });
 
   test("how a bot works: to the end, never empty, facts apart from guesses, an agent's report looked at first; the safety rules hold", () => {
@@ -115,7 +118,7 @@ describe("a bot's instructions", () => {
     const b = await recordsBoot(tempDir());
     await methods(b)("bot.create", { name: "Nova" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
-    expect(ctx.current().instructions).toBe(`${BOT_WAYS}\n\n${BOT_REPLIES}`);
+    expect(ctx.current().instructions).toBe(`${waysOf(true)}`);
     expect(withVisualAnswers("", false)).toBe("");
     await b.shutdown();
   });
@@ -128,7 +131,7 @@ describe("a bot's instructions", () => {
     const prompt = harnessPrompt({ bot: { id: bot.id, name: "Nova", instructions: bot.instructions }, kind: "bot", computer: "Studio", memory: ctx.memoryBlock() });
     // The harness defuses harness tags in the text; the catalogue has none, so it passes through unchanged.
     expect(prompt).toContain(BOT_REPLIES);
-    expect(prompt).toContain(BOT_WAYS);
+    expect(prompt).toContain(BOT_WRITING);
     const open = prompt.indexOf("<bot-instructions>");
     expect(open).toBeGreaterThan(-1);
     expect(prompt.indexOf("You are Nova.")).toBeGreaterThan(open);

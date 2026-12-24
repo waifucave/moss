@@ -40,8 +40,8 @@ internal object ReadBack {
         now.filter {
             val sameProject = if (request.projectName == null) it.codingProject == null
                 else it.isProjectLead && it.codingProject?.name == request.projectName && it.computer == request.computer
-            sameProject && it.id !in before && it.kind == "coding" && it.backend == request.backend &&
-                sameFolder(it.root, request.root) && it.startedAt >= calledAt - SKEW_MS
+            it.sideOf == null && sameProject && it.id !in before && it.kind == "coding" && it.backend == request.backend &&
+                it.chat == request.chat && (request.chat || sameFolder(it.root, request.root)) && it.startedAt >= calledAt - SKEW_MS
         }.singleOrNull()?.id
 
     /** A folder as the engine echoes it: the same path less trailing separators (`/a/b/` is `/a/b`; `/` stays `/`). */

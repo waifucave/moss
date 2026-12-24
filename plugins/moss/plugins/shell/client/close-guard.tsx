@@ -3,6 +3,7 @@
 // the ones above): this reads that same notice, so there is no second idea of "dirty". The shell hears it for its own
 // frames (each panel's), and a panel's frame carries its mount id (`data-moss-mount`), which is how a panel's element is
 // matched to a hold.
+import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { useLayerMessage } from "@waifucave/moss-plugin-sdk/ui";
 import { Component, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -78,10 +79,11 @@ export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title:
     <div className="cl-confirm" data-close-confirm="" onKeyDown={onKeyDown}>
       <div className="cl-confirm__box" role="alertdialog" aria-modal="true" aria-labelledby="cl-confirm-text">
         <p className="cl-confirm__text" id="cl-confirm-text">{leave ? S.unsavedLeave(title) : S.unsavedClose(title)}</p>
-        <div className="cl-confirm__actions">
-          <button ref={keep} type="button" className="cl-confirm__button" data-default="" onClick={onKeep}>{S.keepOpen}</button>
-          <button ref={anyway} type="button" className="cl-confirm__button" onClick={onClose}>{leave ? S.leaveAnyway : S.closeAnyway}</button>
-        </div>
+        <Answers>
+          <Answer ref={keep} onPress={onKeep}>{S.keepOpen}</Answer>
+          {/* No key: what isn't saved is gone with it. */}
+          <Answer ref={anyway} main onPress={onClose}>{leave ? S.leaveAnyway : S.closeAnyway}</Answer>
+        </Answers>
       </div>
     </div>
   );
@@ -93,11 +95,14 @@ export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title:
 export function useCloseGuard(): {
   holds(el: Element | null | undefined): boolean;
   request(title: string, el: Element | null | undefined, proceed: () => void, opts?: { leave?: boolean }): void;
+  /** The question stands over the window now. */
+  asking: boolean;
   dialog: ReactNode;
 } {
   const frames = useHeldFrames();
   const [asking, setAsking] = useState<{ title: string; leave: boolean; proceed: () => void } | undefined>(undefined);
   return {
+    asking: asking !== undefined,
     holds: frames.holdsUnder,
     request(title, el, proceed, opts) {
       if (frames.holdsUnder(el)) setAsking({ title, leave: opts?.leave === true, proceed });

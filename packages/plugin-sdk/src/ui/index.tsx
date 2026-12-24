@@ -17,13 +17,13 @@ import type { TokenValue } from "../catalogs/tokens";
 import { cssProperty } from "../catalogs/tokens";
 import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../catalogs/layer-calls";
 import { fetchUntilReady, importFromDownload } from "../api/downloads";
-import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
+import type { HostMessageCall, OpenTalk, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
-import type {
+import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
+import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -32,6 +32,8 @@ import { FaceCanvas, faceCss, makeBot } from "./faces";
 export * from "./bridge";
 // The question mark beside a title (./HelpMark): the text a person does not need to choose, on hover, focus and press.
 export { HelpMark, type HelpMarkProps } from "./HelpMark";
+export { WEEKDAYS, momentWords, needsYouWords, routineStateWords, runTitle, runWord, scheduleWords, specOf, timeOf, useCodeRoutines, type CodeRoutineOpened, type CodeRoutineView, type RoutineEvery, type RoutineRunView, type RoutineTime } from "./code-routines";
+export { ProjectMark, PROJECT_COLOUR_WORDS, SESSION_ICONS, needsYouOf, projectStateWords, useProjects, type ProjectView, type ProjectState, type ProjectOpened, type ProjectSuggestion, type ProjectColour, type ProjectMissed, type ProjectToldAll } from "./projects";
 export { MossIcon, iconComponent, type MossIconName, type MossIconProps } from "./icons";
 export { iconArt } from "./icons/art";
 export { iconElement } from "./icons/element";
@@ -47,8 +49,9 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
+export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
-export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
+export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
 export { TimedSpeech, type TimedSpeechClock, type TimedSpeechStats } from "./speech";
@@ -169,7 +172,8 @@ function onLayerMessage(listener: (m: LayerMessage) => void): () => void {
 }
 
 // S9: after the core's own overlay closes, the frame gets the focus back but not the element inside it, so the layer
-// restores the element it last had.
+// restores the element it last had. Without scrolling to it: a press that brings the focus back from another frame (a file's viewer)
+// would land on what moved under the pointer, and what the person had scrolled to would be gone.
 let lastFocused: Element | null = null;
 function trackFocus(): void {
   if (typeof document === "undefined") return;
@@ -181,7 +185,7 @@ function trackFocus(): void {
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
-  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus();
+  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus({ preventScroll: true });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -796,7 +800,8 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       ref={setEl}
       key={url}
       src={url}
-      title={item.ref}
+      // Its name, for a screen reader only: a `title` would come up as a tooltip wherever the pointer rests on the part.
+      aria-label={item.name ?? "Plugin"}
       data-moss-entry={item.ref}
       data-moss-layer={item.layer}
       data-moss-mount={item.mount}
@@ -864,7 +869,10 @@ const mountedParts = new Map<string, Set<string>>();
  *  same area, after the tries ran out, starts it again.
  *
  *  Only "not open yet" and a dropped connection are asked again (`notOpenYet`, an allowlist of the link's own words); any
- *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once. */
+ *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once.
+ *
+ *  An engine that says its side is still starting (`notYet`) is asked again after `NOT_YET_MS`, for as long as it says so: it holds each ask
+ *  while it starts and answers the moment that side is up, and once its start has ended it says something else. */
 const RETRY_TRIES = 10;
 const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry : 30_000);
 /** The messages of a plugin's connection that is not open yet or has dropped, matched anywhere in the message (Electron's
@@ -874,8 +882,17 @@ const NOT_OPEN_YET: readonly RegExp[] = [
   /MOSS Code isn't running/, // apps/desktop/src/main/layer-links.ts:152 and :155 (the pair's connection, or the dial, gave none)
   /\bit gave no proof\b/, // apps/desktop/src/main/layer-links.ts:159 "the endpoint isn't this user's daemon (${why})", why from pair/pair.ts:127 "it gave no proof: ..." (a refused prove clears on a fresh connection, pair.ts:279; a wrong proof or another process says other words and is not retried)
   /\b(?:protocol\.hello|layer\.token) took longer than \d+ ms/, // apps/desktop/src/main/protocol/client.ts:157 `${method} took longer than ${timeoutMs} ms` for the connection-opening steps layer-links.ts:167 (hello) and :153 (layer.token); a timeout of any other call names that call and is not retried
+  // An engine before `not_yet`, whose parts were still starting (packages/core/src/plugin-host/api/areas.ts, `notRunning`).
+  /\bthe (?:bot side|environment node|device links|usage ledger|routine engine|MOSS Browser) isn't running on this environment$/,
   /\bthe connection (?:is )?closed\b/, // apps/desktop/src/main/protocol/client.ts:87 "the connection closed" (a call waiting when the socket closed) and :152 "the connection is closed"
 ];
+/** The core's code for a side that is still starting (`not_yet`), as the bridge carries it: by the error's name, which Electron puts before the message. */
+const NOT_YET = new RegExp(`(?:^|invoking remote method '[^']*': )${NOT_YET_ERROR}: `);
+const NOT_YET_MS = 1_000;
+const notYet = (err: unknown): boolean => (err as { name?: unknown } | null)?.name === NOT_YET_ERROR || NOT_YET.test(err instanceof Error ? err.message : String(err));
+/** When a failed ask is made again (`retries`: how often it was on the schedule above), or undefined when it isn't. */
+const askAgainMs = (err: unknown, retries: number): number | undefined =>
+  notYet(err) ? NOT_YET_MS : retries < RETRY_TRIES && notOpenYet(err) ? retryWaitMs(retries) : undefined;
 const notOpenYet = (err: unknown): boolean => {
   const why = err instanceof Error ? err.message : String(err);
   return NOT_OPEN_YET.some((re) => re.test(why));
@@ -896,11 +913,14 @@ const asking = new Map<string, AreaAsk>();
 /** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
  *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
 function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
-  const areas = subscribed.get(pluginId) ?? new Set<string>();
-  subscribed.set(pluginId, areas);
+  // The browser's events are kept for the parts that asked, one by one, and end with the last of them (`BrowserAreaFrames` in the
+  // app): each part asks for itself, or one that joined another's would hear nothing once that one is gone.
+  const own = area === "browser", whose = own ? `${pluginId}\n${mount}` : pluginId;
+  const areas = subscribed.get(whose) ?? new Set<string>();
+  subscribed.set(whose, areas);
   const nothing = (): void => undefined;
   if (areas.has(area)) return nothing;
-  const key = `${pluginId}\n${area}`;
+  const key = `${whose}\n${area}`;
   const joined = asking.get(key);
   if (joined !== undefined) {
     if (onLate === undefined) return nothing;
@@ -915,12 +935,13 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
       areas.add(area);
       if (ask.failed) for (const w of [...ask.waiters]) w();
     }, (err: unknown) => {
-      if (!notOpenYet(err)) {
+      if (!notYet(err) && !notOpenYet(err)) {
         // A refusal: as before the retries, the area is not kept; a later ask asks again.
         asking.delete(key);
         return;
       }
-      if (ask.retries >= RETRY_TRIES) {
+      const wait = askAgainMs(err, ask.retries);
+      if (wait === undefined) {
         asking.delete(key);
         console.warn(`${pluginId}: the core did not take its "${area}" events after ${RETRY_TRIES + 1} asks; they will not arrive until a part asks again`);
         return;
@@ -930,10 +951,11 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
         // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
         // background part); another mount of the plugin only when the asker's is gone.
         const mounts = mountedParts.get(pluginId);
-        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        const via = mounts?.has(ask.mount) ? ask.mount : own ? undefined : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
-      }, retryWaitMs(ask.retries++));
+      }, wait);
+      if (!notYet(err)) ask.retries++;
     });
   };
   send(mount);
@@ -1037,7 +1059,8 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     if (id === undefined) {
       // Kept only while the open call is in flight (the core's first values can reach this connection before its answer
       // does); during a retry's wait they belong to no watch of this one and are dropped.
-      if (opening && early.length < 256) early.push(e);
+      // The engine may hold the open call while it starts: the newest are kept, its own first values among them.
+      if (opening && early.push(e) > 256) early.shift();
       return;
     }
     if (e.watch === id) deliver(e);
@@ -1064,14 +1087,15 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
       endedWith(why);
       throw err;
     };
-    if (stopped || retries >= RETRY_TRIES || !notOpenYet(err)) return giveUp();
+    const wait = stopped ? undefined : askAgainMs(err, retries);
+    if (wait === undefined) return giveUp();
     return new Promise<void>((resolve, reject) => setTimeout(() => {
       if (stopped) {
         try { giveUp(); } catch (e) { reject(e); }
         return;
       }
-      open(busy, retries + 1).then(resolve, reject);
-    }, retryWaitMs(retries)));
+      open(busy, notYet(err) ? retries : retries + 1).then(resolve, reject);
+    }, wait));
   });
   };
   const opened = open(0, 0);
@@ -1336,6 +1360,7 @@ export function usePluginApi(): PluginApi {
         show: (tab: string, view: string, viewport: unknown) => call<{ tab: unknown }>("browser.show", { id: tab, view, viewport }).then((r) => r.tab),
         hide: (tab: string) => call<{ tab: unknown }>("browser.hide", { id: tab }).then((r) => r.tab),
         giveBack: (tab: string) => call<unknown>("browser.giveBack", { id: tab }).then(() => undefined),
+        point: (tab: string, of?: unknown) => call<unknown>("browser.point", { id: tab, ...(of !== undefined ? { of } : {}) }),
         screenshot: (tab: string, opts?: { format?: string; quality?: number }) => call<unknown>("browser.screenshot", { id: tab, ...(opts ?? {}) }),
         cdp: (tab: string, method: string, params?: unknown, opts?: { viewport?: unknown }) =>
           call<{ result: unknown }>("browser.cdp", { id: tab, method, ...(params !== undefined ? { params } : {}), ...(opts?.viewport !== undefined ? { viewport: opts.viewport } : {}) }).then((r) => r.result),
@@ -1703,16 +1728,27 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
 
+/** What floats of the side panel, as the app last said (`floating`). */
+export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "type">;
+
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
- *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[] } {
+ *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
+ *  the shell draws that bell itself, with what it lists. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
+  const [notices, setNotices] = useState(false);
+  const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
+  const [floating, setFloating] = useState<FloatingNow>({});
   useLayerMessage((m) => {
+    if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
+    if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere };
+  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -1721,10 +1757,11 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
  *  send of a part without it. A send counts only inside a press or click (the frame's own activation, and the app saw that input
  *  come to the window within a second: one send for one press), or after a hold: a press and its release the app itself saw in
  *  this frame give it one send within 30 s of the release, its activation no longer needed (hold-to-talk: the words come after
- *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. */
-export function useUserSend(): ((to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => Promise<void>) | undefined {
+ *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. `files`, with what they hold, go to a coding session
+ *  only and are placed where its agent runs. */
+export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) => Promise<void>) | undefined {
   const part = usePart();
-  const send = useCallback(async (to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => {
+  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage) => {
     // Whether this is the user's own words is the app's to say, not the page's: a send inside a press or click (the frame's own
     // activation, and the press seen by the app within a second), or after a hold the app saw released (once, within 30 s of the
     // release, with no activation needed). Any other send is refused there.
@@ -1732,6 +1769,18 @@ export function useUserSend(): ((to: UserSendTarget, message: string | { text: s
     await rt().bridge.userSend(part.mount, to, m);
   }, [part.mount]);
   return send;
+}
+
+/** Opens a talk to one session, for a part whose plugin holds `user.send`, inside the person's own key press or click: while it is open the plugin's host half
+ *  sends that session what it hears them say (`talks` in its API), as their messages. The engine keeps it and the app shows it; the person ends it there. Any
+ *  other call is refused, and so is one for a session that can't be talked with, with a sentence for the person. */
+export function useTalk(): (session: string, environment?: string) => Promise<OpenTalk> {
+  const part = usePart();
+  return useCallback(async (session: string, environment?: string) => {
+    const { bridge } = rt();
+    if (bridge.talk === undefined) throw new Error("This app can't hold a talk yet.");
+    return (await bridge.talk(part.mount, session, environment)).talk;
+  }, [part.mount]);
 }
 
 /** What the `composer` spot hands the entry the core mounted there (spec §5.5, lane E): the models its session can
@@ -1744,6 +1793,9 @@ export interface ComposerHost {
   /** Sets one of the session agent's other selectable options (`models()`'s `options`) to one of its values: the person's
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
+  /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
+   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1782,11 +1834,12 @@ export function useComposerHost(): ComposerHost | undefined {
   const inSpot = part.entry.spot === "composer";
   return useMemo(() => {
     if (!inSpot) return undefined;
-    const ask = (op: "models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
+    const ask = (op: "models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
     return {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
+      setLevel: (level) => ask("setLevel", { level }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,
@@ -2022,7 +2075,8 @@ export interface HoldAwakeOptions {
 /** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
  *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
  *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
- *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
+ *  the usual timer apply again. Nor is the window loaded again meanwhile to show a plugin that was just installed or turned
+ *  on: that one's parts come once it is false. It keeps a part that is still shown awake; it does not keep a closed part (that still
  *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together.
  *  While it holds, MOSS asks before the panel closes, the tab is left or the app quits or restarts, unless
  *  `survivesQuit` says the work is on disk and comes back by itself the next time the panel opens, without the person doing anything. */
@@ -2100,7 +2154,10 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
         // nothing of them otherwise, and drew a pending card as answered.
         setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
       }, (err: unknown) => {
-        if (live && retries < RETRY_TRIES && notOpenYet(err)) timer = setTimeout(read, retryWaitMs(retries++));
+        const wait = live ? askAgainMs(err, retries) : undefined;
+        if (wait === undefined) return;
+        if (!notYet(err)) retries++;
+        timer = setTimeout(read, wait);
       });
     };
     const leave = subscribe(mount, pluginId, "approvals", () => {
@@ -2132,10 +2189,14 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
  *  no room, so a card that is still arriving shows nothing rather than an empty box. A field's height is the page's, up
  *  to `lines` lines when the part asks for fewer (the frame then scrolls inside, so nothing sealed is cut unseen). The
  *  part's own layout still decides where the frame goes and how wide it is. */
-function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: "label" | "check" | "cross" | "open"; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void }) {
+function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [absent, setAbsent] = useState(false);
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
+  // The page itself leaves something out (a shortened preview): one flag beside its size.
+  const [short, setShort] = useState(false);
+  // The page never said its size and the wait gave it a few lines: nobody knows that its words are whole.
+  const [guessed, setGuessed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
@@ -2165,7 +2226,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   useEffect(() => {
     const on = (event: MessageEvent) => {
       if (frame.current === null || event.source !== frame.current.contentWindow) return;
-      const said = (event.data as { mossSealedSize?: { width?: unknown; height?: unknown } } | null)?.mossSealedSize;
+      const said = (event.data as { mossSealedSize?: { width?: unknown; height?: unknown; short?: unknown } } | null)?.mossSealedSize;
       if (said === null || typeof said !== "object" || said === undefined) return;
       const n = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.ceil(v), max) : undefined);
       const width = n(said.width, 1200);
@@ -2173,6 +2234,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
       // A reading of no size at all is no reading: the frame waits for the next one (or the fallback), never stays at nothing.
       if (kind === "button" && (width === 0 || height === 0)) return;
       byPage.current = true;
+      setGuessed(false);
+      setShort(said.short === true);
       setBox((b) => (b.width === width && b.height === height ? b : { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }));
     };
     window.addEventListener("message", on);
@@ -2183,7 +2246,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   useEffect(() => {
     if (src === undefined || !loaded || box.height !== undefined) return;
     // A label button with no word of its size gets a width too (a frame with a height and no width is a button nobody can press).
-    const t = setTimeout(() => setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })), 1200);
+    const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
   const ready = src !== undefined && loaded && box.height !== undefined;
@@ -2191,13 +2254,18 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     onReady?.(absent || ready);
     return () => onReady?.(true);
   }, [absent, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (absent || src === undefined) return null;
   const cap = kind === "field" && lines !== undefined ? Math.ceil(lines * fontPx * 1.38) + 2 : undefined;
+  const cut = !absent && (short || guessed || (cap !== undefined && box.height !== undefined && box.height > cap));
+  useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (absent || src === undefined) return null;
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };
   if (kind === "field") {
     style.width = "100%";
     style.height = box.height === undefined ? 0 : cap === undefined ? box.height : Math.min(box.height, cap);
-  } else if (look !== undefined && look !== "label") {
+  } else if (look === "row" || look === "next") {
+    style.width = "100%";
+    style.height = box.height ?? 0;
+  } else if (look === "check" || look === "cross" || look === "open") {
     const side = Math.max(24, size ?? 30);
     style.width = side;
     style.height = side;
@@ -2205,7 +2273,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     style.width = box.width ?? 0;
     style.height = box.height ?? 0;
   }
-  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} title={kind === "field" ? `card field ${name}` : `card button ${name}`} referrerPolicy="no-referrer" sandbox={undefined} />;
+  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? "What is asked" : "An answer"} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
 
 /** A pixel size from a `card.font.size` token ("15px"), or the stylesheet's own 14. */
@@ -2267,11 +2335,11 @@ function useReadyKey(prefix: string): ((ready: boolean) => void) | undefined {
   return useMemo(() => (readiness === null ? undefined : (ready: boolean) => readiness.report(`${prefix}${key}`, ready)), [readiness, prefix, key]);
 }
 
-export function CardField({ name, lines }: CardFieldProps) {
+export function CardField({ name, lines, onCut }: CardFieldProps) {
   const owner = useContext(CardOwner);
   const onReady = useReadyKey("f");
   if (owner === null) return null;
-  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} />;
+  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} onCut={onCut} />;
 }
 
 /** One sealed button: the option named, else the first of its kind from the card's options (`useApprovals()`), which a
@@ -2294,6 +2362,16 @@ export function CardDeny(props: CardButtonProps) {
   return <CardOption kind="deny" {...props} />;
 }
 
+/** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
+ *  what they wrote until they answer. Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+  const { mount } = usePart();
+  return useMemo(() => {
+    const b = rt().bridge;
+    return { ...(b.cardKey ? { press: () => b.cardKey!(mount, cardId) } : {}), ...(b.cardNote ? { note: (text: string) => b.cardNote!(mount, cardId, text) } : {}) };
+  }, [mount, cardId]);
+}
+
 export const Cards = { Root: Card, Field: CardField, Approve: CardApprove, Deny: CardDeny };
 
 /** Whether any scrolling or clipping ancestor (or the window) cuts `b` off: the core's view is a native one over the window and
@@ -2309,11 +2387,18 @@ function clippedAway(el: HTMLElement, b: DOMRect): boolean {
   return b.top < -1 || b.left < -1 || b.bottom > document.documentElement.clientHeight + 1 || b.right > document.documentElement.clientWidth + 1;
 }
 
+/** Whether something of the window (a dialog, a menu) lies over the middle of `b`: the core's view would draw over it. */
+function coveredAt(el: HTMLElement, b: DOMRect): boolean {
+  if (typeof document.elementFromPoint !== "function") return false;
+  const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  return top !== null && top !== el && !el.contains(top);
+}
+
 /** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element. The
  *  element takes the height the page says it needs (capped by the core); while the core reads the page it holds a short
  *  placeholder, and when no page can be shown (another computer's tool, a refusal, a host with no views) it draws nothing,
  *  so the tool's text result is what shows. */
-export function AppView({ call, className }: AppViewProps) {
+export function AppView({ call, className, fill, fallback }: AppViewProps) {
   const part = usePart();
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<{ gone: boolean; height: number }>({ gone: false, height: 160 });
@@ -2324,7 +2409,7 @@ export function AppView({ call, className }: AppViewProps) {
     let last = "";
     const measure = () => {
       const b = el.getBoundingClientRect();
-      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b);
+      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b) && !(fill === true && coveredAt(el, b));
       const rect = shown ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
       const key = JSON.stringify(rect);
       if (key === last) return;
@@ -2336,11 +2421,11 @@ export function AppView({ call, className }: AppViewProps) {
       if (m.unavailable === true) setView((v) => ({ ...v, gone: true }));
       else if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
     });
-    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null).catch(() => undefined); });
+    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null, true).catch(() => undefined); });
     return () => { off(); stop(); };
-  }, [el, part.mount, call.session, call.callId]);
-  if (view.gone) return null;
-  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: view.height }} />;
+  }, [el, part.mount, call.session, call.callId, fill]);
+  if (view.gone) return <>{fallback}</>;
+  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : view.height }} />;
 }
 
 /** The UI API as lane B declared it. */

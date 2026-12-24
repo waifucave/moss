@@ -4,6 +4,7 @@
 // The whole-window screens run the default shell on the stand-in runtime over a pretend world (world.tsx), whose
 // fixtures sit on November 5, 2026: the page pins the clock there, so every render reads the same, and it says it
 // is ready only once the worlds' calls have all come back.
+import "./pinned-clock";
 import "../../conversation/client/styles.css";
 import "../../conversation/client/code-look.css";
 import "../../conversation/gallery/mock-runtime.css";
@@ -18,6 +19,7 @@ import "../../panel-diff/client/styles.css";
 import "../../panel-diff/gallery/stories.css";
 import "../../panel-files/client/styles.css";
 import "../../settings/client/styles.css";
+import "../../voice/client/styles.css";
 import "../../character/client/styles.css";
 import "../../plugin-index/client/styles.css";
 import "../../archive/client/styles.css";
@@ -26,15 +28,25 @@ import "../../sidebar/client/styles.css";
 import "../../sidebar/gallery/stories.css";
 import "../../browser-view/client/styles.css";
 import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
+import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
+import "../../../../../packages/plugin-sdk/src/ui/page/page.css";
+import "../../../../../packages/plugin-sdk/src/ui/window-over/window-over.css";
+import "../../../../../packages/plugin-sdk/src/ui/answers/answers.css";
+import "../../../../../packages/plugin-sdk/src/ui/move/move.css";
 import "../client/styles.css";
+import "../client/close-guard.css";
 import "../client/panel-tabs.css";
+import "../client/waiting.css";
+import "../client/search.css";
+import "../client/beside.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { shardMotion } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, shardMotion } from "@waifucave/moss-plugin-sdk/ui";
+import { personColour } from "../client/person-colour";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -42,6 +54,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "./settings-pages";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
@@ -50,11 +63,10 @@ import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
+import { voiceStories } from "./voice-stories";
 import { ownsPosition, parseShard } from "./shard.mjs";
-import { NOW, whenIdle } from "./world";
+import { whenIdle } from "./world";
 
-// The fixtures' clock (see above).
-Date.now = () => NOW;
 // Still frames for the 280-story gallery page (shoot.mjs captures with animations disabled anyway); avoids injecting
 // `<style>` keyframes on every story scroll.
 shardMotion.calm = true;
@@ -73,11 +85,17 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Terminal", stories: terminalStories },
   { title: "Changes", stories: diffStories },
   { title: "Files", stories: filesStories },
-  { title: "Settings", stories: settingsStories },
+  { title: "Settings", stories: [...settingsStories, ...settingsPages, ...voiceStories].map(inWindow) },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
   { title: "The shell's own parts", stories: [...shellStories, ...startStories] },
 ];
+
+/** What MOSS Code's window gives Settings: the person's colour and its corners. */
+function inWindow<S extends { render: () => ReactNode }>(story: S): S {
+  const window = { ...personColour(DEFAULT_SHARD), "--cl-over-radius": "calc(var(--moss-radius-large) + 4px)", "--cl-button-radius": "calc(var(--moss-radius-medium) - 1px)", "--cl-menu-radius": "calc(var(--moss-radius-large) + 2px)" };
+  return { ...story, render: () => <div style={{ display: "contents", ...window } as CSSProperties}>{story.render()}</div> };
+}
 
 /** Keeps one broken story from taking the page down, and marks it for the screenshot run. */
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: Error | null }> {
@@ -143,11 +161,14 @@ function Gallery() {
   const ids = GROUPS.flatMap(g => g.stories.map(s => s.id));
   const owned = new Set(ids.filter((id, i) => ownsPosition(share, i) || ownsPosition(share, ids.length + i) ||
     id === "materials/idle" || id === "screen/choice-refused-1440"));
+  // The test (gallery.test.ts) draws the stories in parts, by name.
+  const part = (globalThis as { __galleryPart?: ReadonlySet<string> }).__galleryPart;
   // During capture the size sheets have their own page. The thousands of tiny paths should not be
   // laid out again as the full windows scroll. The gallery a person opens still shows everything.
   const capture = params.get("capture");
   const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
     if (only) return s.id === only;
+    if (part !== undefined) return part.has(s.id);
     if (capture && s.id.startsWith("icons/") !== (capture === "icons")) return false;
     return owned.has(s.id);
   }) })).filter(g => g.stories.length > 0);

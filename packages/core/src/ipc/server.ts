@@ -449,7 +449,7 @@ export interface IpcServerOptions {
    * mossHome))` -- the same instance, so the refresh single-flight is shared). The rest are test seams
    * (`McpOAuthDoorDeps`). Local role only: none of the `mcp.*` sign-in methods is remote-reachable.
    */
-  mcpOAuth?: { store?: McpOAuthStore } & Pick<McpOAuthDoorDeps, "startLogin" | "discoverIssuer" | "revoke" | "fetch" | "clientMetadataUrl" | "loginTtlMs" | "now">;
+  mcpOAuth?: { store?: McpOAuthStore; /** The doors, once made, for the connectors' sign-ins (`agent/mcp/connector-sign-in.ts`). */ onDoors?(doors: McpOAuthDoors): void; /** A sign-in at this address was made or taken back. */ onChanged?(serverUrl: string): void; onLoginEnded?: McpOAuthDoorDeps["onLoginEnded"] } & Pick<McpOAuthDoorDeps, "startLogin" | "discoverIssuer" | "revoke" | "fetch" | "clientMetadataUrl" | "loginTtlMs" | "now">;
   plugins?: PluginStore;     // discovered ~/.moss/plugins/*; plugins.list
   // Phase 4d-ii Task 2: `<mossHome>/settings.json` + `<mossHome>/plugins/` — the SAME
   // convention `bootstrapMossDir` (moss-dir.ts) and every other mossHome-taking store
@@ -1142,6 +1142,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
    */
   async function onMcpSignInChanged(serverUrl: string): Promise<void> {
     opts.mcp?.forgetRemote();
+    opts.mcpOAuth?.onChanged?.(serverUrl);
     const moss = opts.moss;
     if (moss === undefined) return;
     await reconnectLiveSessionsFor({ list: () => moss.list(), log: (line) => console.error(line) }, serverUrl);
@@ -1152,6 +1153,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
     store: mcpOAuthStore,
     ...(opts.trust !== undefined ? { trust: opts.trust } : {}),
     onSignInChanged: onMcpSignInChanged,
+    ...(opts.mcpOAuth?.onLoginEnded !== undefined ? { onLoginEnded: opts.mcpOAuth.onLoginEnded } : {}),
     ...(opts.mcpOAuth?.startLogin !== undefined ? { startLogin: opts.mcpOAuth.startLogin } : {}),
     ...(opts.mcpOAuth?.discoverIssuer !== undefined ? { discoverIssuer: opts.mcpOAuth.discoverIssuer } : {}),
     ...(opts.mcpOAuth?.revoke !== undefined ? { revoke: opts.mcpOAuth.revoke } : {}),
@@ -1161,6 +1163,8 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
     ...(opts.mcpOAuth?.now !== undefined ? { now: opts.mcpOAuth.now } : {}),
     log: (line) => console.error(line),
   });
+
+  if (mcpOAuthDoors !== undefined) opts.mcpOAuth?.onDoors?.(mcpOAuthDoors);
 
   /** The sign-in doors, or a typed refusal on a server built without a `mossHome`. */
   function signInDoors(method: string): McpOAuthDoors {

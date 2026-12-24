@@ -61,6 +61,8 @@ export interface InstalledPlugin {
   icon?: { url: string; /** It may have none to show (the app's `/_icon/` route): one that doesn't load is the puzzle. */ mayFail?: true } | "moss";
   /** Where it came from, in words ("From the plugin index"…). */
   source: string;
+  /** It came with the app: listed after what the person added. */
+  bundled?: boolean;
   state: "found" | "refused" | "invalid" | "off" | "waiting" | "running" | "stopped";
   reason?: string;
   enabled: boolean;
@@ -80,6 +82,33 @@ export interface InstalledPlugin {
   notYetParts?: string[];
   /** Its removal stopped part-way (it is switched off; its data is kept aside): removing it again finishes the job. */
   partlyRemoved?: true;
+}
+
+/** The list's order: the person's own before what came with the app, or by name alone. */
+export type PluginSort = "mine" | "name";
+/** A place a plugin can come from, as the Add menu lists them. */
+export type AddPart = AddWay | "index";
+/** Those the Add view shows, one at a time; an index is searched in the Find view. */
+export type AddWay = "folder" | "mcp" | "npm" | "dev";
+
+/** A connector MOSS knows by itself (`plugin.connector.list`), and how far adding it is. */
+export interface PopularPlugin {
+  id: string;
+  name: string;
+  /** What it is for, one sentence. */
+  about: string;
+  /** The host of its maker's address. */
+  site: string;
+  /** Its server's own picture, once it is connected; until then, and when it doesn't load, its first letter. */
+  icon?: string;
+  /** What has to be so at the maker's first. */
+  limit?: string;
+  /** The plugin it is added as. */
+  plugin?: string;
+  /** Undefined: not added. */
+  step?: "asking" | "ok" | "sign-in" | "signing-in" | "added";
+  /** Why the last press didn't work. */
+  failed?: string;
 }
 
 /** The list's groups, in order. */
@@ -175,7 +204,20 @@ export interface InstalledProps {
   onOpen: (id: string) => void;
   /** Switches only a plugin's parts beside its bot (`plugin.setEnabled` with `part: "app"`). */
   onAppParts?: (id: string, on: boolean) => void;
+  /** Turns a plugin on or off from its row's menu. */
+  onSwitch?: (id: string, on: boolean) => void;
+  /** Removes one from its row's menu: it asks on a card. */
+  onRemove?: (id: string) => void;
+  /** The Add menu's pick. */
+  onAdd?: (part: AddPart) => void;
+  /** The connectors MOSS knows by itself. */
+  popular?: readonly PopularPlugin[];
+  /** Adds one: it asks for its OK on a card. */
+  onConnect?: (id: string) => void;
+  /** Signs in to one whose maker asks for it. */
+  onSignIn?: (id: string) => void;
   loading?: boolean;
+  status?: DetailStatus;
 }
 
 /** What a button press in the detail got to: asked on a card, done, or why it didn't. */
@@ -259,14 +301,25 @@ export type AddSource =
   | { from: "npm"; name: string; version?: string }
   | { from: "wrap"; kind: "mcp-config" | "mcp-url"; value: string };
 
+export interface AddedSignIn {
+  id: string;
+  index: number;
+  name: string;
+  state: string;
+}
+
 export interface AddProps {
+  /** The way picked in the Add menu, the one shown; a folder when none was. */
+  way?: AddWay;
   /** The item main's picker gave: its token and its name. */
   picked?: { kind: PickKind; token: string; name: string };
   onPick: (kind: PickKind, what: "folder" | "file") => void;
   onInstall: (source: AddSource) => void;
-  onFind: () => void;
   busy?: boolean;
   status?: DetailStatus;
+  /** What was just added and asks for a sign-in in the browser: offered here, where the person said yes. */
+  signIns?: AddedSignIn[];
+  onSignIn?: (s: AddedSignIn) => void;
   /** The development folders (`plugin.dev.list`), the one main's picker just gave, and what the page does with them. */
   devFolders?: DevRow[];
   devPicked?: { token: string; name: string };

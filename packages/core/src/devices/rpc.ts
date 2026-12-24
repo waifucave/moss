@@ -9,10 +9,11 @@
 // computer, which shows its own card (`mountMainChoiceRequests`), since its main choice is its own to take. The peer
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
-  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS,
+  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS, deviceKindWords,
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
+import { verbs } from "../approvals/verbs";
 import type { z } from "zod";
 import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -176,13 +177,20 @@ const ROTATION_REFUSED: Record<AnswerKeyRotationRefusal, string> = {
 /** What each phone app is called to the person (the card's row). */
 const PHONE_APP_NAMES: Record<"moss" | "code", string> = { moss: "MOSS", code: "MOSS Code" };
 
+/** What the removal card says will happen, before the person presses: to a computer that is off, one that is on, and a phone or a browser (it holds no keys). */
+export const REVOKE_WORDS = {
+  off: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+  on: "It loses access and deletes its copies of your keys at once. If you lost it, change your keys at their providers.",
+  noKeys: "It loses access at once.",
+} as const;
+
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
   const M = DEVICES_METHODS;
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
-    kind: "change", origin: "user", computers: [], effect: "other", change, ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
+  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
+    kind: "change", origin: "user", computers: [], effect: "other", change, ...(options === undefined ? {} : { options }), ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
 
@@ -208,9 +216,9 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+      const opened = await deps.openCard(changeCard("device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
         { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
-        { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
+        { label: ADD_CARD_ROW_LABELS.kind, value: deviceKindWords(peer.kind) },
         { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
       ], undefined, { thisOnly: true }), { signal: ctl.signal });
       if (!opened.card) {
@@ -312,8 +320,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
-      : changeCard("device-revoke", terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
+      ? changeCard("main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
+      : changeCard("device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
     if (!still) req.options = [{ id: "approve", kind: "approve", label: "OK" }];
@@ -360,6 +368,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
       const family = registry.phoneFamily(p.id);
+      // A computer that is off keeps its copies of the keys until it is told; said before the person presses.
+      const words = !d.runsCore ? REVOKE_WORDS.noKeys : deps.transport.links().some((l) => l.peer === p.id && l.up) ? REVOKE_WORDS.on : REVOKE_WORDS.off;
       const run = () => revokeDevice({ registry, ...deps.revoke }, p.id, "revoked by the user");
       // From a terminal with none of the person's apps or phones connected: at once, logged and kept to show; with one
       // connected, the card below, as for every other caller (a process the OS started for an approved command can't
@@ -369,8 +379,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
-      const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", undefined, [
-        { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
+      const opened = await deps.openCard(changeCard("device-revoke", verbs("Remove", "Keep it"), "Remove this device?", words, [
+        { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
         ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
       ], p.id,
@@ -511,7 +521,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
   const usedHandOvers = new Map<string, number>();
   const live = (): FileDeviceRegistry => {
     const r = deps.registry();
-    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment");
+    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment", { code: "not_yet" });
     return r;
   };
   return {
@@ -599,9 +609,9 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
 }
 
 const mainCard = (name: string): ApprovalRequest => ({
-  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer",
+  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */

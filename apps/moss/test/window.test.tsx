@@ -6,6 +6,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ConversationPage, MossBridge, MossView } from "../src/shared/view";
+import { THINKING } from "../src/window/conversation/thinkingLine";
+import { PACE } from "../src/window/conversation/bubblePace";
+import { writing } from "../src/window/conversation/writtenStep";
 
 GlobalRegistrator.register();
 // The kit draws on a canvas, which happy-dom has none of: a 2D context that draws nothing.
@@ -36,6 +39,7 @@ let answered: { bot: string; callId: string; answers: Record<string, string>; no
 let answerWhy: string | undefined;
 let stopped: string[] = [];
 let sent: { bot: string; text: string }[] = [];
+let placed: { bot: string; pinned: boolean; index?: number }[] = [];
 let opened: string[] = [];
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
@@ -48,8 +52,8 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
   const none = () => () => {};
   return {
     retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
-    send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
-    routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
+    send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
+    routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
@@ -72,6 +76,80 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+describe("the person's order of the bots", () => {
+  const four = () => view({ bots: [
+    { id: "fig", name: "Fig", mood: "idle", unread: false, pinned: true },
+    { id: "luna", name: "Luna", mood: "idle", unread: true }, { id: "wren", name: "Wren", mood: "working", unread: false }, { id: "ash", name: "Ash", mood: "idle", unread: false },
+  ] });
+  const names = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-bot-place]")].map((x) => x.getAttribute("data-bot-place"));
+  /** Rows of 60 under each other, the line of 9 after the first. */
+  const lay = (r: { container: HTMLElement }) => {
+    const tops: Record<string, number> = { fig: 0, luna: 69, wren: 129, ash: 189 };
+    for (const li of r.container.querySelectorAll<HTMLElement>("[data-bot-place]")) li.getBoundingClientRect = () => ({ top: tops[li.dataset.botPlace!]!, height: 60, bottom: 0, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    const line = r.container.querySelector<HTMLElement>("[data-bot-line]")!;
+    line.getBoundingClientRect = () => ({ top: 60, height: 9, bottom: 69, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    r.container.querySelector<HTMLElement>(".rows")!.getBoundingClientRect = () => ({ top: 0, height: 600, bottom: 600, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+  };
+  const drag = async (r: { container: HTMLElement }, id: string, from: number, to: number, end: "up" | "escape" = "up") => {
+    const li = r.container.querySelector<HTMLElement>(`[data-bot-place="${id}"]`)!;
+    fireEvent.pointerDown(li, { button: 0, clientY: from, pointerId: 1, pointerType: "mouse" });
+    fireEvent.pointerMove(li, { clientY: from + (to > from ? 7 : -7), pointerId: 1 });
+    fireEvent.pointerMove(li, { clientY: to, pointerId: 1 });
+    const during = r.container.querySelector(".is-held") !== null;
+    if (end === "escape") fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(li, { clientY: to, pointerId: 1 });
+    fireEvent.click(li.querySelector("button")!);
+    await act(async () => { await new Promise((res) => setTimeout(res, 220)); });
+    return during;
+  };
+
+  test("a row dragged with the mouse goes to its place, and the bot's conversation doesn't open for it", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    lay(r);
+    const open = r.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row");
+    expect(await drag(r, "ash", 219, 100)).toBe(true);
+    expect(placed).toEqual([{ bot: "ash", pinned: false, index: 1 }]);
+    expect(names(r)).toEqual(["fig", "luna", "ash", "wren"]);
+    expect(r.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row")).toBe(open!);
+    expect(r.container.querySelector('[data-bot-row="luna"] [data-unread]')).not.toBeNull();
+    r.unmount();
+  });
+
+  test("over the line it is pinned; Escape puts it back; a press that doesn't move opens the bot", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    lay(r);
+    await drag(r, "luna", 99, 50);
+    expect(placed).toEqual([{ bot: "luna", pinned: true, index: 1 }]);
+    r.unmount();
+    placed = [];
+    const again = await draw(four(), { waiting: true });
+    lay(again);
+    expect(await drag(again, "ash", 219, 20, "escape")).toBe(true);
+    expect(placed).toEqual([]);
+    expect(names(again)).toEqual(["fig", "luna", "wren", "ash"]);
+    fireEvent.click(again.container.querySelector('[data-bot-row="wren"]')!);
+    await act(async () => {});
+    expect(again.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row")).toBe("wren");
+    again.unmount();
+  });
+
+  test("Alt and the arrows move it too, and its menu pins it", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    const row = (id: string) => r.container.querySelector<HTMLElement>(`[data-bot-row="${id}"]`)!;
+    fireEvent.keyDown(row("luna"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(row("luna"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(row("fig"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(row("ash"), { key: "ArrowDown", altKey: true });
+    fireEvent.contextMenu(row("wren"));
+    fireEvent.click(r.container.querySelector("[data-bot-menu-pin]")!);
+    expect(placed).toEqual([{ bot: "luna", pinned: false, index: 1 }, { bot: "luna", pinned: true, index: 1 }, { bot: "fig", pinned: false, index: 0 }, { bot: "wren", pinned: true }]);
+    r.unmount();
+  });
+});
 
 describe("MOSS's window", () => {
   test("a private entry goes to the card alone and clears the password field", async () => {
@@ -130,7 +208,7 @@ describe("MOSS's window", () => {
     const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
     const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
     let listed = [row("r1", "Morning notes")];
-    bridgeNow.routines = async () => listed;
+    bridgeNow.routines = async () => ({ rows: listed, away: [] });
     await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
     await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
@@ -155,9 +233,12 @@ describe("MOSS's window", () => {
     // The person's own words stay plain text.
     expect(bubbles[1]?.textContent).toBe("<i>me</i>");
     expect(bubbles[1]?.children.length).toBe(0);
-    // The list's last line too.
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.textContent).toBe(EVIL);
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.children.length).toBe(0);
+    // Its last line too: in the card beside its face, and in the search.
+    await act(async () => { fireEvent.pointerEnter(r.container.querySelector("[data-bot-place=juniper]")!, { pointerType: "mouse" }); await new Promise((res) => setTimeout(res, 400)); });
+    const plain = (place: string) => { const line = r.container.querySelector(`${place} .row__last`); return [line?.textContent, line?.children.length]; };
+    expect(plain("[data-bot-tip=juniper]")).toEqual([EVIL, 0]);
+    await act(async () => { (r.container.querySelector("[data-find-open]") as HTMLElement).click(); });
+    expect(plain("[data-find=juniper]")).toEqual([EVIL, 0]);
     expect(r.container.querySelectorAll("img, b, i, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     r.unmount();
@@ -180,9 +261,9 @@ describe("MOSS's window", () => {
       "See [the docs](https://example.com/docs), [mail me](mailto:a@example.com), [a script](javascript:alert(1)) and <b>raw</b>.",
     ].join("\n");
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "bot", text: REPLY, at: Date.now() }] });
-    // The list with its introduction, the command with its own, and the last paragraph: three bubbles of one message.
+    // The list with its introduction, the words before the command, the command, and the last paragraph: four bubbles of one message.
     const bubble = r.container.querySelector(".bubble-row--bot")!;
-    expect(bubble.querySelectorAll("[data-bubble=bot]")).toHaveLength(3);
+    expect(bubble.querySelectorAll("[data-bubble=bot]")).toHaveLength(4);
     // No dash or asterisk of the Markdown is left on the screen.
     expect(bubble.textContent).not.toContain("**");
     expect(bubble.textContent).not.toMatch(/^\s*- /m);
@@ -227,11 +308,9 @@ describe("MOSS's window", () => {
     const lines = r.container.querySelectorAll("[data-status-line]");
     expect(lines.length).toBe(1);
     expect(lines[0]?.querySelector(".visually-hidden[data-status-text]")?.textContent).toBe("Reading notes.txt");
-    const written = () => r.container.querySelector("[data-status-line] [data-step-words]")?.textContent;
-    await act(async () => { await new Promise((done) => setTimeout(done, 700)); });
-    expect(written()).toBe("Reading notes.txt");
+    expect(r.container.querySelector("[data-status-line] [data-step]")?.textContent).toBe("Reading notes.txt");
     // One line and nothing beside it: no tool's icon, no second row.
-    expect(r.container.querySelector("[data-status-line] .bubble--bot")!.children).toHaveLength(1);
+    expect([...r.container.querySelector("[data-status-line] .bubble--bot")!.children].map((el) => el.className)).toEqual(["step", "step step__letters"]);
     expect(r.container.querySelector("[data-status-line] [data-moss-icon]")).toBeNull();
     expect(lines[0]?.querySelector("[data-face]")).toBeNull();
     expect(r.container.querySelector('.conversation__head canvas[data-mood="working"]')).not.toBeNull();
@@ -250,24 +329,151 @@ describe("MOSS's window", () => {
     idle.unmount();
   });
 
-  test("the answer has priority: in the middle of writing or deleting, the line is gone the moment the answer is there", async () => {
-    for (const [wait, middle] of [[120, "writing"], [860, "deleting"]] as const) {
-      viewTo = []; messageTo = [];
-      const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
-      const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
-      await act(async () => { for (const f of viewTo) f(at("Starting OpenCode")); });
-      await act(async () => { await new Promise((done) => setTimeout(done, wait)); });
-      const shown = r.container.querySelector("[data-step-words]")!.textContent!;
-      expect(shown.length, middle).toBeLessThan("Starting OpenCode".length);
-      await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
-      expect(r.container.querySelector("[data-status-line]"), middle).toBeNull();
-      expect(r.container.textContent).toContain("It is running.");
-      // The engine's word that it answered keeps it away; work after it has its line again.
-      await act(async () => { for (const f of viewTo) f(at(null)); });
-      expect(r.container.querySelector("[data-status-line]")).toBeNull();
-      await act(async () => { for (const f of viewTo) f(at("Checking the environments")); });
-      expect(r.container.querySelector("[data-status-line]")).not.toBeNull();
+  const later = (ms: number) => act(async () => { await new Promise((done) => setTimeout(done, ms)); });
+
+  test("a step is written once and stands with a light through it; the next one deletes it and is written; out of sight it only stands", async () => {
+    const g = globalThis as unknown as Record<string, unknown>, had = g["IntersectionObserver"];
+    let see: (on: boolean) => void = () => undefined;
+    g["IntersectionObserver"] = class { constructor(fn: (at: { isIntersecting: boolean }[]) => void) { see = (on) => fn([{ isIntersecting: on }]); } observe() { see(true); } disconnect() {} };
+    try {
+      const at = (step: string) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+      const first = "Comparing two recipes", second = "Checking the cooking time";
+      viewTo = [];
+      const r = await draw(at(first), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+      const bubble = () => r.container.querySelector<HTMLElement>("[data-status-line] .bubble")!, letters = () => r.container.querySelector(".step__letters")!.textContent!.trim();
+      const watch = async (ms: number) => { const seen: string[] = []; for (let t = 0; t < ms; t += 20) { await later(20); if (seen.at(-1) !== letters()) seen.push(letters()); } return seen; };
+      const written = await watch(writing(0, first.length) + 200);
+      expect(written.every((s) => first.startsWith(s))).toBe(true);
+      expect(written.at(-1)).toBe(first);
+      // It stands: the same words and the same size, with the light.
+      expect(bubble().hasAttribute("data-shines")).toBe(true);
+      expect(bubble().hasAttribute("data-written")).toBe(false);
+      expect(await watch(1_500)).toEqual([first]);
+      expect(bubble().style.clipPath).toBe("");
+      await act(async () => { for (const f of viewTo) f(at(second)); });
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      const changed = await watch(writing(first.length, second.length) + 200), turn = changed.findIndex((s) => !first.startsWith(s));
+      expect(turn).toBeGreaterThan(3);
+      expect(changed.slice(turn).every((s) => second.startsWith(s))).toBe(true);
+      expect(changed.at(-1)).toBe(second);
+      see(false);
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
+      await act(async () => { for (const f of viewTo) f(at(first)); });
+      await later(THINKING.reads + writing(first.length, second.length));
+      expect(letters()).toBe(first);
+      expect(bubble().hasAttribute("data-shines")).toBe(false);
       r.unmount();
+    } finally { g["IntersectionObserver"] = had; }
+  }, 20_000);
+
+  test("the answer takes the thinking bubble at once, whatever it says; work after it has its bubble again, a moment later", async () => {
+    viewTo = []; messageTo = [];
+    const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+    const go = (step: string | null) => act(async () => { for (const f of viewTo) f(at(step)); });
+    const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "go", at: Date.now() }] });
+    const words = () => r.container.querySelector("[data-step]")?.textContent;
+    await go("Starting OpenCode");
+    expect(words()).toBe("Thinking"); // It stands long enough to be read.
+    await later(writing(0, "Thinking".length) + THINKING.reads + 60);
+    expect(words()).toBe("Starting OpenCode");
+    await act(async () => { for (const f of messageTo) f("juniper", { id: "2", from: "bot", text: "It is running.", at: Date.now() }); });
+    expect(r.container.querySelector("[data-status-line]")).toBeNull();
+    expect(r.container.textContent).toContain("It is running.");
+    // The engine's word that it answered keeps it away.
+    await go(null);
+    await later(THINKING.soon + 60);
+    expect(r.container.querySelector("[data-status-line]")).toBeNull();
+    await go("Checking the environments");
+    expect(words()).toBe("Checking the environments");
+    r.unmount();
+  });
+
+  test("an answer comes bubble by bubble: the thinking bubble is the first, none stands between messages that come soon, and what stands stays the same", async () => {
+    viewTo = []; messageTo = [];
+    const at = (step: string | null) => view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step, unread: false }] });
+    const r = await draw(at("Thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "0", from: "bot" as const, text: "Hello.\n\nWhat's for dinner?", at: 1 }, { id: "1", from: "user" as const, text: "an idea?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const row = () => [...r.container.querySelectorAll(".messages .bubble-row--bot")].at(-1)!;
+    const bubbles = () => [...row().querySelectorAll("[data-bubble=bot]")].map((b) => b.textContent!.trim());
+    const line = () => r.container.querySelector("[data-status-line]");
+    // What was there when the conversation opened doesn't move in.
+    expect(row().hasAttribute("data-live")).toBe(false);
+    expect(line()).not.toBeNull();
+    await say({ id: "c", text: "Egg fried rice.\n\n", coming: true });
+    const first = row().querySelector("[data-bubble=bot]")!;
+    expect(row().hasAttribute("data-live")).toBe(true);
+    expect(row().querySelector(".bubble__time")).toBeNull();
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("Writing")); });
+    expect(line()).toBeNull();
+    await say({ id: "c", text: "Egg fried rice.\n\nBeat two eggs.\n\n", coming: true });
+    // It came together with the first one: it follows a moment later.
+    expect(bubbles()).toEqual(["Egg fried rice."]);
+    await later(PACE.pause * PACE.long + 40);
+    expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs."]);
+    // Nothing comes for a while: the next thinking bubble, under the last message.
+    await later(THINKING.soon + 60);
+    expect(line()?.textContent).toContain("Writing");
+    expect(row().compareDocumentPosition(line()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await say({ id: "2", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?", came: true });
+    expect(bubbles()).toEqual(["Egg fried rice.", "Beat two eggs.", "Want a list?"]);
+    // The very same bubble on the page: nothing that stood was drawn anew.
+    expect(row().querySelector("[data-bubble=bot]")).toBe(first);
+    expect(r.container.querySelectorAll(".messages .bubble-row--bot")).toHaveLength(2);
+    expect(line()).toBeNull();
+    // Bubbles that were there before the window followed the turn stand at once.
+    await say({ id: "d", text: "One more.\n\n", coming: true, stood: true });
+    expect(row().hasAttribute("data-live")).toBe(false);
+    r.unmount();
+  });
+
+  test("bubbles that wait for their turn are there at once when the person writes, and none is lost", async () => {
+    viewTo = []; messageTo = [];
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step: "Thinking", unread: false }] }), { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "an idea?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const bubbles = () => [...r.container.querySelectorAll("[data-bubble=bot]")].map((b) => b.textContent!.trim());
+    await say({ id: "c", text: "One.\n\n", coming: true });
+    await say({ id: "c", text: "One.\n\nTwo.\n\n", coming: true });
+    await say({ id: "c", text: "One.\n\nTwo.\n\nThree.\n\n", coming: true });
+    await say({ id: "2", text: "One.\n\nTwo.\n\nThree.\n\nFour.", came: true });
+    expect(bubbles()).toEqual(["One."]);
+    await later(PACE.pause + 60);
+    expect(bubbles()).toEqual(["One.", "Two."]);
+    await say({ id: "3", from: "user", text: "thanks" });
+    expect(bubbles()).toEqual(["One.", "Two.", "Three.", "Four."]);
+    expect([...r.container.querySelectorAll("[data-bubble]")].at(-1)!.textContent).toContain("thanks");
+    r.unmount();
+  });
+
+  test("a table and a coding session's block come in like any other bubble, and the thinking bubble becomes a table that is first", async () => {
+    viewTo = []; messageTo = [];
+    const moved: Element[] = [];
+    const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(Element.prototype, "animate", { configurable: true, value(this: Element) { moved.push(this); return { finished: new Promise(() => undefined), cancel() {}, effect: null, playState: "running" }; } });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 40 });
+    const thinking = view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step: "Thinking", unread: false }] });
+    const r = await draw(thinking, { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "the fares?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { moved.length = 0; for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const row = () => [...r.container.querySelectorAll(".messages .bubble-row--bot")].at(-1)!;
+    // What comes moves in once the conversation is drawn.
+    await later(500);
+    const table = "| Train | Price |\n|---|---|\n| Early | 20 |\n\n", session = "```moss-bot\n{\"type\":\"session\",\"id\":\"s_1\",\"title\":\"Fares\"}\n```\n\n";
+    try {
+      await say({ id: "c", text: table, coming: true });
+      const first = row().querySelector(".bubble--table")!;
+      expect(moved.includes(first)).toBe(true);
+      expect(first.hasAttribute("data-becomes")).toBe(true);
+      await say({ id: "c", text: `${table}Take the early one.\n\n${table}`, coming: true });
+      // Two bubbles that came together: a moment after the first one.
+      await later(PACE.pause * PACE.long + 40);
+      expect(moved.includes(row().querySelectorAll(".bubble--table")[1]!)).toBe(true);
+      expect(row().querySelector(".bubble--table") === first).toBe(true);
+      await say({ id: "c", text: `${table}Take the early one.\n\n${table}${session}`, coming: true });
+      await later(PACE.pause * PACE.long + 40);
+      expect(moved.includes(row().querySelector("[data-part=session]")!)).toBe(true);
+    } finally {
+      r.unmount();
+      for (const [of, name, was] of [[Element.prototype, "animate", animate], [HTMLElement.prototype, "offsetHeight", high]] as const) { if (was) Object.defineProperty(of, name, was); else delete (of as unknown as Record<string, unknown>)[name]; }
     }
   });
 
@@ -338,6 +544,7 @@ describe("MOSS's window", () => {
     await act(async () => { for (const f of viewTo) f(running("idle")); });
     expect(r.container.querySelector("[data-status-line]")).toBeNull();
     await act(async () => { for (const f of viewTo) f(running("thinking")); });
+    await later(THINKING.soon + 60);
     expect(r.container.querySelector("[data-status-text]")?.textContent).toBe("Thinking");
     const before = replies().length;
     expect(before).toBe(1);
@@ -509,6 +716,29 @@ describe("MOSS's window", () => {
     later.unmount();
   });
 
+  test("a failed turn's note takes the thinking bubble's place at once, so its Try again stands where it stays; the next turn has its bubble again", async () => {
+    viewTo = []; messageTo = [];
+    const at = (mood: "thinking" | "stuck" | "idle") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
+    const r = await draw(at("thinking"), { bot: "juniper", hasMore: false, messages: [{ id: "u1", from: "user", text: "hello", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { for (const f of messageTo) f("juniper", { from: "note", at: Date.now(), ...m } as never); });
+    const line = () => r.container.querySelector("[data-status-line]");
+    expect(line()).not.toBeNull();
+    // Why it failed: the turn isn't over yet.
+    await say({ id: "e1", text: "The provider refused the request." });
+    expect(line()).not.toBeNull();
+    // The bot's own state comes a moment after the note.
+    await say({ id: "f1", text: "The turn ended with an error.", failed: true });
+    expect(r.container.querySelector("[data-try-again]")).not.toBeNull();
+    expect(line()).toBeNull();
+    await later(THINKING.soon + 60);
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("stuck")); });
+    expect(line()).toBeNull();
+    await act(async () => { for (const f of viewTo) f(at("thinking")); });
+    expect(line()).not.toBeNull();
+    r.unmount();
+  });
+
   test("a refused press says why beside its card, in plain words drawn as text", async () => {
     saidTo = [];
     const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });
@@ -536,7 +766,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".messages [data-card=card_a1b2c3]")).not.toBeNull();
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
+    expect(r.container.querySelector("[data-card-away]")).toBeNull();
     r.unmount();
+    const away = await draw(view({ cards: [{ id: "card_a1b2c3", kind: "agent-permission", place: "strip", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(away.container.querySelector("[data-card-away]")?.textContent).toBe("Laptop can't be reached now. You can answer once it is back.");
+    away.unmount();
   });
 
   test("the hidden dock edge contributes no negative margins to the card strip", async () => {
@@ -1000,16 +1234,26 @@ describe("the engine's notices in the window", () => {
     ...over,
   });
 
+  const openPerson = async (r: { container: HTMLElement }) => { await act(async () => { (r.container.querySelector("[data-person]") as HTMLElement).click(); }); };
+
   test("none: no row at all", async () => {
     const r = await draw(view(), { waiting: true });
+    expect(r.container.querySelector("[data-notices-badge]")).toBeNull();
+    await openPerson(r);
     expect(r.container.querySelector("[data-notices]")).toBeNull();
     r.unmount();
   });
 
-  test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
+  test("unseen ones show a dot on the bell of a quiet row, how many in its words; the list is closed until it is pressed", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
-    expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    // The count is on the person's button, in its words too; the row itself is in the menu it opens.
+    expect(r.container.querySelector("[data-notices-badge]")?.textContent).toBe("2");
+    expect(r.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("2");
+    expect(r.container.querySelector("[data-notices]")).toBeNull();
+    await openPerson(r);
+    const row = r.container.querySelector<HTMLElement>("[data-notices-row]")!;
+    expect([row.textContent, row.getAttribute("aria-label"), row.querySelector("[data-new]") !== null]).toEqual(["Notices", "Notices, 2 unseen", true]);
     expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     expect(noticeCalls).toEqual([]);
     r.unmount();
@@ -1018,6 +1262,7 @@ describe("the engine's notices in the window", () => {
   test("pressing the row opens the short list (sentence, where, repeats and time as text) and counts what is there as seen", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     const items = [...r.container.querySelectorAll("[data-notice-id]")];
     expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-2", "n-1"]);
@@ -1033,6 +1278,7 @@ describe("the engine's notices in the window", () => {
   test("a dismiss button removes one, Dismiss all removes every one, Escape closes the list", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices({ unseen: 0 }) }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(noticeCalls).toEqual([]); // nothing unseen: opening asks for nothing
     await act(async () => { (r.container.querySelector("[data-notice-id=n-1] [data-notice-dismiss]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
@@ -1172,7 +1418,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
   const pieces = async (text: string): Promise<string[]> => {
     const r = await draw(IDLE(), reply(text));
     const row = [...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!;
-    row.querySelectorAll(".cl-conv-code__bar").forEach((bar) => bar.replaceChildren());
+    row.querySelectorAll(".cl-conv-code__bar, .code-block__bar").forEach((bar) => bar.replaceChildren());
     const got = [...row.children].map((n) => n.matches(".basic-reply") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
     expect(row.querySelector(".bubble .basic-reply")).toBeNull();
     r.unmount();

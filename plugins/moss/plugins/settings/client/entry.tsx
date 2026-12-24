@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +18,8 @@ import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./ke
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
+import { SettingsRows } from "./SettingsRows";
+import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { S } from "./strings";
 import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
@@ -34,14 +36,18 @@ interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
+
 export interface SettingsEntryProps {
   route?: string;
   /** The section to open on: one of MOSS's, an added one's id, or `languages` for the language chooser; and an item
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
-   *  computer's name on Levels, a bot's id on Bots). */
+   *  computer's name on Levels, a bot's id on Bots). `key` is one plugin's key (`item`: its id, and the time of the press, so that
+   *  a second press is another place): its row on the keys' page, where a press of its own opens the app's key dialog. */
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
+  /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
+  onActions?: (actions: WindowAction[]) => void;
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -140,17 +146,40 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
+/** Settings' page; or, for the window's search, only its rows. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
+}
+
+function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const api = usePluginApi();
   const core = useCore();
   const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
-  const [section, setSection] = useState<SettingsSection | string>(start && start !== "languages" ? start : "appearance");
+  const asked = start === "key" ? "keys" : start && start !== "languages" ? start : "appearance";
+  // The open page outlives a reload of this window's document.
+  const [section, setSection] = useKept<SettingsSection | string>("settings.section", asked);
+  /** The first look at the place it was opened at: the page is already that one, or the one they had gone to before the reload. */
+  const opening = useRef(true);
   const [picking, setPicking] = useState(start === "languages");
-  const [item, setItem] = useState<string | undefined>(props.params?.item);
+  const [item, setItem] = useState<string | undefined>(start === "key" ? undefined : props.params?.item);
   // A place can open Settings again while it is open (the island's Devices tab at another device).
   useEffect(() => {
+    const elsewhere = opening.current && section !== asked;
+    opening.current = false;
+    if (elsewhere) return;
+    if (start === "key") {
+      const plugin = (props.params?.item ?? "").split(" ")[0]!;
+      setSection("keys");
+      setItem(undefined);
+      const call = core?.call as ((m: string, p: unknown) => Promise<{ auth?: { index: number; method: string }[] }>) | undefined;
+      void call?.("plugin.auth.list", { id: plugin }).then((r) => {
+        const index = r.auth?.find((a) => a.method === "api-key")?.index;
+        if (index !== undefined) setItem(`${plugin}#${index}`);
+      }).catch(() => undefined);
+      return;
+    }
     if (start === "languages") setPicking(true);
     else if (start) setSection(start);
     setItem(props.params?.item);
@@ -244,9 +273,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [section]);
-  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; applied?: boolean }> => {
     const at = id.lastIndexOf("#");
-    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -325,7 +354,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       setAttachRev((n) => n + 1);
       // The rest (the theme, the plugins, the notifier's switches, the tools) once a burst has settled.
       clearTimeout(timer);
-      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); }, 300);
+      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); setKeysRev((n) => n + 1); }, 300);
     });
     return () => { clearTimeout(timer); off?.(); };
   }, [core]);
@@ -418,7 +447,11 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     };
   }, [api, core, revision]);
 
-  const extra: ExtraSection[] = useSpotEntries("settings.section").entries.map((e) => {
+  const added = useSpotEntries("settings.section");
+  // While Settings is open the window isn't loaded anew for a plugin that is installed or turned on: the page, what is typed in it and the
+  // place in it stay. A page that a plugin brings itself is the exception: it may be the very one the window has to be loaded anew for.
+  useHoldAwake(!added.entries.some((e) => !e.bundled && `${e.pluginId}#${e.id}` === section), { survivesQuit: true });
+  const extra: ExtraSection[] = added.entries.map((e) => {
     const ref = `${e.pluginId}#${e.id}`;
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
   });
@@ -537,6 +570,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       saves={{ busy, failed }}
       {...(door ? { door } : {})}
       section={section}
+      listed={added.loaded}
       onSection={(s) => {
         setLogs(undefined);
         setSection(s);
@@ -553,6 +587,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
+            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? err.message : S.settingsFileFailed)),
             // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
             ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
             onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),
@@ -620,7 +655,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
               const at = id.lastIndexOf("#");
               return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
             },
-            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
             onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
           }
         : {})}

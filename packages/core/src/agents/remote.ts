@@ -25,23 +25,30 @@
 // * **Bounds:** A takes a streamed line only for an agent it opened on that device, up to `MAX_STREAM_LINE` per line
 //   and `MAX_STREAM_TURN` per turn; past that, one record says so and the rest of the turn's lines are dropped.
 //
-// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.open`, `agent.turn` (answered at once),
+// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.look` and `agent.startOptions` (before a start is
+// put to the person: the folder and the models there), `agent.open`, `agent.turn` (answered at once),
 // `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
 // `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
 // request). A turn's notices carry the run (the opener's daemon) that sent it.
+import type { PromptPicture } from "./acp/session";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
+import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SESSIONS_METHODS, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
+import type { StartLook, StartPlace } from "./start-check";
+import type { AgentManager, AgentOffers, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
+import { servesNo } from "../links/bot-relay";
+import { forgetPlaced } from "../deletion/agent-sessions";
+import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
+import { EDIT_LINES_EVENT } from "../diffs/edit-lines";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -73,18 +80,43 @@ const AgentId = SessionId.regex(/^agent_[A-Za-z0-9_-]{6,64}$/);
 const Model = z.string().min(1).max(256);
 const Prompt = z.object({
   text: z.string().max(MAX_PROMPT),
-  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT) })).max(64).optional(),
+  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT), n: z.number().int().positive().optional() })).max(64).optional(),
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
+/** What the person sets of a session whose agent runs here, and what they may set. */
+const OFFERS = "agent.offers";
+const SET_FOLDER = "agent.setFolder";
+const SET_STYLE = "agent.setStyle";
+const SET_COMPACT_AT = "agent.setCompactAt";
+const CompactAt = z.number().min(0.3).max(0.95);
+const CompactSize = z.number().int().min(1_000).max(100_000_000);
+const Style = z.string().min(1).max(128);
 const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
+  /** With `reattach`: the agent has said something on that saved session, so it is never replaced by an empty one. */
+  heard: z.boolean().optional(),
+  /** An older saved session of it to go back to first (`placeTaken`). */
+  back: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
+  /** What the person gave the session, which its opener keeps: more folders there, an answer style, where its conversation is made short. */
+  folders: z.array(TreePath).max(20).optional(), style: Style.optional(), compactAt: CompactAt.optional(), compactSize: CompactSize.optional(),
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
+/** A asks before a bot's start is put to the person: is this agent here, and may it work in this folder (none: the bot's own work
+ *  folder here). Read-only but for making that work folder; it opens nothing. */
+const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
+/** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
+const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
+/** A has deleted the session whose agent ran here: what the runtime keeps of that agent goes too. */
+const ForgetParams = z.object({ id: AgentId, saved: z.array(z.string().min(1).max(256)).max(1_000), ...Fence });
+const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
+const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
+/** How long A waits for either: an agent's own list command may run there. */
+const LOOK_TIMEOUT_MS = 40_000;
 const TurnParams = z.object({ id: AgentId, turn: z.number().int().positive(), prompt: Prompt, origin: TurnOrigin, paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const IdParams = z.object({ id: AgentId, ...Fence });
 const IdParamsLoose = z.object({ ...Fence });
@@ -95,7 +127,14 @@ const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(
  *  (B keeps each agent's last end), or unknown (B no longer has the agent or that turn: it restarted). */
 const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
-const LevelParams = z.object({ id: AgentId, level: Level, ...Fence });
+/** `level: null`: none of its own, it follows this computer's level. */
+const LevelParams = z.object({ id: AgentId, level: Level.nullable(), ...Fence });
+const FolderParams = z.object({ id: AgentId, folder: TreePath, on: z.boolean(), ...Fence });
+const FolderReply = z.object({ folders: z.array(TreePath).max(20) });
+const StyleParams = z.object({ id: AgentId, style: Style, ...Fence });
+const CompactAtParams = z.object({ id: AgentId, size: CompactSize.nullable(), ...Fence });
+/** An older MOSS says the place another way: the rest of its answer holds. */
+const OffersReply = SESSIONS_METHODS.sessionOffers.result.omit({ waiting: true }).extend({ compactAt: SESSIONS_METHODS.sessionOffers.result.shape.compactAt.catch(undefined) });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
@@ -131,11 +170,11 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
 /** What B's driver is handed for a turn: the prompt A built from the turn's input (its images read on A). */
 interface PeerPromptInput {
   from: "peer-prompt";
-  prompt: { text: string; images?: { mimeType: string; data: string }[] };
+  prompt: { text: string; images?: PromptPicture[] };
 }
 
 /** The prompt of a turn A sent, or undefined for any other input (the manager's `promptOf` then applies). */
-export function peerPromptOf(input: TurnInput): { text: string; images?: { mimeType: string; data: string }[] } | undefined {
+export function peerPromptOf(input: TurnInput): { text: string; images?: PromptPicture[] } | undefined {
   const i = input as unknown as Partial<PeerPromptInput>;
   return i.from === "peer-prompt" && i.prompt !== undefined ? i.prompt : undefined;
 }
@@ -298,6 +337,20 @@ export class AgentPeers {
       }
       return { ok: true, pluginId };
     }));
+    this.#offs.push(t.handle("agent.look", async (raw, from) => {
+      guard(from);
+      const { fence: _fence, ...q } = parse(LookParams, raw, "agent.look");
+      checkActFence(o.fence, _fence, "agent.look", from);
+      this.#heard(from);
+      return this.#manager.lookForPeer({ backend: q.backend, bot: q.bot, ...(q.root === undefined ? {} : { root: q.root }) });
+    }));
+    this.#offs.push(t.handle("agent.startOptions", async (raw, from) => {
+      guard(from);
+      const p = parse(OptionsParams, raw, "agent.startOptions");
+      checkActFence(o.fence, p.fence, "agent.startOptions", from);
+      this.#heard(from);
+      return (await this.#manager.startOptions(p.backend)) ?? { backend: p.backend, known: false, source: "unknown", models: [] };
+    }));
     this.#offs.push(t.handle("agent.turn", (raw, from) => {
       guard(from);
       const p = parse(TurnParams, raw, "agent.turn");
@@ -361,6 +414,19 @@ export class AgentPeers {
       await e.driver.stop();
       return { ok: true };
     }));
+    this.#offs.push(t.handle("agent.forget", async (raw, from) => {
+      guard(from);
+      const p = parse(ForgetParams, raw, "agent.forget");
+      checkActFence(o.fence, p.fence, "agent.forget", from);
+      this.#heard(from);
+      const e = this.#manager.peerHosted(p.id);
+      const opener = e?.peer.device ?? openerOf(o.home, p.id);
+      // After a takeover the session is the new main's: only the one that opened its agent last deletes it.
+      if (opener !== undefined && opener !== from) throw new ContractError("refused", "only the environment that opened this agent last may delete it");
+      this.#lastEnd.delete(p.id);
+      await e?.driver.stop();
+      return { ok: true, whole: await forgetPlaced(o.home, p.id, p.saved) };
+    }));
     this.#offs.push(t.handle("agent.setModel", async (raw, from) => {
       guard(from);
       const p = parse(ModelParams, raw, "agent.setModel");
@@ -377,6 +443,41 @@ export class AgentPeers {
       this.#heard(from);
       this.#own(p.id, from);
       return { ok: true, applies: await this.#manager.setLevel(p.id, p.level) };
+    }));
+    this.#offs.push(t.handle(OFFERS, async (raw, from) => {
+      guard(from);
+      const p = parse(IdParams, raw, OFFERS);
+      checkActFence(o.fence, p.fence, OFFERS, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      return this.#manager.offers(p.id);
+    }));
+    this.#offs.push(t.handle(SET_FOLDER, async (raw, from) => {
+      guard(from);
+      const p = parse(FolderParams, raw, SET_FOLDER);
+      checkActFence(o.fence, p.fence, SET_FOLDER, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setFolder(p.id, p.folder, p.on);
+      return { folders: (await this.#manager.offers(p.id)).folders ?? [] };
+    }));
+    this.#offs.push(t.handle(SET_STYLE, async (raw, from) => {
+      guard(from);
+      const p = parse(StyleParams, raw, SET_STYLE);
+      checkActFence(o.fence, p.fence, SET_STYLE, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setStyle(p.id, p.style);
+      return { ok: true };
+    }));
+    this.#offs.push(t.handle(SET_COMPACT_AT, async (raw, from) => {
+      guard(from);
+      const p = parse(CompactAtParams, raw, SET_COMPACT_AT);
+      checkActFence(o.fence, p.fence, SET_COMPACT_AT, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setCompactAt(p.id, p.size);
+      return { ok: true };
     }));
     this.#offs.push(t.handle("agent.turnState", (raw, from) => {
       guard(from);
@@ -424,6 +525,13 @@ export class AgentPeers {
       return { paused: this.#pausedFor(from), epoch: this.epochFor(from) };
     }));
     // ---- A: agents this computer placed elsewhere ----
+    this.#offs.push(t.handle("agent.kept", async (raw, from) => {
+      guard(from);
+      const p = parse(KeptParams, raw, "agent.kept");
+      if (!this.#driverFrom(p.id, from)) throw new ContractError("not_found", `no agent ${p.id} of yours runs there`);
+      const text = this.#manager.keptOf(p.id, p.after);
+      return text === undefined ? {} : { text };
+    }));
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
       const p = parse(MessageParams, raw, "agent.message");
@@ -725,6 +833,8 @@ export class AgentPeers {
     if (run.closed || run.overflowed) return;
     const size = sizeOf(params);
     const box = this.#box(run.device);
+    // While the other environment is away the lines of edits wait only in the outbox's first half: they never cost the turn its place.
+    if ((params["event"] as { type?: unknown } | undefined)?.type === EDIT_LINES_EVENT && box.bytes + size > (this.#o.outboxBytes ?? OUTBOX_BYTES) / 2) return;
     if (box.bytes + size > (this.#o.outboxBytes ?? OUTBOX_BYTES)) {
       run.overflowed = true;
       this.#notify(run.device, "agent.truncated", { id, turn: run.turn, ...(run.key === undefined ? {} : { run: run.key }) });
@@ -925,6 +1035,24 @@ export class AgentPeers {
     this.#notify(device, "agent.late", { id });
   }
 
+  /** The conversation as the computer that keeps the session has it; undefined when it has none, or can't say (an older MOSS). */
+  async kept(device: string, id: string, after?: string): Promise<string | undefined> {
+    const r = await this.request<{ text?: unknown }>(device, "agent.kept", { id, ...(after === undefined ? {} : { after }) }).catch(() => undefined);
+    return typeof r?.text === "string" ? r.text.slice(0, MAX_PROMPT / 2) : undefined;
+  }
+
+  /** Has `computer` delete what the runtime keeps there of an agent this one placed there (`agent.forget`). */
+  async forgetThere(o: { id: string; computer: string; saved: readonly string[] }): Promise<boolean> {
+    const there = this.#o.computer(o.computer);
+    if (there === undefined) throw new ContractError("computer_offline", `${o.computer} isn't paired here`);
+    try {
+      return (await this.request<{ whole?: unknown }>(there.device, "agent.forget", { id: o.id, saved: o.saved.slice(0, 1_000) }, undefined, 60_000))?.whole === true;
+    } catch (err) {
+      if (servesNo(err, "agent.forget")) throw new ContractError("refused", `${o.computer}'s MOSS is older; it goes once it is updated`);
+      throw err;
+    }
+  }
+
   #owes(device: string): boolean {
     return this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
   }
@@ -1012,6 +1140,31 @@ export class AgentPeers {
     if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (!c.online) throw new ContractError("computer_offline", `${computer} is offline`, { computer });
     return c.device;
+  }
+
+  /** A: `agent.look` on `computer`; undefined when that environment is on a version that has none. */
+  async lookAtStart(computer: string, q: StartLook): Promise<StartPlace | undefined> {
+    const got = await this.#ask(computer, "agent.look", { ...q });
+    if (got === undefined) return undefined;
+    const p = LookReply.safeParse(got);
+    if (!p.success || !p.data.root.startsWith(`home/${computer}/`)) throw new ContractError("failed", `${computer} didn't say whether the agent can start there; try again`);
+    return { computer, root: p.data.root, ...(p.data.own === true ? { own: true as const } : {}) };
+  }
+
+  /** A: what an agent offers to start with on `computer`; undefined when that environment can't say. */
+  async startOptions(computer: string, backend: string): Promise<AgentBackendOptions | undefined> {
+    const p = AgentBackendOptions.safeParse(await this.#ask(computer, "agent.startOptions", { backend }));
+    return p.success ? p.data : undefined;
+  }
+
+  /** One read-only question; undefined when that environment serves no such method (an earlier version). */
+  async #ask(computer: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.request<unknown>(this.deviceOf(computer), method, params, undefined, LOOK_TIMEOUT_MS);
+    } catch (err) {
+      if (isContractError(err, "not_found") && err.message.includes(`serves no \`${method}\``)) return undefined;
+      throw err;
+    }
   }
 
   /** This computer's pause switch: true while its bots and their agents are paused. */
@@ -1163,8 +1316,10 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
       ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
-      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
+      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId, heard: e.heard() === true }),
+      ...((back) => (back === undefined ? {} : { back }))(e.back()),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
+      ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }), ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }), ...(e.daemon.compactSize === undefined ? {} : { compactSize: e.daemon.compactSize }),
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;
@@ -1177,7 +1332,10 @@ export class RemoteAgentDriver implements SessionDriver {
     if (!(await holdWhilePaused(this.#peers.pauseGate(), ctl.signal))) return { reason: "interrupted" };
     let prompt: PeerPromptInput["prompt"];
     try {
-      prompt = await this.#e.promptOf(input);
+      const { text, images } = await this.#e.promptOf(input);
+      // Its pictures go as they are; where they lie here says nothing there.
+      const carried = images?.map(({ path: _here, ...i }) => i) ?? [];
+      prompt = { text, ...(carried.length === 0 ? {} : { images: carried }) };
     } catch (err) {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }
@@ -1442,9 +1600,34 @@ export class RemoteAgentDriver implements SessionDriver {
   }
 
   /** The approval level the person chose: judged where the agent runs, which says when it applies. */
-  async setLevel(level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(level: Level | null): Promise<"now" | "at-turn-end"> {
     const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
     return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
+  }
+
+  /** What the agent takes there (`session.offers`). */
+  async offers(): Promise<AgentOffers> {
+    // An agent's commands and styles are plain words, never the translated kind a plugin's may be.
+    return parse(OffersReply, await this.#ask(OFFERS, { id: this.#e.id }), OFFERS) as AgentOffers;
+  }
+
+  /** A folder of that environment given to the session, or taken back; answers all it has now. */
+  async setFolder(folder: string, on: boolean): Promise<string[]> {
+    return parse(FolderReply, await this.#ask(SET_FOLDER, { id: this.#e.id, folder, on }), SET_FOLDER).folders;
+  }
+
+  async setStyle(style: string): Promise<void> { await this.#ask(SET_STYLE, { id: this.#e.id, style }); }
+
+  async setCompactAt(size: number | null): Promise<void> { await this.#ask(SET_COMPACT_AT, { id: this.#e.id, size }); }
+
+  /** A call an older MOSS doesn't know is said as such. */
+  async #ask(method: string, params: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.#peers.request(this.device, method, params);
+    } catch (err) {
+      if (servesNo(err, method)) throw new ContractError("refused", `${this.#e.computer}'s MOSS is older and can't do this. Update MOSS there.`);
+      throw err;
+    }
   }
 
   async stop(): Promise<void> {

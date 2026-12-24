@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentBackend, AgentEvent, AgentQuirks } from "../../contracts/agent-backend";
 import type { Level } from "@waifucave/moss-protocol";
+import { codingRoutineRun } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
@@ -53,9 +54,14 @@ export function fakeAdmissions(sandbox: "protected" | "none", modeFloor?: (level
 }
 
 export interface WorldOptions {
+  /** The scripted agent under another id (MOSS's own, for a chat). */
+  backendId?: string;
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  outputStyles?: AgentManagerOptions["outputStyles"];
+  contextWindowOf?: AgentManagerOptions["contextWindowOf"];
+  memoryFolder?: (home: string, root: string) => string | undefined;
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
@@ -73,6 +79,9 @@ export interface WorldOptions {
   warmStart?: boolean;
   /** Each session's turn as it starts (`AgentManagerOptions.turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
+  trash?: AgentManagerOptions["trash"];
+  /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
+  tellPerson?: AgentManagerOptions["tellPerson"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   quirks?: AgentQuirks;
@@ -102,6 +111,8 @@ export interface WorldOptions {
   place?: AcpBackendOptions["place"];
   /** The scripted agent's `mode` option values (the first is current at the start), and the backend's read-only mode. */
   modes?: string[];
+  /** One more option the scripted agent reports (`FakeAcpConfig.extraOption`). */
+  extraOption?: { id: string; name: string; values: string[] };
   /** The scripted agent's writer's mode floor, by level. */
   modeFloor?: (level: Level | undefined) => ModeFloor;
   /** The scripted agent's ACP session modes, whether its `session/set_mode` stays unconfirmed, whether its edits ask
@@ -114,6 +125,9 @@ export interface WorldOptions {
   askDuringReplay?: boolean;
   /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** What the scripted agent says of itself (`FakeAcpConfig.saysSteering`, `commands`). */
+  says?: { steering?: true; folders?: true; commands?: { name: string; description: string; input?: { hint: string } | null }[] };
+  noPictures?: true;
   selections?: UserSelections;
   pause?: AgentPauseGate;
   /** The bridge tokens' life, on the world's clock. */
@@ -125,6 +139,10 @@ export interface WorldOptions {
   pathFolders?: () => readonly string[];
   /** The real session host (on disk) in place of the fake one, for rows about stopping and resuming. */
   durableHost?: boolean;
+  /** The durable host is told this computer's name, as the daemon tells it: it then knows a session another one keeps. */
+  namedHost?: boolean;
+  /** What goes to a session another environment runs (`durableHost`), as the bots' relay takes it there. */
+  forward?: ConstructorParameters<typeof DurableSessionHost>[0]["forward"];
   extraBackends?: (wire: (sessionId: string) => ReturnType<AgentManager["wire"]>, world: World) => AgentBackend[];
   /** A fixed bridge server name, for an agent whose script names the bridge's tools. */
   bridgeServerName?: string;
@@ -195,24 +213,24 @@ export class World {
     this.fence = new FakeFence({ home: this.userHome, mossHome: this.mossHome, temp: fenceTemp });
     const others = Object.fromEntries(Object.entries(o.otherComputers ?? {}).map(([name, home]) => [name, { home }]));
     this.tree = new FakeTree({ clock: this.clock, computers: { ...others, [this.computer]: { home: this.userHome } }, botComputer: () => "Studio" });
-    this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, ...(o.verify ? { verify: o.verify } : {}) });
-    this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
+    this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, routineRun: (id) => codingRoutineRun(this.host.get(id)), ...(o.verify ? { verify: o.verify } : {}) });
+    this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals, ...(o.namedHost ? { computer: this.computer } : {}), ...(o.forward ? { forward: o.forward } : {}) }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
     this.host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, this.parentDriver);
     this.tokens = new BridgeTokens({ ...(o.table ? { table: o.table } : {}), ...(o.tokenTtlMs ? { ttlMs: o.tokenTtlMs, now: () => this.clock.now() } : {}) });
     this.watchdog = new StallWatchdog({ clock: this.clock, ...(o.wallNow ? { wallNow: o.wallNow } : {}), ...(o.table ? { table: o.table } : {}) });
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
     let manager!: AgentManager;
     this.backend = new AcpAgentBackend({
-      id: "fake", pluginId: "moss/agent-fake", quirks, clock: this.clock,
+      id: o.backendId ?? "fake", pluginId: "moss/agent-fake", quirks, clock: this.clock,
       command: { program: process.execPath, prefixArgs: [FAKE_AGENT_PATH, this.agent.config], acpArgs: ["acp"] },
       wire: (id) => manager.wire(id),
-      admissions: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor),
+      admissions: { [o.backendId ?? "fake"]: fakeAdmissions(o.sandbox ?? "protected", o.modeFloor).fake },
       ...(o.modeConfirmMs === undefined ? {} : { modeConfirmMs: o.modeConfirmMs }),
       ...(o.place ? { place: o.place } : {}),
       ...(o.readOnlyMode ? { readOnlyMode: o.readOnlyMode } : {}), ...(o.selections ? { selections: o.selections } : {}),
@@ -223,12 +241,15 @@ export class World {
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
+      ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),
       ...(o.group ? { group: o.group } : {}),
       ...(o.judgeHere ? { judgeHere: o.judgeHere } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+      ...(o.memoryFolder ? { memoryFolder: (root: string) => o.memoryFolder!(this.mossHome, root) } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),
@@ -238,7 +259,9 @@ export class World {
       ...(o.log ? { log: o.log } : {}),
       ...(o.warmStart === undefined ? {} : { warmStart: o.warmStart }),
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
+      ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
+      ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,

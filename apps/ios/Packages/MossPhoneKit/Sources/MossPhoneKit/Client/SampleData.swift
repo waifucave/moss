@@ -135,9 +135,10 @@ public enum SampleData {
                           options: [.init(label: "Keep the old header", detail: "Nothing changes", preview: (1...40).map { "- old line \($0)\n+ new line \($0)" }.joined(separator: "\n")),
                                     .init(label: "Use the new header")]),
         "c4": AskQuestion(callId: "ask_1", header: "Tag colour", text: "Which colour should the new tag have?",
-                          options: [.init(label: "Green", detail: "Matches the success states"), .init(label: "Amber", detail: "Stands out on the white page"), .init(label: "Grey", detail: "Quiet, like the other tags")]),
+                          options: [.init(label: "Green", detail: "Matches the success states"), .init(label: "Amber", detail: "Stands out on the white page"), .init(label: "Grey", detail: "Quiet, like the other tags")], canSkip: true),
         "s_luna": AskQuestion(callId: "ask_2", header: "Receipts", text: "Which folder should I keep this week's receipts in?",
                               options: [.init(label: "Receipts 2026"), .init(label: "Taxes"), .init(label: "A new folder")]),
+        "side1": AskQuestion(callId: "ask_side", header: "Runs", text: "Which runs do you mean?", options: [.init(label: "The fifty that go on now"), .init(label: "The ones on the runner")]),
         // A call of two questions, answered together: Submit waits until both have an answer.
         "s_juniper": SampleData.twoQuestions,
     ]
@@ -404,6 +405,12 @@ public enum SampleData {
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
              fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],
              options: [CardOption(id: "wait", kind: .deny, label: "Wait"), CardOption(id: "allow", kind: .approve, label: "Allow")])
+    /// Claude Opus 5.6 refused for want of data retention, as the engine makes it (core/src/model-retention.ts).
+    public static let modelRefusedCard = Card(id: "card_ret0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
+             issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "e", count: 64),
+             fields: ["title": .text("Use Claude Opus 5.5 instead?"),
+                      "what": .text("Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it and becomes your default.")],
+             options: [CardOption(id: "keep", kind: .deny, label: "Not now"), CardOption(id: "use", kind: .approve, label: "Use Opus 5.5")])
     /// Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard.
     public static func accessCard(_ n: Int, app: String, row: String, note: String? = nil, access: String = "app") -> Card {
         let ask = "Allow Alpha to use \(app)?"
@@ -420,6 +427,21 @@ public enum SampleData {
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),
                                      accessCard(2, app: "Shell", row: "opensky:com.example.shell", note: "This app can run commands."),
                                      accessCard(3, app: "your mouse and keyboard", row: "opensky:foreground", access: "foreground")]
+    /// The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`).
+    static func browserCard(_ n: Int, ask: String, note: String, row: String, options: [CardOption]) -> Card {
+        var c = accessCard(n, app: "Google Chrome", row: row, note: note)
+        c.fields["title"] = .text(ask); c.options = options
+        c.say = .init(ask: ask, labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"])
+        return c
+    }
+    public static let browserCards = [
+        accessCard(4, app: "Google Chrome", row: "opensky:com.google.Chrome"),
+        browserCard(5, ask: "Use MOSS's browser instead?", note: "You don't let bots and agents use Google Chrome. You can change that in Settings.", row: "opensky:com.google.Chrome",
+                    options: [CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"), CardOption(id: "no", kind: .deny, label: "Not now")]),
+        browserCard(6, ask: "Allow MOSS to use Google Chrome?", note: "macOS asks you for two permissions first.", row: "opensky:browser-extension",
+                    options: [CardOption(id: "setup", kind: .approve, label: "Set up access"), CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"),
+                              CardOption(id: "no", kind: .deny, label: "Not now", more: true)]),
+    ]
     /// One row of OpenSky's list in Settings.
     static func accessEntry(_ app: String, _ title: String, _ answer: String, _ at: Int64) -> SettingsEntry {
         SettingsEntry(id: "opensky:" + app, section: "opensky", title: title, kind: "choice",
@@ -451,6 +473,18 @@ public enum SampleData {
                       always: "Always: Alpha may start OpenCode on Beta", said: ["computer", "rule", "title"])
         return c
     }()
+    /// A start on a model with no plain name and with a saved key, as the engine words it (`engine-cards.json`).
+    public static let startAgentModelCard: Card = {
+        var c = startAgentCard
+        c.id = "card_start0003"; c.hash = String(repeating: "9", count: 64)
+        c.fields["source"] = .rows([.init(label: "Agent", value: "moss-code")])
+        c.fields["command"] = .code("acme/nova-ember-2", language: nil)
+        c.fields["rule"] = .rows([.init(label: "kind", value: "tool"), .init(label: "target", value: "Start moss-code"), .init(label: "bot", value: "alpha"), .init(label: "computers", value: "Beta")])
+        c.say = .init(ask: "Alpha wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta",
+                      labels: ["title": "Request", "what": "Good to know", "computer": "Environment", "detail": "What it is asked to do", "source": "From", "command": "Model", "rule": "What Always keeps"],
+                      always: "Always: Alpha may start moss-code on Beta", said: ["command", "computer", "rule", "title"])
+        return c
+    }()
     /// A card of things no build has heard of, as it would come from a newer engine: a kind, fields, shapes and an answer of its own.
     public static let inventedCard: Card = Card.read(json: """
         {"id":"card_newkind01","kind":"moon-landing","computer":"Beta","session":"s_alpha","bot":"alpha","origin":"user","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "6", count: 64))",
@@ -460,6 +494,15 @@ public enum SampleData {
          "say":{"ask":"Alpha wants to book a picnic for Saturday","labels":{"title":"Request","spot":"Where","menu":"What to bring","weather":"The forecast","sketch":"A sketch of the spot"},"said":["title"]}}
         """)!
     /// A change another bot wanted, and a plugin's OK card it wanted, as the engine sends them (`engine-cards.json`).
+    /// The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, devices/rpc.ts).
+    static let awayCard = Card.read(json: """
+        {"id":"card_away00001","kind":"change","computer":null,"origin":"user","issuedAt":1,"expiresAt":null,"change":"device-revoke","hash":"\(String(repeating: "6", count: 64))",
+         "fields":{"title":{"type":"text","text":"Revoke this device?"},
+                   "what":{"type":"text","text":"It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers."},
+                   "detail":{"type":"rows","rows":[{"label":"The device","value":"Laptop","name":true},{"label":"What it is","value":"Environment"}]}},
+         "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
+         "say":{"ask":"Revoke this device?","labels":{"title":"Request","what":"What it asks","detail":"Details"},"said":["title"]}}
+        """)!
     public static let wantedCards: [Card] = [Card.read(json: """
         {"id":"card_wanted0001","kind":"change","computer":null,"session":"s_alpha","bot":"alpha","origin":"bot","issuedAt":1,"expiresAt":null,"change":"core-setting","hash":"\(String(repeating: "7", count: 64))",
          "fields":{"title":{"type":"text","text":"Change this setting?"},

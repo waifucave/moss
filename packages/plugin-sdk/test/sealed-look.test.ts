@@ -1,17 +1,19 @@
 // The sealed pages' look lives in one module that the app's pages and the test layer both draw from. It moved out of the app's
 // sealed-pages.ts without a change: these digests are those of the text as it stood there (taken from the file before the move).
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, SIZE_SCRIPT, esc, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, TITLED_STYLE, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, shellLinesHtml, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
 describe("the sealed pages' look", () => {
   test("the stylesheet and the field's size script are the app's, byte for byte", () => {
-    expect(PAGE_CSS.length).toBe(11095);
-    expect(digest(PAGE_CSS)).toBe("b4b3a9dea925e7f8964f1f3d44c402bc0ff764e6ffccc5186468207f5241c7eb");
-    expect(SIZE_SCRIPT.length).toBe(334);
-    expect(digest(SIZE_SCRIPT)).toBe("50df9e7ff0db51c60c0de523e24d57a3037add3b68ca7010751acebabf7580d8");
+    expect(PAGE_CSS.length).toBe(14330);
+    expect(digest(PAGE_CSS)).toBe("3a8511e8d6eb53b6e21623b48693315ef0c5c3b27ccd94fa23f9f09e1f93abf6");
+    expect(SIZE_SCRIPT.length).toBe(389);
+    expect(digest(SIZE_SCRIPT)).toBe("2bc73c78f491c1bd3c4760735aa2518421e4c9963109b772fd7401bf73589d36");
   });
 
   test("a page is its frame around the body: the card's tokens, the stylesheet, the size script", () => {
@@ -25,8 +27,59 @@ describe("the sealed pages' look", () => {
     expect(sealedPage({ cardId: "c", token: "t" }, "", "x")).not.toContain("<script>");
   });
 
+  test("labelled rows start at the question's own edge; a list keeps the inset its marks stand in", () => {
+    expect(ROWS_STYLE).toMatch(/dl\.rows \{[^}]*margin: 0; padding: 0 \}/);
+    expect(PAGE_CSS).toContain(".list, .rows { margin: 0; padding-inline-start: 1.2em }");
+  });
+
+  test("rows, the question and the sentence look the same on every card: a quiet label, a value and a question in the text's colour, regular weight, one size", () => {
+    expect(ROWS_STYLE).toContain("body:has(> dl.rows) { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }");
+    expect(ROWS_STYLE).toContain("dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }");
+    expect(TITLED_STYLE).toContain(".seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }");
+    expect(TITLED_STYLE).not.toContain("seal-what");
+  });
+
   test("a token that is not a plain value never lands, and a text is escaped once", () => {
     expect(tokenCss({ "card.text": "red; background: url(x)", "card.font.size": "8px" })).toBe("");
     expect(esc(`<a href="x">&'`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
+  });
+});
+
+describe("a command on a card", () => {
+  const plain = (html: string) => html.replace(/<\/?span[^>]*>/g, "");
+  test("its colours change no letter: without them the line is the escaped line", () => {
+    for (const line of [
+      "git push origin main --force-with-lease",
+      `find ~/p -name '*.orig' -print0 | xargs -0 rm -v && echo "done: $HOME" # tidy`,
+      `echo <img src=x> & cat "a&b"`,
+      "rm \u3164-rf ~/x\u202e",
+      "  if true; then ls; fi",
+      "",
+    ]) expect(plain(commandLineHtml(line))).toBe(esc(sealedEscape(line)));
+  });
+  test("the lines of one command are read together, and say the same letters as each alone", () => {
+    const lines = ["git commit -m 'one", "", "<b>\u202etwo' && ls"];
+    expect(commandLinesHtml(lines).map(plain)).toEqual(lines.map((l) => plain(commandLineHtml(l))));
+    expect(commandLinesHtml(lines)[2]).toStartWith('<span data-code="string">&lt;b&gt;');
+    // A shown command draws them the same: one row to a line, the prompt's mark on the first only.
+    const rows = shellLinesHtml(lines);
+    expect(rows.split('<div class="line">').length - 1).toBe(lines.length);
+    for (const l of commandLinesHtml(lines)) expect(rows).toContain(`<span class="text">${l}</span>`);
+    expect(rows.split(">$</span>").length - 1).toBe(1);
+    expect(commandLinesHtml(["a\nb", "c"])).toEqual([commandLineHtml("a\nb"), commandLineHtml("c")]);
+  });
+  test("a command's word, a string and a variable are told apart", () => {
+    const html = commandLineHtml(`git commit -m "one" $NAME`);
+    expect(html).toContain('<span data-code="call">git</span>');
+    expect(html).toContain('<span data-code="string">&quot;one&quot;</span>');
+    expect(html).toContain('<span data-code="type">$NAME</span>');
+  });
+  test("they are the conversation's own code colours, light and dark", () => {
+    const themes = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/base-theme/tokens.resolved.json"), "utf8")) as Record<string, unknown>;
+    const all = JSON.stringify(themes);
+    for (const kind of ["keyword", "string", "number", "call", "type"]) {
+      const used = [...new Set([...PAGE_CSS.matchAll(new RegExp(`--seal-code-${kind}: (#[0-9A-F]{6})`, "g"))].map((m) => m[1]))];
+      expect(used).toEqual([...all.matchAll(new RegExp(`"plugin\\.moss\\.code\\.${kind}":"(#[0-9A-F]{6})"`, "g"))].map((m) => m[1]!));
+    }
   });
 });

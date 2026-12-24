@@ -1,0 +1,319 @@
+import { fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AGAIN, LibraryEntry } from "../client/library/entry";
+import { sizeOf, when } from "../client/library/strings";
+import { useEffect, useState } from "react";
+import type { LibraryItem } from "../client/library/types";
+
+afterEach(cleanup);
+
+const item = (n: number, name: string, more: Partial<LibraryItem> = {}): LibraryItem => ({ id: `o.s${n}.${name}`, name, kind: "document", at: 10_000 - n, session: `s${n}`, title: `Session ${n}`, computer: "Studio", ...more });
+const ALL = [item(1, "plan.md"), item(2, "tree.png", { kind: "picture" }), item(3, "film.mp4", { kind: "video", computer: "Laptop", off: true })];
+
+/** A plugin's viewer, as the catalog says one behaves. */
+function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id: string; at: number; dataBase64: string; next?: number }; onNeed(id: string, ask: number, at: number): void } }) {
+  const [got, setGot] = useState("");
+  useEffect(() => { setGot(""); p.onNeed(p.id, 1, 0); }, [p.id]);
+  useEffect(() => { if (p.piece !== undefined) { setGot((g) => g + atob(p.piece!.dataBase64)); p.onNeed(p.id, 1, p.piece.next ?? -1); } }, [p.piece?.at, p.piece?.id]);
+  return <p data-viewer="">{`${p.name} ${got}`}</p>;
+}
+
+/** The conversation's Markdown, as a stand-in. */
+const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
+
+/** An editor: a press changes the document, another saves it, first asking where. */
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void } }) {
+  const at = p.path ?? p.place?.path;
+  // Save, pressed outside: through once the page has answered where, saved if it had a place.
+  useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
+  useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
+  useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
+  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+}
+
+function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
+  const core = fakeCore({
+    "library.list": (p: { query?: string; kinds?: string[]; session?: string; from?: string }) => ({ items: ALL.filter((i) => p.from !== "own" && (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
+    "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
+    "library.read": ({ id }: { id: string }) => (id.endsWith(".md") ? { name: "plan.md", text: "# The plan\nall of it" } : { name: "tree.png", why: "tree.png isn't there any more." }),
+    "library.open": () => ({ name: "plan.md", exists: true }),
+    ...calls,
+  } as never);
+  const routes: unknown[] = [];
+  render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
+    spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
+    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
+  } : {}) })}><LibraryEntry props={{ params, ...(session === undefined ? {} : { session }), navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
+  return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
+}
+const ready = () => act(() => settle());
+const press = async (name: string | RegExp) => { await act(async () => void fireEvent.click(screen.getByRole("button", { name }))); await ready(); };
+/** A choice in a menu of the page. */
+const type = async (menu: string, choice: string) => { await press(menu); await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: choice }))); await ready(); };
+const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
+
+describe("the library", () => {
+  test("lists what the sessions made; kinds and words narrow it, and the layout changes", async () => {
+    const w = mount();
+    await ready();
+    expect(names()).toEqual(["plan.md", "tree.png", "film.mp4"]);
+    expect(document.querySelector("[data-off]")!.textContent).toContain("Laptop is off");
+    await type("Type", "Pictures");
+    expect(names()).toEqual(["tree.png"]);
+    await type("Pictures", "Other");
+    expect([names(), screen.getByText("Nothing matches.") !== null, w.of("library.list").at(-1)]).toEqual([[], true, { kinds: ["sound", "file"], limit: 60 }]);
+    await type("Other", "All types");
+    await press("From agents");
+    expect([names().length, w.of("library.list").at(-1)]).toEqual([3, { from: "sessions", limit: 60 }]);
+    await press("Yours");
+    expect([names(), w.of("library.list").at(-1)]).toEqual([[], { from: "own", limit: 60 }]);
+    await press("All");
+    await type("Sort", "By name");
+    expect(w.of("library.list").at(-1)).toEqual({ sort: "name", limit: 60 });
+    await type("Sort", "Newest first");
+    await act(async () => void fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plan" } }));
+    await ready();
+    expect(names()).toEqual(["plan.md"]);
+    await press("List");
+    expect(document.querySelector(".cl-library__files")!.getAttribute("data-look")).toBe("list");
+    await press("Grid");
+    await act(async () => void fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } }));
+  });
+
+  test("a file picked shows beside the list; from there it opens, and one gets to its session", async () => {
+    const w = mount();
+    await ready();
+    await press(/^plan\.md/);
+    expect(document.querySelector(".cl-library__text")!.textContent).toBe("# The plan\nall of it");
+    await press("Open");
+    await press("Show in folder");
+    expect(w.of("library.open")).toEqual([{ id: "o.s1.plan.md", action: "open" }, { id: "o.s1.plan.md", action: "reveal" }]);
+    await press("Go to session");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "s1" } }]);
+    await press(/^tree\.png/);
+    expect(screen.getByRole("alert").textContent).toBe("tree.png isn't there any more.");
+    await press("Close");
+    expect(document.querySelector(".cl-library__beside")).toBeNull();
+  });
+
+  test("one on an environment that is off says so, is not asked for, and still leads to its session", async () => {
+    const w = mount();
+    await ready();
+    await press(/^film\.mp4/);
+    expect(document.querySelector(".cl-library__say")!.textContent).toBe("film.mp4 is on Laptop, which can't be reached now.");
+    expect([screen.queryByRole("button", { name: "Open" }), w.of("library.read"), (w.of("library.preview") as { id: string }[]).some((p) => p.id.includes("film"))]).toEqual([null, [], false]);
+    await press("Go to session");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "s3" } }]);
+  });
+
+  test("why a file wasn't opened is said beside it", async () => {
+    mount({ "library.open": () => ({ name: "plan.md", why: "plan.md is on Studio, which can't be reached now. Try again when it is back." }) });
+    await ready();
+    await press(/^plan\.md/);
+    await press("Open");
+    expect(screen.getByRole("alert").textContent).toBe("plan.md is on Studio, which can't be reached now. Try again when it is back.");
+  });
+
+  test("the file another page asked for shows at once", async () => {
+    mount({}, { item: "o.s2.tree.png" });
+    await ready();
+    expect(document.querySelector(".cl-library__beside-name")!.textContent).toBe("tree.png");
+  });
+
+  test("while the engine is still looking it asks again; the next page joins under the first", async () => {
+    let asked = 0;
+    const w = mount({ "library.list": (p: { cursor?: string }) => (p.cursor === "c" ? { items: [item(9, "old.md")], more: false, asking: false } : ++asked === 1 ? { items: [], more: false, asking: true } : { items: ALL, more: true, cursor: "c", asking: false }) });
+    await ready();
+    expect(screen.getByText("Loading")).toBeTruthy();
+    await act(async () => { await Bun.sleep(AGAIN.asking + 50); });
+    await ready();
+    expect(names().slice(0, 3)).toEqual(["plan.md", "tree.png", "film.mp4"]);
+    if (names().length === 3) await press("Show more");
+    expect([names().at(-1), w.of("library.list").filter((p) => (p as { cursor?: string }).cursor === "c").length]).toEqual(["old.md", 1]);
+  });
+
+  test("a document shows in the viewer a plugin has for it, handed over piece by piece; without one it says so", async () => {
+    const asked: unknown[] = [];
+    const w = mount({ "library.list": () => ({ items: [item(1, "plan.docx"), item(2, "deck.key", { kind: "slides" })], more: false, asking: false }),
+      "library.read": (p: { offset?: number; whole?: true }) => { asked.push(p); return p.whole !== true ? { name: "deck.key", size: 3 } : p.offset === 0 ? { name: "plan.docx", dataBase64: "QUI=", next: 2 } : { name: "plan.docx", dataBase64: "Qw==" }; } }, {}, true);
+    await ready();
+    await press(/^plan\.docx/);
+    expect([document.querySelector("[data-viewer]")!.textContent, asked]).toEqual(["plan.docx ABC", [{ id: "o.s1.plan.docx", whole: true, offset: 0 }, { id: "o.s1.plan.docx", whole: true, offset: 2 }]]);
+    await press(/^deck\.key/);
+    expect([document.querySelector("[data-viewer]"), screen.getByText("Files of this kind aren't shown here.") !== null]).toEqual([null, true]);
+    expect(w.of("library.open")).toEqual([]);
+  });
+
+  test("a page shows as the page, with its source, the browser and its session a press away", async () => {
+    const made = '<script src="https://cdn.example/x.js"></script><h1>Shop</h1>';
+    const w = mount({ "library.list": () => ({ items: [item(1, "shop.html", { kind: "page" })], more: false, asking: false }), "library.read": () => ({ name: "shop.html", text: made }) });
+    await ready();
+    await press(/^shop\.html/);
+    const page = () => document.querySelector("[data-moss-app-view]");
+    expect([page()!.getAttribute("data-moss-app-view"), document.querySelector(".cl-library__text")]).toEqual(["page:9999:o.s1.shop.html", null]);
+    expect(screen.getByText("Parts of this page come from the internet and show only in the browser.")).toBeTruthy();
+    await press("Source");
+    expect([page(), document.querySelector(".cl-library__text")!.textContent]).toEqual([null, made]);
+    await press("Open in browser");
+    await press("Go to session");
+    expect([w.of("library.open"), w.routes]).toEqual([[{ id: "o.s1.shop.html", action: "open" }], [{ route: "agent", params: { session: "s1" } }]]);
+  });
+
+  test("New makes a file of the person's own: named, saved where the engine says, then listed as theirs, with a session a press away", async () => {
+    const own = item(5, "Budget.xlsx", { id: "p.Studio/Budget.xlsx", kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Budget.xlsx" } });
+    let there = false;
+    const w = mount({ "library.list": () => ({ items: there ? [own, ...ALL] : ALL, more: false, asking: false }), "library.place": () => { there = true; return { id: own.id, name: "Budget.xlsx", path: own.own!.path, folder: "MOSS/Library" }; } }, {}, true);
+    await ready();
+    await press("New");
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Sheets", "Add plugins"]);
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
+    await ready();
+    expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), document.querySelector(".cl-library__facts")!.textContent, w.of("library.place")]).toEqual(["new", "Not saved yet", []]);
+    await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Budget" } }));
+    await press("Write in it");
+    await press("Save it");
+    await ready();
+    expect(w.of("library.place")).toEqual([{ name: "Budget", extension: "xlsx" }]);
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, document.querySelector(".cl-library__facts")!.textContent]).toEqual(["Budget.xlsx", "In your home, MOSS/Library · just now"]);
+    expect([names()[0], document.querySelector(".cl-library__from")!.textContent, screen.queryByRole("button", { name: "Go to session" })]).toEqual(["Budget.xlsx", "Yours", null]);
+    await press("Show in folder");
+    await press("Start a session with it");
+    expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
+  });
+
+  test("the coloured tiles make new files too, and lead to the plugins that make more; they go while something is looked for or shown", async () => {
+    const w = mount({}, {}, true);
+    await ready();
+    const tiles = () => [...document.querySelectorAll(".cl-page__make")].map((e) => e.textContent);
+    expect([tiles(), screen.getByRole("region", { name: "Make something new" }) !== null]).toEqual([["Sheets"], true]);
+    await press("Add plugins");
+    expect(w.routes).toEqual([{ route: "plugins", params: { tab: "find" } }]);
+    await press("From agents");
+    expect(tiles()).toEqual([]);
+    await press("All");
+    await press("Sheets");
+    expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), tiles()]).toEqual(["new", []]);
+  });
+
+  test("New and the tiles keep one order, whatever order the editors came in", async () => {
+    mount({}, {}, true, ["svg", "blend", "figcraft", "pptx", "docx"]);
+    await ready();
+    const order = ["docx", "pptx", "Sheets", "figcraft", "svg", "blend"];
+    expect([...document.querySelectorAll(".cl-page__make")].map((e) => e.textContent)).toEqual(order);
+    await press("New");
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([...order, "Add plugins"]);
+  });
+
+  test("changes that aren't saved are asked about before another file is picked; one that can't be saved says why", async () => {
+    const w = mount({ "library.place": () => { throw new Error("The folder MOSS/Library couldn't be made in your home."); } }, {}, true);
+    await ready();
+    await press("New");
+    await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
+    await ready();
+    await press("Write in it");
+    await press("Save it");
+    expect(screen.getByRole("alert").textContent).toBe("The folder MOSS/Library couldn't be made in your home.");
+    await press(/^plan\.md/);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Untitled sheet has changes that aren't saved.");
+    await press("Keep editing");
+    expect([screen.queryByRole("alertdialog"), document.querySelector("[data-editor]") !== null]).toEqual([null, true]);
+    await press(/^plan\.md/);
+    await press("Leave without saving");
+    expect([document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent, w.routes]).toEqual([null, "plan.md", []]);
+  });
+
+  test("Save in that question saves and goes on; a new file without a name is given one there; one that can't be saved stays", async () => {
+    let why: string | undefined = "The folder MOSS/Library couldn't be made in your home.";
+    const w = mount({ "library.place": ({ name }: { name: string }) => { if (why !== undefined) throw new Error(why); return { id: `p.Studio/${name}.xlsx`, name: `${name}.xlsx`, path: `home/Studio/MOSS/Library/${name}.xlsx`, folder: "MOSS/Library" }; } }, {}, true);
+    await ready();
+    await press("Sheets");
+    await press("Write in it");
+    await press(/^tree\.png/);
+    expect([...document.querySelectorAll(".cl-answer")].map((e) => e.firstChild!.textContent)).toEqual(["Leave without saving", "Keep editing", "Save"]);
+    // Its name is asked for in one place, not two.
+    expect(screen.getAllByRole("textbox").map((e) => e.getAttribute("aria-label"))).toEqual(["Its name"]);
+    await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "Budget" } }));
+    await press(/^Save$/);
+    expect([screen.getByText(why).textContent, screen.queryByRole("alertdialog") !== null, document.querySelector("[data-editor]") !== null]).toEqual([why, true, true]);
+    why = undefined;
+    await press(/^Save$/);
+    expect([w.of("library.place").at(-1), document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent]).toEqual([{ name: "Budget", extension: "xlsx" }, null, "tree.png"]);
+  });
+
+  test("a Markdown file reads as an answer does, on its card too, and its source is a press away", async () => {
+    // Every card is in view.
+    const real = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class { constructor(private readonly f: (all: { isIntersecting: boolean }[]) => void) {} observe() { this.f([{ isIntersecting: true }]); } disconnect() {} } as never;
+    try { mount({}, {}, true); await ready(); } finally { globalThis.IntersectionObserver = real; }
+    expect(document.querySelector('[data-item="o.s1.plan.md"] [data-reader="small"]')!.textContent).toBe("# The plan");
+    await press(/^plan\.md/);
+    expect([document.querySelector('[data-reader="whole"]')!.textContent, document.querySelector(".cl-library__text")]).toEqual(["# The plan\nall of it", null]);
+    await press("Source");
+    expect([document.querySelector('[data-reader="whole"]'), document.querySelector(".cl-library__text")!.textContent]).toEqual([null, "# The plan\nall of it"]);
+  });
+
+  test("the file picked stays in view when the list beside it grows narrower, and so does the one just put away", async () => {
+    mount();
+    await ready();
+    const page = document.querySelector<HTMLElement>(".cl-page")!, real = Element.prototype.getBoundingClientRect;
+    // The page shows 800; the files stand 260 apart in one column, from 100 on.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const n = [...document.querySelectorAll(".cl-library__cell")].indexOf(this);
+      const top = n < 0 ? 0 : 100 + 260 * n - page.scrollTop, height = n < 0 ? 800 : 226;
+      return { top, bottom: top + height, height, left: 0, right: 100, width: 100, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    };
+    try {
+      await press(/^film\.mp4/);
+      expect(page.scrollTop).toBe(100 + 520 + 226 - 800 + 16);
+      page.scrollTop = 500;
+      await press("Close");
+      expect(page.scrollTop).toBe(500);
+      await press(/^plan\.md/);
+      expect(page.scrollTop).toBe(500 - 400 - 16);
+    } finally { Element.prototype.getBoundingClientRect = real; }
+  });
+
+  test("back from a viewer, the file that had the focus has it again and the list stays where it was scrolled to", async () => {
+    mount();
+    await ready();
+    const file = screen.getByRole("button", { name: /^plan\.md/ });
+    file.focus();
+    file.blur();
+    const how = spyOn(file, "focus");
+    window.dispatchEvent(new Event("focus"));
+    await ready();
+    expect([document.activeElement === file, how.mock.calls]).toEqual([true, [[{ preventScroll: true }]]]);
+  });
+
+  test("a file made in a chat shows the chat's name and leads to the chat; nothing there calls it a session", async () => {
+    const chats = [item(1, "menu.md", { id: "s.c1.4.1", session: "c1", title: "Plan a birthday", chat: true }), item(2, "guests.csv", { id: "s.c2.4.1", session: "c2", title: undefined, chat: true })];
+    const w = mount({ "library.list": () => ({ items: chats, more: false, asking: false }) });
+    await ready();
+    expect([...document.querySelectorAll(".cl-library__from")].map((e) => e.textContent)).toEqual(["Plan a birthday", "New chat"]);
+    await press(/^menu\.md/);
+    expect(document.querySelector(".cl-library__facts")!.textContent).toStartWith("Plan a birthday");
+    await press("Go to chat");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "c1" } }]);
+    expect(`${document.body.textContent} ${[...document.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).join(" ")}`).not.toMatch(/session/i);
+  });
+
+  test("times and sizes in few words", () => {
+    const now = Date.UTC(2026, 11, 23, 14, 0), ago = (ms: number) => when(now - ms, now);
+    expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
+    expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
+  });
+});
+
+test("in a session's panel: only what it made, with nothing of the page around it; a file shown there leads back to the others", async () => {
+  const { of } = mount({}, {}, false, [], "s1");
+  await ready();
+  expect((of("library.list")[0] as { session?: string }).session).toBe("s1");
+  expect([screen.queryByRole("heading", { name: "Library" }), screen.queryByRole("searchbox"), screen.queryByRole("button", { name: "New" })]).toEqual([null, null, null]);
+  expect([...document.querySelectorAll(".cl-library__file")].map((e) => e.textContent)).toEqual([expect.stringContaining("plan.mdDocument")]);
+  fireEvent.click(document.querySelector<HTMLElement>(".cl-library__file")!);
+  await ready();
+  expect([screen.queryByRole("button", { name: "Go to session" }), screen.queryByRole("button", { name: "Open" }) !== null]).toEqual([null, true]);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(document.querySelector(".cl-library__beside")).toBeNull();
+});

@@ -34,23 +34,24 @@ import kotlinx.coroutines.delay
  * has no icon of it.
  */
 data class AccessAbout(val question: String, val lines: List<String>, val mark: AppMarkKind, val letter: String)
-enum class AppMarkKind { App, Pointer, Globe }
+enum class AppMarkKind { App, Pointer, Browser }
 
 const val MOUSE_ROW = "opensky:foreground"
 const val OWN_BROWSER_ROW = "opensky:browser-extension"
 fun appMarkOf(row: String?, access: String? = null): AppMarkKind = when {
     access == "foreground" || row == MOUSE_ROW -> AppMarkKind.Pointer
-    row == OWN_BROWSER_ROW -> AppMarkKind.Globe
+    row == OWN_BROWSER_ROW -> AppMarkKind.Browser
     else -> AppMarkKind.App
 }
 fun appLetterOf(name: String): String = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 
-/** Null for any other card, and for a broken one: those keep the ordinary drawing. */
+/** Null for any other card, and for a broken one: those keep the ordinary drawing. No letter where the question asks something else about
+ *  the person's browser ("Use MOSS's browser instead?"): the tile has the browser's mark then. */
 fun Card.about(): AccessAbout? {
     if ((access != "app" && access != "foreground") || broken != null) return null
     val question = (fields["title"] as? SealedValue.Text)?.text ?: return null
     val lines = listOfNotNull((fields["reason"] as? SealedValue.Text)?.text, say?.always).filter { it.isNotBlank() }
-    return AccessAbout(question, lines, appMarkOf(accessRow, access), appLetterOf(question.substringAfterLast(" to use ")))
+    return AccessAbout(question, lines, appMarkOf(accessRow, access), if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "")
 }
 
 /** The app's own icon, or its letter; the mouse and keyboard and the person's own browser have their marks. */
@@ -64,12 +65,15 @@ fun AppMark(icon: ByteArray?, mark: AppMarkKind, letter: String, size: Dp = 40.d
     }
     Box(Modifier.size(size).background(c.text.copy(alpha = 0.1f), RoundedCornerShape(size * 0.25f)), contentAlignment = Alignment.Center) {
         when (mark) {
-            AppMarkKind.App -> Text(letter, style = MossType.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
+            AppMarkKind.App -> if (letter.isEmpty()) BrowserMark(size) else Text(letter, style = MossType.title.copy(fontWeight = FontWeight.SemiBold), color = c.text)
             AppMarkKind.Pointer -> Icon(MossIcon.Pointer.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
-            AppMarkKind.Globe -> Icon(MossIcon.Globe.vector, null, tint = c.text, modifier = Modifier.size(size * 0.56f))
+            AppMarkKind.Browser -> BrowserMark(size)
         }
     }
 }
+
+@Composable
+private fun BrowserMark(size: Dp) = Icon(MossIcon.Window.vector, null, tint = MossTheme.colors.text, modifier = Modifier.size(size * 0.56f))
 
 /** The small card: the icon, one question, "Always allow", and the other answers behind "More options". */
 @Composable
@@ -95,7 +99,7 @@ internal fun AccessCard(
         val press = { if (armed) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option !in rest, quiet = quiet)) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option == first.firstOrNull(), quiet = quiet)) { Text(label) }
     }
 
     Column(modifier.fillMaxWidth().cardSurface(c).padding(14.dp).alpha(if (note == null || note == CardNote.failed) 1f else 0.75f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -126,6 +130,12 @@ internal fun AccessCard(
         if (largeText()) {
             toggle()
             first.forEach { button(it, Modifier.fillMaxWidth()) }
+        } else if (first.size > 1 && rest.isNotEmpty()) {
+            // Two answers in view and more behind: a row is too narrow for them.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                first.forEach { button(it, Modifier.fillMaxWidth()) }
+                toggle()
+            }
         } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             toggle()
             Spacer(Modifier.weight(1f))

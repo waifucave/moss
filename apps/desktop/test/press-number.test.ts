@@ -1,12 +1,13 @@
 // The page's half of the numbered press (press-bound.ts, lane WA): each TRUSTED press the sealed page handles gets the next number of its
 // load, and that number and the load's id ride the press's "received", its fresh report and its answer; an untrusted event gets no number
 // (and takes none from the count). The page's script runs here in happy-dom with the same IntersectionObserver stub the press tests use.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register();
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
+afterEach(() => { setSystemTime(); });
 import { FRESH_SETTLE_MS, buttonPage, ownCardPage } from "../src/main/sealed-pages";
 import { parsePressRef } from "../src/main/press-bound";
 
@@ -75,6 +76,27 @@ describe("the sealed page numbers its trusted presses", () => {
     expect(p2).toEqual({ load: p1.load, n: 2, kind: "pointer" });
     for (const c of second) expect(c.press).toEqual(p2);
     window.dispatchEvent(new Event("pagehide"));
+  });
+
+  test("a menu was open, a card arrives in its place, the press that was on its way answers nothing; once the card has been in view, a press answers", async () => {
+    const calls: Call[] = [];
+    // The page's clock is set by hand: on a busy computer a real wait runs past the 400 ms the presses have to fall in.
+    const opened = Date.now();
+    const at = (ms: number) => setSystemTime(new Date(opened + ms));
+    at(0);
+    load(buttonPage({ cardId: "c1", token: "t", option: "approve", label: "Approve", kind: "approve" }), calls);
+    const btn = document.querySelector(".seal-button")!;
+    for (const ms of [0, 150, 399, 400, 499]) {
+      at(ms);
+      fire(btn, true);
+    }
+    await wait(FRESH_SETTLE_MS + 60);
+    expect(calls.map((c) => c.what)).toEqual(["pressed:opening", "pressed:opening", "pressed:opening", "pressed:settling", "pressed:settling"]);
+    at(500);
+    calls.length = 0;
+    fire(btn, true);
+    await wait(FRESH_SETTLE_MS + 60);
+    expect(calls.map((c) => c.what)).toEqual(["pressed:received", "fresh:true", "answer:approve"]);
   });
 
   test("another page load has its own id: two loads' presses are never one", async () => {

@@ -66,17 +66,17 @@ describe("the blocks", () => {
 
   test("one that is gone says so in its row, and all do when the engine doesn't answer", async () => {
     const gone = await draw([{ id: "c1", computer: "Studio", state: "Done" }]);
-    expect(gone.words()).toEqual([["Settings", "Studio · Done"], ["Site", "This session can’t be found."]]);
+    expect(gone.words()).toEqual([["Settings", "Studio · Done"], ["Site", "Can’t be found."]]);
     gone.r.unmount();
     const off = await draw(undefined);
-    expect(off.words().map((w) => w[1])).toEqual(["Can’t be reached right now.", "Can’t be reached right now."]);
+    expect(off.words().map((w) => w[1])).toEqual(["Can’t be reached.", "Can’t be reached."]);
     off.r.unmount();
   });
 
   test("a press that opens nothing is told in the row", async () => {
     const { r, words, press } = await draw([{ id: "c1", computer: "Studio" }], false);
     await press(0);
-    expect(words()[0]).toEqual(["Settings", "Couldn’t open it. Try again."]);
+    expect(words()[0]).toEqual(["Settings", "Couldn’t open it."]);
     r.unmount();
   });
 });

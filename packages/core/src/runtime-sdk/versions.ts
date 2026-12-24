@@ -5,7 +5,15 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.125";
+/** Bumped to 0.0.135 (2026-12-23; 0.0.133 and 0.0.134 were not taken here): what a session's context holds (`Query.contextUsage`, `compactionRoom`), `compact()` that says
+ *  when there is nothing to compact, and a live spoken conversation (`openConversation`, the list `CONVERSATION_MODELS`), which nothing here uses yet. */
+/** Bumped to 0.0.137 (2026-12-23; 0.0.136 was not taken here): the model is told what an MCP server the engine connects to says about using it, as that server's own words
+ *  (`mcpServerInstructions: false` leaves it out; a plugin's server runs in MOSS, which tells its text itself), and Google's Gemini Live 1 as a conversation. */
+/** Bumped to 0.0.140 (2026-12-24): on Linux, a project inside a folder too full to look through keeps its shell. With 0.0.139: a session whose
+ *  writer was stopped opens again whoever has its process number now, a runtime that ends before its first word says why
+ *  (`CLIConnectionError.reason`), and a deleted session leaves nothing behind. With 0.0.138: a live spoken conversation as the handlers a
+ *  plugin exports, and more voices. */
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.140";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +55,19 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.125 (2026-12-22): a stop of the local engine that comes while another is under way is over when the engine has ended, as the first is.
+/** Bumped to 0.0.132 (2026-12-23; 0.0.131 was not taken here): a text is said while it is still being written (`openSpeech`, `speechVoices`, `speechSpeakerHandlers`, the
+ *  list `VOICE_MODELS` with prices and the days they change), over Fish Audio, xAI, Google and ElevenLabs, whose key goes in `xi-api-key`; the keyed socket carries
+ *  bytes where asked for, which `net.socket` stands on (its host half is `HostKeyedSocket`); the SDK is built with Bun 1.4.4 as MOSS is. */
+/** Bumped to 0.0.130 (2026-12-23): an answer that is being written says how many tokens it has so far (`message_delta` carries `usage.output_tokens`), and xAI is
+ *  called at the address its own documents give. */
+/** Bumped to 0.0.129 (2026-12-23; 0.0.128 was never published): a tool that was withdrawn in a conversation and is loaded again is offered to Claude again; an ended
+ *  model's row names the one that takes its place and an announced end its day (`successorOf`, `modelEnded`); what the sandbox stopped is reported as data; speech to
+ *  text for a recording and live sound; the local engine says `stopping` until its process has ended; on Linux a start the sandbox lost is always made again. */
+/** Bumped to 0.0.127 (2026-12-23): a resumed session has its task list again (rebuilt from its transcript, over a compaction, with its subagents' tasks), and on Linux
+ *  a command starts even while settings are saved. */
+/** Bumped to 0.0.126 (2026-12-23): the models of the last weeks (Claude Opus and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, GLM-5.4, MiniMax M4 and others), 148 rows marked
+ *  deprecated; `opus`, `sonnet`, `astra` and GLM `strong` name the new models, Muse `contributor` is `ember`, MiniMax `m2.7` is `flash`. No new API.
+ *  Before that, 0.0.125 (2026-12-22): a stop of the local engine that comes while another is under way is over when the engine has ended, as the first is.
  *  Before that, 0.0.124 (2026-12-22): the runtime runs a language model itself. The provider runtime carries a local engine (llama.cpp's server, pinned by address and
  *  SHA-256, for the model its host hands over: `createLocalEngine`, `openLocalEngineDoor`, `stageLocalEngine`, `localModelCatalog`; the runtime names no model of its
  *  own), which keeps what it has read of a chat when the engine is let go; the catalog has the provider `local`, with no row; and a host may word the runtime's tools

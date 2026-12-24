@@ -21,6 +21,43 @@ export interface SessionTaskRow {
   canStop?: boolean;
   /** It has a transcript of its own to open. */
   opens?: boolean;
+  /** The page it serves: its address as shown, and where it is when that isn't this one's: another environment, or inside the session alone (it opens only there). */
+  server?: { url: string; elsewhere?: string; inside?: boolean };
+  /** The session that is it, its id among the session's tasks where that differs, and what can be read of it. */
+  session?: string;
+  task?: string;
+  steps?: boolean;
+  output?: boolean;
+  /** What it says of itself now. */
+  note?: string;
+}
+
+/** One step of a task, and all that one holds. */
+export interface TaskStep { id: string; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }
+export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean } }
+
+export interface TasksPanelProps {
+  tasks: SessionTaskRow[];
+  /** The counts of all of them, where the list holds fewer. */
+  running?: number;
+  finished?: number;
+  read: (task: SessionTaskRow) => Promise<TaskInside>;
+  /** Moves each time the list was read: an unfolded row reads again too. */
+  turn?: number;
+  /** Stops one: the session's own, or one that a task's session started. */
+  onStop?: (task: SessionTaskRow, session?: string) => void;
+  onStopAll?: () => void;
+  /** Takes the finished ones out of the list. */
+  onClear?: () => void;
+  /** `stop` stops it: only for one that can be stopped. */
+  onTranscript?: (session: string, title: string, stop?: () => void) => void;
+  /** Where the window has a place for the panel's own buttons, beside its tabs: the bin stands there. `null`: not now. Without it the bin
+   *  stands on the finished ones' line. */
+  tools?: HTMLElement | null;
+  /** Opens the page a command serves, in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
+  /** The gallery's pictures only. */
+  initiallyOpen?: string;
 }
 
 export interface SessionPr {
@@ -30,22 +67,32 @@ export interface SessionPr {
   number: number;
   state: "open" | "draft" | "merged" | "closed";
   checks?: "running" | "passed" | "failed";
+  counts?: { total: number; done: number; failed: number };
+  added?: number;
+  removed?: number;
+  /** Its agent made it elsewhere than on the session's own branch: the agent's name. */
+  linkedBy?: string;
 }
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
- *  tab, the slim column: the bot's agents and tasks, its context and its outputs, and nothing about a
+ *  tab, the slim column: the bot's agents and tasks and its outputs, and nothing about a
  *  folder. Each part is optional. */
 export interface SessionViewProps {
-  /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents,
-   *  context and outputs. */
+  /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents
+   *  and outputs. */
   kind?: SessionKind;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
-  /** Stops one of them, or all that run. */
-  onStopTask?: (id: string) => void;
-  onStopTasks?: () => void;
-  /** Takes the finished ones out of the list. */
-  onClearTasks?: () => void;
+  /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */
+  finishedTasks?: number;
+  /** Of those, how many failed. */
+  failedTasks?: number;
+  onStopTask?: (task: SessionTaskRow) => void;
+  onOpenTasks?: () => void;
+  /** Opens the page one of them serves, in the panel's browser. */
+  /** The answers the person pinned, the oldest pin first; none, no section. */
+  pins?: { items: readonly { seq: number; text: string }[]; onShow?: (seq: number) => void; onUnpin: (seq: number) => void };
+  onOpenAddress?: (url: string) => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;
   /** The agent open in the panel now. */
@@ -55,20 +102,21 @@ export interface SessionViewProps {
     computer: string;
     /** It is this computer. */
     here: boolean;
-    /** That computer's level (spec §9.1): what its bots may do without asking. A change is always a sealed
-     *  card (§5.5), so a pick shows as asked for until the card is answered. */
-    level?: { label: string; requested?: string; onChange?: () => void };
+    /** Whether that computer stays awake for this session. */
+    awake?: { on: boolean; onSwitch: (on: boolean) => void };
     /** The folders it works in, as paths on that computer. */
-    folders: { name: string; path: string }[];
-    repository?: string;
+    folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
+    /** Its folder's repository, then the others its pull requests are in. */
+    repositories?: readonly string[];
+    /** Opens what its agent is told for every project, and what it remembers: MOSS's own agent's, on this environment. */
+    onInstructions?: () => void;
+    onMemory?: () => void;
     branch?: string;
     /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. */
     branches?: BranchMenuProps;
   };
-  /** How much of the model's context the session uses, 0 to 1. */
-  /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
-  context?: { used: number; detail?: string } | { notReported: true };
-  connectors?: { total: number; needSignIn: number; onOpen?: () => void };
+  /** Their plugins by name where the engine gives them; else the counts alone. */
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void; onSignIn?: (plugin: string) => void; note?: string };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];
@@ -76,22 +124,30 @@ export interface SessionViewProps {
     /** More than these. */
     more?: number;
     onShowMore?: () => void;
+    /** Why one couldn't be opened. */
+    problem?: string;
   };
   /** Its changes (lane D's), and the pull requests they became. A code session's only. */
   changes?: {
     /** The branch the changes are on, against its base. */
     label: string;
+    /** The folder they are in. */
+    name?: string;
     added: number;
     removed: number;
     files: number;
     onOpenDiff?: () => void;
-    onCreatePr?: () => void;
+    onCreatePr?: (draft: boolean) => void;
     /** Its pull request is being made. */
     creating?: boolean;
     /** Why it couldn't be made. */
     problem?: string;
     prs: SessionPr[];
     onOpenPr?: (id: string) => void;
+    /** Copies its address. */
+    onCopyPr?: (id: string) => void;
+    /** Takes a linked one out of the session's. */
+    onUnlinkPr?: (id: string) => void;
   };
 }
 

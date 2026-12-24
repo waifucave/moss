@@ -34,6 +34,7 @@
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
+import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
@@ -52,7 +53,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
   "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
-  "note", "plugin_message", "session_message", "message_delivery", "turn_step",
+  "note", "plugin_message", "session_message", "message_delivery", "turn_step", "reply_bubble",
 ]);
 
 /** The most messages one `message_delivery` or `turn_started` names (`MESSAGE_DELIVERY_MAX` in the protocol). */
@@ -123,7 +124,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
@@ -153,7 +154,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
       // MCP Apps: the page a plugin tool's successful result named (the driver stamped it; a log may come from elsewhere, so
       // it is parsed again here).
       const app = status === "completed" ? ToolApp.safeParse(event["app"]) : undefined;
-      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
+      const edits = status === "completed" ? editsOfRecord(event["edits"]) : undefined;
+      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(edits === undefined ? {} : { edits }), ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
     }
     default:
       return undefined;
@@ -244,7 +246,7 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         if (messages === undefined) return undefined;
         if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
-        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
+        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
@@ -297,6 +299,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         type: "user_message", ...envelope, threadId, text: input.text,
         // The inherited event names the client; MOSS's user input carries the device it came from instead.
         clientName: input.device, device: input.device, sentAt: input.sentAt,
+        ...(input.spoken !== undefined ? { spoken: input.spoken } : {}),
         ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
         ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
@@ -310,10 +313,10 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
+        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
       };
     case "routine":
-      if (opts.kind === "side-thread") {
+      if (opts.kind === "side-thread" || opts.kind === "coding") {
         return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
       }
       // A notification is the bot's to write up: projected under its own type, which clients do not draw (a client

@@ -6,27 +6,15 @@
 /** Tokens from lane B's catalog. */
 export const CATALOG_TOKENS = [
   "color.hairline",
-  "color.hairline.raised",
   "color.hover",
-  "color.raised",
   "color.selected",
   "color.text",
   "color.text.muted",
-  "color.text.placeholder",
-  "font.line.body",
-  "font.line.tight",
-  "font.sans",
-  "font.size.body",
-  "font.size.control",
   "font.size.label",
-  "font.size.title",
-  "font.weight.medium",
   "line.width",
   "radius.medium",
   "radius.small",
   "space.m",
-  "space.s",
-  "space.xl",
   "space.xs",
 ] as const;
 

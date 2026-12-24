@@ -80,6 +80,10 @@ function fakeBridge(views: Record<string, SpotView>) {
     terminalInput: async (mount, terminalId, input) => {
       calls.push({ op: "terminalInput", args: [mount, terminalId, input] });
     },
+    talk: async (mount, session, environment) => {
+      calls.push({ op: "talk", args: [mount, session, environment] });
+      return { talk: { id: "talk_1", session, environment: environment ?? "Studio", plugin: "moss/sidebar", since: 1, until: 2 } };
+    },
     userSend: async (mount, to, message) => {
       calls.push({ op: "userSend", args: [mount, to, message] });
       return {};
@@ -186,7 +190,7 @@ const VnPage = () => {
   vnApi = ui.usePluginApi();
   return h("p", null, "vn");
 };
-const hooks: { cards?: () => readonly { id: string }[]; api?: ReturnType<typeof ui.usePluginApi>; entries?: () => readonly { ref: string }[]; loaded?: () => boolean; questions?: () => readonly unknown[]; userSend?: unknown; t?: (key: string, params?: Record<string, string | number>) => string; menu?: () => Promise<string | null>; offer?: () => Promise<string | undefined>; claim?: () => Promise<unknown>; open?: () => Promise<void>; env?: unknown } = {};
+const hooks: { talk?: ReturnType<typeof ui.useTalk>; cards?: () => readonly { id: string }[]; api?: ReturnType<typeof ui.usePluginApi>; entries?: () => readonly { ref: string }[]; loaded?: () => boolean; questions?: () => readonly unknown[]; userSend?: unknown; t?: (key: string, params?: Record<string, string | number>) => string; menu?: () => Promise<string | null>; offer?: () => Promise<string | undefined>; claim?: () => Promise<unknown>; open?: () => Promise<void>; env?: unknown } = {};
 
 /** A window's columns: its `main` and `panel` spots, and the `sidebar` for a frame that is not a fill spot. */
 const Columns = () => h("div", null, h(ui.Spot, { name: "main", spotKey: "editor" }), h(ui.Spot, { name: "panel", spotKey: "side" }), h(ui.Spot, { name: "bar" }));
@@ -224,6 +228,7 @@ describe("the UI API in a layer", () => {
       const q = ui.useQuestions();
       hooks.questions = () => q.questions;
       hooks.userSend = ui.useUserSend();
+      hooks.talk = ui.useTalk();
       hooks.api = ui.usePluginApi();
       const approvals = ui.useApprovals();
       hooks.cards = () => approvals.cards;
@@ -238,7 +243,7 @@ describe("the UI API in a layer", () => {
       hooks.claim = () => drag.claim("g1");
       return h("nav", { "data-route": props.route, "data-plugin": entry.pluginId, "data-accent": String(tokens["color.accent"]) }, h("div", { ref: viewRef, "data-live-view": "" }));
     };
-    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "ret-slow": { RetryPart }, "ret-mounts": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
+    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "ret-slow": { RetryPart }, "ret-mounts": { RetryPart }, "ret-tabs": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
   });
 
   test("the document's entry renders with its props and tokens; an inline part from the same layer with its own", async () => {
@@ -498,6 +503,9 @@ describe("the UI API in a layer", () => {
     // A part of the bundled moss tree has the hook (the main process decides again, and gates the key press or
     // click); the runtime test covers a part of any other layer being refused there.
     expect(hooks.userSend).toBeDefined();
+    // A talk is asked for on the part's own mount; whether the press was real is main's to say.
+    expect(await hooks.talk!("s_code")).toMatchObject({ id: "talk_1", session: "s_code" });
+    expect(fake.calls.filter((c) => c.op === "talk").map((c) => c.args.slice(1))).toEqual([["s_code", undefined]]);
   });
 
   test("the plugin API in a layer: the terminal on the part's own connection, written only from trusted input", async () => {
@@ -865,6 +873,29 @@ describe("the UI API in a layer", () => {
       second.unmount();
     } finally {
       t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("each part asks for the browser's events itself: one that stays hears them once another that asked first is gone", async () => {
+    const via: string[] = [];
+    apiOverride["events.subscribe"] = (params, mount) => { if ((params as { areas: string[] }).areas[0] === "browser") via.push(mount); return { ok: true }; };
+    // (Our own panel's alone, so the plugins' types leave it out.)
+    const watch = (): void => { (held.api!.browser as unknown as { watch(heard: (change: unknown) => void): () => void }).watch(() => undefined); };
+    try {
+      const watcher = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-watcher") }));
+      await tick();
+      watch();
+      await tick();
+      const panel = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-panel") }));
+      await tick();
+      watch();
+      watch();
+      await tick();
+      expect(via).toEqual(["m-watcher", "m-panel"]);
+      watcher.unmount();
+      panel.unmount();
+    } finally {
       delete apiOverride["events.subscribe"];
     }
   });

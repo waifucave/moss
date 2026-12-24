@@ -2,12 +2,13 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseBuildFile } from "../release/plugin-staging";
-import { pictureRuns, previewFile } from "./picture-builds";
+import { pictureRuns, previewDownload, previewFile, previewNames } from "./picture-builds";
 
 test("the picture job accepts one build of each known editor", () => {
   expect([...pictureRuns("figcraft=123, gridcraft=456")]).toEqual([["figcraft", 123], ["gridcraft", 456]]);
   expect([...pictureRuns("vectorcraft=7,pdfcraft=8,lightcraft=9")]).toEqual([["vectorcraft", 7], ["pdfcraft", 8], ["lightcraft", 9]]);
-  for (const input of ["figcraft=0", "constructor=4", "vectorcraft=1,vectorcraft=2", "wordcraft=123", "gridcraft=1,gridcraft=2", "figcraft=12suffix"])
+  expect([...pictureRuns("wordcraft=1,deckcraft=2,filmcraft=3,effectcraft=4")]).toEqual([["wordcraft", 1], ["deckcraft", 2], ["filmcraft", 3], ["effectcraft", 4]]);
+  for (const input of ["figcraft=0", "constructor=4", "vectorcraft=1,vectorcraft=2", "wordcraft=0", "gridcraft=1,gridcraft=2", "figcraft=12suffix"])
     expect(() => pictureRuns(input)).toThrow();
 });
 
@@ -38,5 +39,23 @@ test("each bundled Creative preview changes only its own entry in the runner man
     expect(JSON.parse(preview).fetch.all).toEqual(original.map(row => row.into !== into ? row : {
       source: "ci-artifact", workflow: "craft-build.yml", run: 456, artifact: "craft-" + id + "-web", files, into,
     }));
+  }
+});
+
+test("a build of an editor MOSS fetches takes its release's place in the runner's copy of the plugin, and no other's", () => {
+  const read = (file: string) => readFileSync(join(import.meta.dir, "../../plugins", file), "utf8");
+  for (const [plugin, id] of [["office", "wordcraft"], ["office", "deckcraft"], ["media", "filmcraft"], ["media", "effectcraft"]] as const) {
+    const before = JSON.parse(read(`${plugin}/moss.json`)) as { downloads: Record<string, object> };
+    const { text, download } = previewDownload(read(`${plugin}/moss.json`), id, "c".repeat(64), 7);
+    const after = JSON.parse(text) as typeof before;
+    expect(download).toEqual({ ...before.downloads[id], sha256: "c".repeat(64), size: 7 });
+    expect({ ...after, downloads: { ...after.downloads, [id]: undefined } }).toEqual({ ...before, downloads: { ...before.downloads, [id]: undefined } });
+    const apps = read(`${plugin}/shared/apps.ts`), changed = previewNames(apps, id, { glue: "new.js", wasm: "new_bg.wasm" }, 7);
+    const lines = apps.split("\n"), now = changed.split("\n");
+    const other = now.filter((line, i) => line !== lines[i]);
+    expect(now.length).toBe(lines.length);
+    expect(other.length).toBe(2);
+    expect(other.join(" ")).toContain("size: 7,");
+    expect(other.join(" ")).toContain('glue: "new.js", wasm: "new_bg.wasm"');
   }
 });

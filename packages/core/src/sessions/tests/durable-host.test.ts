@@ -409,6 +409,34 @@ describe("DurableSessionHost on disk", () => {
     expect(d2.turns.map((t) => t.input)).toMatchObject([{ from: "bot", text: fromBot.text }]);
   });
 
+  test("an agent that keeps its notes gets them with its next turn: one given while it works too, and over a restart those of a turn that took none", async () => {
+    const { home, clock, host } = durable();
+    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); d.turn = (i, c) => { got.push([i.text, ...(i.text.startsWith("/") ? [] : c.takeNotes?.() ?? []).map((n) => n.text)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
+    const note = (text: string): DeliveredInput => ({ from: "note", label: "Project", text, by: { kind: "core" } });
+    const spec = { id: "c_lead", kind: "coding" as const, computer: "Studio", backend: "codex", root: "home/Studio/a" };
+    const d1 = keeper();
+    host.open(spec, d1);
+    await host.deliver("c_lead", note("one"));
+    await host.sendUser("c_lead", user("/compact"));
+    await flush();
+    await host.deliver("c_lead", note("two"));
+    d1.end();
+    await flush();
+    await host.close();
+    const d2 = keeper(), again = new DurableSessionHost({ home, clock });
+    again.open(spec, d2);
+    await again.sendUser("c_lead", user("go on"));
+    await flush();
+    d2.end();
+    await flush();
+    await again.sendUser("c_lead", user("and then"));
+    await flush();
+    expect([d1.got, d2.got]).toEqual([[["/compact"]], [["go on", "one", "two"], ["and then"]]]);
+    d2.end();
+    await flush();
+    await again.close();
+  });
+
   test("a failed turn doesn't end a bot's conversation: it is recorded, what waits runs, and it reopens after a restart", async () => {
     const { home, clock, host } = durable();
     // A driver that can't fold, so the bot's message waits for a turn of its own.
@@ -1962,6 +1990,20 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     await flush();
     const notices = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? textOf(r.input) : ""));
     expect(notices).toContain("Your message to c_gone was not delivered: it ended.");
+  });
+
+  test("an agent's report says how long its turn took, from its start to its end", async () => {
+    const { host, clock } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    clock.advance(1_000);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "start" });
+    await flush();
+    clock.advance(90_000);
+    agent.end({ text: "Done." });
+    await flush();
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).find((e) => e.type === "agent_finished")).toMatchObject({ agent: "a_one", tookMs: 90_000 });
   });
 
   test("notes a reattached driver can't take are dropped with a record, never silently", async () => {

@@ -1,0 +1,249 @@
+import SwiftUI
+
+/// A conversation cut into blocks that stay as they are while new messages come: only the block something changed in is drawn and
+/// laid out again. A block keeps its first row, and with it its place in the view tree, when messages come after it or before it.
+/// Only those near the screen are live (`BlockSight`), so a message costs the same however long the conversation is.
+@MainActor
+final class RowBlocks {
+    static let size = 8
+    struct Block: Identifiable, Equatable {
+        /// Its first row.
+        let id: String
+        let rows: [ChatMessage]
+        /// The message before its first.
+        let before: ChatMessage?
+        /// What the person said after each of the bot's messages in it: the option of a choice they took.
+        let replies: [String: String]
+        /// The questions its messages answer, by call id.
+        let answered: [String: String]
+        /// Another number whenever anything in it changed.
+        var version = 0
+
+        func says(_ b: Block) -> Bool { rows == b.rows && before == b.before && replies == b.replies && answered == b.answered }
+    }
+    private var made = 0
+    private var starts: Set<String> = []
+    private var seen: [ChatMessage] = []
+    private var blocks: [Block] = []
+
+    /// `whole`: one block (a coding session, whose rows are drawn as they always were).
+    func of(_ messages: [ChatMessage], whole: Bool) -> [Block] {
+        if same(messages, seen) { return blocks }
+        seen = messages
+        var cuts: [Int] = []
+        for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
+        if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
+            // Before the first known block (earlier messages were loaded), and after the last one.
+            let first = cuts.first ?? messages.count
+            cuts.insert(contentsOf: Array(stride(from: 0, to: first, by: Self.size)), at: 0)
+            while let last = cuts.last, messages.count - last > Self.size { cuts.append(last + Self.size) }
+        }
+        starts = Set(cuts.map { messages[$0].rowID })
+        var questions: [String: String] = [:]
+        for m in messages { if let q = m.question { questions[q.callId] = q.text } }
+        var out: [Block] = [], next: String?
+        let stood = Dictionary(blocks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for n in cuts.indices.reversed() {
+            let range = cuts[n]..<(n + 1 < cuts.count ? cuts[n + 1] : messages.count)
+            var replies: [String: String] = [:], answered: [String: String] = [:]
+            for i in range.reversed() {
+                let m = messages[i]
+                if m.role == .user { next = m.text } else if m.role == .bot, let next { replies[m.id] = next }
+                if let id = m.answersQuestion { answered[id] = questions[id] }
+            }
+            var block = Block(id: messages[range.lowerBound].rowID, rows: Array(messages[range]), before: range.lowerBound > 0 ? messages[range.lowerBound - 1] : nil,
+                              replies: replies, answered: answered)
+            if let was = stood[block.id], was.says(block) { block = was } else { made += 1; block.version = made }
+            out.append(block)
+        }
+        blocks = out.reversed()
+        return blocks
+    }
+
+    /// The very same array: nothing is compared, whatever its length.
+    private func same(_ a: [ChatMessage], _ b: [ChatMessage]) -> Bool {
+        a.count == b.count && a.withUnsafeBufferPointer { x in b.withUnsafeBufferPointer { y in x.baseAddress == y.baseAddress } } && !a.isEmpty
+    }
+}
+
+/// Which blocks are far from the screen. A far one stands as empty space of exactly the height it has, so nothing moves when it goes
+/// or comes back; one whose height isn't known as it is now is always live. One that comes back keeps the height it had until what it
+/// holds is there again (a picture that loads). Places are told from the conversation's end.
+@MainActor @Observable
+final class BlockSight {
+    /// What the scroll view shows, in points above its content's end, and how wide it is.
+    struct Shown: Equatable {
+        var above: CGFloat, height: CGFloat, width: CGFloat
+        /// Told only about every quarter of a screen.
+        init(above: CGFloat, height: CGFloat, width: CGFloat) {
+            let step = max(100, height / 4)
+            self.above = (above / step).rounded() * step; self.height = height; self.width = width
+        }
+    }
+    struct Measured: Equatable { let look: Look; let height: CGFloat }
+    /// Everything a block's height hangs on: what its rows say, the marks under them, and the day its times are told by.
+    struct Look: Equatable { let version: Int; var seen: String?; var last: String?; var day = 0 }
+    /// A Debug build launched with `-allRows` keeps every row live, to compare with.
+    static let isOn: Bool = {
+        #if DEBUG
+        !ProcessInfo.processInfo.arguments.contains("-allRows")
+        #else
+        true
+        #endif
+    }()
+
+    private(set) var far: Set<String> = []
+    @ObservationIgnored private var order: [String] = []
+    @ObservationIgnored private var heights: [String: Measured] = [:]
+    @ObservationIgnored private var shown: Shown?
+    /// A block that must be there: the one that is scrolled to.
+    @ObservationIgnored private var wanted: String?
+    /// The ones that came back a moment ago: they keep the height they had.
+    private(set) var back: Set<String> = []
+    private static let loads = Duration.seconds(3)
+
+    /// The blocks there are now, in order.
+    func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
+    func measured(_ id: String, _ m: Measured) {
+        if back.contains(id), let known = heights[id], known.look == m.look, m.height < known.height { return }
+        heights[id] = m
+        settle()
+    }
+    func shows(_ now: Shown) {
+        // Another width sets the rows anew.
+        if let shown, shown.width != now.width { heights = [:] }
+        shown = now
+        settle()
+    }
+    /// The text's size changed: every height is another.
+    func forget() { heights = [:]; settle() }
+    func want(_ id: String?) { wanted = id; settle() }
+
+    /// The height of the empty space a block stands as; none: it is live.
+    func space(for id: String, _ look: Look) -> CGFloat? {
+        guard far.contains(id), let m = heights[id], m.look == look else { return nil }
+        return m.height
+    }
+    /// The least height of a live block; none: as high as its rows are.
+    func least(for id: String, _ look: Look) -> CGFloat? {
+        guard back.contains(id), let m = heights[id], m.look == look else { return nil }
+        return m.height
+    }
+
+    #if DEBUG
+    /// How much of the screen shows the empty space of a far block, in points, with the content's end `above` its bottom.
+    func empty(above: CGFloat, height: CGFloat) -> CGFloat {
+        var y: CGFloat = 0, empty: CGFloat = 0
+        for id in order.reversed() {
+            guard let h = heights[id]?.height else { break }
+            if far.contains(id) { empty += max(0, min(y + h, above + height) - max(y, above)) }
+            y += h + ChatRhythm.sameSpeaker
+        }
+        return empty
+    }
+    #endif
+
+    private func settle() {
+        var out: Set<String> = []
+        if let shown {
+            // A screen more on either side is there before it is seen.
+            let from = shown.above - shown.height, to = shown.above + 2 * shown.height
+            var y: CGFloat = 0
+            for (n, id) in order.reversed().enumerated() {
+                guard let height = heights[id]?.height else { y += shown.height; continue }
+                if n > 0, id != wanted, y > to || y + height < from { out.insert(id) }
+                y += height + ChatRhythm.sameSpeaker
+            }
+        }
+        guard out != far else { return }
+        let came = far.subtracting(out)
+        far = out
+        if came.isEmpty { return }
+        back.formUnion(came)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.loads)
+            self?.back.subtract(came)
+        }
+    }
+}
+
+/// One block's place: its rows, or while it is far from the screen the space they take. It is asked anew only when something of it
+/// changed, so a message that comes asks its own block and not every one there is.
+struct BlockPlace<Rows: View & Equatable>: View, Equatable {
+    let id: String
+    let look: BlockSight.Look
+    let sight: BlockSight?
+    let rows: Rows
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.rows == b.rows }
+    var body: some View {
+        if let space = sight?.space(for: id, look) {
+            Color.clear.frame(height: space)
+        } else {
+            let least = sight?.least(for: id, look)
+            rows.equatable().onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
+                .frame(minHeight: least, alignment: .top)
+                // What it holds is there now: from here on it is as high as it is.
+                .onGeometryChange(for: BlockSight.Measured?.self) { least == nil ? .init(look: look, height: $0.size.height) : nil } action: { if let now = $0 { sight?.measured(id, now) } }
+        }
+    }
+}
+
+/// The rows of one block.
+struct ConversationRows: View, Equatable {
+    let block: RowBlocks.Block
+    let model: ConversationModel
+    let speaker: String
+    let room: ChatRoom?
+    /// Where its bubbles in sight stand; empty for a block out of sight.
+    let places: [String: (end: BubblePlace, top: BubblePlace)]
+    /// The person's newest message that was seen, and the answer the actions stand under, if they are here.
+    let seenID: String?
+    let lastAnswer: String?
+    /// The clock the times are told by, and its day: "Today" is over at midnight.
+    let now: Int64?
+    let day: Int
+    let share: (ChatReplyFile, ChatMessage) -> Void
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.room != nil && a.room === b.room && a.model === b.model && a.speaker == b.speaker && a.seenID == b.seenID && a.lastAnswer == b.lastAnswer
+            && a.now == b.now && a.day == b.day && a.places.count == b.places.count
+            && a.places.allSatisfy { id, p in b.places[id].map { $0.end == p.end && $0.top == p.top } ?? false }
+            && a.block.id == b.block.id && a.block.version == b.block.version
+    }
+
+    var body: some View {
+        let chat = model.kind == .bot
+        VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
+            ForEach(Array(block.rows.enumerated()), id: \.element.rowID) { i, m in
+                let prev = i > 0 ? block.rows[i - 1] : block.before
+                let divider = prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000
+                let followsSeen = seenID != nil && prev?.id == seenID
+                if divider {
+                    let now = now ?? Int64(Date().timeIntervalSince1970 * 1000)
+                    Text(chat ? TimeText.chatDivider(at: m.at, now: now) : TimeText.divider(at: m.at, now: now))
+                        .font(chat ? .caption : .footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity)
+                        .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
+                        .accessibilityAddTraits(.isHeader)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured("day/" + m.rowID, $0) } }
+                        .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
+                }
+                if !chat, model.fresh?.shown.line == m.rowID { NewLine().id(NewLine.id) }
+                MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
+                           mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
+                           answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
+                    .equatable()
+                    .modifier(MessageActions(message: m, model: model))
+                    .modifier(BubbleColumn(outgoing: m.role == .user))
+                    .modifier(ComesIntoView(fresh: model.fresh, seq: EarlierShown.seq(ofMessage: m.id)))
+                    .id(m.rowID)
+                    #if DEBUG
+                    .background {
+                        if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
+                    }
+                    #endif
+                    .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
+                if m.id == lastAnswer, !m.text.isEmpty { CodeAnswerActions(message: m) }
+            }
+        }
+    }
+}

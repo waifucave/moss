@@ -17,7 +17,8 @@
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { AnyPluginId, BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** The hello feature an engine that serves the list names (`protocol.hello`'s result `features`). */
@@ -29,6 +30,9 @@ export const LINK_FEATURE_SETTINGS_ICON = "settings-icon-1";
 /** The link feature an engine names when a question about an app here is asked where the bot's conversation is (`access.*`,
  *  approvals/app-access-link.ts). With an older one on either end both keep the card they had. */
 export const LINK_FEATURE_APP_ACCESS = "app-access-1";
+/** The link feature an engine names when a card about a browser that can't be used, and the word that the person has stopped using an
+ *  app, go where the conversation is too (`access.offer`, `access.word`). */
+export const LINK_FEATURE_BROWSER_CHOICE = "browser-choice-1";
 /** The section and the ids' prefix of the apps the person answered a card about (`opensky:<app id>`). */
 export const APP_ACCESS_SECTION = "opensky";
 export const APP_ACCESS_ID_PREFIX = "opensky:";
@@ -59,6 +63,15 @@ export const SettingChoice = z.object({
   value: z.union([utf16(256, 1), z.number().finite(), z.boolean()]),
   title: utf16(200, 1),
   confirm: z.literal(true).optional(),
+  /** A few words beside the title, such as a price; and a sentence about it, shown when asked for. */
+  detail: utf16(200, 1).optional(),
+  help: utf16(500, 1).optional(),
+  /** Why it can't be chosen now ("add your key in Settings first"): `settings.set` refuses it with this. */
+  off: utf16(300, 1).optional(),
+  /** With `off`: all it waits for is the person's key for this plugin (`plugin.auth.signIn`), so what shows it can take the key there. */
+  needsKey: AnyPluginId.optional(),
+  /** What holds while nothing is chosen. */
+  now: z.literal(true).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 
@@ -88,8 +101,8 @@ const entryFields = {
   apps: z.array(SettingsApp).min(1).max(2),
   kind: utf16(32, 1),
   choices: z.array(SettingChoice).max(64).optional(),
-  /** A long list of choices kept out of the record (the models of every provider): the client asks for it with
-   *  `settings.choices`. `value` still names the chosen one. */
+  /** A list of choices kept out of the record (the models of every provider; a plugin's own field, `plugin:<id>.<key>`, whose
+   *  choices the plugin names when asked): the client asks for it with `settings.choices`. `value` still names the chosen one. */
   choicesFrom: utf16(64, 1).optional(),
   min: z.number().finite().optional(),
   max: z.number().finite().optional(),
@@ -124,7 +137,7 @@ export const SettingsComputerList = z.object({
 });
 export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
 
-/** The long choice lists `choicesFrom` names. */
+/** The long choice lists `choicesFrom` names, beside the plugins' own (`plugin:<id>.<key>`). */
 export const SETTINGS_CHOICE_LISTS = ["models"] as const;
 
 export const SettingsChangedEvent = coreEvent("settings_changed", { computer: ComputerName, ids: z.array(utf16(300, 1)).max(512) });
@@ -154,42 +167,50 @@ export type WindowSetting = z.infer<typeof WindowSetting>;
 export const SETTINGS_LIST_METHODS = {
   secretPending: defineMethod({
     name: "secret.pending", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: z.object({ prompts: z.array(SecretPrompt) }),
     doc: "Pending private entry cards in conversations. Contains names and purposes only.",
   }),
   secretSubmit: defineMethod({
     name: "secret.submit", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.answer,
     params: z.strictObject({ request: z.string().uuid(), value: utf16(8192, 1).nullable() }),
     result: z.object({ saved: z.boolean() }),
     doc: "Send directly from an entry card to the environment credential store, or null to cancel. Never replay or queue.",
   }),
   secretSaved: defineMethod({
     name: "secret.saved", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: SavedSecrets,
     doc: "The secrets saved for the bots, for Settings: names, purposes and last use here. Never a value.",
   }),
   secretSave: defineMethod({
     name: "secret.save", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { tool: "Secrets" },
     params: z.strictObject({ name: SecretName, purpose: utf16(500, 1), value: utf16(8192, 1) }), result: SavedSecrets,
     doc: "The person adds or replaces a saved secret in Settings. The value goes to the credential store and never comes back.",
   }),
   secretRemove: defineMethod({
     name: "secret.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { tool: "Secrets" },
     params: z.strictObject({ name: SecretName }), result: SavedSecrets,
     doc: "The person removes a saved secret in Settings.",
   }),
   readsList: defineMethod({
     name: "reads.list", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: "reads",
     params: z.object({}), result: ReadRules,
     doc: "The files bots and agents may not read, as the person's own `Read(...)` rules on this environment.",
   }),
   readsDeny: defineMethod({
     name: "reads.deny", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { action: "reads.deny" },
     params: z.strictObject({ rule: utf16(2048, 1) }), result: ReadRules,
     doc: "Adds a place to that list: a folder or file by its path (`~/Private`), a pattern, or a `Read(...)` rule as written.",
   }),
   readsRemove: defineMethod({
     name: "reads.remove", owner: "J", roles: ["app", "remote"], userOnly: true, windowOnly: true,
+    chat: { action: "reads.remove" },
     params: z.strictObject({ rule: utf16(4096, 1) }), result: ReadRules,
     doc: "Takes one rule off that list, by its exact text.",
   }),
@@ -207,25 +228,39 @@ export const SETTINGS_LIST_METHODS = {
   }),
   settingsList: defineMethod({
     name: "settings.list", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName.optional() }),
     result: z.object({ computers: z.array(SettingsComputerList).max(64) }),
     doc: "Every environment's settings (or one's), each from its own last record, with each entry's `change` for this caller and when it was published. A client reads it again after `settings_changed`.",
   }),
   settingsChoices: defineMethod({
     name: "settings.choices", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, list: utf16(64, 1) }),
     result: z.object({ choices: z.array(SettingChoice).max(10_000) }),
     doc: "A long choice list an entry names (`choicesFrom`), from the environment that owns the entry: refused at once when it is off.",
   }),
   settingsIcon: defineMethod({
     name: "settings.icon", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, id: utf16(300, 1) }),
     /** A small PNG, base64; null when the system gives none (or that environment is off or its MOSS is older). */
     result: z.object({ png: utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }),
     doc: "The icon of the app an `opensky:<app id>` entry is about, from the environment that owns the entry. Kept out of the list and out of the cards; a client keeps what it read.",
   }),
+  uiKeyTaken: defineMethod({
+    name: "ui.keyTaken", owner: "J", roles: ["app"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ taken: z.boolean() }), result: z.object({ ok: z.literal(true) }),
+    doc: "MOSS Code, or its host, says whether another program on this environment has the key for a new session, so that Settings can.",
+  }),
+  settingsOpenFile: defineMethod({
+    name: "settings.openFile", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.opens,
+    params: z.strictObject({}), result: z.object({ ok: z.literal(true) }),
+    doc: "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
+  }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { setting: "*" },
     params: z.object({
       computer: ComputerName,
       id: utf16(300, 1),

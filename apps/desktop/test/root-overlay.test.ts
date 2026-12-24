@@ -67,6 +67,12 @@ describe("what the root document draws beside the shell's frame", () => {
     expect(strip.background).toBeUndefined();
     expect(strip["border-top"]).toBeUndefined();
     expect(declarations("#moss-notices[data-floating]")).toMatchObject({ position: "fixed", "pointer-events": "none" });
+    // In the window's first row and over the drag strip, which would take its press while a core page is open.
+    expect(declarations("#moss-notices[data-floating]").top).toContain("--moss-stage-top");
+    expect(Number(declarations("#moss-notices[data-floating]")["z-index"])).toBeGreaterThan(Number(declarations("#moss-drag")["z-index"]));
+    // After the sidebar's button and the two to the place before and after; a session's own window hasn't those two.
+    expect(declarations("#moss-notices[data-floating]").left).toContain("+ 98px");
+    expect(declarations(":root[data-one-session] #moss-notices[data-floating]").left).toContain("+ 40px");
     // The action and list never move out of their host, even while the host floats.
     expect(declarations(".moss-notices__pill")["pointer-events"]).toBe("auto");
     expect(declarations(".moss-notices__panel")["pointer-events"]).toBe("auto");
@@ -150,6 +156,18 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     expect(strip.hasAttribute("data-floating")).toBe(true);
     onMessage!({ type: "core-notices-placement", floating: false });
     expect(strip.hasAttribute("data-floating")).toBe(false);
+    // MOSS's own shell draws the bell inside its frame meanwhile: the root takes no room for one, so nothing in the window moves.
+    expect(strip.hasAttribute("data-in-shell")).toBe(true);
+    expect(declarations("#moss-notices[data-in-shell]").display).toBe("none");
+    onMessage!({ type: "core-notices-placement", floating: true });
+    expect([strip.hasAttribute("data-floating"), strip.hasAttribute("data-in-shell")]).toEqual([true, false]);
+    // Another shell has no bell of its own: the root's stays, in the flow under the stage.
+    const shell = document.querySelector<HTMLElement>("#moss-stage iframe")!;
+    shell.dataset.mossLayer = "other-shell";
+    onMessage!({ type: "core-notices-placement", floating: false });
+    expect([strip.hasAttribute("data-floating"), strip.hasAttribute("data-in-shell")]).toEqual([false, false]);
+    shell.dataset.mossLayer = "moss";
+    onMessage!({ type: "core-notices-placement", floating: false });
 
     onMessage!({ type: "core-page-aside", aside: true });
     await wait();

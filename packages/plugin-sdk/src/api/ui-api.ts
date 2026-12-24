@@ -138,8 +138,8 @@ export interface PendingQuestion {
 export type UserSendTarget = { bot: string } | { target: string } | { session: string };
 
 /** The user's words, with pictures they made or chose (an annotated screenshot from the browser view's strip, L's
- *  ask). */
-export type UserSendMessage = string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] };
+ *  ask) and, to a coding session, files (at most 8, each at most 20 MB). */
+export type UserSendMessage = string | { text: string; /** To a coding session: it waits for the running turn's end. */ wait?: true; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] };
 
 /** `<Card id>`: an approval card's sealed frames, for a component whose plugin has `approvals` (§5.5). Style tokens
  *  go in; nothing comes out. A filter, opacity below 1 or a transform other than a move or an enlargement on a frame or
@@ -155,13 +155,15 @@ export interface CardElementProps {
 }
 /** The readable lines the app composes from a card's own sealed fields, drawn sealed like any field: `summary` ("Alpha
  *  wants to edit ~/Downloads/story.md"), `preview` (a small diff, a command, a file's start) and `always` (what "Always
- *  allow" would store). A card with nothing to say for one draws nothing there. */
-export type CardComposedField = "summary" | "preview" | "always";
+ *  allow" would store) and `step` (what the agent itself says the call is for, where it says so). A card with nothing to say for one draws nothing there. */
+export type CardComposedField = "summary" | "preview" | "always" | "step";
 /** `<Card.Field name>`: one sealed field; a field the card doesn't have draws nothing. */
 export interface CardFieldProps {
   name: CardFieldName | CardComposedField;
   /** Clamps the field to this many lines; the frame itself offers the rest, so nothing sealed is cut unseen. */
   lines?: number;
+  /** Told whether the frame leaves something out: more lines than it was given, or a preview that is shortened. Never a word of it. */
+  onCut?: (cut: boolean) => void;
   className?: string;
 }
 /** `<Card.Approve>`, `<Card.Deny>`: a sealed button, the first option of its kind, or a named one (`option`, from
@@ -178,12 +180,20 @@ export interface CardButtonProps {
   className?: string;
 }
 
-export type SealedLook = "label" | "check" | "cross" | "open";
+/** Beside the glyphs: `compact`, the label on a button 28 high; `split`, the same as the first half of a split button, and `key`, with the caps of
+ *  the key that presses it (Command or Ctrl with Return; `useCardKey`); and two rows of the menu under its other half, each a label over one
+ *  line of what it does: `row`, an approve that is remembered, and `next`, this approve together with the session's next higher level (a
+ *  coding session's, `""` where there is none). */
+export const SEALED_LOOKS = ["label", "check", "cross", "open", "compact", "split", "key", "row", "next"] as const;
+export type SealedLook = (typeof SEALED_LOOKS)[number];
 
 /** Whether a sealed button may wear a glyph: ✓ approves, ✕ denies, ↗ opens an elicitation's link. */
-export function isSealedLookAllowed(look: SealedLook, option: { kind: "approve" | "deny" }, cardKind: string): boolean {
+export function isSealedLookAllowed(look: SealedLook, option: { kind: "approve" | "deny"; remember?: string }, cardKind: string): boolean {
   switch (look) {
-    case "label": return true;
+    case "label": case "compact": return true;
+    case "split": return option.kind === "approve";
+    case "key": case "next": return option.kind === "approve" && option.remember === undefined && (cardKind === "tool" || cardKind === "agent-permission");
+    case "row": return option.kind === "approve" && option.remember === "always";
     case "check": return option.kind === "approve" && cardKind !== "elicitation";
     case "cross": return option.kind === "deny";
     case "open": return option.kind === "approve" && cardKind === "elicitation";
@@ -193,9 +203,14 @@ export function isSealedLookAllowed(look: SealedLook, option: { kind: "approve" 
 /** `<AppView call>`: places an MCP Apps page where a tool's result shows (§5.5). A page no component places within 2
  *  seconds shows as text. */
 export interface AppViewProps {
-  /** The tool call: its session and its id, which is unique only within the session. */
+  /** The tool call: its session and its id, which is unique only within the session. For a page a session made (the library's, for a
+   *  part whose plugin holds `files` too), `page:<version>:<the file's id in the library>` in the id's place. */
   call: { session: string; callId: string };
   className?: string;
+  /** The page takes the height of its place and scrolls inside itself, and hides while something of the window lies over it. */
+  fill?: boolean;
+  /** What shows where the page can't. */
+  fallback?: UiNode;
 }
 
 export interface CardComponents extends UiComponent<CardElementProps> {

@@ -2,7 +2,7 @@
 // real line breaks (never the call's input as escaped JSON), a preview that says where it leaves something out, and
 // every word escaped (spec §5.5).
 import { describe, expect, test } from "bun:test";
-import { alwaysSentence, nameFromId, shortenPath, summarize, underHome } from "../src/main/card-summary";
+import { alwaysSentence, askedOf, nameFromId, shortenPath, summarize, underHome } from "../src/main/card-summary";
 import { askHtml, colourAlpha, fieldPage, ownCardPage, previewHtml, readable, sealedEscape, summaryFieldPage } from "../src/main/sealed-pages";
 
 const detail = (input: unknown) => ({ type: "code" as const, code: JSON.stringify(input, null, 2), language: "json" });
@@ -161,7 +161,9 @@ describe("the fallback card", () => {
     const c = card("Edit", { file_path: "/Users/k/Downloads/story.md", old_string: "a\nb", new_string: "a\nc" }, { paths: { type: "code", code: "/Users/k/Downloads/story.md" } });
     const page = ownCardPage({ cardId: "card_x", token: "se_1", origin: "user", issuedAt: 0, expiresAt: null, fields: c.fields, options, summary: summarize(c, "Alpha", "/Users/k"), computer: "Delta" });
     const first = page.slice(page.indexOf("<main"), page.indexOf("<details"));
-    expect(first).toContain("wants to edit");
+    // One question says who, what and where; nothing under it says it again.
+    expect(first.replace(/<[^>]+>/g, "")).toContain("Allow Alpha to edit ~/Downloads/story.md on Delta?");
+    expect(first).not.toContain('class="sub"');
     expect(first).toContain("~/Downloads/story.md");
     expect(first).toContain('class="line del"');
     expect(first).not.toContain("old_string");
@@ -177,6 +179,26 @@ describe("the fallback card", () => {
     const page = ownCardPage({ cardId: "card_x", token: "se_1", origin: "user", issuedAt: 0, expiresAt: null, fields: { title: { type: "text", text: "T" } }, options });
     expect(page).toContain('document.addEventListener("toggle", moved, true)');
     expect(page).toContain("const moved = () => { openedAt = Date.now(); }");
+  });
+});
+
+describe("the question", () => {
+  const ask = (c: Parameters<typeof summarize>[0], name?: string) => askHtml(summarize(c, name, HOME)!).replace(/<[^>]+>/g, "");
+  const text = (t: string) => ({ type: "text" as const, text: t });
+  const say = (sentence: string, said: string[] = ["title", "computer"]) => ({ ask: sentence, labels: {}, said });
+  test("a command stands in its box, so the question calls it this", () => {
+    const c = { ...card("Bash", { command: "ls" }, { title: text("Run a command"), command: { type: "code", code: "ls" } }), say: say("Alpha wants to run a command on Delta") };
+    expect(ask(c, "Alpha")).toBe("Allow Alpha to run this on Delta?");
+    expect(ask({ ...c, bot: undefined, kind: "agent-permission" })).toBe("Allow this coding session to run this on Delta?");
+  });
+  test("a title the engine doesn't count as said stays in sight", () => {
+    const c = { ...card("Write", { content: "x" }, { title: text("Save files") }), say: say("Alpha wants to change files on Delta", []) };
+    expect(ask(c, "Alpha")).toBe("Allow Alpha to write a file on Delta? Save files");
+  });
+  test("the engine's own sentence becomes the question where it begins with a known name, and stays as it is anywhere else", () => {
+    expect(askedOf("Cook wants to start OpenCode on Beta", "Cook")).toBe("Allow Cook to start OpenCode on Beta?");
+    expect(askedOf("A session of yours wants to use a tool on Beta", "A bot")).toBe("Allow a session of yours to use a tool on Beta?");
+    expect(askedOf("Cook wants write access to ~/music for shell commands", "Cook")).toBe("Cook wants write access to ~/music for shell commands");
   });
 });
 
@@ -279,11 +301,11 @@ describe("the Browser acting card", () => {
   test("one sentence, the act in words on its own line, never the tool's name", () => {
     const s = summarize(browser("alpha"), "Alpha", HOME)!;
     expect(s.verb).toBe("click and type on browser-other.test");
-    expect(askHtml(s)).toContain("wants to click and type on browser-other.test");
+    expect(askHtml(s)).toContain("to click and type on browser-other.test?");
     expect(askHtml(s)).not.toContain("use ");
     expect(s.preview).toEqual({ kind: "lines", lines: ['Click the button "Say hello"'], hidden: 0, mono: false });
   });
-  test("a coding session has no bot: This coding session wants to ...", () => {
+  test("a coding session has no bot: it is this coding session that asks", () => {
     expect(summarize(browser(undefined), undefined, HOME)).toMatchObject({ who: "This coding session", verb: "click and type on browser-other.test" });
   });
   test("the kept rule is said without the tool's internal name", () => {
@@ -333,7 +355,8 @@ describe("a paired environment's sealed tool card", () => {
     expect(s.note).toContain("only in home/Beta/app");
     expect(s.note).toContain("never its .git or settings");
     expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).toContain("line.scrollWidth > line.clientWidth");
-    expect(previewHtml(s)).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
+    // The colours are marks round the words; without them the command stands there letter for letter.
+    expect(previewHtml(s).replace(/<\/?span[^>]*>/g, "")).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
     expect(previewHtml(s)).not.toContain("…");
   });
   test("a bot and a remote read name the file without showing input JSON", () => {

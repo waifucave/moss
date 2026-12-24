@@ -3,6 +3,7 @@
 // its canvas). A module starts once per document, so each editor and its canvas are kept for the document's life and moved
 // into whichever element shows them. Opens, saves and copies run one at a time; an open is known from the editor's own
 // report of its documents (identity.ts), never from the call that handed the file over.
+import { PointerNudge } from "../../../vendor/craft/nudge";
 import { commandKey, sendTheme, type EditorTheme } from "../../../vendor/craft/host-theme";
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { nameKey, withExt, type CreativeApp } from "../shared/apps";
@@ -157,6 +158,7 @@ export abstract class BaseEditor implements EditorLike {
     c.className = "creative-canvas";
     c.tabIndex = 0;
     this.canvas = c;
+    this.#nudge = new PointerNudge(doc, () => doc.getElementById(app.canvasId) ?? this.canvas, o.nudgeMs ?? NUDGE_MS);
   }
 
   protected set(s: EditorStatus): void {
@@ -212,29 +214,16 @@ export abstract class BaseEditor implements EditorLike {
     return within(p, Math.max(500, ms), `${this.app.title}: ${what}`);
   }
 
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
+  readonly #nudge: PointerNudge;
 
   /** Starts the pointer input that makes an editor whose frame loop draws only on input draw frames (a command or a click is
    *  applied on a frame). Counted: input goes on until every `draw` has its `rest`. */
   protected draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? NUDGE_MS);
-    }
+    this.#nudge.draw();
   }
 
   protected rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
-    }
+    this.#nudge.rest();
   }
 
   protected checkReady(): void {
@@ -555,6 +544,9 @@ type PdfApi = { request(method: string, params?: unknown): Promise<unknown> };
 export class PdfEditor extends BaseEditor {
   #asked?: Asked;
   #eventDirty = false;
+  /** The document whose bytes the editor handed over and that no file holds yet. The editor calls it saved from that moment;
+   *  here it stays unsaved until `saved` says that it was written. */
+  #unwritten?: object;
   #theme?: EditorTheme;
   setTheme(value: EditorTheme): void {
     this.#theme = value;
@@ -577,14 +569,20 @@ export class PdfEditor extends BaseEditor {
     });
     c.addEventListener(`${id}:dirty`, (e) => {
       this.#eventDirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true;
-      this.dirty = this.#eventDirty;
+      this.dirty = this.#eventDirty || this.#isUnwritten();
       this.tell();
     });
     c.addEventListener(`${id}:save`, (e) => this.#onSave((e as CustomEvent).detail));
   }
 
+  #isUnwritten(): boolean {
+    return this.#unwritten !== undefined && this.#unwritten === this.bound;
+  }
+
   #onSave(detail: unknown): void {
     const d = (detail ?? {}) as { name?: unknown; bytes?: unknown; saveAs?: unknown };
+    // A copy or a Save as of a document without unsaved work leaves nothing unwritten.
+    if (d.saveAs !== true || this.dirty) this.#unwritten = this.bound;
     const bytes = toBytes(d.bytes) ?? new Uint8Array();
     const e: SaveEvent & { bytes: Uint8Array } = { name: String(d.name ?? "untitled"), size: bytes.length, bytes, ...(typeof d.saveAs === "boolean" ? { saveAs: d.saveAs } : {}) };
     const asked = this.#asked;
@@ -688,6 +686,7 @@ export class PdfEditor extends BaseEditor {
       }
     }
     if (active !== undefined && active.dirty === undefined) active.dirty = this.#eventDirty;
+    if (active !== undefined && this.#isUnwritten()) active.dirty = true;
     return { docs, ...(active !== undefined ? { active } : {}), via: "ui.state" };
   }
 
@@ -766,19 +765,57 @@ export class PdfEditor extends BaseEditor {
       other = () => r({ other: true });
     });
     this.#asked = { format, names: new Set([...(this.bound?.names ?? []), ...(own ? [nameKey(name)] : [])]), take: (e) => take(e), other };
+    const unsaved = this.dirty;
     try {
       await this.#ask("ui.command", { id: "file.save" }, CALL_MS);
-      const r = await within(got, SAVE_EVENT_MS, `${this.app.title}: the saved file`);
+      const r = await this.#answered(got);
       if ("other" in r) throw new Error(DIFFERENT_DOCUMENT);
       if (!looksLike("pdf", r.bytes)) throw new Error("the editor's file isn't a .pdf file, so nothing was written");
+      // A copy of a document without unsaved work leaves it so.
+      if (!own && !unsaved) this.#unwritten = undefined;
       return r.bytes;
     } finally {
       this.#asked = undefined;
     }
   }
 
+  /** The file of a save that was asked for. The editor may ask the person first (whether to lock a signature into the page;
+   *  `ui.state` says `save_waits` meanwhile): that time is theirs and isn't counted. A question closed without a save ends it. */
+  async #answered<T>(got: Promise<T>): Promise<T> {
+    const limit = this.o.eventMs ?? SAVE_EVENT_MS;
+    const wait = (ms: number) => Promise.race([got.then((file) => ({ file })), sleep(ms).then(() => undefined)]);
+    // The pointer input that makes the editor draw would take a press on the question's buttons away, so while it is open
+    // the editor is only made to draw once a press or a key has ended.
+    let ended = false;
+    const end = () => void (ended = true);
+    for (const type of ["pointerup", "keyup"]) this.doc.addEventListener(type, end, true);
+    try {
+      let asking = false;
+      for (let since = Date.now(); ; ) {
+        const r = await wait(Math.min(250, limit / 4));
+        if (r !== undefined) return r.file;
+        const nudged = !asking || ended;
+        ended = false;
+        const state = (nudged ? this.#ask("ui.state", undefined, SNAPSHOT_MS) : within(this.#api().request("ui.state"), SNAPSHOT_MS, "ui.state")) as Promise<{ save_waits?: unknown } | null>;
+        const waits = await state.then((st) => st?.save_waits === true, () => undefined);
+        if (waits === true || (waits === undefined && asking)) {
+          asking = true;
+          since = Date.now();
+        } else if (asking) {
+          // The save runs with the answer, so its file is here by now, or none comes.
+          const last = await wait(Math.min(1_000, limit));
+          if (last !== undefined) return last.file;
+          throw new Error("the editor's question was closed without saving");
+        } else if (Date.now() - since > limit) throw new Error(`${this.app.title}: the saved file: no answer in ${Math.round(limit / 1000)} s`);
+      }
+    } finally {
+      for (const type of ["pointerup", "keyup"]) this.doc.removeEventListener(type, end, true);
+    }
+  }
+
   protected async afterSaved(): Promise<void> {
     this.#eventDirty = false;
+    this.#unwritten = undefined;
   }
 }
 

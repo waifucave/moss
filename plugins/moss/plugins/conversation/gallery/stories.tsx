@@ -1,22 +1,30 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
-import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
+import { CodeQuestion } from "../client/messages/CodeQuestion";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
-import type { BotItem, ConversationItem, ToolCall } from "../client/types";
+import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
+  approval,
+  CONFIRM_CARD,
+  ELICITATION_CARD,
+  user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
+  AWAY_EDIT,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  CONNECTOR_CARD,
+  CONNECTOR_SIGN_IN,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -60,6 +68,8 @@ import {
   longConversation,
   openuiBlock,
   thinking,
+  CONNECTOR_PICTURE,
+  CONNECTOR_STEPS,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
 import type { Story } from "./story";
@@ -68,7 +78,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"], [CONNECTOR_CARD]: ["later", "sign-in"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD, CONNECTOR_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -93,6 +103,49 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
   );
 }
 
+const ROWS_CARD = "card-rows";
+const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
+  title: "Let a routine run at a higher level?", what: "It would run without asking until you take it back.", detail: "Routine: Nightly backup\nBot: Alpha\nLevel: Fully automatic",
+} } }, { titledCards: [ROWS_CARD] });
+const ROWS: ConversationItem[] = [
+  user(at(0, 16, 7), "Let the backup run without asking me each night."),
+  approval(at(0, 16, 7), { cardId: ROWS_CARD, cardKind: "change", options: [{ id: "deny", kind: "deny" }, { id: "approve", kind: "approve" }] }),
+];
+
+/** The card with "Show all" pressed. */
+function OpenedRows() {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('.cl-conv-approval__show-all[aria-expanded="false"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, []);
+  return <div ref={page} style={{ display: "contents" }}><TestLayer runtime={rowsRuntime}><ConversationView {...COMMON} items={ROWS} /></TestLayer></div>;
+}
+
+/** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
+function ReadBack() {
+  const [all] = useState(() => {
+    // Answers of very different heights, with a table of steps or a piece of code in some: none is as tall as the view takes a row it hasn't drawn to be.
+    const items = longConversation(32).map((item, i) => (item.kind === "bot" ? { ...item, text: item.text + ["", "\n\nThe steps were:\n\n- built\n- tested\n- shipped", "\n\n```ts\nconst step = 1;\nconst next = step + 1;\nrun(next);\n```", "\n\nMore on this one. ".repeat(6)][(i >> 1) % 4] } : item) as ConversationItem);
+    return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
+  });
+  const [from, setFrom] = useState(all.length - 20);
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again. It comes after a moment; where the check holds it
+  // (`data-hold`), when the check says so (`read-on`), so nothing of it hangs on how fast the machine is.
+  const asked = useRef<number | undefined>(undefined);
+  const at = useRef<HTMLDivElement>(null);
+  const earlier = () => {
+    const el = at.current;
+    if (asked.current === from || el === null) return;
+    asked.current = from;
+    const come = () => { delete el.dataset.asked; setFrom(Math.max(0, from - 15)); };
+    if (el.dataset.hold === undefined) return void setTimeout(come, 300);
+    el.dataset.asked = "";
+    el.addEventListener("read-on", come, { once: true });
+  };
+  return <div ref={at} data-read-from={from} style={{ display: "contents" }}><View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} /></div>;
+}
+
 /** Message parts on their own, in the conversation's column, for states a whole view cannot hold
  *  still (an opened row, a half-made answer). */
 function Parts({ children }: { children: ReactNode }) {
@@ -106,6 +159,28 @@ function Parts({ children }: { children: ReactNode }) {
 }
 
 const CTX: MessageContext = { botId: BOT.id, botName: BOT.name, session: "s_alpha", now: NOW, format: FORMAT, device: DEVICE, turnLive: false, actions: COMMON };
+
+/** A coding session asks: its question can be skipped, and a voice plugin's microphone stands beside the person's own words. */
+const ASKING: MessageContext = {
+  ...CTX, actions: { ...COMMON, onSkipQuestion: () => undefined },
+  mic: () => <span className="cl-voice-talk"><button type="button" className="cl-voice-talk__button" aria-label="Dictate" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, border: 0, background: "none" }}><MossIcon name="microphone" size={18} /></button></span>,
+};
+const QUESTION_OWN: QuestionItem = {
+  ...QUESTION_MULTI,
+  questions: [QUESTION_MULTI.questions[0]!, {
+    question: "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", header: "Time", multiSelect: false,
+    options: [
+      { label: "At two (Recommended)", description: "Both are done by four, and nothing else runs at that hour. The laptop has to be open." },
+      { label: "At four", description: "Done by six, right before the day starts." },
+      { label: "Only at weekends", description: "The longest wait for a copy, and the least traffic during the week." },
+    ],
+  }],
+};
+/** A person's own colour, which the window gives (shell/client/person-colour.ts): the arrow and the chip wear it. */
+const PERSON_PAINT = faceAccentPaint("#EF6B81")!;
+const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink, "--cl-person-line": `light-dark(${PERSON_PAINT.rimLight}, ${PERSON_PAINT.rimDark})` } as CSSProperties;
+/** The same, sent with its first question skipped. */
+const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
 
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
@@ -142,6 +217,12 @@ export const stories: Story[] = [
     render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} messageActions={[{ ref: "moss/voice#speak", title: "Speak", icon: "/_t/moss-voice/assets/speak.svg", on: "assistant" }]} onMessageAction={async () => undefined} />,
   },
   {
+    id: "conversation/beside",
+    title: "A side chat's answers",
+    notes: "Under each answer the one way to the main conversation, in words and always there; a new session from an answer and a side chat about it are the main conversation's, drawn here together.",
+    render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} onSideChat={noop} onBranch={noop} onSendOn={async () => undefined} />,
+  },
+  {
     id: "conversation/streaming",
     title: "An answer streaming in",
     notes: "A live thinking row, tool calls, and the answer arriving mid code block with the caret.",
@@ -171,36 +252,66 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "conversation/connector-steps",
+    title: "A connector's steps",
+    notes: "The picture is the one the connector's own server gave (a made-up one here), in the run's row and in its steps; the second connector has none, so its steps keep the drawing.",
+    render: () => <View items={CONNECTOR_STEPS} initialExpanded={[CONNECTOR_STEPS[1]!.id]} connectors={{ "mcp-notes-notes": CONNECTOR_PICTURE }} />,
+  },
+  {
     id: "conversation/approval",
+    height: 640,
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
   },
   {
+    id: "conversation/approval-away",
+    height: 640,
+    title: "An approval of a session whose environment can't be reached",
+    notes: "It stays, and says so over its answers, before anyone presses.",
+    render: () => <View items={AWAY_EDIT} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
     id: "conversation/approval-states",
+    height: 640,
     title: "Approvals after the fact, and one with a deadline",
     notes: "Approved on the phone, denied, expired, withdrawn when a turn ended; a routine's card is denied after 10 minutes (the core's sealed expires field says when).",
     render: () => <View items={APPROVAL_STATES} />,
   },
   {
     id: "conversation/approval-kinds",
+    height: 640,
     title: "A plugin's confirm and a sign-in link",
     notes: "Lane B's confirm card names the asking plugin, its id and source in the sealed source field; the elicitation card seals the link's host and the link itself. One sealed button per option.",
     render: () => <View items={OTHER_CARDS} />,
   },
   {
     id: "conversation/no-internet",
+    height: 640,
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
   },
   {
+    id: "conversation/approval-rows",
+    height: 640,
+    title: "A change that asks, everything shown: its labelled rows start at the question's own edge",
+    render: () => <OpenedRows />,
+  },
+  {
+    id: "conversation/connector-sign-in",
+    title: "A connector that waits for a sign-in",
+    render: () => <View items={CONNECTOR_SIGN_IN} />,
+  },
+  {
     id: "conversation/approval-app",
+    height: 640,
     title: "Whether a bot may use an app",
     notes: "The app's own icon, one question, Always allow; the other answers are behind More options.",
     render: () => <View items={APP_ACCESS} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-app-kinds",
+    height: 640,
     title: "An app with no icon that can run commands, and the mouse and keyboard",
     render: () => <View items={APP_ACCESS_KINDS} turn={{ running: true, phase: "waiting" }} />,
   },
@@ -208,7 +319,19 @@ export const stories: Story[] = [
     id: "conversation/questions",
     title: "Questions waiting for an answer",
     notes: "One choice; several questions with chips and a multi-select; free text with a deadline.",
-    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE]} turn={{ running: true, phase: "waiting" }} />,
+    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE, EVENTS.find((e) => e.id === "ar-4")!]} turn={{ running: true, phase: "waiting" }} background={{ agents: 14, commands: 2 }} onOpenTasks={() => undefined} />,
+  },
+  {
+    id: "conversation/questions-pages",
+    title: "The second of two questions, several choices",
+    notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
+    render: () => <Parts><div className="cl-conv__column" style={{ width: "100%" }}><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+  },
+  {
+    id: "conversation/question-own",
+    title: "The person's own answer, on several lines",
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
   },
   {
     id: "conversation/question-states",
@@ -295,6 +418,20 @@ export const stories: Story[] = [
     render: () => <div style={{ display: "contents" }} data-act={JSON.stringify({ kind: "hover", target: ".cl-turns__tick:nth-child(16)" })}>
       <View items={longConversation(32)} navigateTurns />
     </div>,
+  },
+  {
+    id: "conversation/earlier-failed",
+    title: "Earlier messages that couldn't be loaded",
+    notes: "Said at the top, with the button that asks again; nothing is asked for by itself after that.",
+    height: 420,
+    render: () => <View items={longConversation()} hasEarlier earlierFailed onLoadEarlier={noop} initialFollow={false} />,
+  },
+  {
+    id: "conversation/read-back",
+    title: "Read back to the first message",
+    notes: "Each page comes by itself near the top, and what is read stays where it is. The gallery's browser reads it back and measures that (the shell's gallery/read-back.mjs).",
+    height: 420,
+    render: () => <ReadBack />,
   },
   {
     id: "conversation/long",

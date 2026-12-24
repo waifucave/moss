@@ -11,7 +11,10 @@ import {
   AnyPluginId, BotId, ChangeResult, ComputerName, DeviceId, Empty, FencingToken, Level, Ok, Os, SecretStoreView, SessionId, Timestamp, TreePath,
 } from "./common";
 import { Card, SignedCardAnswer } from "./approvals";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { CODING_METHODS } from "./coding-texts";
+import { TAKE_OVER_METHODS } from "./take-over";
 import { SETTINGS_LIST_EVENTS, SETTINGS_LIST_METHODS } from "./settings-list";
 
 export const ComputerState = z.enum(["online", "offline", "asleep"]);
@@ -193,6 +196,8 @@ export type MountStatusView = z.infer<typeof MountStatusView>;
 export const COMPUTERS_METHODS = {
   // The one settings list (G1, settings-list.ts): read, its long choices, and one change on the environment that owns it.
   ...SETTINGS_LIST_METHODS,
+  codingProjects: CODING_METHODS.projects, codingText: CODING_METHODS.text, codingSetText: CODING_METHODS.setText,
+  ...TAKE_OVER_METHODS,
   computerList: defineMethod({
     name: "computer.list", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read",
     params: Empty, result: z.object({ computers: z.array(ComputerView) }),
@@ -202,6 +207,7 @@ export const COMPUTERS_METHODS = {
    *  click counts only while no computer-use action runs). User and app only: no plugin asks. */
   computerActing: defineMethod({
     name: "computer.acting", owner: "J", roles: ["app"], userOnly: true,
+    chat: "reads",
     params: Empty, result: z.object({ running: z.boolean(), session: SessionId.optional() }),
     doc: "Whether any computer-use session is acting on this computer now, with that session when one is.",  }),
   computerGet: defineMethod({
@@ -211,6 +217,7 @@ export const COMPUTERS_METHODS = {
   }),
   computerSetLevel: defineMethod({
     name: "computer.setLevel", owner: "J", roles: ["app", "cli", "remote", "peer"], userOnly: true, change: "sensitive",
+    chat: { setting: "computer.level" },
     params: z.union([z.strictObject({ name: ComputerName, level: Level }), PeerSetLevel]),
     /** From a peer, only its own variant: `name` is refused (#179's review, S3). */
     roleParams: { peer: PeerSetLevel },
@@ -219,6 +226,7 @@ export const COMPUTERS_METHODS = {
   }),
   computerRename: defineMethod({
     name: "computer.rename", owner: "J", roles: ["app", "cli"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ name: ComputerName, to: ComputerName }), result: ChangeResult,
     doc: "Renames a computer in the tree; the old name stays as an alias.",
   }),
@@ -227,12 +235,14 @@ export const COMPUTERS_METHODS = {
    *  their own terminal on this computer (`moss device folders`). Never a remote's or a peer's: this computer's own record. */
   computerPeerFolders: defineMethod({
     name: "computer.peerFolders", owner: "J", roles: ["cli"], userOnly: true,
+    chat: "reads",
     params: Empty,
     result: z.object({ unchecked: z.array(z.object({ path: z.string(), why: z.string(), at: Timestamp })), readable: z.boolean() }),
     doc: "The folders here that other computers' commands get no access to until the person has looked (Windows).",
   }),
   computerPeerFoldersClear: defineMethod({
     name: "computer.peerFolders.clear", owner: "J", roles: ["cli"], userOnly: true, change: "sensitive",
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
   }),

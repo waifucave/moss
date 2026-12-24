@@ -128,6 +128,12 @@ describe("sealed parts stay visible at rest", () => {
     }
   });
 
+  test("a card whose environment can't be reached says so, and its sealed parts stay visible", () => {
+    const { container } = render(withKit(<LiquidCard geometry={g}><SealedCardContent card={{ ...APPROVAL, away: "Laptop" }} /></LiquidCard>));
+    assertVisible(container);
+    expect(container.querySelector(".clv-away")?.textContent).toBe("Laptop can't be reached now. You can answer once it is back.");
+  });
+
   test("an approval with an \"always\" answer: one sealed button per option, each its own, all visible", () => {
     const { container } = render(
       withKit(

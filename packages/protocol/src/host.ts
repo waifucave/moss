@@ -19,6 +19,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { Ok, SessionId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { Release } from "./release";
 import { PictureFrame } from "./activity";
@@ -133,6 +134,7 @@ export const HOST_METHODS = {
     /** The person's own click in the host's menu-bar menu. "quit everything" with something mid-work answers what is,
      *  and acts only when asked again with `confirmed`. */
     name: "host.menu", owner: "HS", roles: ["app"], userOnly: true,
+    chat: { not: "The menu bar's own: opens an app or quits." },
     params: z.object({ action: HostMenuAction, confirmed: z.boolean().optional(), session: SessionId.optional(), newSession: z.boolean().optional() }),
     result: z.discriminatedUnion("done", [
       z.object({ done: z.literal(true) }),
@@ -200,7 +202,9 @@ export const HOST_METHODS = {
     /** A window asks for a tab's picture; its frames come as `picture.frame` notifications on this connection. MOSS's
      *  side panel shows only a bot's tab (watch only), MOSS Code's view only code sessions' tabs and the person's own. */
     name: "browser.view.open", owner: "HS", roles: ["app"],
-    params: z.object({ tab: utf16(128, 1), viewport: TabViewport, maxFps: z.number().int().min(1).max(60).optional() }),
+    params: z.object({ tab: utf16(128, 1), viewport: TabViewport, maxFps: z.number().int().min(1).max(60).optional(),
+      /** Only looked at (MOSS Code's floating picture): it takes no input, and the person's hold on the tab doesn't wait for it. */
+      watch: z.literal(true).optional() }),
     result: z.object({ stream: utf16(64, 1) }),
     doc: "A window's live picture of one MOSS Browser tab the host runs offscreen.",
   }),
@@ -214,6 +218,7 @@ export const HOST_METHODS = {
     /** Only MOSS Code's window (surface `code`), from its main process, for input it saw come from the hardware in the
      *  view's frame; MOSS's view is watch only and is refused. */
     name: "browser.view.input", owner: "HS", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({ stream: utf16(64, 1), events: z.array(TabInputEvent).min(1).max(256) }),
     result: Ok,
     doc: "The person's input to the tab a view shows, which the engine forwards to the host.",

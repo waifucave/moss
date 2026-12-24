@@ -44,7 +44,7 @@ export {
   parseSrtStatus, filtersAsExpected, filtersUnreadFromHere, statusText, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
   winCallerRules, winLaunchPlan, principalResetPlan, sessionResetPlan, setupProfileSteps,
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
-  setDescriptionArgs, getDescriptionArgs, descriptionMatches, parseWhoamiSid,
+  setDescriptionArgs, getDescriptionArgs, descriptionMatches, principalOwner, parseWhoamiSid,
   warmUpArgs, profileQueryArgs, parseProfileImagePath as sandboxProfileImagePath, startupFolders,
   mkdirArgs, removeDirArgs, claimDirArgs, icaclsDenyArgs, icaclsRemoveDenyArgs, isTemporaryProfile,
   installerTargetSid, psEncodedArgs, knownFolderArgs,
@@ -52,7 +52,7 @@ export {
   installMarkerPath, formatInstallMarker, parseInstallMarker as parseSandboxInstallMarker, markerAllowsSetup, markerAllowsRemove,
   poolLockPath, createWindowsLockStore, readLeasesDirSecurity, leasesDirAccessProblem,
   sandboxLeasesDir, acquirePoolLease,
-  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcesses, accountPids, TASKLIST_ARGS, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, retryWhileBusy, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, resetTaskName, registerResetTaskArgs, endResetTask, runResetTaskArgs,
+  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcesses, accountPids, TASKLIST_ARGS, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, retryWhileBusy, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, setUpAccountProfile, resetTaskName, registerResetTaskArgs, endResetTask, runResetTaskArgs,
   poolPrincipalName, poolSublayerGuid, sandboxPool, SANDBOX_POOL_SIZE,
   type SrtUserStatus, type SrtWfpStatus, type SandboxStatus, type SandboxStep, type WinCallerRules, type SrtWinArch,
   type PoolLockGuard, type LeaseStore, type LeasesDirSecurity,
@@ -61,6 +61,7 @@ export * from "./fence/win-dcom";
 export * from "./fence/win-winfsp";
 export { ensureWinFsp, winfspSetupLine, winfspStatus, WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY, type WinFspSetup } from "./mount/winfsp-setup";
 export * from "./fence/win-first-run";
+export { waitAtGate, windowsMarks } from "./fence/win-marks";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";

@@ -125,6 +125,21 @@ export interface ToolDiff {
   diffId: string;
 }
 
+/** One edit of one file, by the call that made it: what the changes panel asks the lines of. */
+export interface MadeEdit extends FileEdit { call: string }
+
+/** How much of its work a coding session's conversation shows: its answers with one line for the work before each, each run of steps on a
+ *  line that opens, or every step open. */
+export type TranscriptView = "short" | "standard" | "all";
+
+/** One file a coding agent's call changed, as the engine counted it. No numbers: its lines couldn't be counted. */
+export interface FileEdit {
+  path: string;
+  added?: number;
+  removed?: number;
+  change?: "added" | "deleted" | "renamed";
+}
+
 export interface ToolDisplay {
   kind: string;
   label: string;
@@ -140,6 +155,10 @@ export interface ToolCall {
   /** The known tool it is, when its name says it another way (a coding agent names a call with what it touches: "Read /a/b.ts",
    *  or by the command itself). */
   tool?: string;
+  /** It only made a tool callable (`Glossary` with a name to load): the way to the work, no step of it. */
+  loads?: true;
+  /** What a computer use call does, where the tool's name doesn't say it (`computerUse`). */
+  does?: string;
   /** What the agent said the call is for, in its own few words (a command's description). */
   about?: string;
   /** A command, whole. */
@@ -154,6 +173,10 @@ export interface ToolCall {
   /** The result text, already capped by the core. */
   output?: string;
   diff?: ToolDiff;
+  /** The files it changed (a coding agent's call). */
+  edits?: FileEdit[];
+  /** The project session it started: what that one is for, and its id once it is there. */
+  started?: { title: string; session?: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];
@@ -209,6 +232,8 @@ export interface ApprovalItem extends ItemBase {
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */
   pluginId?: string;
   computer?: string;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** The tool call it holds, when it holds one. */
   callId?: string;
   state: ApprovalState;
@@ -290,7 +315,7 @@ export interface AgentReportItem extends ItemBase {
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
    *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */
-  from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string };
+  from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
   /** Markdown. */
@@ -403,6 +428,10 @@ export interface ConversationActions {
    *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
+  /** Open the session's changes at these files, or at one of them. */
+  /** Pins an answer, or takes the pin off; refused with a sentence. */
+  onPin?: (seq: number, on: boolean) => Promise<unknown>;
+  onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */
@@ -410,6 +439,18 @@ export interface ConversationActions {
   onCopy?: (text: string) => void;
   /** Runs a plugin's message action for one message from the log (its `seq`), by the user's click. */
   onMessageAction?: (action: MessageAction, item: { seq?: number }) => Promise<ActionOutcome | void>;
+  /** Asks about a reply, by its words, beside the session (a side chat). */
+  onSideChat?: (text: string) => void;
+  /** Goes on from a reply, by its `seq`, in a new session. */
+  onBranch?: (seq: number) => void;
+  /** Sends the last message's words once more; `failed`: its turn failed, which the engine's own "Try again" takes. Rejects with the reason. */
+  onAgain?: (text: string, failed: boolean) => Promise<unknown>;
+  /** Writes a message of a chat anew, by its `seq`: the chat goes on from there with these words. Rejects with the reason. */
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  /** Shows another version of a message, by its session, and what followed it. */
+  onVersion?: (session: string, at: number) => void;
+  /** In a side chat: puts words of it into the session it stands beside, as the person's message. Rejects with the reason. */
+  onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
   onTryAgain?: () => Promise<unknown>;

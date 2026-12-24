@@ -164,6 +164,128 @@
       "strength": "weak"
     },
     {
+      "key": "meta-anthropic/muse-ember-1.1",
+      "providerId": "meta-anthropic",
+      "upstreamId": "muse-ember-1.1",
+      "displayName": "Muse Ember 1.1 (Anthropic format)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-12-23) — context window 1,048,576 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video",
+          "audio",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-12-23) — input text, image, video, audio, and PDF.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — \"works with computer use, image understanding, tool calling, structured output, and search grounding\"; API formats Responses, Chat Completions and Messages INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — tool calling supported INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/protocols/messages — disable_parallel_tool_use true prevents parallel calls, implying parallel tool use normally available INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:38:08Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — structured output supported INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-11-24T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/pricing-rate-limits — Muse Spark cached input has a separate price and prompt-prefix cache hits are documented INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:38:08Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://dev.meta.ai/docs/protocols/messages — Muse Spark always reasons; output_config.effort low/medium/high/xhigh; redacted_thinking encrypted blob can be replayed INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-09-25T10:38:08Z"
+        },
+        "efforts": [],
+        "continuation": "opaque-provider-state",
+        "continuationDomain": {
+          "value": [
+            "meta-anthropic/muse-ember-1.1"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://dev.meta.ai/docs/protocols/messages (read 2026-12-23): assistant replay accepts \"thinking / redacted_thinking: prior reasoning. `redacted_thinking` carries the encrypted blob; replay it to preserve chain of thought\"; response \"reasoning maps to `thinking` (`encrypted_content` maps to `redacted_thinking`)\". The Anthropic adapter replays both block types verbatim on the producing model's next request. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.07,
+          "outputPerMTokUsd": 0.35,
+          "cacheReadPerMTokUsd": 0.002
+        },
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/pricing-rate-limits (read 2026-12-23) — Muse Ember 1.1, Standard mode, per 1M tokens: input $0.07, cached input $0.002, output $0.35; no long-context rates.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "stop_sequences",
+        "top_k",
+        "container",
+        "inference_geo"
+      ],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-12-23) — max output 524,288 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "muse-ember-1.1",
+      "modelFamily": "muse",
+      "strength": "weak"
+    },
+    {
       "key": "meta-anthropic/muse-spark-1.1",
       "providerId": "meta-anthropic",
       "upstreamId": "muse-spark-1.1",
