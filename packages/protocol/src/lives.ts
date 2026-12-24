@@ -104,7 +104,7 @@ const LINES: Lines = [
   // (Opened on this screen, and the person's own folder here.)
   [{ of: "here" }, "session.outputOpen session.replyFileOpen library.open library.place library.own"],
   // (While the main environment is away, what is known here answers, and says that it is.)
-  [{ of: "library", elseHere: true }, "library.files"],
+  [{ of: "library", elseHere: true }, "library.files library.small"],
   [{ of: "library", elseHere: true, paired: "look at the library" }, "library.space"],
   [{ of: "library", writes: true, paired: "delete a file" }, "library.remove"],
   // (How a move stands is asked of the environment that moves it, which keeps the session no longer once it is done.)
