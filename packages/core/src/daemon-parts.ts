@@ -1399,7 +1399,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       const lists: SessionLists = new SessionLists({
         host: side!.host, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
-        offer: (computer, p2) => p.ask(computer, "session.offer", p2),
+        offer: (computer, p2) => p.ask(computer, "session.offer", p2), again: (computer) => linked(computer),
       });
       everywhere?.join({
         host: side!.host, device: links.key.id, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
