@@ -2904,7 +2904,8 @@
               "coderoutines.list",
               "coderoutines.get",
               "coderoutines.do",
-              "session.offer"
+              "session.offer",
+              "session.cards"
             ]
           },
           "params": {
