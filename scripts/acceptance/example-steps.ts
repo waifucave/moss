@@ -853,6 +853,18 @@ export async function exampleWeatherStep(ctx: ExampleCtx, session: string): Prom
 
 export { Failed as ExampleFailed };
 
+/** A tab brought up and there to stay: `bring` presses for it (three times at most, `waitMs` each) until `drawn` sees it, and a look after that one must
+ *  see it still. A plugin put in, switched on or off makes the window load anew, and it can do so between those two looks: the window that came is then
+ *  given `waitMs` to show the tab, by itself, with nothing pressed (it keeps its place, so a press here would hide one that lost it). Undefined when the
+ *  tab is up; else what was seen. */
+export async function broughtUp(drawn: () => Promise<boolean>, bring: () => Promise<void>, waitMs = 15_000): Promise<"never" | "lost" | undefined> {
+  const comes = () => until("the tab", waitMs, async () => ((await drawn()) ? true : undefined)).catch(() => false);
+  let up = await drawn();
+  for (let attempt = 0; attempt < 3 && !up; attempt++) { await bring(); up = await comes(); }
+  if (!up) return "never";
+  return (await drawn()) || (await comes()) ? undefined : "lost";
+}
+
 /** Puts MOSS Code's window where a row of the shared plugin-app window needs it (lane MC: no bot's tab in it): any plugin OK
  *  card an earlier row left waiting answered no, dialogs closed (Escape), and a code session's tab shown (its `.cl-agent-tab`
  *  in main), through the sidebar's first session row when another page is up, or the row `rowText` names (a session's id, matched on
@@ -866,22 +878,21 @@ export async function toSessionTab(ctx: ExampleCtx, rowText?: string): Promise<v
     for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, `!!document.querySelector('.cl-window__content .cl-agent-tab[data-place=main]')${rowText === undefined ? "" : ` && [...document.querySelectorAll('.cl-sidebar [aria-current]')].some((e) => e.getAttribute('data-session') === ${JSON.stringify(rowText)} || (e.textContent || '').includes(${JSON.stringify(rowText)}))`}`).catch(() => false)) === true) return true;
     return false;
   };
-  for (let attempt = 0; attempt < 3 && !(await drawn()); attempt++) {
+  const missing = await broughtUp(drawn, async () => {
     for (const d of await treeDocs(cdp)) for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, d.session).catch(() => undefined);
     await sleep(300);
     for (const d of await treeDocs(cdp)) {
       const c = await cdp.sessionRowCenter(d.session, rowText).catch(() => undefined);
       if (c !== undefined) { await cdp.click(d.session, c.x, c.y); break; }
     }
-    await until("a code session's tab", 15_000, async () => ((await drawn()) ? true : undefined)).catch(() => undefined);
-  }
-  if (!(await drawn())) {
+  });
+  if (missing !== undefined) {
     const seen: string[] = [];
     for (const d of await treeDocs(cdp)) seen.push(String(await cdp.evaluate(d.session, `(() => { const cur = [...document.querySelectorAll('.cl-sidebar [aria-current]')].map((e) => (e.textContent || '').trim().slice(0, 30)); const rows = document.querySelectorAll('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row').length; const tabs = [...document.querySelectorAll('.cl-window__content [class*=tab]')].map((e) => e.className).slice(0, 3); const r0 = document.querySelector('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row'); let at = ''; if (r0) { const b = r0.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); at = ' first row at ' + Math.round(b.left + b.width / 2) + ',' + Math.round(b.top + b.height / 2) + ' (' + innerWidth + 'x' + innerHeight + ') under the point: ' + (e ? e.tagName + '.' + String(e.className).slice(0, 40) + ' ' + (e.textContent || '').slice(0, 30) : 'nothing') + ' main: ' + (document.querySelector('.cl-window__content')?.textContent || '').slice(0, 60); } return 'current=' + JSON.stringify(cur) + ' rows=' + rows + ' tabs=' + JSON.stringify(tabs) + at; })()`).catch(() => "?")));
     // Every document the window has (not only the tree's), whether it holds the sidebar, how many sessions the engine lists, and the window's own load lines.
     const all = await Promise.all((await cdp.documents()).map(async (d) => `${d.url.split("?")[0]!.slice(0, 50)} sidebar=${String(await cdp.evaluate(d.session, "document.querySelectorAll('.cl-sidebar').length").catch(() => "unreadable"))}`));
     const listed = await rpc.request<{ sessions: unknown[] }>("session.list", {}).then((r) => String(r.sessions.length)).catch(() => "unreadable");
-    const loads = ctx.appLog().split("\n").filter((l) => /window: .*(load|reload|crash|gone)|render-process-gone|did-fail-load/i.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").slice(0, 140)).join(" | ") || "none";
+    const loads = ctx.appLog().split("\n").filter((l) => /window: .*(load|reload|crash|gone)|layers: .* loads again|render-process-gone|did-fail-load/i.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").slice(0, 140)).join(" | ") || "none";
     // The sidebar documents' own console (errors and warnings since the window opened) and what each draws in place of session rows.
     const sidebarSessions = new Set<string>();
     const drawn: string[] = [];
@@ -892,7 +903,7 @@ export async function toSessionTab(ctx: ExampleCtx, rowText?: string): Promise<v
       drawn.push(String(t));
     }
     const consoleOf = cdp.console.filter((c) => sidebarSessions.has(c.session) && /^(error|warning|warn|exception|log\.(error|warning))/.test(c.level)).slice(-8).map((c) => `${c.level}: ${c.text.slice(0, 160)}`).join(" | ") || "none";
-    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}; what the sidebar draws: ${drawn.join(" ; ") || "no sidebar"}; the sidebar's console errors and warnings: ${consoleOf}]`);
+    fail(`${missing === "lost" ? "the code session's tab was up, then the window came without it and didn't show it again by itself" : "no code session's tab is up, and the sidebar's session row didn't bring one back"} (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}; what the sidebar draws: ${drawn.join(" ; ") || "no sidebar"}; the sidebar's console errors and warnings: ${consoleOf}]`);
   }
 }
 
@@ -907,7 +918,7 @@ export async function toAlphasTab(ctx: ExampleCtx): Promise<void> {
     for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('.ac')").catch(() => false)) === true) return true;
     return false;
   };
-  for (let attempt = 0; attempt < 3 && !(await drawn()); attempt++) {
+  const missing = await broughtUp(drawn, async () => {
     for (const d of await treeDocs(cdp)) for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, d.session).catch(() => undefined);
     await sleep(300);
     for (const d of await treeDocs(cdp)) {
@@ -920,7 +931,6 @@ export async function toAlphasTab(ctx: ExampleCtx): Promise<void> {
       })()`).catch(() => null) as { x: number; y: number } | null;
       if (c !== null && c !== undefined) { await cdp.click(d.session, c.x, c.y); break; }
     }
-    await until("Alpha's own controls", 15_000, async () => ((await drawn()) ? true : undefined)).catch(() => undefined);
-  }
-  if (!(await drawn())) fail("Alpha's own tab (her controls) isn't up, and the stock sidebar's Alpha row didn't bring it back");
+  });
+  if (missing !== undefined) fail(missing === "lost" ? "Alpha's own tab (her controls) was up, then the window came without it and didn't show it again by itself" : "Alpha's own tab (her controls) isn't up, and the stock sidebar's Alpha row didn't bring it back");
 }
