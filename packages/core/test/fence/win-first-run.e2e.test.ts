@@ -138,6 +138,9 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const waited = /moss: waited \d+ (s|min) for the sandbox's Repair to finish/;
     expect([beside.isError, beside.text.includes("meanwhile"), waited.test(beside.text)]).toEqual([false, true, true]);
     expect([await otherApp.exited, otherSaid.includes("from the other app"), waited.test(otherSaid)]).toEqual([0, true, true]);
+    // The first commands after it can read the home folder like any other.
+    const noGrant = "the read grant on your profile didn't complete";
+    expect([beside.text.includes(noGrant), otherSaid.includes(noGrant)]).toEqual([false, false]);
     expect(after).toMatchObject({ kind: "ready", working: false });
     expect(after.last === undefined || after.last.result === "done").toBe(true);
     for (const m of accounts) {
@@ -148,5 +151,6 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const b = await call(tools.Bash!, { command: "echo once more" });
     expect(b.isError).toBe(false);
     expect(b.text).toContain("once more");
+    expect(b.text).not.toContain(noGrant);
   }, 2_400_000);
 });
