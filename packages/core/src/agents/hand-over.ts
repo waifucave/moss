@@ -22,7 +22,8 @@ export const Meta = z.object({
 });
 export const Handed = z.object({ from: z.string().min(1).max(200), view: SessionView, meta: Meta, record: HandedRecord });
 export type Handed = z.infer<typeof Handed>;
-export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1) });
+/** `later`: said with the person's next message, not in a turn of its own (a chat's agent has nothing to look at first). */
+export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1), later: z.literal(true).optional() });
 
 /** What a start on another computer names (`AgentRequest`'s, for the person's own coding session). `start`: this start's own id; asked
  *  again under it (the answer was lost), it is the same session. */
@@ -40,7 +41,7 @@ type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
   host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
-  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat">;
+  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
   startable?(backend: string): boolean;
@@ -125,7 +126,8 @@ export class HandOver {
     const words = this.o.host.handed(id)?.heard;
     if (words === undefined || !this.o.host.keptHere(id)) return;
     try {
-      await this.o.host.deliver(id, { from: "notice", ...words });
+      if (words.later === true) { this.o.manager.firstWords(id, words.text); this.o.manager.reopen(id); }
+      else await this.o.host.deliver(id, { from: "notice", label: words.label, text: words.text });
       this.o.host.heard(id);
     } catch (err) {
       this.o.log?.(`moves: ${id}'s agent wasn't told yet: ${err instanceof Error ? err.message : String(err)}`);
