@@ -83,6 +83,10 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     await answered(first, "first.txt");
     await until("the note as the person's message", 20_000, async () => (await ctx.history(session!) as Said[]).some((e) => e.type === "user_message" && e.text === "Name the next one after it") ? true : undefined, async () => lines());
     done.push("a note written in the card and one press of the key ran the step, and the agent has the note as the person's message");
+    // The next request starts a turn of its own: sent while this one still ran, it would be folded into it, and the scripted model asks for no second step.
+    const status = async () => (await rpc.request<{ session: { status?: string } }>("session.get", { id: session! })).session.status;
+    let rests = 0;
+    await until("the first turn's end", 60_000, async () => { rests = (await status()) === "idle" ? rests + 1 : 0; return rests >= 3 ? true : undefined; }, async () => `the engine says ${String(await status())}`);
 
     // 2. The menu: the row that allows this step and raises the level by one.
     const second = await ask("second.txt", "Create the second file");
