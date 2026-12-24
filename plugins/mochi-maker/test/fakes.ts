@@ -10,6 +10,7 @@ import type { FilesLike } from "../client/editor-files";
 import type { Scaler } from "../client/images";
 import { runPanelTool, type MochiLike, type RunDeps } from "../client/run-tool";
 import * as host from "../host/index";
+import { setEditorFolder } from "../host/editor-folder";
 import { toBase64 } from "../shared/blobs";
 import { REQUEST_EVENT, type PanelRequest } from "../shared/protocol";
 
@@ -186,10 +187,10 @@ export function startHost(o?: FakeFiles | { editorFolder: string }, files2?: Fak
   const listeners = new Set<(data: unknown, call?: CallOf) => void>();
   (hub as Hub & { listeners: typeof listeners }).listeners = listeners;
   host.stop();
+  setEditorFolder(editorFolder);
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
-    ...(editorFolder !== undefined ? { editorFolder } : {}),
     ...(files === undefined ? {} : { files: { write: (path: string, data: Uint8Array) => files.write(path, data) } }),
   });
   return hub;

@@ -212,7 +212,7 @@ export async function world(files: Record<string, Uint8Array>, o: { holdReady?: 
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
   const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({
-    base: "/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },
+    base: "http://localhost/_p/media/editors/filmcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm },
     load: (async () => ({ default: async () => undefined, start: () => void gate.then(() => setTimeout(() => editor.canvas.dispatchEvent(new Event("filmcraft:ready")), 2)) })) as never,
   }) });
   live.push(ctl);

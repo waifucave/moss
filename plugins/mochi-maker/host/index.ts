@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { acceptChannels } from "@waifucave/moss-plugin-sdk";
 import { serveChannel } from "./channel";
+import { editorFolder } from "./editor-folder";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
@@ -23,8 +24,6 @@ export interface MochiHostApi {
   readonly storage: { readonly dataFolder?: string };
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
-  /** Where the editor's web build is in the plugin's own folder (the release stages it); tests give another. */
-  readonly editorFolder?: string;
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
   readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
 }
@@ -94,10 +93,9 @@ export const ui = {
   /** The editor's web build comes with MOSS (`editors/editor-web/`, staged by the release): its `index.html` is read as text from the
    *  plugin's own folder, and the panel is told where the files are served (`/_p/mochi-maker/…`) and which to load. */
   editorEntry: async () => {
-    const folder = ready().api.editorFolder ?? join(import.meta.dir, "..", "editors", "editor-web");
     let page: string;
     try {
-      page = readFileSync(join(folder, "index.html"), "utf8");
+      page = readFileSync(join(editorFolder(), "index.html"), "utf8");
     } catch {
       throw new Error("This copy of MOSS has no build of Mochi Maker's editor: it comes with MOSS, and the release stages it.");
     }
