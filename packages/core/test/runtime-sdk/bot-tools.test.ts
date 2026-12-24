@@ -114,7 +114,14 @@ async function engine() {
     for (let i = 0; i < 400; i++) { if (await turnEnds(id) > before) return; await Bun.sleep(50); }
     throw new Error(`the turn of ${text} did not end`);
   };
-  return { api, bot, ask, events, results, turn, until, home, work: join(root!, "Studio-user", "work") };
+  /** The person's yes on the card a call of this session waits for. */
+  const yes = async (id: string): Promise<void> => {
+    const broker = daemon!.mossParts.broker()!, waiting = () => broker.cards().find((c) => c.kind === "tool" && c.session === id);
+    await until(`a card of ${id}`, () => waiting() !== undefined);
+    const card = waiting()!;
+    expect(await broker.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" } as never)).toBe("accepted");
+  };
+  return { api, bot, ask, events, results, turn, until, yes, home, work: join(root!, "Studio-user", "work") };
 }
 
 /** What a request carries loaded: its tools not held back, by name. */
@@ -199,7 +206,8 @@ test("a bot sends a coding session a file: the message names its id, get_file br
     .catch((err: Error) => { throw new Error(`${err.message}; the bot was told ${JSON.stringify(w.results("send-it-on"))}; the agent was asked ${agents().map((a) => last(a).slice(-600)).join("\n---\n")}`); });
   expect(agents().find((a) => a.text.includes("please-read-it"))!.text).toContain(`${report} (${id})`);
   expect(path).toContain(started.session);
-  // The bot can bring back what it sent, into its own folder.
-  await w.turn(w.bot, `bring-back ${id}`, { call: "Glossary", input: { load: "get_file" } }, { call: "get_file", input: { id } }, (a) => ({ call: "Read", input: { file_path: /"(?:text|content)":"([^"]+?) \(report\.txt/.exec(last(a))?.[1] ?? "no path" } }));
+  // The bot can bring back what it sent, into its own folder. (Its call is judged as any tool's: the stand-in can't review it, so the person is asked.)
+  const back = w.turn(w.bot, `bring-back ${id}`, { call: "Glossary", input: { load: "get_file" } }, { call: "get_file", input: { id } }, (a) => ({ call: "Read", input: { file_path: /"(?:text|content)":"([^"]+?) \(report\.txt/.exec(last(a))?.[1] ?? "no path" } }));
+  await Promise.all([back, w.yes(w.bot)]);
   expect(w.results("bring-back").at(-1)).toContain("forty tomato plants");
 });
