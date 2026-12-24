@@ -1,6 +1,6 @@
 // The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LibraryLinkCall } from "@waifucave/moss-protocol";
@@ -15,7 +15,7 @@ function group(names: string[]) {
   const root = mkdtempSync(join(tmpdir(), "moss-kept-"));
   roots.push(root);
   const g = {
-    root, main: names[0]! as string | undefined, off: new Set<string>(), older: new Set<string>(), free: new Map<string, number>(), asked: [] as string[],
+    root, main: names[0]! as string | undefined, off: new Set<string>(), older: new Set<string>(), free: new Map<string, number>(), asked: [] as string[], said: [] as string[],
     /** Stops a read after so many pieces. */ cut: undefined as number | undefined,
     engines: new Map<string, KeptFiles>(),
     home: (name: string) => join(root, name, "moss"),
@@ -23,7 +23,7 @@ function group(names: string[]) {
       mkdirSync(g.home(name), { recursive: true });
       const k: KeptFiles = new KeptFiles({
         home: g.home(name), self: () => name, now: () => Date.now(), main: () => g.main, others: () => names.filter((n) => n !== name), up: (c) => !g.off.has(c) && !g.off.has(name),
-        free: async () => g.free.get(name) ?? 100 * KEPT_LEAVES_FREE, waits: { soonMs: 40, laterMs: 40, lookMs: 500 },
+        free: async () => g.free.get(name) ?? 100 * KEPT_LEAVES_FREE, waits: { soonMs: 40, laterMs: 40, lookMs: 500 }, log: (line) => void g.said.push(line),
         ask: async (computer: string, call: LibraryLinkCall, params) => {
           if (g.off.has(computer) || g.off.has(name)) throw new ContractError("offline", "no link");
           if (g.older.has(computer)) throw new ContractError("not_found", "the peer serves no `link.library`");
@@ -141,6 +141,72 @@ test("a break in the middle: the rest is fetched, not the whole again", async ()
   expect(g.asked.filter((a) => a === "Laptop>Studio offer").length).toBeGreaterThan(1);
   expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(4); // three pieces, and the one that broke
   expect((await text(g.engines.get("Studio")!, sent) as string) === big.toString()).toBe(true);
+});
+
+/** Where a content of an environment's lies: the one with this text. */
+function lies(g: ReturnType<typeof group>, name: string, holds: string): string {
+  const at = join(g.home(name), "library", "files");
+  return (readdirSync(at, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))).find((f) => readFileSync(f, "utf8") === holds)!;
+}
+/** The asks made from now on until nothing more is asked for a while. */
+const quiet = async (g: ReturnType<typeof group>) => { for (let n = -1; n !== g.asked.length; ) { n = g.asked.length; await Bun.sleep(400); } return g.asked.length; };
+
+test("a content that is damaged or gone where it lies is asked for once, holds up no other, and is said as damaged, also after a restart; sent again, all of it is whole", async () => {
+  for (const spoil of [(f: string) => writeFileSync(f, "the PLAN"), (f: string) => rmSync(f)]) {
+    const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!;
+    g.off.add("Studio");
+    const take = async (k: KeptFiles, words: string) => id(await k.take({ from: { path: g.file("sent.txt", words) }, name: "sent.txt", by: "session" }));
+    const first = await take(laptop, "one"), bad = await take(laptop, "the plan"), last = await take(laptop, "two");
+    spoil(lies(g, "Laptop", "the plan"));
+    g.off.delete("Studio");
+    laptop.handOn();
+    await until(async () => (await studio.waiting())[0]?.damaged === 1);
+    expect([await text(studio, first), await text(studio, last), await studio.where(bad)]).toEqual(["one", "two", { none: true }]);
+    expect(await studio.waiting()).toMatchObject([{ computer: "Laptop", files: 0, damaged: 1 }]);
+    const asked = await quiet(g), reads = () => g.asked.filter((a) => a === "Studio>Laptop read").length;
+    expect(reads()).toBe(3); // one piece of each
+    expect(g.asked.filter((a) => a === "Laptop>Studio offer").length).toBeLessThan(8);
+    await Bun.sleep(500);
+    expect(g.asked.length).toBe(asked);
+    expect(g.said.filter((l) => l.includes(`${bad}: damaged on this disk`))).toHaveLength(1);
+    await g.stop("Laptop");
+    const again = g.start("Laptop");
+    again.handOn();
+    await quiet(g);
+    expect([reads(), (await studio.waiting())[0]?.damaged]).toEqual([3, 1]);
+    const anew = await take(again, "the plan");
+    await until(async () => (await studio.waiting()).length === 0);
+    expect([await text(studio, bad), await text(studio, anew)]).toEqual(["the plan", "the plan"]);
+  }
+});
+
+test("one that is damaged and deleted by the person is counted no more", async () => {
+  const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!;
+  g.off.add("Studio");
+  const bad = id(await laptop.take({ from: { path: g.file("x.txt", "the plan") }, name: "x.txt", by: "session" }));
+  writeFileSync(lies(g, "Laptop", "the plan"), "the PLAN");
+  g.off.delete("Studio");
+  laptop.handOn();
+  await until(async () => (await studio.waiting())[0]?.damaged === 1);
+  await studio.remove([bad]);
+  await until(async () => (await studio.waiting()).length === 0);
+  expect(g.contents("Laptop")).toBe(0);
+});
+
+test("a disk that refuses the write on the main environment: each try waits longer than the one before, and the files go over once it takes them", async () => {
+  const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!;
+  mkdirSync(join(g.home("Studio"), "library"), { recursive: true });
+  const inTheWay = join(g.home("Studio"), "library", "incoming");
+  writeFileSync(inTheWay, "not a folder");
+  const sent = id(await laptop.take({ from: { path: g.file("y.txt", "comes later") }, name: "y.txt", by: "session" }));
+  await Bun.sleep(1_200); // tries at about 0, 40, 200 and 840 ms
+  const tries = g.said.filter((l) => l.includes(`${sent} didn't come from Laptop`)).length;
+  expect(tries).toBeGreaterThan(1);
+  expect(tries).toBeLessThan(6);
+  expect(await studio.waiting()).toEqual([{ computer: "Laptop", files: 1, bytes: 11 }]);
+  rmSync(inTheWay);
+  await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
+  expect(await text(studio, sent)).toBe("comes later");
 });
 
 test("too large, or a disk that would be left too full: it isn't taken, and why is said", async () => {

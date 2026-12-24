@@ -5,6 +5,8 @@
 //   becomes the main one, everything follows. Two that both take themselves for the main one keep what they have until they agree.
 // * A file is looked for here, then on the main environment, then on the others that can be reached. Which one that is, nobody needs to know.
 // * A deletion travels the same way and always wins.
+// * A file that can't be fetched waits, longer each time, and holds up no other. Where it lies it is looked at then: a content that isn't what
+//   its record says is damaged, is said to be, and isn't offered again.
 // * An environment whose MOSS doesn't know this is passed over: its files are shown from their path, as before.
 import { open } from "node:fs/promises";
 import { z } from "zod";
@@ -17,14 +19,17 @@ export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept, type NotKept } from "./stor
 const PIECE = 3 * 1024 * 1024;
 const AT_ONCE = 200;
 const Ids = z.object({ ids: z.array(KeptFileId).max(AT_ONCE) });
-const Offer = z.object({ files: z.array(Kept).max(AT_ONCE), gone: z.array(z.object({ id: KeptFileId, at: z.number() })).max(2_000) });
-const Offered = z.object({ main: z.boolean(), kept: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), full: z.array(z.string()).default([]) });
+const Offer = z.object({ files: z.array(Kept).max(AT_ONCE), /** Damaged where they lie: the main one may have the content, or know they were deleted. */ damaged: z.array(Kept).max(AT_ONCE).default([]), gone: z.array(z.object({ id: KeptFileId, at: z.number() })).max(2_000) });
+const Offered = z.object({ main: z.boolean(), kept: z.array(z.string()).default([]), gone: z.array(z.string()).default([]), full: z.array(z.string()).default([]),
+  /** Couldn't be fetched the last time, and how long until the first of them is tried again. */ failed: z.array(z.string()).default([]), wait: z.number().nonnegative().optional() });
 const Look = z.object({ files: z.array(Kept).max(AT_ONCE), gone: z.array(z.string()).max(AT_ONCE) });
 const Read = z.object({ id: KeptFileId, offset: z.number().int().nonnegative(), max: z.number().int().min(1).max(PIECE), session: z.string().max(256).optional() });
 const Piece = z.object({ bytes: z.instanceof(Uint8Array) });
 const Page = z.object({ after: z.string().max(100).optional() });
 const Listed = z.object({ files: z.array(Kept).max(AT_ONCE), more: z.boolean(), bytes: z.number(), count: z.number() });
-const Waiting = z.object({ files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), /** The main environment has no room for all of them. */ noRoom: z.literal(true).optional() });
+const Waiting = z.object({ files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), /** The main environment has no room for all of them. */ noRoom: z.literal(true).optional(), damaged: z.number().int().positive().optional() });
+/** One that can't be fetched is tried again after `soonMs`, then after four times as long each time, at most this. */
+const LONGEST_WAIT_MS = 24 * 60 * 60_000;
 
 /** Where a file is: here; on another environment; deleted by the person; on one that can't be reached; or nowhere that is known. */
 export type Where = { here: string; file: Kept } | { on: string; file: Kept } | { gone: true } | { away: string } | { none: true };
@@ -55,6 +60,8 @@ export class KeptFiles {
   readonly #seen = new Map<string, { on: string; file: Kept; at: number }>();
   /** What is being fetched, by environment: one file at a time from each. */
   readonly #fetching = new Map<string, Map<string, Kept>>();
+  /** The contents that couldn't be fetched, by where they lie: how often, and when to try again. */
+  readonly #failed = new Map<string, { times: number; until: number }>();
   /** What the main environment had no room for. */
   #full = 0;
   #handing: Promise<void> | undefined;
@@ -136,12 +143,13 @@ export class KeptFiles {
   async remove(ids: readonly string[]): Promise<void> {
     await this.#store.remove(ids);
     for (const id of ids) this.#seen.delete(id);
+    if (this.isMain()) for (const c of this.o.others()) if (this.o.up(c)) void this.o.ask(c, "again", {}).catch(() => {});
   }
 
   /** What the library holds: the main environment's word, with what still waits here. */
   async list(): Promise<{ files: Kept[]; bytes: number; on: string; away?: true }> {
     await this.#store.ready;
-    const mine = this.#store.list(), main = this.o.main() ?? this.o.self();
+    const mine = [...this.#store.list(), ...this.#store.damaged()], main = this.o.main() ?? this.o.self();
     if (same(main, this.o.self())) return { files: mine, bytes: this.#store.bytes(), on: main };
     const files = new Map(mine.map((f) => [f.id, f]));
     try {
@@ -156,17 +164,19 @@ export class KeptFiles {
     } catch { return { files: [...files.values()], bytes: this.#store.bytes(), on: main, away: true }; }
   }
 
-  /** The files that lie only on an environment that isn't the main one, by environment: those that can be asked. */
-  async waiting(): Promise<{ computer: string; files: number; bytes: number; noRoom?: true }[]> {
-    const main = this.o.main();
-    const asked = await Promise.all([this.o.self(), ...this.o.others()].filter((c) => !same(c, main)).map(async (computer) => {
+  /** The files that lie only on an environment that isn't the main one, and those damaged on any, by environment: of those that can be asked. */
+  async waiting(): Promise<{ computer: string; files: number; bytes: number; noRoom?: true; damaged?: number }[]> {
+    const asked = await Promise.all([this.o.self(), ...this.o.others()].map(async (computer) => {
       if (same(computer, this.o.self())) return { computer, ...this.#waitingHere() };
       if (!this.o.up(computer)) return undefined;
       return this.o.ask(computer, "waiting", {}).then((r) => ({ computer, ...Waiting.parse(r) })).catch(() => undefined);
     }));
-    return asked.filter((w) => w !== undefined).filter((w) => w.files > 0);
+    return asked.filter((w) => w !== undefined).filter((w) => w.files > 0 || w.damaged !== undefined);
   }
-  #waitingHere(): z.infer<typeof Waiting> { return this.isMain() ? { files: 0, bytes: 0 } : { files: this.#store.list().length + this.#store.copying(), bytes: this.#store.bytes(), ...(this.#full === 0 ? {} : { noRoom: true }) }; }
+  #waitingHere(): z.infer<typeof Waiting> {
+    const damaged = this.#store.damaged().length, d = damaged === 0 ? {} : { damaged };
+    return this.isMain() ? { files: 0, bytes: 0, ...d } : { files: this.#store.list().length + this.#store.copying(), bytes: this.#store.bytes(), ...(this.#full === 0 ? {} : { noRoom: true }), ...d };
+  }
   /** The main environment has no room for this many of the files that wait here. */
   get noRoom(): number { return this.#full; }
 
@@ -217,37 +227,44 @@ export class KeptFiles {
     await this.#store.ready;
     const main = this.o.main();
     if (main === undefined || this.isMain() || !this.o.up(main)) return undefined;
-    let coming = false;
+    let coming = false, retry: number | undefined;
     this.#full = 0;
-    const all = this.#store.list(), gone = this.#store.gone();
-    if (all.length === 0 && gone.length === 0) return undefined;
+    const all = this.#store.list(), gone = this.#store.gone(), spoiled = this.#store.damaged().slice(0, AT_ONCE);
+    if (all.length === 0 && gone.length === 0 && spoiled.length === 0) return undefined;
     for (let i = 0; i === 0 || i < all.length; i += AT_ONCE) {
-      const files = all.slice(i, i + AT_ONCE), told = i === 0 ? gone.slice(0, 2_000) : [];
+      const files = all.slice(i, i + AT_ONCE), told = i === 0 ? gone.slice(0, 2_000) : [], damaged = i === 0 ? spoiled : [];
       let raw: unknown;
-      try { raw = await this.o.ask(main, "offer", { files, gone: told }); }
+      try { raw = await this.o.ask(main, "offer", { files, damaged, gone: told }); }
       catch (err) { if (older(err)) return undefined; throw err; }
       const r = Offered.parse(raw);
       if (!r.main) return this.o.waits?.laterMs ?? 60_000;
       const has = files.filter((f) => r.kept.includes(f.id)).map((f) => f.id);
-      await this.#store.handedOn([...has, ...told.map((g) => g.id), ...files.filter((f) => r.gone.includes(f.id)).map((f) => f.id)]);
+      await this.#store.handedOn([...has, ...damaged.filter((f) => r.kept.includes(f.id) || r.gone.includes(f.id)).map((f) => f.id), ...told.map((g) => g.id), ...files.filter((f) => r.gone.includes(f.id)).map((f) => f.id)]);
       this.#full += r.full.length;
-      if (files.length > has.length + r.gone.length + r.full.length) coming = true;
+      for (const f of files.filter((x) => r.failed.includes(x.id))) if (await this.#store.check(f)) retry = Math.min(retry ?? Infinity, r.wait ?? LONGEST_WAIT_MS);
+      if (files.some((f) => ![r.kept, r.gone, r.full, r.failed].some((ids) => ids.includes(f.id)))) coming = true;
     }
     // What the main one fetches now it says (`again`); the time is for a word that got lost.
-    return coming ? this.o.waits?.soonMs ?? 30_000 : this.#full > 0 || gone.length > 2_000 ? this.o.waits?.laterMs ?? 60_000 : undefined;
+    const next = [coming ? this.o.waits?.soonMs ?? 30_000 : undefined, this.#full > 0 || gone.length > 2_000 ? this.o.waits?.laterMs ?? 60_000 : undefined, retry].filter((n) => n !== undefined);
+    return next.length === 0 ? undefined : Math.min(...next);
   }
 
   async #offered(from: string, o: z.infer<typeof Offer>): Promise<z.input<typeof Offered>> {
     if (!this.isMain()) return { main: false };
     for (const g of o.gone) await this.#store.remove([g.id], g.at);
-    const kept: string[] = [], gone: string[] = [], full: string[] = [];
+    const kept: string[] = [], gone: string[] = [], full: string[] = [], failed: string[] = [];
+    let wait: number | undefined;
+    for (const f of o.damaged) { if (this.#store.isGone(f.id)) gone.push(f.id); else if (await this.#store.add(f)) kept.push(f.id); }
     for (const f of o.files) {
       if (this.#store.isGone(f.id)) gone.push(f.id);
       else if (this.#store.get(f.id)?.sha === f.sha || await this.#store.add(f)) kept.push(f.id);
       else if (!(await this.#store.room(f.size))) full.push(f.id);
-      else this.#fetch(from, f);
+      else {
+        const left = (this.#failed.get(failure(from, f))?.until ?? 0) - this.o.now();
+        if (left > 0) { failed.push(f.id); wait = Math.min(wait ?? Infinity, left); } else this.#fetch(from, f);
+      }
     }
-    return { main: true, kept, gone, full };
+    return { main: true, kept, gone, full, failed, ...(wait === undefined ? {} : { wait }) };
   }
 
   #fetch(from: string, f: Kept): void {
@@ -256,14 +273,21 @@ export class KeptFiles {
     const mine = new Map([[f.id, f]]);
     this.#fetching.set(from, mine);
     void (async () => {
-      try {
-        while (mine.size > 0 && !this.#closed) {
-          const next = [...mine.values()][0]!;
-          if (!(await this.#store.add(next))) await this.#bring(from, next);
-          mine.delete(next.id);
+      while (mine.size > 0 && !this.#closed && this.o.up(from)) {
+        const next = [...mine.values()][0]!, key = failure(from, next);
+        try {
+          // (Two that were sent with the same content: the second isn't asked for right after the first failed.)
+          if (!(await this.#store.add(next)) && (this.#failed.get(key)?.until ?? 0) <= this.o.now()) { await this.#bring(from, next); this.#failed.delete(key); }
+        } catch (err) {
+          if (this.o.up(from)) {
+            const times = (this.#failed.get(key)?.times ?? 0) + 1, wait = Math.min((this.o.waits?.soonMs ?? 30_000) * 4 ** (times - 1), LONGEST_WAIT_MS);
+            this.#failed.set(key, { times, until: this.o.now() + wait });
+            this.o.log?.(`library files: ${next.id} didn't come from ${from} (${err instanceof Error ? err.message : String(err)}); tried again in ${Math.ceil(wait / 1000)} s`);
+          }
         }
-      } catch (err) { this.o.log?.(`library files: ${from}'s aren't here yet: ${err instanceof Error ? err.message : String(err)}`); }
-      finally { this.#fetching.delete(from); }
+        mine.delete(next.id);
+      }
+      this.#fetching.delete(from);
       if (!this.#closed) await this.o.ask(from, "again", {}).catch(() => {});
     })();
   }
@@ -281,7 +305,7 @@ export class KeptFiles {
         at += bytes.length;
       }
     } finally { await h.close(); }
-    if (at >= f.size && !(await this.#store.receive(f, part.path))) this.o.log?.("library files: one that came wasn't what was sent; it is asked for again");
+    if (at >= f.size && !(await this.#store.receive(f, part.path)) && !this.#store.isGone(f.id)) throw new ContractError("failed", "it isn't what was sent, or couldn't be kept here");
   }
 
   async #ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown> {
@@ -302,6 +326,7 @@ export class KeptFiles {
   }
 }
 
+const failure = (from: string, f: Kept): string => `${from.toLowerCase()} ${f.sha}`;
 const offline = (err: unknown): boolean => err instanceof ContractError && ["offline", "timeout", "closed", "computer_offline"].includes(err.code);
 /** A MOSS that doesn't know the library's files. */
 const older = (err: unknown): boolean => err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${LIBRARY_LINK}\``);

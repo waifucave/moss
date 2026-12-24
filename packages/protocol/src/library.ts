@@ -128,8 +128,8 @@ export const LIBRARY_METHODS = {
       /** That environment can't be reached now: only what lies here is counted. */
       away: z.literal(true).optional(),
       /** What lies only on another environment and is still being copied to the main one, by environment. `noRoom`: that one has no
-       *  room for all of them. */
-      waiting: z.array(z.object({ computer: ComputerName, files: z.number().int().positive(), bytes: z.number().nonnegative(), noRoom: z.literal(true).optional() })).max(64),
+       *  room for all of them. `damaged`: so many can't be opened or copied any more, whichever environment they lie on. */
+      waiting: z.array(z.object({ computer: ComputerName, files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), noRoom: z.literal(true).optional(), damaged: z.number().int().positive().optional() })).max(64),
     }),
     doc: "How much space the library's kept files take, and what is still being copied to the main environment.",
   }),

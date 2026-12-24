@@ -2,7 +2,7 @@
 // the sending, so the original may change; each content once, however often it was sent. `<home>/library/`, which a bot reads as the rest of the home and only the engine writes:
 //
 //   files/<ab>/<sha256>   the contents
-//   kept.jsonl            what was kept, handed on to the main environment, and deleted (one line each, the last word on an id counts)
+//   kept.jsonl            what was kept, handed on to the main environment, deleted, and found damaged (one line each, the last word counts)
 //   incoming/             what is still being copied
 //
 // The main environment holds them for good; any other only until the main one has them (`index.ts`).
@@ -30,7 +30,8 @@ export type Kept = z.infer<typeof Kept>;
 const Copying = Kept.omit({ sha: true }).extend({ /** None: it was being brought from another environment, and isn't begun again. */ of: z.object({ path: z.string(), mtimeMs: z.number() }).optional() });
 type Copying = z.infer<typeof Copying>;
 const Gone = z.object({ id: KeptFileId, at: z.number() });
-const Line = z.union([z.object({ kept: Kept }), z.object({ copying: Copying }), z.object({ gone: Gone }), z.object({ drop: KeptFileId })]);
+const Line = z.union([z.object({ kept: Kept }), z.object({ copying: Copying }), z.object({ gone: Gone }), z.object({ drop: KeptFileId }),
+  /** A content that isn't what its record says any more, and one that is again. */ z.object({ damaged: Sha }), z.object({ mended: Sha })]);
 
 export type NotKept = "large" | "full" | "missing";
 export interface Taking {
@@ -44,6 +45,10 @@ export class KeptStore {
   readonly #kept = new Map<string, Kept>();
   readonly #copying = new Map<string, { of: Copying; done: Promise<Kept | undefined> }>();
   readonly #gone = new Map<string, number>();
+  /** The contents that aren't what their records say (or aren't there): neither opened nor handed on. */
+  readonly #damaged = new Set<string>();
+  /** When a content was last found to be what its record says: how it stood on the disk then. */
+  readonly #sound = new Map<string, number>();
   readonly ready: Promise<void>;
   /** Being taken, by the id that was given for it. */
   readonly #begun = new Map<string, Promise<void>>();
@@ -90,10 +95,13 @@ export class KeptStore {
     } catch { return false; }
   }
 
-  get(id: string): Kept | undefined { return this.#kept.get(id); }
+  get(id: string): Kept | undefined { const k = this.#kept.get(id); return k === undefined || this.#damaged.has(k.sha) ? undefined : k; }
   isGone(id: string): boolean { return this.#gone.has(id); }
   /** What is held whole, the newest first. */
-  list(): Kept[] { return [...this.#kept.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)); }
+  list(): Kept[] { return this.#all().filter((k) => !this.#damaged.has(k.sha)); }
+  /** What was held and is damaged. */
+  damaged(): Kept[] { return this.#all().filter((k) => this.#damaged.has(k.sha)); }
+  #all(): Kept[] { return [...this.#kept.values()].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)); }
   gone(): { id: string; at: number }[] { return [...this.#gone].map(([id, at]) => ({ id, at })); }
   /** Still being copied here. */
   copying(): number { return this.#copying.size; }
@@ -104,10 +112,32 @@ export class KeptStore {
     return [...seen.values()].reduce((a, b) => a + b, 0);
   }
   pathOf(k: Kept): string { return join(this.#dir, "files", k.sha.slice(0, 2), k.sha); }
-  has(sha: string): boolean { for (const k of this.#kept.values()) if (k.sha === sha) return true; return false; }
+  has(sha: string): boolean { return !this.#damaged.has(sha) && this.#held(sha); }
+  #held(sha: string): boolean { for (const k of this.#kept.values()) if (k.sha === sha) return true; return false; }
 
   /** One held here, waiting for its copy when that is under way. */
-  async find(id: string): Promise<Kept | undefined> { await this.ready; await this.#begun.get(id); return this.#kept.get(id) ?? await this.#copying.get(id)?.done; }
+  async find(id: string): Promise<Kept | undefined> { await this.ready; await this.#begun.get(id); return this.get(id) ?? await this.#copying.get(id)?.done; }
+
+  /** Looks at a content that couldn't be handed on: whether it is still what its record says. One that isn't is damaged from now on. */
+  async check(k: Kept): Promise<boolean> {
+    if (this.#damaged.has(k.sha)) return false;
+    let whole = false;
+    try {
+      const st = await stat(this.pathOf(k));
+      if (st.size === k.size && this.#sound.get(k.sha) === st.mtimeMs) return true;
+      whole = st.size === k.size && await shaOf(this.pathOf(k)) === k.sha;
+      if (whole) this.#sound.set(k.sha, st.mtimeMs);
+    } catch (err) { if (!["ENOENT", "EIO"].includes((err as { code?: string }).code ?? "")) return true; } // (it couldn't be looked at now)
+    if (!whole && this.get(k.id) !== undefined) await this.#spoiled(k.sha);
+    return whole;
+  }
+
+  async #spoiled(sha: string): Promise<void> {
+    this.#damaged.add(sha);
+    this.#log(`${this.damaged().filter((k) => k.sha === sha).map((k) => k.id).join(", ")}: damaged on this disk, so it can't be opened or copied any more`);
+    await this.#write({ damaged: sha });
+    this.o.changed?.(false);
+  }
 
   /** One another environment kept whose content is here already. */
   async add(k: Kept): Promise<boolean> {
@@ -164,7 +194,7 @@ export class KeptStore {
     return this.#inTurn(async () => {
       const k = this.#kept.get(id);
       this.#kept.delete(id);
-      if (k !== undefined && !this.has(k.sha)) await rm(this.pathOf(k), { force: true }).catch(() => {});
+      if (k !== undefined && !this.#held(k.sha)) { this.#damaged.delete(k.sha); this.#sound.delete(k.sha); await rm(this.pathOf(k), { force: true }).catch(() => {}); }
     });
   }
 
@@ -197,8 +227,10 @@ export class KeptStore {
     try { await h.sync(); } finally { await h.close(); }
     return this.#inTurn(async () => {
       const at = this.pathOf(k);
-      if ((await stat(at).catch(() => undefined))?.size === k.size) await rm(part, { force: true });
+      if (!this.#damaged.has(k.sha) && (await stat(at).catch(() => undefined))?.size === k.size) await rm(part, { force: true });
       else { await mkdir(join(at, ".."), { recursive: true, mode: 0o700 }); await rename(part, at); }
+      // (The same content came again: those that were damaged are whole with it.)
+      if (this.#damaged.has(k.sha) && await this.#write({ mended: k.sha })) this.#damaged.delete(k.sha);
       return this.#keep(k);
     });
   }
@@ -233,14 +265,17 @@ export class KeptStore {
       try { line = Line.parse(JSON.parse(raw)); } catch { continue; } // (one cut off when the engine ended)
       if ("copying" in line) copying.set(line.copying.id, line.copying);
       else if ("kept" in line) { copying.delete(line.kept.id); this.#kept.set(line.kept.id, line.kept); }
+      else if ("damaged" in line) this.#damaged.add(line.damaged);
+      else if ("mended" in line) this.#damaged.delete(line.mended);
       else if ("gone" in line) { copying.delete(line.gone.id); this.#kept.delete(line.gone.id); this.#gone.set(line.gone.id, line.gone.at); }
       else { copying.delete(line.drop); this.#kept.delete(line.drop); this.#gone.delete(line.drop); }
     }
-    for (const [id, k] of this.#kept) if ((await stat(this.pathOf(k)).catch(() => undefined))?.size !== k.size) this.#kept.delete(id);
+    for (const sha of this.#damaged) if (!this.#held(sha)) this.#damaged.delete(sha);
+    for (const k of this.#kept.values()) if (!this.#damaged.has(k.sha) && (await stat(this.pathOf(k)).catch(() => undefined))?.size !== k.size) await this.#spoiled(k.sha);
     // What came in part from another environment goes on; the rest of that folder is begun again.
     for (const name of await readdir(join(this.#dir, "incoming")).catch(() => [])) if (!name.endsWith(".part")) await rm(join(this.#dir, "incoming", name), { force: true }).catch(() => {});
     if (lines > 200 && lines > 2 * (this.#kept.size + this.#gone.size)) {
-      const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...copying.values()].map((c) => ({ copying: c }))];
+      const now: z.input<typeof Line>[] = [...[...this.#kept.values()].map((kept) => ({ kept })), ...this.gone().map((gone) => ({ gone })), ...[...this.#damaged].map((damaged) => ({ damaged })), ...[...copying.values()].map((c) => ({ copying: c }))];
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);
     }
