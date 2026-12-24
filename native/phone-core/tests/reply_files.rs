@@ -16,7 +16,7 @@ fn the_protocols_reply_files_fixture_decodes() {
     let i = engine::session_item(&fixture("reply_files")).expect("reply_files decodes");
     let ItemKind::ReplyFiles { files, caption } = i.kind else { panic!("{:?}", i.kind) };
     assert_eq!(caption.as_deref(), Some("the build"));
-    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None }]);
+    assert_eq!(files, vec![ReplyFile { n: 1, name: "app.dmg".into(), picture: false, state: "ok".into(), size: Some(5_600_000), preview: None, file: None }]);
 }
 
 #[test]
@@ -68,4 +68,51 @@ fn a_reply_files_with_no_usable_entry_is_other() {
     let v = json!({ "type": "reply_files", "seq": 3, "sessionId": "s1", "ts": 5, "threadId": "main", "files": [1, 2] });
     let i = engine::session_item(&v).expect("decodes as other");
     assert!(matches!(i.kind, ItemKind::Other { .. }), "{:?}", i.kind);
+}
+
+/// Answers `library.files` with `reply` and keeps what was asked.
+struct Library(std::sync::Mutex<Vec<Value>>, Value);
+
+impl engine::Caller for Library {
+    fn call_json(&self, method: &'static str, params: Value) -> impl std::future::Future<Output = Result<Value, moss_phone_core::CoreError>> + Send {
+        assert_eq!(method, "library.files");
+        self.0.lock().unwrap().push(params);
+        let r = self.1.clone();
+        async move { Ok(r) }
+    }
+}
+
+#[tokio::test]
+async fn a_kept_file_is_asked_after_by_its_id_and_an_unknown_state_is_opened_as_ever() {
+    let id = |c: &str| format!("file_{}", c.repeat(32));
+    let v = json!({ "type": "reply_files", "seq": 3, "sessionId": "s1", "ts": 5, "threadId": "main", "files": [
+        { "n": 1, "name": "a.pdf", "kind": "file", "state": "ok", "file": id("a") }, { "n": 2, "name": "b.pdf", "kind": "file", "state": "ok", "file": "b" },
+    ] });
+    let ItemKind::ReplyFiles { files, .. } = engine::session_item(&v).unwrap().kind else { panic!() };
+    assert_eq!(files.iter().map(|f| f.file.clone()).collect::<Vec<_>>(), [Some(id("a")), None]);
+
+    let c = Library(Default::default(), json!({ "files": [
+        { "id": id("a"), "state": "ready", "on": "Laptop" }, { "id": id("b"), "state": "away", "on": "Laptop" }, { "id": id("c"), "state": "resting" }, { "id": id("d"), "state": "deleted" },
+    ] }));
+    let said = engine::library_files(&c, vec![id("a"), "not one".into(), id("b"), id("c")]).await.unwrap();
+    assert_eq!(c.0.lock().unwrap().as_slice(), [json!({ "ids": [id("a"), id("b"), id("c")] })]);
+    let said: Vec<_> = said.into_iter().map(|f| (f.id, f.state, f.on)).collect();
+    // One that wasn't asked after is left out.
+    assert_eq!(said, [(id("a"), "ready".into(), Some("Laptop".into())), (id("b"), "away".into(), Some("Laptop".into())), (id("c"), "none".into(), None)]);
+    assert!(engine::library_files(&c, vec![]).await.unwrap().is_empty());
+    assert_eq!(c.0.lock().unwrap().len(), 1, "nothing to ask, nothing asked");
+}
+
+#[test]
+fn what_the_person_attached_comes_with_their_message() {
+    let id = format!("file_{}", "a".repeat(32));
+    let v = json!({
+        "type": "user_message", "seq": 4, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "Look at [Image #1] and [File #1] [File #2]",
+        "images": [{ "n": 1, "path": "cat.png", "file": id }],
+        "files": [{ "n": 1, "path": "home/Studio/.moss-received/s1/phone-0/report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }, { "n": 3, "path": "C:\\Users\\a\\b\\plan.txt" }]
+    });
+    let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
+    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file };
+    // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
+    assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None), as_is(3, "plan.txt", false, None)]);
 }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -237,6 +238,18 @@ class MossEndToEndTest {
             assertTrue("sent with attachments: ${conv.errorText}", conv.send())
             eventually("the reply to the attachments") { conv.messages.any { it.role == MessageRole.bot && it.text.startsWith("Echo: with a picture and a file") } }
             Log.i(TAG, "a picture and a file went with a message")
+            // Their cards get them back from the library, once.
+            eventually("both cards") { conv.messages.any { m -> m.role == MessageRole.user && m.files.count { it.file != null } == 2 } }
+            val sent = conv.messages.last { it.role == MessageRole.user && it.files.size == 2 }
+            assertEquals(listOf(true, false), sent.files.map { it.picture })
+            assertEquals("note.txt", sent.files[1].name)
+            eventually("the library has both") { client.keptFiles(sent.files.mapNotNull { it.file }).all { it.state == com.waifucave.moss.phone.model.KeptFile.State.ready && it.on != null } }
+            val dir = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "reply-files")
+            val got = conv.fetchReplyFile(sent.files[1], sent, dir)
+            assertEquals("hello from the phone\n", got?.readText())
+            assertEquals(got, conv.fetchReplyFile(sent.files[1], sent, dir))
+            assertArrayEquals(png, conv.fetchReplyFile(sent.files[0], sent, dir)?.readBytes())
+            Log.i(TAG, "both came back from the library")
 
             // A new bot from the phone (`bot.create`), then in the list.
             val newBot = NewBotModel(client)

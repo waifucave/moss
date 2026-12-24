@@ -41,6 +41,9 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
+    /** What the library says of the files in this conversation. */
+    val keptFiles = KeptFiles(client)
+
     var currentSession by mutableStateOf((source as? Source.OfSession)?.session)
         private set
     private var kept by mutableStateOf<List<ChatMessage>>(emptyList())
@@ -254,12 +257,25 @@ class ConversationModel(
      * `null` when it could not be fetched (gone, too large, or the engine refused it).
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
-        if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked")) return null
+        if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked", "attached")) return null
         if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
-        val bytes = try { client.replyFile(sessionID, seq, file.n) }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        if (keptFiles.isGetting(file, inMessage)) return null
+        keptFiles.fetched = com.waifucave.moss.phone.client.FetchedFiles(java.io.File(dir, "kept"))
+        keptFiles.copy(file)?.let { return it }
+        keptFiles.gets(file, inMessage, true)
+        val bytes = try {
+            val got = if (file.state == "attached") client.attachedFile(sessionID, seq, file.file ?: return null) else client.replyFile(sessionID, seq, file.n)
+            keptFiles.keep(got, file)?.let { return it }
+            got
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            keptFiles.refuse(file, inMessage, (e as? com.waifucave.moss.phone.model.EnvironmentRefused)?.words ?: "Couldn't get it. Press to try again.")
+            // Its card says why, when the library knows: its environment went off, or the person deleted it.
+            keptFiles.ask(listOfNotNull(file.file))
+            return null
+        } finally { keptFiles.gets(file, inMessage, false) }
         val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').takeLast(180).ifBlank { "file" }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             // A fresh directory keeps an earlier reader's URI bound to the exact bytes it opened.

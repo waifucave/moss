@@ -461,7 +461,19 @@ class EngineFlowTests: XCTestCase {
             conversation.draft = "With a file"
             let withFile = await conversation.send()
             XCTAssertTrue(withFile, conversation.errorText ?? "")
-            try await eventually("the message with its file") { conversation.messages.contains { $0.role == .user && $0.text.hasPrefix("With a file") } }
+            try await eventually("the message with its file") { conversation.messages.contains { $0.role == .user && $0.text.hasPrefix("With a file") && $0.files.first?.file != nil } }
+            // Its card gets it back from the library, once.
+            let sent = try XCTUnwrap(conversation.messages.last { $0.role == .user && !$0.files.isEmpty }), card = sent.files[0]
+            XCTAssertEqual([sent.wordsAlone, card.name], ["With a file", "notes.txt"])
+            let id = try XCTUnwrap(card.file)
+            try await eventually("the library has it") { (try? await client.keptFiles([id]))?.first?.state == .ready }
+            let kept = try await client.keptFiles([id]).first
+            XCTAssertEqual(kept?.size, 12)
+            let got = await conversation.fetchReplyFile(card, in: sent)
+            XCTAssertEqual(got.flatMap { try? Data(contentsOf: $0) }, Data("hello, file\n".utf8), conversation.keptFiles.refused.values.first ?? "")
+            let again = await conversation.fetchReplyFile(card, in: sent)
+            XCTAssertEqual(again, got)
+            print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
         } else {
             do { _ = try await client.stageFile(session: "none", name: "x", data: Data([1])); XCTFail("a file where none is offered") } catch is NotAvailableYet {}
         }

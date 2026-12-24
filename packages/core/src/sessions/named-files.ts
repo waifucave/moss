@@ -287,6 +287,19 @@ async function find(deps: NamedFilesDeps, id: string, name: Named): Promise<(Fou
   return undefined;
 }
 
+/** A file the person's own message at `seq` carried, by the library's id: only one that message has. The library's copy; one it couldn't take is had from its
+ *  path, as on a computer. `name`: what its pieces are asked by. */
+export async function findAttached(deps: NamedFilesDeps, id: string, seq: number, file: string): Promise<{ name: Named; file: Found } | undefined> {
+  const r = deps.history(id).find((x) => x.seq === seq && x.type === "input") as { input?: { files?: { path: string; file?: string }[]; images?: { path: string; file?: string }[] } } | undefined;
+  const sent = [...(r?.input?.files ?? []), ...(r?.input?.images ?? [])].find((x) => x.file === file);
+  if (sent === undefined) return undefined;
+  for (const name of [...(deps.kept?.() === undefined ? [] : [{ kept: file }]), { path: sent.path }]) {
+    const f = await findFile(deps, id, name);
+    if (f !== undefined) return { name, file: f };
+  }
+  return undefined;
+}
+
 /** A piece of a file found, from wherever it is. */
 export async function pieceOf(deps: NamedFilesDeps, id: string, name: Named, f: Found, offset: number, max: number): Promise<Buffer> {
   if ("path" in f) return bytes(f.path, offset, Math.min(max, f.size - offset));
