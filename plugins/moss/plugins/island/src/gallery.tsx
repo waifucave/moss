@@ -100,9 +100,17 @@ interface MeasuredCardProps {
 function MeasuredCard({ content, seconds, hovered, shape = NOTCH, beneath }: MeasuredCardProps): ReactElement {
   const ref = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(132);
-  useLayoutEffect(() => {
+  const measure = () => {
     const h = Math.ceil(ref.current?.getBoundingClientRect().height ?? 0);
     if (h > 0 && h + 2 * ISLAND.cardPadding !== height) setHeight(h + 2 * ISLAND.cardPadding);
+  };
+  useLayoutEffect(measure);
+  // A card of the app's own pages grows as they say their sizes.
+  useLayoutEffect(() => {
+    if (ref.current === null || typeof ResizeObserver !== "function") return;
+    const seen = new ResizeObserver(measure);
+    seen.observe(ref.current);
+    return () => seen.disconnect();
   });
   const g = cardGeometry(shape, { width: ISLAND.cardWidth, height }, { rounded: true });
   return (
