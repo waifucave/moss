@@ -265,7 +265,7 @@ import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
-import { attachedPhoneName } from "./tree/computer-tools";
+import { attachedPhoneName, COMPUTER_TOOL_NAMES } from "./tree/computer-tools";
 import { VisitingSessions } from "./browser/visitors";
 import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
@@ -6260,7 +6260,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
         // and lane C's RequestAccess.
-        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
         ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.

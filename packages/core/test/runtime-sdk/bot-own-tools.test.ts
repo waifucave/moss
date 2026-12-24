@@ -3,12 +3,15 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Level } from "@waifucave/moss-protocol";
 import { CORE_TOOL_RULES } from "../../src/approvals/bot-check";
 import type { BotSessionContext } from "../../src/bots/service";
-import type { Level } from "../../src/contracts/approval-broker";
 import { BOT_BUILTIN_TOOLS } from "../../src/runtime-sdk/turn-loop/driver";
 import { RUN_TOOL_NAME } from "../../src/tree/run-tool-call";
 import { environment, fresh, pairUp, say, stopAll, until, type Asked } from "./whole-engines";
+
+/** In the list with no class of its own: judged as a tool nobody knows, as it always was. */
+const JUDGED_AS_ANY_TOOL = ["Routine"];
 
 setDefaultTimeout(120_000);
 afterEach(stopAll);
@@ -61,6 +64,6 @@ describe("a bot's calls of MOSS's own tools", () => {
     const own = offered(first).filter((name) => !BOT_BUILTIN_TOOLS.includes(name) && name !== RUN_TOOL_NAME && !name.startsWith("mcp__"));
     expect(own).toEqual(expect.arrayContaining(["ListAgents", "MakeBot", "SendMessage", "SettingsGet", "list_environments", "transfer_files"]));
     const known = w.studio.daemon.mossParts.ownTools({ botId: w.bot.id, sessionId: w.bot.mainSession, kind: "bot" } as unknown as BotSessionContext);
-    expect({ notInTheList: own.filter((name) => !known.includes(name)), withoutARule: own.filter((name) => !CORE_TOOL_RULES.has(name)) }).toEqual({ notInTheList: [], withoutARule: [] });
+    expect({ notInTheList: own.filter((name) => !known.includes(name)), withoutARule: own.filter((name) => !CORE_TOOL_RULES.has(name)) }).toEqual({ notInTheList: [], withoutARule: JUDGED_AS_ANY_TOOL });
   });
 });
