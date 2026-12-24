@@ -6,7 +6,7 @@
 // `usage.read` read rows and plan readings.
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { BotId, ComputerName, Cursor, Empty, SessionId, Timestamp } from "./common";
+import { BotId, ComputerName, Cursor, SessionId, Timestamp } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 export const UsageSource = z.enum(["moss", "codex", "claude-code", "opencode", "antigravity"]);
