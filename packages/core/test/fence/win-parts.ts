@@ -41,11 +41,17 @@ export const FENCE_FILES: readonly FenceFile[] = [
   // Lane PW2: a pool account's loopback.
   { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "bots" }] },
   // Lane PW: a fenced command's PATH and tools, and the write roots' run-later folders, links and forgets.
-  { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [{ part: "path" }] },
+  { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [
+    { part: "path" },
+    // The two longest rows, on a runner of their own: each makes the stores and the pages it asks about itself. The rows after them look at what the
+    // engine's stop leaves of the folders the first ones were granted, so they stay with those.
+    { from: "deps: the person's dependency stores", part: "tools" },
+    { from: "FACT: the loopback inside one bot command", part: "path" },
+  ] },
   // Lane PW2: the person's Read deny rules in a coding session's Bash.
-  { path: e2e("win-read-rules"), marker: "read-rules", timeoutMs: HALF_HOUR, fails: "the person's Read deny rules failed in a coding session's Bash", slices: [{ part: "rules" }] },
+  { path: e2e("win-read-rules"), marker: "read-rules", timeoutMs: HALF_HOUR, fails: "the person's Read deny rules failed in a coding session's Bash", slices: [{ part: "path" }] },
   // Lane PW3: a bot's file tools at a path that goes through a junction in its scratch.
-  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "rules" }] },
+  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "path" }] },
   // The suite itself. Its rows run in the administrator's job too (`e2e` in the workflow), in the same parts.
   { path: e2e("win-fenced"), marker: "win-fenced", timeoutMs: 900_000, fails: "the fenced suite failed", slices: [
     { part: "suite-a" },
