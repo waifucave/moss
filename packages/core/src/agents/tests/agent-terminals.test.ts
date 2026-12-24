@@ -145,6 +145,25 @@ test.skipIf(!posix)("a command the person runs from a reply: in a tab of its own
   expect(w.t.of("s1")[0]!.code).not.toBe(0);
 });
 
+test.skipIf(posix)("a command the person runs on Windows, with a console or without one: what they type stands there, a letter taken back too, and reaches the program whole at Enter", async () => {
+  const w = world();
+  made!.closeAll();
+  const book = new TerminalTabs();
+  const t = made = new AgentTerminals({ book, inside: pipes, changed: () => {} });
+  const id = await t.run({ session: "s1", command: "[Console]::Out.Write('Go on? '); $a = [Console]::In.ReadLine(); Write-Output \"got <$a>\"", cwd: w.cwd, line: { seq: 7, at: 0 } });
+  const text = async () => (await book.read("s1", id)).text.split("\n").slice(1).join("\n");
+  const has = (words: string) => waitFor(async () => ((await text()).includes(words) ? true : undefined), words);
+  await has("Go on?");
+  await t.write(id, "n");
+  await has("Go on? n");
+  await t.write(id, "\u007f");
+  await t.write(id, "y");
+  await has("Go on? y");
+  expect(t.of("s1")[0]!.running).toBe(true);
+  await t.write(id, "\r");
+  await has("got <y>");
+});
+
 test.skipIf(!existsSync("/bin/bash"))("a line that ends the shell itself says only its own words: bash's \"logout\" stands nowhere, and what the person's shell sets up is there", async () => {
   const book = new TerminalTabs(), home = realpathSync(mkdtempSync(join(tmpdir(), "moss-bash-")));
   writeFileSync(join(home, ".bash_profile"), "alias hi='echo the alias'\n");

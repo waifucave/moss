@@ -40,7 +40,7 @@ internal object CodeColours {
         add("javascript js jsx mjs", "js", "JavaScript"); add("ts tsx typescript", "js", "TypeScript"); add("java", "js", "Java"); add("php", "js", "PHP"); add("dart", "js", "Dart")
         add("css", "js", "CSS"); add("scss", "js", "SCSS"); add("swift", "swift", "Swift"); add("rust rs", "rust", "Rust"); add("go golang", "go", "Go"); add("c h", "c", "C")
         add("cpp c++ cc", "c", "C++"); add("cs csharp", "c", "C#"); add("objc", "c", "Objective-C"); add("kotlin kt", "kotlin", "Kotlin"); add("python py", "python", "Python")
-        add("ruby rb", "ruby", "Ruby"); add("bash sh shell zsh fish", "shell", "Shell"); add("sql", "sql", "SQL"); add("json jsonc", "data", "JSON"); add("yaml yml", "data", "YAML")
+        add("ruby rb", "ruby", "Ruby"); add("bash sh shell zsh fish", "shell", "Shell"); add("powershell pwsh ps1", "shell", "PowerShell"); add("sql", "sql", "SQL"); add("json jsonc", "data", "JSON"); add("yaml yml", "data", "YAML")
         add("toml", "data", "TOML"); add("html", null, "HTML"); add("xml", null, "XML"); add("markdown md", null, "Markdown"); add("diff", null, "Diff"); add("text txt plain plaintext", null, "Text")
     }
 

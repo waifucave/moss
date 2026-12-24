@@ -167,11 +167,23 @@ export class AgentTerminals {
 
   #startOutside(t: Tab, n: number, o: { session: string; command: string; cwd: string }): Run {
     this.#launch = (this.#o.shell ?? shellLine)(o.cwd, o.command);
+    let pipes = false;
     const id = this.#outside.open(o.cwd, SIZE, { device: null, session: o.session }, (out) => {
+      if (out.pipes) pipes = true;
       if (out.data !== "" || out.pipes) this.#say(t, n, out.data, out.pipes);
       if (out.exited !== undefined) this.#ended(t, n, out.exited.code);
     });
-    return { type: (data, paste) => this.#outside.write(id, data, paste ? { paste: true } : {}), stop: () => this.#outside.close(id) };
+    const stop = () => this.#outside.close(id);
+    // Without a console (Windows without its helper) nothing echoes a key or keeps a line until Enter: it is done here, as for a command under a sandbox.
+    const send = (text: string) => void this.#outside.write(id, text).catch(() => { /* it has ended */ });
+    const keys = new PipeKeys({ echo: (x) => this.#say(t, n, x), send, end: () => send("\u0004"), interrupt: stop });
+    return {
+      stop,
+      type: async (data, paste) => {
+        if (pipes && !(paste && /[\r\n]/.test(data.replace(/[\r\n]+$/, "")))) keys.type(data);
+        else await this.#outside.write(id, data, paste ? { paste: true } : {});
+      },
+    };
   }
 
   /** The person's key presses or paste. */
