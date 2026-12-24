@@ -1,20 +1,15 @@
 name: connector sign-ins
 
-# Begins a sign-in at each service of MOSS's connector list that nobody has tried yet, as far as the maker's own page and with nobody's account
+# Begins a sign-in at the named services of MOSS's connector list, as far as the maker's own page and with nobody's account, before a new one is offered
 # (packages/core/scripts/connector-sign-ins.ts). One `[sign-in]` line per service in the job log.
 
 on:
-  push:
-    branches: ['lane/ctl-everyday-connectors*']
-    paths:
-      - packages/core/scripts/connector-sign-ins.ts
-      - .github/workflows/connector-sign-ins.yml
   workflow_dispatch:
     inputs:
       ids:
-        description: "The services' ids in the list, separated by spaces; empty: those the list says nobody has tried"
+        description: "The services' ids in the list, separated by spaces"
         type: string
-        default: ""
+        required: true
 
 concurrency:
   group: connector-sign-ins-${{ github.ref }}

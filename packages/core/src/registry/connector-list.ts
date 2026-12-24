@@ -12,10 +12,10 @@ interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
 const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
 const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
 
-/** The everyday ones (the owner, 2026-12-24). Each maker's page says any app may sign in, and its server takes one in by itself; nobody has begun that sign-in from
- *  MOSS yet, which the list says until somebody has. */
+/** The everyday ones (the owner, 2026-12-24). Each maker's page says any app may sign in, and each sign-in was begun once from MOSS as far as the maker's own page,
+ *  with nobody's account (`scripts/connector-sign-ins.ts`). Nobody has gone further yet. */
 const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string): Entry =>
-  ({ ...signIn(id, name, address, about, docs, { limit: `${limit === undefined ? "" : `${limit} `}Its sign-in hasn't been tried from MOSS yet.` }), read: "2026-12-24" });
+  ({ ...signIn(id, name, address, about, docs, limit === undefined ? {} : { limit }), read: "2026-12-24" });
 
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
@@ -41,7 +41,8 @@ export const CONNECTORS: readonly Entry[] = [
   signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
   signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
   everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295"),
-  everyday("calendly", "Calendly", "https://mcp.calendly.com", "Looks up and books the meetings in your Calendly.", "https://developer.calendly.com/calendly-mcp-server"),
+  signIn("calendly", "Calendly", "https://mcp.calendly.com", "Looks up and books the meetings in your Calendly.", "https://developer.calendly.com/calendly-mcp-server",
+    { heldBack: "Calendly takes only apps whose way back from its sign-in is a website; an app on one's own computer is refused." }),
   everyday("cal-com", "Cal.com", "https://mcp.cal.com/mcp", "Looks up, books and moves the meetings in your Cal.com account.", "https://cal.com/docs/mcp-server"),
   everyday("ticktick", "TickTick", "https://mcp.ticktick.com", "Reads, adds and finishes your TickTick tasks.", "https://help.ticktick.com/articles/7438129581631995904"),
   everyday("any-do", "Any.do", "https://mcp.any.do/mcp", "Reads, adds and finishes your tasks and lists in Any.do.", "https://www.any.do/developers"),

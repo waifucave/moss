@@ -16,11 +16,10 @@ describe("the connectors MOSS knows", () => {
     for (const of of [(c: typeof CONNECTORS[number]) => c.id, (c: typeof CONNECTORS[number]) => c.address, (c: typeof CONNECTORS[number]) => c.name]) expect(new Set(CONNECTORS.map(of)).size).toBe(CONNECTORS.length);
   });
 
-  test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered, and one nobody signed in to from MOSS yet says so", () => {
+  test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
     expect(CONNECTORS).toHaveLength(29);
     const offered = connectorList([]).map((c) => c.id);
-    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["zapier", "dropbox"]);
-    expect(connectorList([]).filter((c) => c.limit?.includes("hasn't been tried") === true).map((c) => c.id)).toEqual(["fastmail", "calendly", "cal-com", "ticktick", "any-do", "evernote", "granola", "readwise", "raindrop"]);
+    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["calendly", "zapier", "dropbox"]);
     expect(JSON.stringify(connectorList([]))).not.toContain("heldBack");
   });
 
