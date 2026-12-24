@@ -467,6 +467,31 @@ fn a_side_chat_names_the_session_it_stands_beside() {
 }
 
 #[test]
+fn a_session_says_how_far_the_person_has_seen_it() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().seen
+    };
+    assert_eq!(row(json!({ "seen": 12 })), Some(12));
+    // Never opened, or an older engine.
+    assert_eq!(row(json!({})), None);
+    assert_eq!(row(json!({ "seen": -1 })), None);
+}
+
+#[test]
+fn a_chat_is_told_from_a_session_in_a_folder() {
+    let row = |more: Value| {
+        let mut v = json!({ "id": "c_one", "kind": "coding", "computer": "Studio", "status": "idle", "root": "home/chats/c_one" });
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_row(&v).unwrap().chat
+    };
+    assert!(row(json!({ "chat": {} })));
+    assert!(!row(json!({})));
+    assert!(!row(json!({ "chat": null })));
+}
+
+#[test]
 fn malformed_membership_leaves_the_session_readable() {
     for project in [json!({"id":"bad id","name":"Store"}), json!({"id":"s1","name":" "}),
         json!({"id":"s1","name":"a".repeat(121)}), json!({"id":"s1","name":"a\u{202e}b"}), Value::Null] {

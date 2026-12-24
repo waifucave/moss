@@ -65,6 +65,8 @@ interface EngineClient {
     suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage
     /** `bot.markRead`. */
     suspend fun markRead(bot: String)
+    /** The person has seen a coding session up to this event (`session.read`): no device calls it, or what came before, new any more. */
+    suspend fun markSeen(session: String, upTo: Long) {}
     /** `bot.order` and `bot.setOrder`: the person's own order of their bots; `null` from an environment that keeps none. */
     suspend fun botOrder(): BotOrder? = null
     suspend fun setBotOrder(order: BotOrder): BotOrder? = null

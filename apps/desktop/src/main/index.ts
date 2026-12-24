@@ -2227,6 +2227,8 @@ function makePair(): Pair {
       guideKeysTimer = setTimeout(() => {
         guideKeysTimer = undefined;
         if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+        // Settings' rows, the Plugins page and a session's connectors.
+        for (const part of [SETTINGS_PART, "moss/plugin-index", "moss/panel"]) refreshSettingsPart(part);
       }, 250);
       (guideKeysTimer as { unref?: () => void }).unref?.();
     }

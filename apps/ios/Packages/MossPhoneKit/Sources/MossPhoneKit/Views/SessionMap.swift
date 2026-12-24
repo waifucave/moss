@@ -56,7 +56,7 @@ struct SessionMap: View {
                         VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 ShardFrame(size: 22, time: nil)
-                                Text(row.title ?? "Untitled").font(.headline).fadesWhenLong(wrapLines: 1)
+                                Text(row.title ?? row.untitled).font(.headline).fadesWhenLong(wrapLines: 1)
                                 Spacer(minLength: 0)
                                 StateDot(state: row.badge.rawValue)
                             }

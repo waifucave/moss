@@ -25,7 +25,7 @@ struct CodeSessionHeader: View {
     let siteIcon: String?
 
     var body: some View {
-        let row = session.row
+        let row = session.row, name = row.title ?? (row.chat ? row.untitled : "Session")
         VStack(spacing: 8) {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
@@ -33,9 +33,9 @@ struct CodeSessionHeader: View {
             RoundButton(icon: .sidebar, label: "Sessions", action: session.open)
                 .accessibilityIdentifier("sidebar-open")
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.title ?? "Session").font(.subheadline.weight(.semibold))
+                Text(name).font(.subheadline.weight(.semibold))
                     .fadesWhenLong(alwaysFade: true)
-                Text([row.computer, row.project].filter { !$0.isEmpty }.joined(separator: " • "))
+                Text([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: " • "))
                     .font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -43,8 +43,8 @@ struct CodeSessionHeader: View {
             // The unfaded label has its full intrinsic width. Keep its accessibility
             // bounds inside the same column as the visible text.
             .contentShape(.accessibility, Rectangle())
-            .accessibilityLabel(row.title ?? "Session")
-            .accessibilityValue([row.computer, row.project].filter { !$0.isEmpty }.joined(separator: ", "))
+            .accessibilityLabel(name)
+            .accessibilityValue([row.computer, row.place].filter { !$0.isEmpty }.joined(separator: ", "))
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("session-title")
             if let onBrowser {
@@ -56,7 +56,7 @@ struct CodeSessionHeader: View {
                 Section {
                     Button("New thread", moss: .edit, action: session.create)
                 }
-                Section(row.title ?? "Session") {
+                Section(name) {
                     Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {
                         change(.pinned(row.pinned != true))
                     }
@@ -72,7 +72,8 @@ struct CodeSessionHeader: View {
                     Button("Archive", moss: .archive, role: .destructive) { change(.archived(true)) }
                 }
                 Section {
-                    Button("Changes", moss: .branch) { panel = .changes }
+                    // A chat has files of its own, and no changes to a project.
+                    if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
                     Button("Files", moss: .folder) { panel = .files }
                     Button("Options", moss: .gear) { panel = .options }
                     if session.cards != nil, !sessions.beside.of(row.id).isEmpty {

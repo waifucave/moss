@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
-import { GATHER, SERVER_WAIT } from "../client/tasks";
+import { CONNECTOR_WAIT, GATHER, SERVER_WAIT } from "../client/tasks";
 
 afterEach(cleanup);
 
@@ -176,6 +176,61 @@ describe("the session column", () => {
       expect(asked).toBe(3);
       expect(screen.getByText("localhost:5173")).toBeTruthy();
     } finally { SERVER_WAIT.everyMs = wait; }
+  });
+
+  test("a connector's long work stands among the tasks with its own words, read again while it runs, and can be stopped", async () => {
+    const wait = CONNECTOR_WAIT.ms;
+    CONNECTOR_WAIT.ms = 10;
+    try {
+      let note = "1 of 3";
+      const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, {
+        "session.tasks": () => ({ tasks: [{ id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: Date.now(), failed: 0, canStop: true, note }], running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }),
+      });
+      await act(() => settle());
+      expect(screen.getByText("1 of 3")).toBeTruthy();
+      note = "2 of 3";
+      await act(async () => { await Bun.sleep(40); await settle(); });
+      expect(screen.getByText("2 of 3")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+      await act(() => settle());
+      expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "connector-1" }]);
+    } finally { CONNECTOR_WAIT.ms = wait; }
+  });
+
+  test("a bot's panel shows what a connector does for it now, with its stop, and nothing of the bot's own commands", async () => {
+    const at = Date.now();
+    const { of } = mount(() => <SessionColumn props={{ session: "s_alpha", sessionKind: "bot" }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [
+        { id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: at, failed: 0, canStop: true, note: "1 of 3" },
+        { id: "connector-2", kind: "command", connector: true, title: "An older one", state: "done", startedAt: at, endedAt: at, failed: 0, canStop: false },
+        { id: "sh", kind: "command", title: "sleep 100", state: "running", startedAt: at, failed: 0, canStop: true },
+      ], running: 2, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }),
+    });
+    await act(() => settle());
+    expect(screen.getByText("Video studio")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect([screen.queryByText("sleep 100"), screen.queryByText("An older one")]).toEqual([null, null]);
+    fireEvent.click(screen.getByRole("button", { name: /Stop.*Video studio/ }));
+    await act(() => settle());
+    expect(of("session.stopTask")).toEqual([{ id: "s_alpha", task: "connector-1" }]);
+  });
+
+  test("a connector that waits for a sign-in has its own Sign in; the press asks the engine and says where to go on, and it goes once signed in", async () => {
+    let waits = true;
+    const items = () => [{ plugin: "acme/i", name: "Issues", needSignIn: waits, ...(waits ? { canSignIn: true } : {}) }, { plugin: "acme/w", name: "Weather", needSignIn: false }];
+    const { core, of, routes } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2, needSignIn: waits ? 1 : 0, items: items() }), "session.connectorSignIn": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Issues" }));
+    await act(() => settle());
+    expect(of("session.connectorSignIn")).toEqual([{ id: "code-1", plugin: "acme/i" }]);
+    expect(routes).toEqual([]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    waits = false;
+    await act(async () => { core.emit("moss.settings.invalidate", {}); await settle(); });
+    expect(screen.queryByRole("button", { name: "Sign in to Issues" })).toBeNull();
+    expect(screen.queryByText("Finish signing in in your browser.")).toBeNull();
   });
 
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {

@@ -663,7 +663,7 @@
 
 .cl-sidebar__menu .cl-menu {
   width: 100%;
-  max-height: min(420px, calc(100vh - 16px));
+  max-height: min(420px, var(--cl-menu-room, 100vh - 53px));
 }
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */

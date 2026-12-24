@@ -22,6 +22,9 @@
 // * `core`: the core's own flows. `xai-device` (xAI's device grant, `startXaiLogin`) answers with the verification URL
 //   and lands its token in the slot; the Console flows are refused here (their own doors, `provider.login`).
 //
+// * a plugin's remote MCP servers (`connectors`, `agent/mcp/connector-sign-in.ts`): one that asked for an OAuth sign-in, or has
+//   one, is listed after the others as an `oauth-pkce` sign-in. Its tokens are the MCP sign-ins' own, not the plugin's secret.
+//
 // One sign-in per entry runs at a time (`busy`). Signing out deletes the entry's secret (for Codex, every name its
 // older doors used).
 import type { CardOpener } from "../devices/rpc";
@@ -49,6 +52,7 @@ import { activeCatalog } from "./model-plugins/catalog-source";
 import { MOSS_CREDENTIAL_INVENTORY } from "./keychain";
 import { onCardYes, type CardYesOutput } from "../plugin-host/card-yes";
 import type { OAuthRenewal } from "./model-plugins/oauth-renewal";
+import type { ConnectorSignIns } from "../agent/mcp/connector-sign-in";
 import { titleWithName } from "../approvals/title-name";
 
 /** One `auth` entry as a manifest has it (the plugin SDK's `AuthSchema`), and the provider of the `models` entry it
@@ -130,6 +134,8 @@ export interface PluginAuthDeps {
   /** Where each synced key came from and which computer renews it (the keys stream); default: nothing came from elsewhere. */
   origins?: KeyOrigins;
   xaiDevice?(store: CredentialStore, onUrl: (url: string) => void): Promise<unknown>;
+  /** The sign-ins of the plugins' remote MCP servers, and the servers of one, in its manifest's order. */
+  connectors?: { servers(pluginId: string): string[]; signIns: Pick<ConnectorSignIns, "view" | "signIn" | "signOut"> };
   now?(): number;
   log?(line: string): void;
 }
@@ -199,6 +205,8 @@ export interface PluginAuth {
   signOut(id: string, index: number): Promise<void>;
   /** Tells the app and the CLI each of a plugin's sign-ins as it stands now (a renewal signed it out). */
   announceAll(id: string): Promise<void>;
+  /** The same for one of its remote MCP servers' sign-in. */
+  announceConnector(id: string, server: string): Promise<void>;
 }
 
 export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
@@ -253,9 +261,21 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     if (run !== undefined) return { ...base, state: "failed", reason: run.failed.slice(0, 2000) };
     return { ...base, state: "signed-out" };
   };
+  /** The remote MCP server a number past the manifest's own sign-ins stands for. */
+  const connectorAt = (id: string, index: number): string | undefined => deps.connectors?.servers(id)[index - authEntriesOf(record(id)).length];
+  const connectorView = async (id: string, index: number, server: string): Promise<PluginAuthView | undefined> => {
+    const v = index > 31 ? undefined : await deps.connectors?.signIns.view(id, server);
+    return v === undefined ? undefined : { index, method: "oauth-pkce", ...v };
+  };
   const announce = async (id: string, index: number): Promise<void> => {
     if (deps.changed === undefined) return;
     try {
+      const connector = connectorAt(id, index);
+      if (connector !== undefined) {
+        // One that is no sign-in now (signed out, and its server not asked again yet) is told as signed out.
+        await deps.changed(id, (await connectorView(id, index, connector)) ?? { index, method: "oauth-pkce", state: "signed-out" });
+        return;
+      }
       const { n, provider } = numbered(id, index);
       await deps.changed(id, await view(id, n, provider));
     } catch { /* the plugin went away meanwhile */ }
@@ -358,7 +378,13 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     async list(id) {
       const r = record(id);
       const bundled = bundledModelProviderOf(r);
-      return Promise.all(authEntriesOf(r).map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)));
+      const own = authEntriesOf(r);
+      const connectors = deps.connectors?.servers(id) ?? [];
+      const views = await Promise.all([
+        ...own.map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)),
+        ...connectors.map((server, k) => connectorView(id, own.length + k, server)),
+      ]);
+      return views.filter((v): v is PluginAuthView => v !== undefined);
     },
 
     originsOf(id) {
@@ -372,6 +398,11 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     },
 
     async signIn(id, index, key) {
+      const connector = connectorAt(id, index);
+      if (connector !== undefined) {
+        if (key !== undefined) throw new ContractError("invalid", "this sign-in takes no key");
+        return deps.connectors!.signIns.signIn(id, connector);
+      }
       const { n, provider, covers } = numbered(id, index);
       const entry = n.entry;
       const runKey = `${id}#${index}`;
@@ -426,11 +457,18 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       return runCoreFlow(id, index, entry.flow, provider);
     },
 
+    async announceConnector(id, server) {
+      const at = deps.connectors?.servers(id).indexOf(server) ?? -1;
+      if (at >= 0) await announce(id, authEntriesOf(record(id)).length + at);
+    },
+
     async announceAll(id) {
       for (const n of authEntriesOf(record(id))) await announce(id, n.index);
     },
 
     async signOut(id, index) {
+      const connector = connectorAt(id, index);
+      if (connector !== undefined) return deps.connectors!.signIns.signOut(id, connector);
       const { n, provider, covers } = numbered(id, index);
       running.delete(`${id}#${index}`);
       if (provider !== undefined) {

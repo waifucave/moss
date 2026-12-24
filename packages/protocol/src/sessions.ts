@@ -510,6 +510,11 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** Work a connector does for the session. It travels as a `command` with this mark, so that a window, a phone or an environment from
+   *  before it shows an ordinary background task. */
+  connector: z.literal(true).optional(),
+  /** What a running task says of itself now, on one line. */
+  note: utf16(300).optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
   server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
@@ -1021,9 +1026,24 @@ export const SESSIONS_METHODS = {
     result: z.object({
       total: z.number().int().nonnegative(), needSignIn: z.number().int().nonnegative(),
       /** Their plugins, one each, by name. */
-      items: z.array(z.object({ plugin: AnyPluginId, name: Text, needSignIn: z.boolean(), /** Turned off for this session. */ off: z.literal(true).optional() })).max(100).optional(),
+      items: z.array(z.object({
+        plugin: AnyPluginId, name: Text, needSignIn: z.boolean(),
+        /** It waits for a sign-in in the browser that `session.connectorSignIn` starts. */
+        canSignIn: z.literal(true).optional(),
+        /** Turned off for this session. */
+        off: z.literal(true).optional(),
+      })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
+  }),
+  sessionConnectorSignIn: defineMethod({
+    /** The person's press on "Sign in" in the session's connectors: the engine starts it and has the app open its page, on this
+     *  environment, where the sign-in ends too (so never from a phone). No address comes back. */
+    name: "session.connectorSignIn", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.opens,
+    params: z.object({ id: SessionId, plugin: AnyPluginId }),
+    result: Ok,
+    doc: "Signs in to a connector of a session that waits for it: its sign-in page opens in the person's browser.",
   }),
   sessionSend: defineMethod({
     name: "session.send", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true,
