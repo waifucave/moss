@@ -149,6 +149,12 @@ const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all
 const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
 const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
+/** What runs beside the conversation: the agents its agent reported, and its commands. An agent sent into the background is among the tasks too, and counts once. */
+export function besideIt(s: Pick<SessionView, "waiting" | "subagents">): { commands: number; agents: number } {
+  const agents = (s.subagents ?? []).filter((a) => a.state === "running").length;
+  return { agents, commands: Math.max(0, (s.waiting?.tasks ?? 0) - agents) };
+}
+
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
 
@@ -425,14 +431,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     let live = true;
     const count = (s: Pick<SessionView, "waiting" | "subagents" | "turnTokens">) => setOwn((was) => {
-      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, agents: (s.subagents ?? []).filter((a) => a.state === "running").length, ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
+      const next = { session: props.session, ...besideIt(s), ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
       return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.app === next.app && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
       if (!live || !Array.isArray(list)) return;
       const self = list.find((s) => s.id === props.session);
-      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, agents: (self.subagents ?? []).filter((a) => a.state === "running").length, ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, ...besideIt(self), ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
       const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
       if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
     }, () => undefined);

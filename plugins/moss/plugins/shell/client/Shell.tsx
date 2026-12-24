@@ -1097,7 +1097,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
   const noteOf = (id: string): Pick<PanelOption, "note"> => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
-    const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
+    const on = Math.max(session?.waiting?.tasks ?? 0, (session?.subagents ?? []).filter((a) => a.state === "running").length); // (An agent in the background is one of its tasks too.)
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
     if (id === "outputs" && madeCount !== undefined) return { note: madeCount };
     return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};

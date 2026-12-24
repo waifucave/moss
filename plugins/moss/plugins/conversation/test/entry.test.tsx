@@ -6,7 +6,7 @@ import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
-import { ConversationEntry, followedFrom } from "../client/entry";
+import { besideIt, ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
 import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
 
@@ -875,4 +875,15 @@ describe("a reply's own ways on", () => {
     expect(sent).toEqual([[{ session: "main" }, { text: "Oak" }]]);
     getSelection()!.removeAllRanges();
   });
+});
+
+test("an agent at work in the background is one agent, not also a command", () => {
+  const agent = (state: string) => ({ id: state, name: "Check the texts", state, startedAt: 1 });
+  const beside = (tasks: number, ...states: string[]) => besideIt({ waiting: { tasks, children: 0 }, subagents: states.map(agent) } as never);
+  expect(beside(2, "running", "running")).toEqual({ agents: 2, commands: 0 });
+  expect(beside(3, "running", "running", "done")).toEqual({ agents: 2, commands: 1 });
+  expect(beside(1, "done")).toEqual({ agents: 0, commands: 1 });
+  // One it waits for in the turn itself is no task.
+  expect(beside(0, "running")).toEqual({ agents: 1, commands: 0 });
+  expect(besideIt({} as never)).toEqual({ agents: 0, commands: 0 });
 });

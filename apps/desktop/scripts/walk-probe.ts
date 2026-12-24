@@ -574,6 +574,8 @@ export async function run(ctx: Ctx): Promise<void> {
       say(`the long conversation has ${k} exchanges (${k * 4} pieces) after ${Math.round((Date.now() - t0) / 1000)} s`);
       await step("The long conversation opened", () => openRow(id), { moves: true, film: 8, settle: 250 });
       await step("Read up, turn by turn of the wheel", async () => { for (let i = 0; i < 40; i++) { await wheel(-500); await sleep(30); } }, { film: 4, settle: 300, quiet: true });
+      // At the speed of a hand, over more than one page's edge: here a jump would be seen.
+      await step("Read up at the speed of a hand", async () => { for (let i = 0; i < 110; i++) { await wheel(-120); await sleep(50); } }, { settle: 300, quiet: true });
       await step("A long way up", async () => { for (let i = 0; i < 80; i++) { await wheel(-3000); await sleep(20); } }, { film: 4, settle: 500, quiet: true });
       say(`far up: ${await page<string>("(() => { const v = document.querySelector('.cl-conv__viewport'); return v.scrollTop + ' of ' + v.scrollHeight + ', units ' + document.querySelectorAll('.cl-conv__unit').length + ', first ' + (document.querySelector('.cl-conv__unit')?.innerText || '').slice(0, 60); })()")}`);
       if (await has(".cl-conv__jump")) await step("Down to the end", () => press(".cl-conv__jump"), { film: 4, settle: 250 });
