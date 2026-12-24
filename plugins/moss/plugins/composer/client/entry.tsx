@@ -26,7 +26,7 @@
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -436,12 +436,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const lead = props.lead === true;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
   const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  // A chat another environment runs says so over its box, with the button that brings it here.
+  const self = computers?.find((c) => c.link === "self")?.name;
+  const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
     ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
@@ -824,6 +827,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   return (
     <>
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
+    {runsThere && <MoveHere from={where} to={self} disabled={computer?.state !== "online"} onPress={(to) => move.open(props.session, session.title?.trim() || S.thisSession, to, true)} />}
     <Composer
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}

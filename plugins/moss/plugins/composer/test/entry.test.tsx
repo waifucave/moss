@@ -1285,10 +1285,22 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("dialog", { name: /Move/ })).toBeNull();
     });
 
-    test("a chat's says only where it runs: it can't go on elsewhere yet, and its folder starts no other session", async () => {
+    test("a chat's says only where it runs: it offers no other environment, and its folder starts no other session", async () => {
       await mount(mine({ chat: {} }), { computers: THREE, calls, onOpenSession: () => undefined, onNewSession: () => undefined });
       expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
       expect(screen.queryByRole("button", { name: /Studio/, expanded: false })).toBeNull();
+    });
+
+    test("a chat another environment runs says so over its box, and Move here brings it; one that is off can't be brought", async () => {
+      const { core } = await mount(mine({ chat: {}, computer: "Laptop" }), { computers: THREE, calls: { ...calls, "session.move": () => ({ ok: true }), "session.offers": () => ({ joins: true, compacts: true, commands: [] }) } as never, onOpenSession: () => undefined });
+      expect(screen.getByText("This chat runs on Laptop.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Move here" }));
+      await act(() => settle());
+      expect(screen.getByRole("dialog", { name: "Move Garden calendar to Studio" })).toBeTruthy();
+      expect(core.calls.find((c) => c.method === "session.move")?.params).toEqual({ id: "code-1", computer: "Studio", ask: false });
+      cleanup();
+      await mount(mine({ chat: {}, computer: "Attic" }), { computers: THREE, calls, onOpenSession: () => undefined });
+      expect((screen.getByRole("button", { name: "Move here" }) as HTMLButtonElement).disabled).toBe(true);
     });
 
     test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {

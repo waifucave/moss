@@ -99,6 +99,7 @@ interface Move {
   packed?: Packed; looked?: Looked; length?: number;
   /** Of a chat, whose versions go one after another: what went before, and all of it. */
   whole?: { before: number; all: number };
+  chat?: true;
 }
 
 const CALLS = {
@@ -318,7 +319,7 @@ export class SessionMoves {
     if (v.computer.toLowerCase() === to.toLowerCase()) throw refuse(`This session is on ${v.computer} already.`);
     const running = this.#moves.get(id)?.state.state;
     if (running === "packing" || running === "moving") throw refuse("This session is being moved already.");
-    const m: Move = { from: v.computer, to, root: v.root!, stop: new AbortController(), state: { state: "packing", computer: to, asking: ask } };
+    const m: Move = { ...(v.chat === undefined ? {} : { chat: true as const }), from: v.computer, to, root: v.root!, stop: new AbortController(), state: { state: "packing", computer: to, asking: ask } };
     this.#moves.set(id, m);
     void this.#prepare(id, m, ask).catch((err: unknown) => this.#failed(m, err));
   }
@@ -347,7 +348,7 @@ export class SessionMoves {
     if (m.stop.signal.aborted) { m.state = { state: "stopped", computer: m.to }; return; }
     const why = err instanceof ContractError ? err.message : "Something went wrong.";
     if (!(err instanceof ContractError)) this.o.log?.(`moves: ${err instanceof Error ? err.message : String(err)}`);
-    m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} The session wasn't moved; it goes on on ${m.from}.` };
+    m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} ${m.chat === true ? "The chat" : "The session"} wasn't moved; it goes on on ${m.from}.` };
   }
 
   async #prepareChat(id: string, m: Move): Promise<void> {

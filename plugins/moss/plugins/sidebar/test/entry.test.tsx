@@ -239,6 +239,30 @@ describe("the sidebar entry", () => {
       expect(screen.getByText("It is on Laptop now.")).toBeTruthy();
     });
 
+    test("a chat: its agent isn't asked, the size stands before the yes, and the folders added to it are said to stay", async () => {
+      let stand: unknown = null;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/.moss-chats/chat-1", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [] }; return { ok: true }; },
+        "session.offers": () => ({ joins: true, compacts: true, commands: [], folders: ["home/Studio/Recipes"] }), "session.moveGo": () => ({ ok: true }) } as never });
+      await open("chat-1", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Trip ideas to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "chat-1", computer: "Laptop", ask: false }]]);
+      for (const words of ["The whole chat goes to Laptop, with every file in its folder.", "2 MB, of 80 GB free there", "The folder you added, Recipes, stays where it is"]) expect(page.textContent).toContain(words);
+      expect(page.textContent).not.toContain(".moss-chats");
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
+    });
+
+    test("a chat another environment runs can be brought here, while that one can be reached", async () => {
+      const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
+      await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });
+      expect(await openMenu("chat-2")).not.toContain("Move");
+      expect(await openMenu("chat-1")).toContain("Move");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Studio"]);
+    });
+
     test("a refusal is shown in the engine's words and the page stays; Escape closes it and stops nothing", async () => {
       const { core } = await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => null, "session.move": () => { throw new Error("This session is working. Move it when it is done, or stop it first."); } } as never });
       await open("code-1", "Laptop");

@@ -176,6 +176,15 @@
   font: inherit;
 }
 
+.cl-move__here {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 8px 16px;
+  color: var(--moss-color-text-muted);
+}
+
 .cl-move__button:disabled {
   color: var(--moss-color-text-muted);
 }
