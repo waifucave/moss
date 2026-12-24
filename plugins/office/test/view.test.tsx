@@ -30,8 +30,9 @@ class Fake {
   async open(name: string, bytes: Uint8Array, discard = false): Promise<OpenResult> { this.opened.push([name, [...bytes], discard]); this.dirty = false; return this.answer; }
 }
 
-function mount(app = "wordcraft", state: "ready" | "absent" = "ready") {
-  const editor = new Fake(appById(app)!), calls: string[] = [], asks: number[] = [];
+function mount(app = "wordcraft", state: "ready" | "absent" = "ready", bundled?: string) {
+  // The editor's build isn't in this checkout, so the file is shown through the download path; `bundled` has its own row below.
+  const editor = new Fake({ ...appById(app)!, bundled }), calls: string[] = [], asks: number[] = [];
   let pick!: (id: string) => void;
   const api = fakeApi({
     pluginId: "office",
@@ -108,5 +109,11 @@ describe("a file only looked at", () => {
     const none = mount("wordcraft", "absent");
     await ready();
     expect([screen.getByRole("button", { name: "Get the editor" }) !== null, none.editor.opened]).toEqual([true, []]);
+    cleanup();
+    // An editor that comes with MOSS, in a copy of MOSS without it: said, and nothing is offered.
+    const lacks = mount("wordcraft", "ready", "editors/wordcraft-web");
+    await ready();
+    for (let i = 0; i < 100 && document.querySelector("[data-office-unbundled]") === null; i++) await act(() => new Promise((r) => setTimeout(r, 10)));
+    expect([document.querySelector("[data-office-unbundled]") !== null, screen.queryByRole("button"), lacks.editor.opened]).toEqual([true, null, []]);
   });
 });

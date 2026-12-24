@@ -222,18 +222,11 @@ export async function motionWorld(files: Record<string, Uint8Array>, o: FakeOpti
   const editor = new EffectEditor(app, document, { startMs: 2_000, pollMs: 5, watchMs: 0, nudgeMs: 10, openMs: 2_000, renderMs: 2_000, handOverMs: 500, compile: async () => ({}), reload: () => undefined });
   const api = fakeApi({
     pluginId: "media",
-    downloads: {
-      status: async () => ({ state: "ready", size: app.size, base: "http://localhost/_x/media/effectcraft/" }),
-      list: async () => [], fetch: async () => ({ base: "x" }),
-      read: (async () => { throw new Error("no read"); }) as never,
-      program: (async () => { throw new Error("no program"); }) as never,
-      import: (async () => fake.glue()) as never,
-    },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeSdkFiles({ pickSave: async () => picks.save ?? { cancelled: true }, pickOpen: async () => ({ cancelled: true }) as never, url: (t) => `https://files.test/${t}` }),
   });
-  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5 });
+  const ctl = new PanelController({ api, app, session: "s1", editor, reconnectMs: 5, bundle: async () => ({ base: "/_p/media/editors/effectcraft-web/", version: app.version, files: { glue: app.glue, wasm: app.wasm }, load: (async () => fake.glue()) as never }) });
   live.push(ctl);
   await ctl.init();
   for (let i = 0; i < 600 && frames.list("effectcraft")[0]?.state?.ready !== true; i++) await new Promise((r) => setTimeout(r, 5));

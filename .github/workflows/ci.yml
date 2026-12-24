@@ -872,6 +872,13 @@ jobs:
       - name: Every artifact of the table is built, and nothing else
         run: bun scripts/release/check-artifacts.ts --os linux-${{ matrix.arch }}
 
+      # What fills the installers: the ten largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
+      - name: The largest pieces of both apps
+        run: |
+          dir=linux-unpacked
+          if [ "${{ matrix.arch }}" = arm64 ]; then dir=linux-arm64-unpacked; fi
+          bun scripts/release/installer-sizes.ts --pieces "apps/desktop/out/dist/$dir" "apps/moss/out/dist/$dir"
+
       # A server on this architecture takes the daemon's release file and the bundled plugins' tarball: the tarball is
       # the tree that daemon embeds the manifest of (#244).
       - name: The bundled plugins' tarball is the tree the daemon's manifest names
@@ -1380,6 +1387,16 @@ jobs:
         run: |
           bun scripts/release/build.ts --channel latest
           ls -l apps/desktop/out/dist
+
+      # What fills the installers: the ten largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
+      - name: The largest pieces of both apps
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            bun scripts/release/installer-sizes.ts --pieces apps/desktop/out/dist/win-unpacked apps/moss/out/dist/win-unpacked
+          else
+            bun scripts/release/installer-sizes.ts --pieces "apps/desktop/out/dist/mac-arm64/MOSS Code.app" apps/desktop/out/dist/mac-arm64/MOSS.app
+          fi
 
       # The daemon's release file answers `--version` in the environment a server's self-update gives it
       # (packages/cli/src/self-update.ts's versionEnv): PATH alone, and on Windows SystemRoot and windir too.
@@ -2682,13 +2699,13 @@ jobs:
           # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /private/tmp (its real path: /tmp is a link, and a live folder's point and the mount table name the real one).
           echo "TMPDIR=/private/tmp/" >> "$GITHUB_ENV"
 
-      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
-        if: matrix.unit == 'office'
-        run: bun scripts/ci/stage-source-builds.ts plugins/office
+      - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
+        run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
 
-      - name: The Creative plugin's editor builds from its pinned files
-        if: matrix.unit == 'creative'
-        run: bun scripts/ci/stage-source-builds.ts plugins/creative
+      - name: Mochi Maker's editor, which comes with MOSS
+        if: matrix.unit == 'plugin-app'
+        run: bun scripts/ci/stage-source-builds.ts plugins/mochi-maker
 
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
@@ -2906,13 +2923,13 @@ jobs:
           bash native/mount/ci/install-as-package.sh
           echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
 
-      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
-        if: matrix.unit == 'office'
-        run: bun scripts/ci/stage-source-builds.ts plugins/office
+      - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
+        run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
 
-      - name: The Creative plugin's editor builds from its pinned files
-        if: matrix.unit == 'creative'
-        run: bun scripts/ci/stage-source-builds.ts plugins/creative
+      - name: Mochi Maker's editor, which comes with MOSS
+        if: matrix.unit == 'plugin-app'
+        run: bun scripts/ci/stage-source-builds.ts plugins/mochi-maker
 
       # An ordinary app, and what MOSS's own packages recommend for OpenSky to work Linux's apps with (scripts/acceptance/app-access-step.ts).
       - name: An ordinary app, and the desktop's accessibility interface
@@ -3160,13 +3177,13 @@ jobs:
           MOSS_FENCE_SETUP_ONCE: "1"
         run: scripts/ci/windows-fence/setup.ps1
 
-      - name: The office plugin's own editor build (its build file's moss-craft release, scripts/ci/stage-source-builds.ts)
-        if: matrix.unit == 'office'
-        run: bun scripts/ci/stage-source-builds.ts plugins/office
+      - name: The editors that come with MOSS (the plugin's build file's pinned releases, scripts/ci/stage-source-builds.ts)
+        if: matrix.unit == 'office' || matrix.unit == 'creative' || matrix.unit == 'media'
+        run: bun scripts/ci/stage-source-builds.ts plugins/${{ matrix.unit }}
 
-      - name: The Creative plugin's editor builds from its pinned files
-        if: matrix.unit == 'creative'
-        run: bun scripts/ci/stage-source-builds.ts plugins/creative
+      - name: Mochi Maker's editor, which comes with MOSS
+        if: matrix.unit == 'plugin-app'
+        run: bun scripts/ci/stage-source-builds.ts plugins/mochi-maker
 
       - name: Acceptance on Windows · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-windows-${{ matrix.unit }}"

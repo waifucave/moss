@@ -64,15 +64,14 @@ export function parseEditors(input: string | undefined): EditorSpec[] {
   return ALL_PANELS.filter((e) => words.includes(e.key));
 }
 
-/** The selectors of an editor panel: its view in the window, and its root, state, button, name and progress in the plugin's frame. */
-export function selectorsOf(e: EditorSpec): { view: string; root: string; stateAttr: string; primary: string; name: string; progress: string; dirty: string } {
+/** The selectors of an editor panel: its view in the window, and its root, state, button and name in the plugin's frame. */
+export function selectorsOf(e: EditorSpec): { view: string; root: string; stateAttr: string; primary: string; name: string; dirty: string } {
   return {
     view: `[data-view="${e.plugin}#${e.panelKey}"]`,
     root: `[data-${e.plugin}-panel=${e.app}]`,
     stateAttr: `data-${e.plugin}-state`,
     primary: `button.${e.plugin}__primary`,
     name: `.${e.plugin}__name`,
-    progress: `[data-${e.plugin}-progress]`,
     dirty: `[data-${e.plugin}-dirty]`,
   };
 }
@@ -249,7 +248,7 @@ export interface Measure {
   /** Why a panel did not open (the plugin's own words), or what honest state it showed. */
   reason: string;
   firstMs?: number;
-  /** What the first open counted: a press of "Get the editor" and the engine's download, the engine's download alone, or a start only. */
+  /** What the first open counted: a download of the engine's, or a start only. */
   firstIncludes: string;
   warmMs?: number;
   network: "yes" | "no";
