@@ -598,7 +598,7 @@ export function Composer(props: ComposerProps) {
       <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
         { items: [
           ...(folder.onShow ? [{ id: "show", label: S.showFolder, action: true, onPick: folder.onShow }] : []),
-          ...(folder.repository ? [{ id: "repository", label: S.openRepository, detail: folder.repository.name, action: true, onPick: folder.repository.onOpen }] : []),
+          ...(folder.repository ? [{ id: "repository", label: S.openRepository, action: true, onPick: folder.repository.onOpen }] : []),
         ] },
         { items: [
           ...(folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : []),
