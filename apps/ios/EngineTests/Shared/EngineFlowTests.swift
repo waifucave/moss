@@ -474,6 +474,18 @@ class EngineFlowTests: XCTestCase {
             let again = await conversation.fetchReplyFile(card, in: sent)
             XCTAssertEqual(again, got)
             print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
+            // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            let page = try await client.library("notes", cursor: nil)
+            let listed = try XCTUnwrap(page.items.first { $0.kept.contains(id) })
+            XCTAssertEqual([listed.name, listed.on], ["notes.txt", "Studio"])
+            let space = try await client.librarySpace()
+            XCTAssertGreaterThan(space.bytes, 0)
+            let piece = try await client.filePiece(.library(id: listed.id), offset: 7)
+            XCTAssertEqual(piece, FilePiece(size: 12, bytes: Data("file\n".utf8), next: nil))
+            try await client.removeFromLibrary(listed.kept)
+            let gone = try await client.keptFiles([id]).first
+            XCTAssertEqual(gone?.state, .deleted)
+            print("IW library: listed by name, a piece of it read, deleted")
         } else {
             do { _ = try await client.stageFile(session: "none", name: "x", data: Data([1])); XCTFail("a file where none is offered") } catch is NotAvailableYet {}
         }
