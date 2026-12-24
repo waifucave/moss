@@ -153,6 +153,8 @@ export function buildModel(
   // Main blocks, oldest first.
   const mains = [...own].sort((x, y) => x.startedAt - y.startedAt || x.id.localeCompare(y.id));
   const parentOf = (s: SessionView): string | undefined => {
+    // Where the person put it comes first, as in the sidebar.
+    if (s.under !== undefined) return s.under === null ? undefined : sessionBlock.get(s.under);
     const st = s.startedBy;
     if (st?.kind === "session") return sessionBlock.get(st.session);
     if (st?.kind === "bot") return botBlockId(st.bot);

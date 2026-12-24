@@ -95,6 +95,8 @@ public struct AppLaunch {
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles
             case "fileStates": l.scenario = .fileStates
+            case "readme": l.scenario = .readme
+            case "readmeCard": l.scenario = .readmeCard
             case "joinedHosts": l.scenario = .joinedHosts
             default: break
             }

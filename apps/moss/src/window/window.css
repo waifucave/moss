@@ -1146,3 +1146,14 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
   .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
   .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
 }
+
+/* Drawn without graphics (the preload's `data-opaque`): a wide blur then lets a share of the sharp page through, so what lies under a bar could be read.
+   What is glass is the plain surface, and the soft edges only pale. */
+:root[data-opaque] :is(.conversation:not([data-floating]), .page):not(:has(.card)) > :is(.conversation__head, .page__head), :root[data-opaque] .panel__head {
+  background: var(--cl-solid, var(--surface));
+  backdrop-filter: none;
+  will-change: auto;
+}
+:root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
+:root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
+:root[data-opaque] .soft-edge > i { backdrop-filter: none; }

@@ -5,11 +5,12 @@
 // in the folder during a session changes neither until the next start.
 //
 // The answer can wait on the disk (git, or the files git reads) for seconds, so it is never worked out on the engine's
-// main thread: each start asks a fresh Worker (`project-keys-worker.ts`), and the start waits for it with the loop free,
-// with no time limit for a local folder (a key made up in its place would hide the folder's memory). After 2 s, and every
-// 2 s after, the start's log says what it waits for. A Worker still silent after 10 s may never answer (seen once on Windows:
+// main thread: each start asks a fresh Worker (`project-keys-worker.ts`), and the start waits for it with the loop free.
+// No key is ever made up in its place (it would hide the folder's memory). After 2 s, and every 2 s after, the start's
+// log says what it waits for. A Worker still silent after 10 s may never answer (seen once on Windows:
 // the session's messages waited behind it for good), so a fresh one is asked beside it, three at most: the first answer
-// counts, the slow one's too. A Worker that started and then died or failed is tried once more in
+// counts, the slow one's too. With no answer from any in 60 s the start is refused, and the next one asks again; the
+// question isn't asked on the engine's own thread then, which could wait there just as long. A Worker that started and then died or failed is tried once more in
 // a fresh one; when that fails too, the start fails with one plain sentence naming the folder and the reason, nothing is
 // kept under any key, and the next start asks again. A Worker that could not be made at all (a build without its entry)
 // is a build fault: the start works the keys out directly, as before, and says so in one error line.
@@ -24,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { knowRepoRoot, repoRootFor, repoRootKnown, setLiveFolderRoot } from "../agent/memory-dir";
 import { inCompiledBinary } from "../fence/linux-fence-args";
 import { liveMounts, type LiveMounts } from "../fence/live-mounts";
+import { THREADS_MOST } from "../loaded-thread";
 import { during } from "../loop-watch";
 import { askGitTop } from "./git-top";
 import { gitRootKnown, knowGitRoot } from "./run-home-input";
@@ -54,7 +56,8 @@ export class ProjectKeysWorkerUnavailable extends Error {
 
 /** A start that couldn't get its keys: its one sentence is what the person is told. */
 export class ProjectKeysRefusal extends Error {
-  constructor(readonly cwd: string, readonly reason: string) {
+  /** `silent`: no thread answered in time, as opposed to one that failed. */
+  constructor(readonly cwd: string, readonly reason: string, readonly silent = false) {
     super(`this session can't start: MOSS couldn't work out the folder keys for ${cwd} (${reason}); nothing was written, and starting it again tries again`);
     this.name = "ProjectKeysRefusal";
   }
@@ -62,14 +65,15 @@ export class ProjectKeysRefusal extends Error {
 
 /** A Worker silent this long gets a fresh one beside it (the slowest that answered took 7 s, on a busy Windows runner). */
 const ASK_BESIDE_MS = 10_000;
-const THREADS_MOST = 3;
+const SILENT_FOR_GOOD_MS = 60_000;
 
 let entryForTests: string | undefined;
-let besideMs = ASK_BESIDE_MS;
-/** Tests: the Worker entry (a file path) in place of the real one, and how long it may be silent; none puts them back. */
-export function setProjectKeysWorkerEntryForTests(entry?: string, silentMs = ASK_BESIDE_MS): void {
+let besideMs = ASK_BESIDE_MS, longestMs = SILENT_FOR_GOOD_MS;
+/** Tests: the Worker entry (a file path) in place of the real one, how long it may be silent, and how long all of them; none puts them back. */
+export function setProjectKeysWorkerEntryForTests(entry?: string, silentMs = ASK_BESIDE_MS, allMs = SILENT_FOR_GOOD_MS): void {
   entryForTests = entry;
   besideMs = silentMs;
+  longestMs = allMs;
 }
 
 function workerEntry(): string {
@@ -77,8 +81,22 @@ function workerEntry(): string {
   return inCompiledBinary() ? COMPILED_PROJECT_KEYS_WORKER_ENTRY : fileURLToPath(new URL("./project-keys-worker.ts", import.meta.url));
 }
 
-export function prepareMemberFiles(files: MemberFiles): Promise<void> {
-  return during("project member: prepare session files", () => askWorker(files));
+/** A project member's first files, written by a Worker. One that is silent is ended before a fresh one is asked: two never
+ *  write beside each other, and the fresh one takes what the first had finished for its own (`again`). */
+export function prepareMemberFiles(files: MemberFiles, said: (line: string) => void = (line) => console.error(line)): Promise<void> {
+  return during("project member: prepare session files", async () => {
+    for (let n = 1; n <= THREADS_MOST; n++) {
+      const asked: Asked = { loaded: false, stop: () => {} };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const silent = new Promise<"silent">((r) => { timer = setTimeout(() => r("silent"), besideMs); });
+      try {
+        if (await Promise.race([askWorker(n === 1 ? files : { ...files, again: true }, asked), silent]) !== "silent") return;
+      } finally { clearTimeout(timer); }
+      asked.stop();
+      said(`[project member] ${files.daemon.sessionId}: the thread writing its files has been silent for ${besideMs / 1000} s (${asked.loaded ? "it loaded, and gave no answer" : "it hasn't loaded"})${n < THREADS_MOST ? "; asking a fresh one" : ""}`);
+    }
+    throw new Error("Could not prepare the member's session files.");
+  });
 }
 
 /** What a caller that asks another beside it needs of a Worker: whether it has loaded, and its end. */
@@ -86,8 +104,8 @@ interface Asked { loaded: boolean; stop(): void }
 
 /** One question to a fresh Worker. */
 function askWorker(cwd: string, asked: Asked): Promise<ProjectKeys>;
-function askWorker(files: MemberFiles): Promise<void>;
-function askWorker(request: string | MemberFiles, asked?: Asked): Promise<ProjectKeys | void> {
+function askWorker(files: MemberFiles, asked: Asked): Promise<void>;
+function askWorker(request: string | MemberFiles, asked: Asked): Promise<ProjectKeys | void> {
   const entry = workerEntry();
   let w: Worker;
   try {
@@ -104,10 +122,10 @@ function askWorker(request: string | MemberFiles, asked?: Asked): Promise<Projec
       try { w.terminate(); } catch { /* already gone */ }
       f();
     };
-    if (asked !== undefined) asked.stop = () => done(() => {});
+    asked.stop = () => done(() => {});
     w.onmessage = (e: MessageEvent) => {
       const m = e.data as { ready?: boolean } & ProjectKeysAnswer;
-      if (m.ready === true) { ready = true; if (asked !== undefined) asked.loaded = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
+      if (m.ready === true) { ready = true; asked.loaded = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
       if (typeof request !== "string") {
         done(() => m.ok && m.prepared ? resolvePromise() : reject(new Error("Could not prepare the member's session files.")));
         return;
@@ -127,6 +145,8 @@ function askWorker(request: string | MemberFiles, asked?: Asked): Promise<Projec
   });
 }
 
+class AllSilent extends Error {}
+
 /** The first answer of a Worker and of those asked beside it while it is silent. A failure counts once no other is still out. */
 function askKeys(cwd: string, said: (line: string) => void): Promise<ProjectKeys> {
   return new Promise<ProjectKeys>((resolvePromise, reject) => {
@@ -138,9 +158,11 @@ function askKeys(cwd: string, said: (line: string) => void): Promise<ProjectKeys
       if (over) return;
       over = true;
       clearTimeout(timer);
+      clearTimeout(longest);
       for (const a of all) a.stop();
       f();
     };
+    const longest = setTimeout(() => end(() => reject(new AllSilent(`no answer in ${longestMs / 1000} s`))), longestMs);
     const ask = (): void => {
       const mine: Asked = { loaded: false, stop: () => {} };
       all.push(mine);
@@ -170,12 +192,13 @@ async function askWorkerTwice(cwd: string, said: (line: string) => void): Promis
   try {
     return await during("project keys: worked out off the loop", () => askKeys(cwd, said));
   } catch (first) {
+    if (first instanceof AllSilent) throw new ProjectKeysRefusal(cwd, first.message, true);
     said(`[project keys] ${cwd}: the thread working them out failed (${(first as Error).message}); asking a fresh one`);
     try {
       return await during("project keys: worked out off the loop", () => askKeys(cwd, said));
     } catch (second) {
       if (second instanceof ProjectKeysWorkerUnavailable) return fallBack(second);
-      throw new ProjectKeysRefusal(cwd, (second as Error).message);
+      throw new ProjectKeysRefusal(cwd, (second as Error).message, second instanceof AllSilent);
     }
   }
 }
@@ -323,7 +346,7 @@ export async function projectKeysOffLoop(cwds: Iterable<string>, said: (line: st
 /** Before a caller reads a folder's project roots on the engine's thread (`repoRootFor`, `gitRootFor`): a folder no start
  *  has seen yet (an RPC that names it, a coding agent's start) has them worked out off the loop first and seeded. A live
  *  folder, one already known, or anything that isn't an existing absolute folder: nothing to do. A folder its thread failed
- *  twice for is said, and the caller works it out itself. */
+ *  twice for is said, and the caller works it out itself; one that no thread answered for in time is refused (`silent`). */
 export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
   if (typeof cwd !== "string" || !isAbsolute(cwd)) return;
   if (repoRootKnown(cwd) && gitRootKnown(cwd)) return;
@@ -331,6 +354,7 @@ export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
   try {
     await projectKeysOffLoop([cwd]);
   } catch (err) {
+    if (err instanceof ProjectKeysRefusal && err.silent) throw err;
     console.error(`[project keys] ${cwd}: its project roots weren't worked out off the loop (${err instanceof Error ? err.message : String(err)}); read on the engine's thread`);
   }
 }

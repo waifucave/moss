@@ -14,7 +14,8 @@ import { holdSession } from "../../../test/helpers/held-session";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
-import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, NOT_OPENED_AGAIN, placeTaken } from "../heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, NOT_OPENED_AGAIN, placeTaken, unreadInputs } from "../heard";
+import { withEarlier } from "../manager";
 import { AgentManager, BridgeTokens, bridgeCommand, StallWatchdog } from "../index";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { agentRecordPath, readAgentRecord } from "../records";
@@ -70,6 +71,42 @@ const cantReopen = (w: World, on: boolean) => {
 };
 const notices = (host: World["host"], id: string) => host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_notice" ? [(r.event as { text?: string }).text] : []));
 const opened = (w: World) => w.report("session").map((r) => r["how"]);
+
+describe("what was sent while no agent could read it", () => {
+  let seq = 0;
+  const told = (text: string, end: object, driver: object[] = [], more: object = {}): SessionRecord[] => {
+    const at = seq++;
+    return [{ type: "input", input: { from: "user", text, device: DEVICE, clientMessageId: `m${at}`, sentAt: 1, ...more }, disposition: "turn", seq: at }, { type: "turn_started", origin: "user", inputSeq: at, seq: seq++ },
+      ...driver.map((event) => ({ type: "driver", event, seq: seq++ })), { type: "turn_ended", end, seq: seq++ }] as unknown as SessionRecord[];
+  };
+  const failed = { reason: "failed", failure: "error", unread: true }, done = { reason: "end_turn" };
+  const left = (r: SessionRecord[], next?: string) => unreadInputs(r, next === undefined ? undefined : { from: "user", text: "", device: DEVICE, clientMessageId: next, sentAt: 1 }).map((u) => (u as { text: string }).text);
+
+  test("each is kept until an agent answered a turn; a command, and a turn that never reached one, change nothing", () => {
+    const two = [...told("one", failed), ...told("two", failed)];
+    expect(left(two)).toEqual(["one", "two"]);
+    expect(left([...two, ...told("/compact", done), ...told("off", { reason: "cancelled" })])).toEqual(["one", "two"]);
+    expect(left([...two, ...told("three", done)])).toEqual([]);
+    expect(left([...two, ...told("three", { reason: "interrupted" }, [{ type: "agent_text", text: "I" }])])).toEqual([]);
+    expect(left([...told("one", { reason: "failed", failure: "error" }, [{ type: "agent_notice", text: NOT_OPENED_AGAIN }]), ...told("two", { reason: "failed", failure: "error" })])).toEqual(["one"]);
+  });
+
+  test("one tried again is the same message, once", () => {
+    expect(left(told("one", failed), "resend:3")).toEqual([]);
+    expect(left([...told("one", failed), ...told("one", failed, [], { clientMessageId: "resend:3" })])).toEqual(["one"]);
+  });
+
+  test("their pictures get numbers after this message's, in the words too, and what is too much is said", () => {
+    const pic = (n: number, data: string) => ({ mimeType: "image/png", data, n });
+    const p = withEarlier({ text: "And [Image #1]?", images: [pic(1, "c")] }, [{ text: "See [Image #1] and [Image #2]", images: [pic(1, "a"), pic(2, "b")] }, { text: "Also [Image #1]", images: [pic(1, "x".repeat(17 * 1024 * 1024))] }]);
+    const numbers = Object.fromEntries(p.images!.map((i) => [i.data, i.n]));
+    expect(new Set(Object.values(numbers)).size).toBe(3);
+    expect(p.text).toContain(`See [Image #${numbers["a"]}] and [Image #${numbers["b"]}]`);
+    expect(p.text.endsWith("And now:\n\nAnd [Image #1]?")).toBe(true);
+    expect([numbers["c"], p.text.includes("too much to send again")]).toEqual([1, true]);
+    expect(withEarlier({ text: "now" }, [{ text: "y".repeat(50_000) }, { text: "z".repeat(50_000) }]).text).toContain("1 before it left out for length");
+  });
+});
 
 describe("an agent's conversation that can't be opened again", () => {
   test("the person is told, its saved session is kept, the log says why, and the next message goes on with it", async () => {

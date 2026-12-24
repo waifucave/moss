@@ -838,6 +838,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   /** The tree each plugin the crash rules stopped was on: a different one, applied, starts it again. */
   const crashedOn = new Map<string, string | undefined>();
   const offHost = host.watch((s) => {
+    // The Plugins page reads it again: it says that the plugin stopped and why (`registry-methods.ts`), or that it runs again.
+    const stops = s.state === "stopped" && isCrashStop(s.reason), r = o.registry.get(s.pluginId);
+    if (r !== undefined && stops !== crashedOn.has(s.pluginId)) o.emit?.({ type: "plugin_changed", id: r.id, state: r.state, enabled: r.enabled });
     if (s.state === "running") startedFrom.set(s.pluginId, o.registry.get(s.pluginId)?.treeHash);
     if (s.state === "stopped" && isCrashStop(s.reason)) crashedOn.set(s.pluginId, o.registry.get(s.pluginId)?.treeHash);
     else if (s.state !== "stopped") crashedOn.delete(s.pluginId);

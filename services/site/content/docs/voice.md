@@ -33,6 +33,12 @@ The microphone stands beside the send arrow, in a coding session and on the page
 
 macOS asks once whether MOSS Code may use the microphone. The first time you dictate in a language, macOS may fetch its model from Apple. **Settings**, **Voice** has your language, who writes down what you say, and the voice that answers. Who writes it down is one choice for your bots and your coding sessions, in MOSS and in MOSS Code. Each says what it costs beside its name, and where your words go behind its question mark; one other than your Mac's own is used only once you pick it. Where nobody can write it down the microphone stands dimmed: press it to read why, and to go to that page.
 
+## Talking with a session
+
+In MOSS Code you can also talk back and forth with a session. This is off until you turn on **Talk with your agents** in **Settings**, **Voice**, and pick who you talk through: Fish Audio, Google, OpenAI or xAI, with your own key there. Each says what it costs. Some speak your agent's own words; others talk by themselves and hand the work to your agent.
+
+Then press the wave beside the microphone and speak. The answer is said aloud, and another press ends the talk. While it runs, what you say goes to the one you picked.
+
 ## Hearing it
 
 With **Speak replies** on, each bot says its replies aloud. It is on by default; turn it off in Settings, under **Voice**.
