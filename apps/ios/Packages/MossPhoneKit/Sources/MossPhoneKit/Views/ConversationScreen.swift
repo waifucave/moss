@@ -821,7 +821,7 @@ struct MessageRow: View, Equatable {
                     Group {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile).holds()
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id).holds()
                     }
                     }
                     .environment(\.heldPiece, HeldPiece(key: ChatRoom.piece(message.rowID, i), words: pieces[i].said))

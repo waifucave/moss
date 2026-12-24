@@ -213,13 +213,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The person sent it from this phone, just now.
     var sent = false
     /// The message it answers, when it is a reply to one; the other side's reaction to it; whether it was corrected, or taken back.
-    /// The design only: no engine says these yet.
-/// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
-    var forBot = false
-        var replyTo: String?
+    /// Said only by an environment that keeps them (`EngineClient.keepsReplies`).
+    var replyTo: String?
     var reaction: String?
     var edited = false
     var takenBack = false
+    /// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    var forBot = false
+    /// The coding session this message says the bot started (`agent_opened`): its block stands here, and not again where the bot names it.
+    var opened: String?
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
@@ -919,6 +921,21 @@ public enum AgentReport {
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
     public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend))
+    }
+
+    /// An agent that wasn't started (`agent_start_refused`): the bot is told, and says itself what the person should know.
+    public static func notStarted(id: String, backend: String, reason: String, at: Int64) -> ChatMessage {
+        forBot(ChatMessage(id: id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: at, backend: backend))
+    }
+
+    /// A coding agent its bot started is up (`agent_opened`): its session's block, as the bot's own, where it stands in the chat.
+    public static func opened(id: String, session: String, backend: String?, title: String?, at: Int64) -> ChatMessage {
+        struct Block: Encodable { let type = "session", id: String, title: String }
+        let name = title.map { $0.components(separatedBy: .controlCharacters).joined(separator: " ") }.map { String($0.prefix(120)) } ?? AgentLook.of(backend).name
+        let block = (try? JSONEncoder().encode(Block(id: session, title: name))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        var message = ChatMessage(id: id, role: .agent, text: "```moss-bot\n\(block)\n```", at: at)
+        message.opened = session
+        return message
     }
 
     private static func forBot(_ m: ChatMessage) -> ChatMessage { var m = m; m.forBot = true; return m }

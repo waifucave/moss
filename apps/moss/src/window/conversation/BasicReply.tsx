@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { safeLink, targetOf } from "../../../../../plugins/moss/plugins/conversation/client/links";
@@ -130,8 +130,11 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   </div>;
 }
 
+/** The sessions the conversation says its bot started, each with the message that has its block: none stands twice. */
+export const OpenedSessions = createContext<ReadonlyMap<string, string>>(new Map());
+
 export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
-  const accent = useContext(AccentContext);
+  const accent = useContext(AccentContext), opened = useContext(OpenedSessions);
   const paint = accent && faceAccentPaint(accent);
   if (!fence.closed && fence.streaming) return null;
   const block = parseBasicReply(fence.code);
@@ -151,7 +154,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
         <MossIcon name="open" size={16} />
       </button>;
     })}
-    {block.type === "session" && block.items.map((s) => <SessionBlock key={s.id} session={s} />)}
+    {block.type === "session" && block.items.filter((s) => (opened.get(s.id) ?? message.id) === message.id).map((s) => <SessionBlock key={s.id} session={s} />)}
     {block.type === "photos" && <Photos photos={block.items} message={message} bot={bot} />}
     {block.type === "map" && <Places places={block.items} />}
   </section>;

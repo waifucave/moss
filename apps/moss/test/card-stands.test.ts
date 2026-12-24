@@ -1,0 +1,75 @@
+// A permission card in the message box and behind the bell (the design of 2026-12-24): a short question, one sentence, what it is done to, "Details" for the
+// rest, and every answer that says yes filled in the bot's own colour.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { answerColours, ANSWER_FILLS } from "../src/main/card-colours";
+import { CardFrameHeights } from "../src/main/press";
+import { cardQuestion, ownCardPage } from "../src/main/sealed-pages";
+
+const text = (t: string) => ({ type: "text" as const, text: t });
+const options = [{ id: "deny", kind: "deny" as const, label: "Deny" }, { id: "allow", kind: "approve" as const, label: "Allow" }, { id: "always", kind: "approve" as const, label: "Always allow", remember: "always" as const }];
+const fields = { title: text("Run a command"), what: text("Bash"), command: { type: "code" as const, code: "git push" }, computer: text("Studio"), reason: text("The branch is ready.") };
+const say = { ask: "Luna wants to run a command on Studio", labels: { reason: "Good to know" }, said: ["computer", "title", "what"], title: "Run a command?", line: "Luna wants to run this command on Studio.", acts: ["command"], words: "The sentence is Luna's own description." };
+const base = { cardId: "card_x", token: "se_1", origin: "bot" as const, issuedAt: 0, expiresAt: null, options, fields };
+const page = (over: object) => ownCardPage({ ...base, ...over } as never);
+const main = (html: string) => html.slice(html.indexOf("<main"));
+
+describe("the card's page in the message box", () => {
+  test("the question, the sentence and the command stand on it; everything else is behind Details", () => {
+    const html = main(page({ stands: "box", say })), open = html.indexOf("<details"), first = html.slice(0, open), behind = html.slice(open, html.indexOf("</details>"));
+    expect(first).toContain('<h1 class="ask">Run a command?</h1>');
+    expect(first).toContain('<p class="line-said">Luna wants to run this command on Studio.</p>');
+    expect(first).toContain("git push");
+    expect(html).not.toContain("<details class=\"all\" open");
+    expect(behind).toContain("<summary>Details</summary>");
+    for (const word of ["The branch is ready.", "Good to know", "Bash", "Studio", "The sentence is Luna"]) { expect(behind).toContain(word); if (word !== "Studio") expect(first).not.toContain(word); }
+  });
+  test("behind the bell the line over it has the question, so the page has the sentence alone", () => {
+    const html = main(page({ stands: "bell", say }));
+    expect(html).not.toContain("<h1");
+    expect(html).toContain("Luna wants to run this command on Studio.");
+    expect(cardQuestion({ say, fields })).toBe("Run a command?");
+    expect(cardQuestion({ fields })).toBe("Run a command");
+  });
+  test("a card without the engine's two lines keeps its title over its sentence", () => {
+    const html = main(page({ stands: "box", say: { ask: say.ask, labels: {}, said: say.said } }));
+    expect(html).toContain('<h1 class="ask">Run a command</h1>');
+    expect(html).toContain('<p class="line-said">Luna wants to run a command on Studio</p>');
+    expect(html).toContain("git push");
+  });
+  test("the answers: yes first, Deny last", () => {
+    const html = page({ stands: "box", say });
+    expect([...html.matchAll(/data-option="([a-z]+)"/g)].map((m) => m[1])).toEqual(["allow", "always", "deny"]);
+  });
+  test("something cut short stands open from the start, whole", () => {
+    const long = `printf '${"word ".repeat(400)}end'`;
+    const html = main(page({ stands: "box", say, fields: { ...fields, command: { type: "code", code: long } } }));
+    expect(html).toContain('<details class="all" open');
+    expect(html).toContain("word end");
+  });
+});
+
+describe("the answers' colours", () => {
+  test("they are the reply cards' own, value for value", () => {
+    const css = readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins/conversation/client/styles.css"), "utf8");
+    const palette = [...css.matchAll(/\.cl-conv-ui\[data-accent="([a-z]+)"\],\n[^{]+\{\n\s*--cl-conv-ui-accent: light-dark\((#[0-9A-F]+), (#[0-9A-F]+)\);/g)].map((m) => [m[1]!, [m[2]!, m[3]!]] as const);
+    expect(palette).toHaveLength(11);
+    expect(Object.fromEntries(palette) as object).toEqual(ANSWER_FILLS as object);
+  });
+  test("a bot's yes wears its colour with letters that read on it; a black bot is white in dark", () => {
+    const ember = answerColours({ name: "Luna", face: { color: "ember" } });
+    expect([ember.light.fill, ember.dark.fill]).toEqual(["#D15F0C", "#F4893A"]);
+    expect(answerColours({ name: "Luna", face: { color: "ink" } })).toEqual({ light: { fill: "#141414", ink: "#FFFFFF" }, dark: { fill: "#FAFAFA", ink: "#000000" } });
+    const html = page({ stands: "box", say, answers: ember });
+    expect(html).toContain("#D15F0C");
+    expect(html).toContain("#F4893A");
+  });
+});
+
+test("a card's frame that measures itself grows with its details and goes back with them; any other only grows", () => {
+  const heights = new CardFrameHeights();
+  expect([heights.report("a", 120, true), heights.report("a", 260, true), heights.report("a", 260.4, true), heights.report("a", 120, true)]).toEqual([120, 260, undefined, 120]);
+  expect(heights.report("b", 260)).toBe(260);
+  expect(heights.report("b", 120)).toBeUndefined();
+});

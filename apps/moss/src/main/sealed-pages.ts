@@ -533,7 +533,7 @@ export function ownCardPage(input: {
   const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   // In the message box and behind the bell: the short question, then the one sentence in the messages' own size.
   const say = input.say as (CardSay & { title?: string; line?: string; acts?: readonly string[]; words?: string }) | undefined;
-  const question = say?.title ?? title ?? say?.ask ?? "A request";
+  const question = cardQuestion({ ...(say !== undefined ? { say } : {}), fields: input.fields });
   const sentence = say?.line !== undefined ? esc(sealedEscape(say.line)) : input.summary !== undefined ? askHtml(input.summary)
     : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(say.ask)) : said !== undefined ? esc(sealedEscape(said)) : undefined;
   const head = input.stands !== undefined
@@ -559,7 +559,7 @@ export function ownCardPage(input: {
   // Something cut short has to be read before the card is allowed: its details stand open from the start.
   const cutNow = anyCut || (input.summary?.shortened === true && say?.acts === undefined);
   const always = input.say?.always ?? input.always;
-  const rest = input.stands === undefined ? [] : behind.filter((name) => name !== "title" && !(name === "what" && (say?.line !== undefined || said !== undefined)));
+  const rest = input.stands === undefined ? [] : behind.filter((name) => !(name === "title" && (title === question || title === say?.ask || say?.line === undefined)) && !(name === "what" && say?.line === undefined && said !== undefined));
   const all = input.stands !== undefined
     ? rest.length === 0 && always === undefined && say?.words === undefined ? "" : `<details class="all"${cutNow ? " open" : ""}><summary>${esc(DETAILS_TEXT)}</summary><div class="all-of-it">
 ${rest.map((name) => bit(name, at(name))).join("\n")}
@@ -765,6 +765,12 @@ const answersCss = (a: AnswerColours): string => {
 };
 
 /** In the message box (16 inside, the box's own) and behind the bell: no ground, the messages' size, answers as pills as wide as the card. */
+/** A card's question in a few words: the engine's own, else its title. Over the card in the message box; on its line behind the bell. */
+export function cardQuestion(card: { say?: { title?: string; ask?: string }; fields: Readonly<Record<string, unknown>> }): string {
+  const title = card.fields.title as { type?: unknown; text?: unknown } | undefined;
+  return card.say?.title ?? (title?.type === "text" && typeof title.text === "string" && title.text !== "" ? title.text : undefined) ?? card.say?.ask ?? "A request";
+}
+
 const STANDS_CSS = `
 .own, .own-access { min-height: 0; gap: 12px; padding: 0 1px 1px; background: transparent; border: 0; border-radius: 0; overflow: visible; font-size: 15px; line-height: 1.4 }
 .own-head { -webkit-app-region: no-drag }
@@ -773,7 +779,7 @@ const STANDS_CSS = `
 .line-said { margin: 4px 0 0 }
 .line-said:first-child { margin-top: 0 }
 .own .code, .own .codeblock, .own .diff, .own .mainitem .list { box-sizing: border-box; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--seal-text) 6%, transparent); font-size: 13px; line-height: 1.5 }
-.own .mainitem .fname { display: none }
+.own .mainitem .field:only-child .fname { display: none }
 .own .mainitem .field { margin: 0 }
 .own details.all { border: 0; padding: 0 }
 .own details.all > summary { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; margin: 0; padding: 0 10px 0 12px; border-radius: 14px; list-style: none; background: color-mix(in srgb, var(--seal-text) 8%, transparent); color: var(--seal-muted); font-size: 13px }

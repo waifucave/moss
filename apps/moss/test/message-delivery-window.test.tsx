@@ -62,14 +62,17 @@ describe("the window's delivery marks", () => {
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
   });
 
-  test("a refused agent start is a note", async () => {
+  test("an agent the bot started has its session's block once, also when the bot names it again", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
+    const session = (title: string) => ["```moss-bot", JSON.stringify({ type: "session", id: "c_abc12345", title }), "```"].join("\n");
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
-      { id: "s:5", from: "note", text: "Codex wasn't started: The person declined it.", at: 1_005 },
+      { id: "s:5", from: "bot", text: session("Move the settings page"), at: 1_005, opened: "c_abc12345" },
+      { id: "s:6", from: "bot", text: `It is on its way.\n\n${session("The settings")}`, at: 1_006 },
     ] }, live);
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
-    expect(r.container.querySelector(".note[data-bubble=note]")?.textContent).toBe("Codex wasn't started: The person declined it.");
+    expect([...r.container.querySelectorAll(".basic-session .basic-session__words > .basic-session__name")].map((n) => n.textContent)).toEqual(["Move the settings page"]);
+    expect(r.container.textContent).toContain("It is on its way.");
   });
 });
 

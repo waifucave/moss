@@ -279,6 +279,8 @@ export interface Message {
   failed?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
   routineFailed?: true;
+  /** The coding session this message says the bot started: its block stands here, and not again where the bot names it. */
+  opened?: string;
   /** A note that answers a held command: the command's first line, shortened, drawn in mono under the words. */
   command?: string;
   /** The `seq` of the event this message was first shown as, which a later delivery change names. */

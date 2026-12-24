@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// What is known of this environment's coding sessions, for a bot's blocks that point to them.
     @Entry var linkedSessions: SessionsListModel? = nil
+    /// The sessions the conversation says its bot started, each with the message that has its block.
+    @Entry var openedSessions: [String: String] = [:]
 }
 
 /// Keeps what is known of the sessions current while the conversation on the screen points to one.
@@ -14,6 +16,7 @@ struct KeepsSessions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.linkedSessions, model.linkedSessions)
+            .environment(\.openedSessions, Dictionary(model.messages.compactMap { m in m.opened.map { ($0, m.id) } }, uniquingKeysWith: { first, _ in first }))
             .task(id: points) { if points { model.linkedSessions?.start() } }
             .onDisappear { model.linkedSessions?.stopListening() }
     }

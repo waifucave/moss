@@ -16,7 +16,7 @@ import { createContext, Component, memo, useCallback, useContext, useEffect, use
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
-import { BasicReply } from "./BasicReply";
+import { BasicReply, OpenedSessions } from "./BasicReply";
 import { MessageMenu, Reactions, keepsReplies, useHeld } from "./MessageMenu";
 import { ThreadMotion } from "./threadMotion";
 import { inALine, rootOf, threadOf } from "./threads";
@@ -39,7 +39,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
 import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
-import { bridge, dividerTime, shortTime } from "../bridge";
+import { bridge, dividerTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
@@ -404,6 +404,8 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   useEffect(() => { setThread(undefined); setAnswering(undefined); }, [id]);
   const right = useHeld(), [reactions, setReactions] = useState<Readonly<Record<string, string>>>({});
   const react = useCallback((key: string, emoji?: string) => setReactions((now) => { const { [key]: was, ...rest } = now; return emoji === undefined || emoji === was ? rest : { ...rest, [key]: emoji }; }), []);
+  /** The sessions the bot started, each with the message that has its block. */
+  const opened = useMemo(() => new Map(messages.flatMap((m) => (m.opened !== undefined ? [[m.opened, m.id] as const] : [])).reverse()), [messages]);
   const own = useMemo(() => ({ all: reactions, remove: (key: string) => react(key) }), [reactions, react]);
   const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
   const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
@@ -485,7 +487,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         </p> : null) : state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        <OpenThread.Provider value={keepsReplies() ? openThread : undefined}><Before take={take}>{timeline}</Before></OpenThread.Provider>
+        <OpenThread.Provider value={keepsReplies() ? openThread : undefined}><OpenedSessions.Provider value={opened}><Before take={take}>{timeline}</Before></OpenedSessions.Provider></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
