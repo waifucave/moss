@@ -73,6 +73,22 @@ public enum SampleData {
                 AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
                 AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
             ]
+        case "ember":
+            // Replies to older messages, a reaction of the bot's, a corrected message and one taken back.
+            var all = [
+                ChatMessage(id: "ember-1", role: .user, text: "Can you book us the train to the coast on Friday?", at: ago(5400)),
+                ChatMessage(id: "ember-2", role: .bot, text: "Booked: the 9:40, coach 4, seats 31 and 32.", at: ago(5300)),
+                ChatMessage(id: "ember-3", role: .bot, text: "Your dentist can also see you on Tuesday at 11.", at: ago(5200)),
+                ChatMessage(id: "ember-4", role: .user, text: "Is one of the two by the window?", at: ago(5100)),
+                ChatMessage(id: "ember-5", role: .bot, text: "Both are now: I changed them to seats 35 and 36.", at: ago(5000)),
+                ChatMessage(id: "ember-6", role: .user, text: "Tuesday works, thanks!", at: ago(4900)),
+                ChatMessage(id: "ember-7", role: .bot, text: "", at: ago(4800)),
+                ChatMessage(id: "ember-8", role: .bot, text: "It's in your calendar.", at: ago(4700)),
+                ChatMessage(id: "ember-9", role: .bot, text: "The 9:40 leaves from platform 3, not 5.", at: ago(4600)),
+            ]
+            for (i, to) in [(3, 1), (4, 3), (5, 2), (8, 4)] { all[i].replyTo = all[to].id }
+            all[5].reaction = "👍"; all[4].edited = true; all[6].takenBack = true
+            return all
         case "luna":
             return [
                 ChatMessage(id: "luna-1", role: .bot, text: """

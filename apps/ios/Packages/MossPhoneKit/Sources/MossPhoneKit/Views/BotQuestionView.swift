@@ -128,28 +128,3 @@ private struct OptionStyle: ButtonStyle {
         }
     }
 }
-
-/// What a bubble answers: small over it, with an arrow to it.
-struct SaidQuote: View {
-    let words: AttributedString
-    init(_ words: AttributedString) { self.words = words }
-    init(_ words: String) { self.words = AttributedString(words) }
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Arrow().stroke(style: .init(lineWidth: 1.6, lineCap: .round, lineJoin: .round)).frame(width: 14, height: 18).accessibilityHidden(true)
-            Text(AttributedString("“") + words + AttributedString("”")).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.footnote.weight(.medium)).foregroundStyle(Theme.subtle)
-        .padding(.horizontal, ChatRhythm.horizontal + 2)
-        .padding(.top, 6)
-    }
-    private struct Arrow: Shape {
-        func path(in r: CGRect) -> Path {
-            Path { p in
-                p.move(to: .init(x: 1.5, y: 4.5)); p.addLine(to: .init(x: 1.5, y: 8))
-                p.addQuadCurve(to: .init(x: 4, y: 10.5), control: .init(x: 1.5, y: 10.5)); p.addLine(to: .init(x: 12.5, y: 10.5))
-                p.move(to: .init(x: 9.5, y: 7.5)); p.addLine(to: .init(x: 12.5, y: 10.5)); p.addLine(to: .init(x: 9.5, y: 13.5))
-            }
-        }
-    }
-}

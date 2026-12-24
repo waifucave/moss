@@ -6,11 +6,16 @@ struct HeldPiece: Equatable {
     let key: String
     let words: String
     var outgoing = false
+    /// The other side's reaction to it.
+    var theirs: String?
 }
 private struct HeldPieceKey: EnvironmentKey { static let defaultValue: HeldPiece? = nil }
+private struct HeldMessageKey: EnvironmentKey { static let defaultValue = "" }
 private struct HoldsInKey: EnvironmentKey { static let defaultValue: ConversationModel? = nil }
 extension EnvironmentValues {
     var heldPiece: HeldPiece? { get { self[HeldPieceKey.self] } set { self[HeldPieceKey.self] = newValue } }
+    /// The message the bubble is of.
+    var heldMessage: String { get { self[HeldMessageKey.self] } set { self[HeldMessageKey.self] = newValue } }
     /// The conversation whose messages can be held; nil where they can't.
     var holdsIn: ConversationModel? { get { self[HoldsInKey.self] } set { self[HoldsInKey.self] = newValue } }
 }
@@ -22,6 +27,7 @@ extension View {
 
 struct Holds<Content: View>: View {
     let content: Content
+    @Environment(\.heldMessage) private var message
     @Environment(\.heldPiece) private var piece
     @Environment(\.holdsIn) private var model
     @Environment(\.self) private var values
@@ -39,16 +45,20 @@ struct Holds<Content: View>: View {
                 .background { PlaceReader(place: place) }
                 .gesture(HoldPress { press() })
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {
-                    if let reaction { ReactionMark(emoji: reaction).offset(x: piece.outgoing ? -8 : 8, y: 14).onTapGesture { react(nil, piece, model) }.transition(.scale(scale: 0.4).combined(with: .opacity)) }
+                    HStack(spacing: -4) {
+                        if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
+                        if let reaction { ReactionMark(emoji: reaction).onTapGesture { react(nil, piece, model) }.transition(.scale(scale: 0.4).combined(with: .opacity)) }
+                    }
+                    .offset(x: piece.outgoing ? -8 : 8, y: 14)
                 }
-                .padding(.bottom, reaction == nil ? 0 : 16)
+                .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
                 .accessibilityAction(named: "Copy") { copy(piece) }
                 .background {
                     AboveKeyboard(isPresented: held != nil) {
                         if let held {
                             HeldMessage(frame: held, outgoing: piece.outgoing, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
-                                        reply: { model.reply = MessageQuote(piece.words) }, copy: { copy(piece) }, gone: { self.held = nil }) {
+                                        reply: { withAnimation(.smooth(duration: 0.25)) { model.open(threadOf: message, answer: true) } }, copy: { copy(piece) }, gone: { self.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -97,11 +107,12 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
 /// The reaction a message has, on its lower outer corner.
 private struct ReactionMark: View {
     let emoji: String
+    var yours = true
     var body: some View {
         Text(emoji).font(.system(size: 15)).frame(width: 30, height: 26)
             .background(Theme.cardGround, in: Capsule()).overlay { Capsule().strokeBorder(BubbleRim.colour, lineWidth: 1) }
             .overlay { Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 2).padding(-1) }
-            .accessibilityLabel("Your reaction: \(emoji)").accessibilityAddTraits(.isButton)
+            .accessibilityLabel((yours ? "Your reaction: " : "Its reaction: ") + emoji).accessibilityAddTraits(yours ? .isButton : [])
     }
 }
 

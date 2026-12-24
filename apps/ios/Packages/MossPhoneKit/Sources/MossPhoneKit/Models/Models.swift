@@ -202,6 +202,12 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var became: String?
     /// The person sent it from this phone, just now.
     var sent = false
+    /// The message it answers, when it is a reply to one; the other side's reaction to it; whether it was corrected, or taken back.
+    /// The design only: no engine says these yet.
+    var replyTo: String?
+    var reaction: String?
+    var edited = false
+    var takenBack = false
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)

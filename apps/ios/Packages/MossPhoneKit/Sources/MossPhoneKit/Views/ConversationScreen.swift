@@ -143,7 +143,7 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil, replies: model.replies), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         // The blocks that hold the mark and the last answer: both are near the end.
         let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
         let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
@@ -314,7 +314,7 @@ public struct ConversationScreen: View {
                 leftInitialPosition = false
                 atEnd = false
                 let row = model.messages.first { $0.id == target }?.rowID ?? target
-                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
+                sight.want(rows.of(model.messages, whole: topBot == nil, replies: model.replies).first { $0.rows.contains { $0.rowID == row } }?.id)
                 await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
@@ -378,10 +378,17 @@ public struct ConversationScreen: View {
                     proxy.scrollTo(id, anchor: .top)
                 }
             }
+            .overlay {
+                if model.openThread != nil {
+                    let thread = model.thread
+                    ThreadOver(messages: thread.messages, given: thread.given, speaker: speaker, context: replyInterface, now: nowOverride) { withAnimation(.smooth(duration: 0.22)) { model.closeThread() } }
+                        .transition(.opacity)
+                }
+            }
             // Inset the resting position while keeping the full scroll surface behind the glass.
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
-                    if !atEnd, !endVisible, model.loaded, cards.loaded {
+                    if !atEnd, !endVisible, model.loaded, cards.loaded, model.openThread == nil {
                         JumpToEnd(kind: jumpKind) {
                             leftInitialPosition = true
                             atEnd = true; unseenAnswer = false
@@ -415,7 +422,7 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
-                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder,
+                                ComposerView(model: model, placeholder: model.openThread != nil ? "Reply" : topBot.map { "Message " + $0.name } ?? model.placeholder,
                                              accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) })
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
@@ -768,7 +775,6 @@ struct MessageRow: View, Equatable {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
                     case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile).holds()
-                    case .quote(let words): SaidQuote(words)
                     }
                     }
                     .environment(\.heldPiece, HeldPiece(key: ChatRoom.piece(message.rowID, i), words: pieces[i].said))
@@ -906,7 +912,7 @@ struct MessageRow: View, Equatable {
                     Text(answered[id] ?? message.answersQuestionText ?? "Answer to a question")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
-                if let quote = parts.quote { SaidQuote(quote) }
+                if let quote = parts.quote { ReplyLine(words: quote) {}.disabled(true) }
                 userWords(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
@@ -914,7 +920,7 @@ struct MessageRow: View, Equatable {
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
-                    .holds().environment(\.heldPiece, HeldPiece(key: message.rowID, words: parts.body, outgoing: true))
+                    .holds().environment(\.heldPiece, HeldPiece(key: message.rowID, words: parts.body, outgoing: true, theirs: message.reaction))
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)

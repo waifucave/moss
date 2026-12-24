@@ -18,7 +18,7 @@ final class RowBlocks {
         let answered: [String: String]
         /// What was answered to the questions asked in it, by call id: their cards show it.
         var given: [String: [QuestionAnswer]] = [:]
-        /// What the person picked, over the bot's next message (by its id).
+        /// The message each reply in it answers, in a line, over the reply (by its id).
         var quotes: [String: String] = [:]
         /// Another number whenever anything in it changed.
         var version = 0
@@ -28,13 +28,17 @@ final class RowBlocks {
     private var made = 0
     private var starts: Set<String> = []
     private var seen: [ChatMessage] = []
+    private var replies: [String: String] = [:]
     private var blocks: [Block] = []
 
     /// `whole`: one block (a coding session, whose rows are drawn as they always were).
-    func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
-        if same(all, seen) { return blocks }
-        seen = all
-        let (messages, given, quotes) = whole ? (all, [:], [:]) : Self.withAnswers(all)
+    func of(_ all: [ChatMessage], whole: Bool, replies: [String: String] = [:]) -> [Block] {
+        if same(all, seen), replies == self.replies { return blocks }
+        seen = all; self.replies = replies
+        let read = whole ? (messages: all, given: [:], links: [:]) : Self.read(all, replies: replies)
+        let messages = read.messages, given = read.given
+        let lines = read.links.isEmpty ? [:] : Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        let quotes = read.links.compactMapValues { lines[$0]?.inALine }
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
         if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
@@ -67,11 +71,14 @@ final class RowBlocks {
     }
 
     /// A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names
-    /// it. Own words are a bubble like any other.
-    private static func withAnswers(_ all: [ChatMessage]) -> ([ChatMessage], given: [String: [QuestionAnswer]], quotes: [String: String]) {
+    /// it: it is a reply to that question. Own words are a bubble like any other. `links`: which message each reply answers.
+    static func read(_ all: [ChatMessage], replies: [String: String]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String]) {
+        var links = replies
+        for m in all { if let to = m.replyTo { links[m.id] = to } }
         let asked = Dictionary(all.compactMap { m in m.question.map { ($0.callId, $0) } }, uniquingKeysWith: { _, b in b })
-        if asked.isEmpty { return (all, [:], [:]) }
-        var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], quotes: [String: String] = [:], pick: String?
+        if asked.isEmpty { return (all, [:], links) }
+        let cards = Dictionary(all.compactMap { m in m.question.map { ($0.callId, m.id) } }, uniquingKeysWith: { _, b in b })
+        var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], pick: String?
         for m in all {
             if m.role == .user, let id = m.answersQuestion, let q = asked[id] {
                 let answers = m.answers ?? [.init(question: q.text, answer: m.text)]
@@ -83,15 +90,21 @@ final class RowBlocks {
                     out.append(plain); pick = nil
                 } else {
                     let labels = said.flatMap(\.1)
-                    pick = labels.isEmpty ? nil : labels.joined(separator: ", ")
+                    pick = labels.isEmpty ? nil : cards[id]
                 }
                 continue
             }
             if m.role == .user { pick = nil }
-            if m.role == .bot, let words = pick { quotes[m.id] = words; pick = nil }
+            if m.role == .bot, let card = pick { if links[m.id] == nil { links[m.id] = card }; pick = nil }
             out.append(m)
         }
-        return (out, given, quotes)
+        return (out, given, links)
+    }
+    /// The first message of the thread a message is in.
+    static func root(of id: String, in links: [String: String]) -> String {
+        var at = id, seen: Set<String> = [id]
+        while let up = links[at], seen.insert(up).inserted { at = up }
+        return at
     }
 
     /// The very same array: nothing is compared, whatever its length.
@@ -264,15 +277,18 @@ struct ConversationRows: View, Equatable {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if chat { room?.measured("day/" + m.rowID, $0) } }
                         .modifier(MakesRoom(place: places[m.rowID]?.top ?? BubblePlace(), room: chat ? room : nil))
                 }
-                VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
+                VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
                         AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? [])
                     } else {
-                        if let words = block.quotes[m.id] { SaidQuote(words) }
+                        if let words = block.quotes[m.id] { ReplyLine(words: words) { withAnimation(.smooth(duration: 0.25)) { model.open(threadOf: m.id) } } }
+                        if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
                             .equatable()
+                        if m.edited { EditedMark().padding(.top, -1) }
+                        }
                     }
                 }
                     .modifier(MessageActions(message: m, model: model))

@@ -63,6 +63,23 @@ public final class ConversationModel {
     public private(set) var stagedFiles: [StagedFile] = []
     /// The person's reactions, by bubble. The design only: no engine keeps them yet.
     var reactions: [String: String] = [:]
+    /// The replies sent from here: which message each answers. The thread that is open, by its first message, and the message that is
+    /// being answered (none: the thread's last). The design only.
+    private(set) var replies: [String: String] = [:]
+    private(set) var openThread: String?
+    private(set) var answering: String?
+    /// Opens the thread a message is in; `answer`: to write a reply to that message.
+    func open(threadOf id: String, answer: Bool = false) {
+        openThread = RowBlocks.root(of: id, in: RowBlocks.read(messages, replies: replies).links)
+        answering = answer ? id : nil
+    }
+    func closeThread() { openThread = nil; answering = nil }
+    /// The open thread's messages, in order, and what was picked in its questions.
+    var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {
+        guard let openThread else { return ([], [:]) }
+        let read = RowBlocks.read(messages, replies: replies)
+        return (read.messages.filter { RowBlocks.root(of: $0.id, in: read.links) == openThread }, read.given)
+    }
     /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
     @ObservationIgnored private var copies: [String: URL] = [:]
     public func copy(of staged: String) -> URL? { copies[staged] }
@@ -485,7 +502,7 @@ public final class ConversationModel {
         guard !body.isEmpty, !gone else { return false }
         showAll()
         // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
-        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil {
+        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil, openThread == nil {
             let taken = draft
             guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
             if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
@@ -495,10 +512,12 @@ public final class ConversationModel {
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
+        if openThread != nil, let to = answering ?? thread.messages.last?.id { replies[id] = to }
         sending += 1
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
+            answering = nil
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }

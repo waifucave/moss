@@ -168,6 +168,7 @@ struct ComposerView: View {
             if twoRow, hasAttachments { stagedStrip }
             composerBody
         }
+        .onChange(of: model.answering) { _, to in if to != nil { focused = true } }
         .onChange(of: model.reply?.token, initial: true) { _, token in
             if token != nil { focused = true }
         }
@@ -381,7 +382,7 @@ struct ComposerView: View {
                                   // While a coding agent works Command with Return is for the next turn.
                                   queue: twoRow && isStreaming ? { if canSend { send() } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
-                                  stop: isStreaming && !escapeCloses ? { Task { await model.stop() } } : nil)
+                                  stop: escape)
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -402,6 +403,13 @@ struct ComposerView: View {
             }
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
+    }
+
+    /// Escape on an attached keyboard: the open thread first, then the bot's work.
+    private var escape: (() -> Void)? {
+        if model.openThread != nil { return { withAnimation(.smooth(duration: 0.22)) { model.closeThread() } } }
+        guard isStreaming, !escapeCloses else { return nil }
+        return { Task { await model.stop() } }
     }
 
     /// The one thing that came in is a Return (a pasted text brings more than that).
