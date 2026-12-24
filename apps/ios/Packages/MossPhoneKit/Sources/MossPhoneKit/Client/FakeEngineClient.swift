@@ -1348,7 +1348,7 @@ public actor FakeEngineClient: EngineClient {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
-        return ComputerDisplays(displays: FakeScreenSamples.displays)
+        return ComputerDisplays(displays: FakeScreenSamples.displays, away: FakeScreenSamples.away)
     }
     public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
         try reaches(on)
@@ -1356,7 +1356,9 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         if let words = screenRefusal { throw ScreenRefused(words: words) }
         guard scenario == .screenShare, FakeScreenSamples.displays.contains(where: { $0.id == display }) else { throw Failure("no such display") }
-        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl)
+        let w = FakeScreenWatch(pieces: screenScript ?? FakeScreenSamples.pieces, cursor: FakeScreenSamples.cursorEvents, relayed: screenRelayed, canControl: screenControl,
+                                // In the app, not in a test: what is copied there is a sample, so that copying can be seen.
+                                copies: ProcessInfo.processInfo.arguments.contains("-screen") ? "The numbers from the sheet" : nil)
         screenWatches.append(w)
         return w
     }

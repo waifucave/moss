@@ -62,7 +62,8 @@ final class CodeLayoutPictures: XCTestCase {
         display.tap()
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
-        XCTAssertTrue(app.buttons["Display"].exists, "the environment has two displays")
+        XCTAssertTrue(identified("screen-in-control").exists)
+        XCTAssertTrue(app.staticTexts["When no one is there"].exists)
         app.buttons["Turn the picture"].tap()
         let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
@@ -95,6 +96,40 @@ final class CodeLayoutPictures: XCTestCase {
         let letGo = NSPredicate { _, _ in !command.isSelected }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: letGo, evaluatedWith: nil)], timeout: 15), .completed, "held for one key")
         app.buttons["Hide keyboard"].tap()
+    }
+
+    /// The buttons beside the watched screen: its sound, copy and paste, and what is under More. Paste is iOS's own button, and it asks nothing.
+    func testScreenButtons() throws {
+        app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
+        app.launch()
+        let display = identified("screen-display-1")
+        try ready(display)
+        display.tap()
+        let sound = app.buttons["Sound"], clipboard = app.buttons["Clipboard"], more = app.buttons["More"]
+        try ready(sound)
+        XCTAssertEqual(sound.value as? String, "Off", "off at every opening")
+        sound.tap()
+        let on = NSPredicate { _, _ in sound.value as? String == "On" }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: on, evaluatedWith: nil)], timeout: 15), .completed)
+        more.tap()
+        try ready(item("Display, 1920 × 1080"))
+        try capture("screen-watch-more", when: item("Direct touch"))
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Direct")).count > 0)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        try ready(clipboard)
+        clipboard.tap()
+        let paste = app.buttons["Paste"].firstMatch
+        try ready(paste)
+        try capture("screen-watch-clipboard", when: item("Copy"))
+        app.buttons["Copy"].firstMatch.tap()
+        try ready(app.staticTexts["Copied"])
+        try capture("screen-watch-copied", when: app.staticTexts["Copied"])
+        clipboard.tap()
+        try ready(paste)
+        paste.tap()
+        // The sample computer says what it was given: what was copied a moment ago, with no question in between.
+        XCTAssertTrue(app.staticTexts["Pasted there: The numbers from the sheet"].waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
     }
 
     func testSession() throws {
