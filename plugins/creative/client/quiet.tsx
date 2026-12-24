@@ -302,6 +302,7 @@ const CSS = `
 .moss-quiet__label[data-cut] { mask-image: linear-gradient(to right, black calc(100% - 24px), transparent); }
 .moss-quiet button.moss-quiet__file[hidden] { display: none; }
 .moss-quiet input.moss-quiet__field { pointer-events: auto; box-sizing: border-box; height: 30px; width: 220px; min-width: 0; max-width: 100%; padding: 0 8px; border: 1px solid var(--moss-color-hairline, #e8e8e8); border-radius: 8px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); font: inherit; font-weight: 600; user-select: text; }
+.moss-quiet input.moss-quiet__field::selection { background: #80808059; color: inherit; }
 .moss-quiet__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.6; }
 .moss-quiet button.moss-quiet__main, .moss-quiet button.moss-quiet__main[aria-expanded="true"], .moss-quiet button.moss-quiet__main:hover:not(:disabled) { padding: 0 12px; background: var(--quiet-main); color: var(--quiet-main-ink); font-weight: 600; }
 .moss-quiet button.moss-quiet__main:hover:not(:disabled) { opacity: 0.86; }
