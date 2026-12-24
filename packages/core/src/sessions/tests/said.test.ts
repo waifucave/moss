@@ -54,6 +54,13 @@ describe("words said in sessions", () => {
     expect((await s.search("lantern", 5)).hits).toEqual([]);
   });
 
+  test("a chat's other version is searched from the message on that was written anew: what it shares is found in the first one", async () => {
+    const dir = folder();
+    const both = asked("quince one");
+    const s = words([session(dir, "first", both), session(dir, "second", both, { after: 1_000, updatedAt: 9 })]);
+    expect((await s.search("quince", 10)).hits.map((h) => h.session)).toEqual(["first"]);
+  });
+
   test("a side chat's words are its main session's, with no message of it to open", async () => {
     const dir = folder();
     const s = words([session(dir, "main", asked("lantern one")), session(dir, "side", asked("lantern two"), { under: "main", updatedAt: 4 })]);

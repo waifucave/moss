@@ -27,12 +27,14 @@ const hints = (mac: boolean): Readonly<Record<HintId, { shows: ReactNode; says: 
 });
 export const hintOf = (id: HintId, mac = onMac()): { shows: ReactNode; says: string } => hints(mac)[id];
 
-/** The hint for a new moment: a full context before all, else the one of `can` (in its order) this session saw longest ago, never the last again
- *  while there is another. `seen`: what it saw, the newest at the end. */
+/** The hint for a new moment: a full context before all; the way to the commands every other time, so it is the one that comes most often; between
+ *  them the one of `can` (in its order) this session saw longest ago, never the last again while there is another. `seen`: what it saw, the
+ *  newest at the end. */
 export function nextHint(can: readonly HintId[], seen: readonly HintId[]): HintId | undefined {
   const others = can.filter((h) => h !== seen.at(-1));
   if (others.length === 0) return can[0];
   if (others.includes("compact")) return "compact";
+  if (others.includes("commands") && seen.findLast((h) => h !== "compact") !== "commands") return "commands";
   return others.reduce((a, b) => (seen.lastIndexOf(b) < seen.lastIndexOf(a) ? b : a));
 }
 

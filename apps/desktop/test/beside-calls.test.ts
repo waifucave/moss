@@ -27,6 +27,19 @@ test("a branch names its answer and its folder", async () => {
   expect(p.sent).toEqual([["session.branch", { id: "agent_1", place: "worktree", seq: 7 }], ["session.branch", { id: "agent_1", place: "folder" }]]);
 });
 
+test("a message of a chat written anew: the new version is made, then the words go to it", async () => {
+  const p = page();
+  const params = { id: "agent_1", place: "folder", instead: 9, text: "And per day?" };
+  expect(await p.call("session.branch", params)).toEqual({ id: "agent_new" });
+  expect(p.sent[0]).toEqual(["session.branch", { id: "agent_1", place: "folder", instead: 9 }]);
+  expect(p.sent[1]).toMatchObject(["session.send", { id: "agent_new", message: { text: "And per day?" } }]);
+  expect(await page({ unsent: true }).call("session.branch", params)).toEqual({ id: "agent_new", unsent: "Your message didn't go. It is in the box to send again." });
+  const said = (o: Parameters<typeof page>[0], more: object) => { const q = page(o); return q.words(q.call("session.branch", { ...params, ...more })); };
+  expect(await said({}, { text: " " })).toBe("what does the message say now?");
+  expect(await said({}, { place: "worktree" })).toBe("in place of which message?");
+  expect(await said({ caps: ["sessions.work"] }, {})).toContain("user.send");
+});
+
 test("refused: another plugin's part, no press, a question without the right to send, and what isn't theirs", async () => {
   const said = (o: Parameters<typeof page>[0], method: string, params: unknown) => { const p = page(o); return p.words(p.call(method, params)); };
   expect(await said({ part: "acme-panel" }, "session.sideChat", { id: "agent_1" })).toContain("MOSS Code's own");

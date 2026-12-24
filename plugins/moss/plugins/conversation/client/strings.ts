@@ -198,7 +198,15 @@ export const S = {
   noteHookFrom: "Hook from",
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
-  editMessage: "Edit in a new chat",
+  /** The person's own message in a chat, written anew in its place; each time makes another version, with what followed it. */
+  editMessage: "Edit",
+  editCancel: "Cancel",
+  editSend: "Send",
+  editRefused: "It could not be sent. Try again.",
+  versionOf: (n: number, all: number) => `${n} / ${all}`,
+  versionBefore: "Version before",
+  versionAfter: "Version after",
+  versionFiles: "The files in this chat are as they are now, with what was changed after this message.",
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
 

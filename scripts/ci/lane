@@ -417,12 +417,13 @@ case "$cmd" in
       top="$(cd "$(dirname "$0")/../.." && pwd)"
       mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
       uerr="$(mktemp 2>/dev/null || echo /dev/null)"
-      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
+      # The pinned Bun is checked once (`--dir`: the whole binary is hashed), then asked all three questions: a check for each took most of the gate's time.
+      units_of() { "$bun/bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
       need=""; wide=""; wneed=""
-      if [ -n "$mb" ]; then
+      if [ -n "$mb" ] && bun="$("$top/scripts/pinned-bun" --dir 2>>"$uerr")"; then
         need="$(units_of --own --base "$mb" --head "$ghead")"
         wide="$(units_of --base "$mb" --head "$ghead")"
-        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
+        wneed="$("$bun/bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
       fi
       gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
       ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"

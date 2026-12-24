@@ -42,11 +42,11 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
-import { FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
+import { CHAT_FILES, FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
-import { ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
+import { CONNECTORS, ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
 import settingsManifest from "../../settings/moss.json";
 import * as settingsClient from "../../settings/client/index";
 import { LOG_LINES, VALUES as SETTINGS } from "../../settings/gallery/fixtures";
@@ -113,7 +113,9 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
 }));
 
 /** The library's sample files, at the world's own time. */
-const LIBRARY = LIBRARY_FILES.map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
+const LIBRARY = [...LIBRARY_FILES, ...CHAT_FILES].map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
+/** A world with chats has what they made in the library too. */
+export const WITH_CHAT_FILES: Handlers = { "library.list": ({ query }) => ({ items: LIBRARY.filter((f) => !query || f.name.includes(query)).sort((a, b) => b.at - a.at), more: false, asking: false }) };
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -329,6 +331,8 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** The models the box offers, instead of the usual four. */
+  models?: { id: string; label: string; provider?: string; signedIn?: boolean; efforts?: readonly string[] }[];
   /** What the core answers in this world alone, by method. */
   answers?: Handlers;
   /** The files of the changes panel, instead of the usual ones. */
@@ -383,6 +387,7 @@ const coreHandlers: Handlers = {
       : [],
   }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
+  "plugin.connector.list": () => ({ connectors: CONNECTORS }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
   "ui.settings": () => ({ picks: [], lists: [], language: "en-US", globalTheme: "moss/base-theme#base" }),
@@ -429,7 +434,7 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
-  "library.list": ({ query, kinds, from }) => ({ items: LIBRARY.filter((f) => from !== "own" && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))), more: false, asking: false }),
+  "library.list": ({ query, kinds, from, limit }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))).slice(0, limit), more: false, asking: false }),
   "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
   "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
@@ -652,7 +657,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     api,
     core: () => core,
     // The models a session's box knows by name.
-    composerHost: () => ({ models: async () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
+    composerHost: () => ({ models: async () => ({ models: options.models ?? MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
     sealedText,
@@ -676,7 +681,7 @@ const REMOVAL_CARD = {
   [REMOVAL_CARD_ID]: {
     title: "Remove this device?",
     what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
-    detail: "The device: Laptop\nWhat it is: desktop",
+    detail: "The device: Laptop\nWhat it is: Environment",
   },
 };
 export const removalCard = (): CardMeta =>

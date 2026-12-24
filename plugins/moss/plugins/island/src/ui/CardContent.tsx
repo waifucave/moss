@@ -124,7 +124,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
           <>
             <div className="clv-answer-line" data-multi={multi}>
               <div className="clv-answer-words">
-                {titled ? <kit.Field name="title" lines={lines} /> : null}
+                {/* What the person is asked is never cut: it takes the lines it needs. */}
+                {titled ? <kit.Field name="title" /> : null}
                 <kit.Field name="what" lines={lines} {...(titled ? { className: "clv-card-sentence" } : {})} />
                 {card.kind === "link" ? (
                   <span className="clv-host-line">

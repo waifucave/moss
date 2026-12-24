@@ -214,8 +214,10 @@ export interface DaemonBotsInput {
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
   connectorsOf?: SessionPanelDeps["connectorsOf"];
+  signInConnector?: SessionPanelDeps["signInConnector"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
+  connectorTasks?: BotSideOptions["connectorTasks"];
   /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
   lightWriter?: LightWriter;
   /** The person's session icons: the one store the settings sync reads too. */
@@ -1138,6 +1140,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           agentWindowOf: (id) => agents?.manager.windowOf(id),
           compactPlaceOf: (id) => agents?.manager.compactPlace(id), compactingOf: (id) => s.host.compactingOf(id),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
+          ...(b.signInConnector === undefined ? {} : { signInConnector: b.signInConnector }),
           connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
         };
         const panels = sessionPanelMethods(panelDeps, wired.service);
@@ -1437,6 +1440,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
     ...(b.titles ? { titles: b.titles } : {}),
+    ...(b.connectorTasks ? { connectorTasks: b.connectorTasks } : {}),
     ...(b.icons ? { icons: b.icons } : {}),
     ...(b.projects ? { projects: b.projects } : {}),
   };

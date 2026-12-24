@@ -45,6 +45,15 @@ setDefaultTimeout(60_000);
 const outdir = mkdtempSync(join(tmpdir(), "lane-f-gallery-"));
 const errors: string[] = [];
 let root: HTMLElement | undefined;
+let drawn = new Map<string, HTMLElement>();
+/** A story as it is drawn. The page holds every story at once, a quarter of a million elements, and a lookup from its root walks them: the stories are found
+ *  in one walk, and a row asks within the one it means. */
+function storyOf(id: string): HTMLElement {
+  if (drawn.get(id)?.isConnected !== true) drawn = new Map([...root!.querySelectorAll<HTMLElement>("[data-story]")].map((el) => [el.getAttribute("data-story")!, el] as const));
+  const el = drawn.get(id);
+  if (el === undefined) throw new Error(`the gallery drew no story ${id}`);
+  return el;
+}
 // The gallery pins the clock to its fixtures' day; the other test files get theirs back.
 const realNow = Date.now;
 
@@ -75,6 +84,13 @@ beforeAll(async () => {
   try {
     (0, eval)(readFileSync(join(outdir, "main.js"), "utf8"));
     await until(() => root!.querySelector("[data-gallery-ready]") !== null, 30_000);
+    // The screens that press their own way in (menus in menus) have pressed everything.
+    const pressed = () => [...root!.querySelectorAll<HTMLElement>("[data-opens]")].filter((e) => e.dataset.opened !== e.dataset.opens).map((e) => `${e.closest("[data-story]")?.getAttribute("data-story")} ${e.dataset.opened ?? 0}/${e.dataset.opens}`);
+    // Counted in looks: the gallery holds the clock still.
+    for (let i = 0; pressed().length > 0; i++) {
+      if (i === 600) throw new Error(`not all pressed: ${pressed().join(", ")}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
     // Each screen's spots resolve through its layer, as in the app: a moment for every nested spot to answer.
     for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 10));
   } finally {
@@ -104,7 +120,7 @@ describe("the gallery", () => {
     ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
-  const PAGES = [...["folder", "start", "start-windows"].map((id) => `screen/chat-${id}-1440`), "screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/library-1440", "screen/library-file-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900", ...["", "-waiting", "-folder", "-where", "-environment", "-model"].map((m) => `screen/new-session${m}-1440`), ...["", "-menu", "-none", "-new", "-edit"].map((m) => `screen/projects${m}`), ...["", "-runs", "-menu", "-none", "-new", "-edit"].map((m) => `screen/routines${m}`)];
+  const PAGES = [...["folder", "start", "start-windows", "library", "library-file"].map((id) => `screen/chat-${id}-1440`), "screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/library-1440", "screen/library-file-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900", ...["", "-waiting", "-folder", "-where", "-environment", "-model"].map((m) => `screen/new-session${m}-1440`), ...["", "-menu", "-none", "-new", "-edit"].map((m) => `screen/projects${m}`), ...["", "-runs", "-menu", "-none", "-new", "-edit"].map((m) => `screen/routines${m}`)];
   const tabScreens = screenStories.filter((s) => !PAGES.includes(s.id));
 
   test("builds a page, a script and a stylesheet", () => {
@@ -175,30 +191,30 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(221); // the library, and it with a file shown (12-23); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the seven chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons with the sidebar hidden (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); the bell while a card waits (12-23); sessions under sessions, the person's menu, the changed files as a list and a file's menu, the panel's start page (12-23); messages to write next, one turn's changes, the short view and every step open (12-23); the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
+    expect(screenStories.length).toBe(245); // a message of a chat written anew (12-24); the whole window at three widths, alone and with two menus, the menus two presses deep, a command and a message opened (12-24); the library from the chats' side, and a chat's file shown (12-24); the library, and it with a file shown (12-23); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the seven chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons with the sidebar hidden (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); the bell while a card waits (12-23); sessions under sessions, the person's menu, the changed files as a list and a file's menu, the panel's start page (12-23); messages to write next, one turn's changes, the short view and every step open (12-23); the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
     // the status-line screen (two sizes) removed 12-20: // with the project tab, a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(20); // with the library's two, settings-device-away (the card for removing an environment that is off), settings-screen (the Devices page opened at the Screen row) and settings-keys
-    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(36);
+    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(48);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
     const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || ["screen/search-narrow", "screen/places-hidden"].includes(id) || /^screen\/session-window-\d/.test(id);
-    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, storyOf(story.id).querySelector(".cl-window .cl-sidebar") !== null]).toEqual([story.id, true]);
     for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
-      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
-      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__bar ~ .cl-window__reveal, [data-story="${story.id}"] .cl-window__main > .cl-window__reveal`) !== null]).toEqual([story.id, true]);
+      expect([story.id, storyOf(story.id).querySelector(".cl-window__sidebar, .cl-sidebar") === null]).toEqual([story.id, true]);
+      expect([story.id, storyOf(story.id).querySelector(".cl-window__bar ~ .cl-window__reveal, .cl-window__main > .cl-window__reveal") !== null]).toEqual([story.id, true]);
     }
     for (const story of tabScreens) {
-      const frame = root!.querySelector(`[data-story="${story.id}"]`);
-      if (!hiddenSide(story.id)) expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
+      const frame = storyOf(story.id);
+      if (!hiddenSide(story.id)) expect(frame.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
     }
   });
 
   test("the tab-titles screen: tabs named after what they show, a site's icon, and the sheet's document light", () => {
     for (const width of [1024, 1440]) {
-      const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
+      const frame = storyOf(`screen/tab-titles-${width}`);
       const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
       const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
       // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
@@ -212,7 +228,7 @@ describe("the gallery", () => {
   });
 
   test("each panel screen shows its panel; two-panels shows two; the dialogs and the card are there", () => {
-    const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+    const frame = (id: string) => storyOf(`screen/${id}-1440`);
     expect(frame("terminal").querySelector(".cl-panel .cl-term")).toBeTruthy();
     expect(frame("diff").querySelector(".cl-panel .cl-diff")).toBeTruthy();
     // The browser screen has the Browser plugin on: its toggle, and its panel open with the tab row and the address line.
@@ -246,7 +262,7 @@ describe("the gallery", () => {
     // panel's sign is at the end of the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
     // A chat's bar has neither the terminal nor the changes: the panel's + still offers them.
-    const CHATS = screenStories.map((s) => s.id).filter((id) => /^screen\/chat-(empty|file|code|read-only)/.test(id));
+    const CHATS = screenStories.map((s) => s.id).filter((id) => /^screen\/chat-(empty|file|code|edit|read-only)/.test(id));
     const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
     // Index the sections once. Repeating a whole-gallery walk for each screen and kind
     // made this check quadratic as the gallery gained stories. IDs are checked for uniqueness above.
@@ -273,20 +289,26 @@ describe("the gallery", () => {
     expect(closed.querySelector('button[aria-expanded] svg[data-moss-icon="sidebar"]')?.getAttribute("aria-hidden")).toBe("true");
     expect(closed.querySelector('button[data-shortcut="browser"] svg[data-moss-icon="browser"]')?.getAttribute("aria-hidden")).toBe("true");
     // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
-    const options = root!.querySelector('[data-story="screen/panel-options-1440"]')!;
+    const options = storyOf("screen/panel-options-1440");
     expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);
-    expect(root!.querySelector('[data-story="screen/panel-tabs-1440"]')!.querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
+    expect(storyOf("screen/panel-tabs-1440").querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
     // A subject is a selector or a list of them (JSON on the section).
     for (const el of root!.querySelectorAll("[data-story][data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => frames.get(s.id)!.querySelector(`.cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 190]); // six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the four chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 212]); // a message of a chat written anew (12-24); the whole window at three widths, alone and with two menus, the menus two presses deep, a command and a message opened (12-24); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the four chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+  });
+
+  test("the page that starts a chat has the last three files under its box; a message written anew says which of its versions it is", () => {
+    const at = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+    expect([...at("chat-start").querySelectorAll(".cl-recent-files__card")].length).toBe(3);
+    expect(at("chat-code").querySelector(".cl-conv-user__versions")?.textContent).toBe("2 / 2");
   });
 
   test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
-    const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
+    const frame = storyOf("screen/card-under-bar-1512");
     // The waiting card is drawn once, in the stack at the end; the transcript goes on under it.
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
@@ -335,18 +357,21 @@ describe("the gallery", () => {
 });
 
 describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
-  const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+  const frame = (id: string) => storyOf(`screen/${id}-1440`);
 
   test("each page fills `main` from its own part", () => {
     expect(frame("plugin-index").querySelector(".cl-window__content .cl-plugin-index .cl-plugin-index__result")).toBeTruthy();
     expect(frame("plugin-index-for-panel").querySelector(".cl-plugin-index__looking")?.textContent).toContain("the terminal panel");
     // The Plugins page: what needs the person, their plugins, and one opened.
-    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toEqual(["Needs you", "Your plugins"]);
+    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toEqual(["Needs you", "Your plugins", "Popular plugins"]);
     expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-page__title")?.textContent).toBe("Alpha");
     // The sidebar's Library button leads to the page, and one file shows beside the list.
     expect(frame("library").querySelector('.cl-sidebar__action[aria-current="page"]')!.textContent).toBe("Library");
     expect([frame("library").querySelectorAll(".cl-library__file").length, frame("library").querySelector(".cl-library__beside")]).toEqual([9, null]);
     expect(frame("library-file").querySelector(".cl-library__beside-name")!.textContent).toBe("garden-plan.md");
+    // From the chats' side the sidebar stays on the chats, the page's row lit; a chat's file leads to the chat.
+    const chats = frame("chat-library-file");
+    expect([chats.querySelector('.cl-sidebar__action[aria-current="page"]')!.textContent, chats.querySelector('.cl-sidebar [aria-label="Chats"][aria-pressed="true"]') !== null, chats.querySelector(".cl-library__act")!.textContent]).toEqual(["Library", true, "Go to chat"]);
     expect(frame("archive").querySelectorAll(".cl-archive__session")).toHaveLength(5);
     // The old session reads through the conversation part, its approval as a note.
     const old = frame("archive-session").querySelector(".cl-archive__transcript .cl-conv")!;
@@ -431,13 +456,13 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
 // dialog is covered by window.test.tsx.
 describe("Settings offers only the trust-changing controls the engine seals", () => {
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
-    const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
+    const frame = storyOf("screen/settings-1024");
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     fireEvent.click(within(frame).getByRole("tab", { name: "Approval level" }));
     // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
     await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
     expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
-    const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
+    const wide = storyOf("screen/settings-1440");
     fireEvent.click(within(wide).getByRole("tab", { name: "Devices" }));
     // The session rows behind Settings also name their environment. Wait for the device in the dialog itself.
     const devices = within(wide.querySelector<HTMLElement>(".cl-window__dialog .cl-settings")!);

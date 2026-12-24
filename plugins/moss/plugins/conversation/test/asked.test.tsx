@@ -14,12 +14,20 @@ const failed = { id: "n", kind: "note", at: 9, tone: "error", text: "It failed",
 describe("a message of a chat, asked again or written anew", () => {
   const talk = [user(1, "First"), bot(2, "One"), user(3, "Second"), bot(4, "Two")];
 
-  test("the last one can be asked again while the agent rests; each is gone back to from the answer before it, the first from nothing", () => {
-    expect(askedOf(talk, false, false)).toEqual({ before: { 1: null, 3: 2 }, again: { seq: 3, failed: false } });
-    expect(askedOf(talk, true, false).again).toBeUndefined();
+  test("while the agent rests the last one can be asked again, and the first after each answer written anew", () => {
+    expect(askedOf(talk, false, false)).toEqual({ edit: [1, 3], versions: {}, again: { seq: 3, failed: false } });
+    expect(askedOf(talk, true, false)).toEqual({ edit: [], versions: {} });
     expect(askedOf([...talk.slice(0, 3), failed], false, false).again).toEqual({ seq: 3, failed: true });
+    expect(askedOf([...talk.slice(0, 3), user(5, "And this")], false, false).edit).toEqual([1, 3]);
     // Where the chat goes on above what is read, nobody knows what stood before the first one shown.
-    expect(askedOf(talk, false, true).before).toEqual({ 3: 2 });
+    expect(askedOf(talk, false, true).edit).toEqual([3]);
+  });
+
+  test("the message with versions is the person's first at their place, once what stands before it is read", () => {
+    const v = { at: 3, ids: ["a", "b"], now: 1 };
+    expect(askedOf(talk, true, false, [v]).versions).toEqual({ 3: v });
+    expect(askedOf(talk, false, true, [v]).versions).toEqual({ 3: v });
+    expect(askedOf(talk.slice(2), false, true, [v]).versions).toEqual({});
   });
 
   test("a file or picture in the words stands there by its name", () => {
@@ -27,17 +35,51 @@ describe("a message of a chat, asked again or written anew", () => {
     expect(wordsAnew({ text: "What did we spend? [File #1]", attachments })).toBe("What did we spend? trip.csv");
   });
 
-  test("the signs say what they do and do it; without them the row is as it was", async () => {
-    const again: unknown[] = [], edits: unknown[] = [];
-    const view = (more: object) => <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} session="c1" items={talk} loaded {...more} />;
-    const r = render(view({ onAgain: async (...a: unknown[]) => { again.push(a); throw new Error("The agent is working."); }, onEditMessage: (at: unknown) => edits.push(at) }));
+  const view = (more: object, items = talk) => <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} session="c1" items={items} loaded {...more} />;
+
+  test("try again says why it couldn't; without its handlers the row is as it was", async () => {
+    const again: unknown[] = [];
+    const r = render(view({ onAgain: async (...a: unknown[]) => { again.push(a); throw new Error("The agent is working."); }, onEditMessage: async () => undefined }));
     expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Try again" })); });
     expect(again).toEqual([["Second", false]]);
     expect(screen.getByText("The agent is working.")).toBeTruthy();
-    for (const b of screen.getAllByRole("button", { name: "Edit in a new chat" })) fireEvent.click(b);
-    expect(edits).toEqual([{ text: "First" }, { text: "Second", after: 2 }]);
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2);
     r.rerender(view({}));
-    expect(screen.queryByRole("button", { name: "Edit in a new chat" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+
+  test("a message is written anew in its place: Cancel and Escape leave it, Enter and Send send it, and what was refused stays with why", async () => {
+    const edits: unknown[] = [];
+    let refuse = true;
+    render(view({ onEditMessage: async (at: unknown) => { edits.push(at); if (refuse) throw new Error("Write the message anew once the chat has finished its answer."); } }));
+    const open = () => { fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]!); return screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Edit" }); };
+    expect(open().value).toBe("Second");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.keyDown(open(), { key: "Escape" });
+    expect([screen.queryByRole("textbox", { name: "Edit" }), edits]).toEqual([null, []]);
+    const field = open();
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "Another second" } });
+    await act(async () => { fireEvent.keyDown(field, { key: "Enter" }); });
+    expect([edits, field.value]).toEqual([[{ seq: 3, text: "Another second" }], "Another second"]);
+    expect(screen.getByText("Write the message anew once the chat has finished its answer.")).toBeTruthy();
+    refuse = false;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); });
+    expect([edits.length, screen.queryByRole("textbox", { name: "Edit" })]).toEqual([2, null]);
+  });
+
+  test("a message with versions says which one it is, leads to the others, and says when files stayed as they are now", () => {
+    const went: unknown[] = [];
+    const r = render(view({ versions: [{ at: 3, ids: ["a", "b", "c"], now: 1, files: true }], onVersion: (...a: unknown[]) => went.push(a) }));
+    expect(screen.getByText("2 / 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Version before" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version after" }));
+    expect(went).toEqual([["a", 3], ["c", 3]]);
+    expect(screen.getByText(/^The files in this chat are as they are now/)).toBeTruthy();
+    r.rerender(view({ versions: [{ at: 3, ids: ["a", "b"], now: 0 }], onVersion: () => undefined }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Version before" }).disabled).toBe(true);
+    expect(screen.queryByText(/^The files in this chat/)).toBeNull();
   });
 });

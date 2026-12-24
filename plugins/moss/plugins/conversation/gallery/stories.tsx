@@ -3,7 +3,7 @@
 import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -14,10 +14,16 @@ import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
+  approval,
+  CONFIRM_CARD,
+  ELICITATION_CARD,
+  user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  CONNECTOR_CARD,
+  CONNECTOR_SIGN_IN,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -61,6 +67,8 @@ import {
   longConversation,
   openuiBlock,
   thinking,
+  CONNECTOR_PICTURE,
+  CONNECTOR_STEPS,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
 import type { Story } from "./story";
@@ -69,7 +77,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"], [CONNECTOR_CARD]: ["later", "sign-in"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD, CONNECTOR_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -92,6 +100,25 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
       <ConversationView {...COMMON} {...props} />
     </TestLayer>
   );
+}
+
+const ROWS_CARD = "card-rows";
+const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
+  title: "Let a routine run at a higher level?", what: "It would run without asking until you take it back.", detail: "Routine: Nightly backup\nBot: Alpha\nLevel: Fully automatic",
+} } }, { titledCards: [ROWS_CARD] });
+const ROWS: ConversationItem[] = [
+  user(at(0, 16, 7), "Let the backup run without asking me each night."),
+  approval(at(0, 16, 7), { cardId: ROWS_CARD, cardKind: "change", options: [{ id: "deny", kind: "deny" }, { id: "approve", kind: "approve" }] }),
+];
+
+/** The card with "Show all" pressed. */
+function OpenedRows() {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('.cl-conv-approval__show-all[aria-expanded="false"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, []);
+  return <div ref={page} style={{ display: "contents" }}><TestLayer runtime={rowsRuntime}><ConversationView {...COMMON} items={ROWS} /></TestLayer></div>;
 }
 
 /** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
@@ -224,6 +251,12 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "conversation/connector-steps",
+    title: "A connector's steps",
+    notes: "The picture is the one the connector's own server gave (a made-up one here), in the run's row and in its steps; the second connector has none, so its steps keep the drawing.",
+    render: () => <View items={CONNECTOR_STEPS} initialExpanded={[CONNECTOR_STEPS[1]!.id]} connectors={{ "mcp-notes-notes": CONNECTOR_PICTURE }} />,
+  },
+  {
     id: "conversation/approval",
     height: 640,
     title: "An approval waiting for the user",
@@ -251,6 +284,17 @@ export const stories: Story[] = [
     render: () => <View items={NO_INTERNET} />,
   },
   {
+    id: "conversation/approval-rows",
+    height: 640,
+    title: "A change that asks, everything shown: its labelled rows start at the question's own edge",
+    render: () => <OpenedRows />,
+  },
+  {
+    id: "conversation/connector-sign-in",
+    title: "A connector that waits for a sign-in",
+    render: () => <View items={CONNECTOR_SIGN_IN} />,
+  },
+  {
     id: "conversation/approval-app",
     height: 640,
     title: "Whether a bot may use an app",
@@ -273,7 +317,7 @@ export const stories: Story[] = [
     id: "conversation/questions-pages",
     title: "The second of two questions, several choices",
     notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
-    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+    render: () => <Parts><div className="cl-conv__column" style={{ width: "100%" }}><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
   },
   {
     id: "conversation/question-own",
