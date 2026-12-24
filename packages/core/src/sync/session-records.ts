@@ -45,7 +45,12 @@ const BATCH = 500;
 /** Lane D's host as the computer running sessions sees it (`DurableSessionHost`), structurally. */
 export interface SessionRecordSource {
   tap(fn: (entry: { record: SessionRecord; view: SessionView }) => void): Unsubscribe;
-  history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
+  /** As far as the records may be told of; `written`: all the log holds, for this side's own comparing (`DurableSessionHost.history`). */
+  history(id: string, opts?: { afterSeq?: number; limit?: number; written?: true }): SessionRecord[];
+  /** How many of them may be told of. */
+  length?(id: string): number;
+  /** Once the drive holds all the session's log says now; false when it refused. Awaited before another environment is told that this one holds a record. */
+  settled?(id: string): Promise<boolean>;
   list(): SessionView[];
   get(id: string): SessionView | undefined;
   /** Every change of a session's view (`DurableSessionHost.watch`): a change of the computer running it sends what this
@@ -157,7 +162,7 @@ export class SessionRecordSync {
           if (this.#apart(v.id) || !this.#follows(from, v.id)) continue;
           const stream = `${PREFIX}${v.id}`;
           if (names && !names.has(stream)) continue;
-          const n = o.host.head(v.id);
+          const n = this.#told(v.id);
           if (n === 0) continue;
           const last = o.host.history(v.id, { afterSeq: n - 2, limit: 1 })[0];
           heads[stream] = { seq: n - 1, epoch: last?.epoch ?? 0 };
@@ -183,9 +188,9 @@ export class SessionRecordSync {
         const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown } | undefined;
         const id = sessionOf(p?.stream);
         if (id && this.#apart(id)) return { ok: false, reason: "refused" };
-        if (p?.late === true && id && Array.isArray(p.entries)) return this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined);
+        if (p?.late === true && id && Array.isArray(p.entries)) return this.#keptFirst(id, this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined));
         if (!id || typeof p?.base !== "number" || !Array.isArray(p.entries)) throw new ContractError("invalid", "sync.push: bad params");
-        return this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined);
+        return this.#keptFirst(id, this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined));
       },
     }));
     // A link coming up: catch up from that computer, and offer it what this one writes.
@@ -302,7 +307,7 @@ export class SessionRecordSync {
       const have = this.#o.host.head(id);
       if (have > 0 && head.seq < have - 1) {
         if (this.#writerView(id, peer) === undefined) continue;
-        const mine = this.#o.host.history(id, { afterSeq: head.seq - 1, limit: 1 })[0];
+        const mine = this.#o.host.history(id, { afterSeq: head.seq - 1, limit: 1, written: true })[0];
         let same = mine !== undefined && (mine.epoch ?? 0) === head.epoch;
         if (same) {
           const theirs = await link.request<{ entries: Entry[] }>("sync.pull", { stream, after: head.seq - 1, limit: 1 });
@@ -425,7 +430,7 @@ export class SessionRecordSync {
       const { heads } = await link.request<{ heads: Record<string, { seq: number }> }>("sync.heads", { streams: [stream] });
       const view = this.#o.host.get(id);
       if (!view) return;
-      const last = this.#o.host.head(id) - 1;
+      const last = this.#told(id) - 1;
       // From the peer's last record (or this computer's, if the peer holds more), one record overlapping: a fork shows
       // there, and the peer's own records past this computer's head show as its being ahead (`head`).
       let after = Math.min(heads[stream]?.seq ?? -1, last) - 1;
@@ -459,6 +464,16 @@ export class SessionRecordSync {
     return known ? (moved ? { ...known, computer: writer } : known) : view;
   }
 
+  /** How many of a session's records another environment may be told of. */
+  #told(id: string): number { return this.#o.host.length?.(id) ?? this.#o.host.head(id); }
+
+  /** "This environment holds it" goes out once its drive does. */
+  async #keptFirst<T extends { ok: boolean; reason?: string }>(id: string, answer: T): Promise<T | { ok: false; reason: string }> {
+    if (!answer.ok || await this.#o.host.settled?.(id) !== false) return answer;
+    this.#log(`session ${id}: the drive didn't keep what came of it; it is asked for again`);
+    return { ok: false, reason: "refused" };
+  }
+
   #take(id: string, base: number, entries: Entry[], from: string, senderHead?: number): { ok: true; head: number } | { ok: false; reason: "stale_base" | "not_writer" | "refused" | "fork" } {
     const head = this.#o.host.head(id);
     // Entries start at or before this computer's last record, so at least that one overlaps and the host compares it
@@ -485,7 +500,7 @@ export class SessionRecordSync {
     // fork. Only the new ones go to the host.
     const heldCount = Math.max(0, Math.min(records.length, head - (base + 1)));
     if (heldCount > 0) {
-      const mine = this.#o.host.history(id, { afterSeq: base, limit: heldCount });
+      const mine = this.#o.host.history(id, { afterSeq: base, limit: heldCount, written: true });
       for (let i = 0; i < heldCount; i++) {
         if (!sameRecord(mine[i], records[i])) {
           void this.#resolveFork(from, id, Math.min(head - 1, next - 1), false);
@@ -534,7 +549,7 @@ export class SessionRecordSync {
         walk: while (hi >= 0) {
           const lo = Math.max(0, hi - BATCH + 1);
           const theirs = (await link.request<{ entries: Entry[] }>("sync.pull", { stream, after: lo - 1, limit: hi - lo + 1 })).entries.map((e) => e?.payload?.record);
-          const mine = this.#o.host.history(id, { afterSeq: lo - 1, limit: hi - lo + 1 });
+          const mine = this.#o.host.history(id, { afterSeq: lo - 1, limit: hi - lo + 1, written: true });
           for (let seq = hi; seq >= lo; seq--) {
             if (sameRecord(mine[seq - lo], theirs[seq - lo])) break walk;
             from = seq;
@@ -542,6 +557,7 @@ export class SessionRecordSync {
           hi = lo - 1;
         }
       }
+      await this.#o.host.settled?.(id);
       const aside = this.#o.host.setAside(id, from, { from: peer });
       this.#log(`session ${id}: its log here parted from ${peer}'s at ${from}; ${aside.length} record(s) set aside for the environment running it`);
       this.#forking.delete(id);
@@ -592,6 +608,7 @@ export class SessionRecordSync {
           if (view.computer === this.#o.computer()) {
             // This computer runs it now: its own set-aside records go at the end of its own log.
             this.#o.host.appendLate(id, records, { from: this.#o.self, computer: this.#o.computer(), earlierId: e.id });
+            if (await this.#o.host.settled?.(id) === false) { again = true; return; }
           } else {
             const runner = this.#o.registry.list().find((d) => d.computer === view.computer && d.runsCore && d.revokedAt === undefined);
             if (!runner) {

@@ -38,7 +38,7 @@ export class SessionProposals {
   of(id: string): Proposal[] {
     const out = new Map<string, Proposal>();
     for (let after = -1; ;) {
-      const page: readonly SessionRecord[] = this.#host().history(id, { afterSeq: after, limit: PAGE });
+      const page: readonly SessionRecord[] = this.#host().history(id, { afterSeq: after, limit: PAGE, written: true });
       for (const r of page) {
         const event = (r as { type: string; event?: { type?: unknown } }).event;
         if (r.type !== "driver" || event?.type !== SESSION_PROPOSAL_EVENT) continue;
