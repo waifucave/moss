@@ -51,8 +51,10 @@ Not known until somebody does: whether Google takes the runtime's way back (`htt
 (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Not tried with a real token yet. A sign-in without a token would need an app
 registered for MOSS with the device sign-in switched on.
 
-**Slack** could be reached the same way in one's own workspace, but two things stand in the way: its server takes only apps with a secret, and its pages name only
-`http://localhost` as a way back on one's own computer (https://docs.slack.dev/authentication/using-pkce/), while the agent SDK's sign-in uses `127.0.0.1`. It needs a small option there first.
+**Slack** (`plugins/moss/plugins/slack`) takes an app of the person's own workspace (https://docs.slack.dev/ai/slack-mcp-server/: "Only Marketplace apps and internal apps"). Slack's page for a
+new one opens filled in from an app manifest in its address (https://docs.slack.dev/app-manifests/), with the server switched on, the way back `http://localhost:28417/callback` and the scopes its
+tools need. Its server takes only apps with a secret, and Slack's pages name `localhost` alone as a way back on one's own computer, which the agent SDK does from the version with
+`oauth.callbackHost`. Not tried with Slack yet.
 
 ## Held back
 

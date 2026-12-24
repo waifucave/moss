@@ -168,7 +168,8 @@ export const McpServerSchema = z.strictObject({
    *  has one (`${secret:…}` alone), what the sign-in asks for, and the one sign-in service both may be sent to. MOSS's own plugins alone: no OK card
    *  says it. */
   oauth: z.strictObject({ clientId: utf16(512, 1), clientSecret: utf16(128, 1).regex(/^\$\{secret:[A-Za-z0-9_.-]+\}$/).optional(), scopes: z.array(utf16(300, 1)).min(1).max(32).optional(), issuer: Url,
-    /** Where the maker takes one fixed way back alone: the port of it on this computer. */ callbackPort: z.number().int().min(1024).max(65535).optional() }).optional(),
+    /** Where the maker takes one fixed way back alone: the port of it on this computer. */ callbackPort: z.number().int().min(1024).max(65535).optional(),
+    /** That way back named `localhost` (with `callbackPort`), for a maker that takes no other; else it is `127.0.0.1`. */ callbackHost: z.literal("localhost").optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a

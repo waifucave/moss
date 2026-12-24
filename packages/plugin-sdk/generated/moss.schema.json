@@ -625,6 +625,10 @@
                     "type": "integer",
                     "minimum": 1024,
                     "maximum": 65535
+                  },
+                  "callbackHost": {
+                    "type": "string",
+                    "const": "localhost"
                   }
                 },
                 "required": [

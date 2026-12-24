@@ -44,7 +44,7 @@ async function until<T>(what: string, f: () => T | undefined | Promise<T | undef
 }
 
 /** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
-async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts with a sign-in for a person's own app, and what they filled in. */ own?: { appId?: string; secret?: string; port: number; issuer?: string }; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
+async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts with a sign-in for a person's own app, and what they filled in. */ own?: { appId?: string; secret?: string; port: number; issuer?: string; host?: "localhost" }; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
   const service = startFixtureAs(o.as);
   const requests: { method?: string; auth: string | null }[] = [];
   const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
@@ -81,7 +81,7 @@ async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts wit
   writeFileSync(join(folder, "moss.json"), JSON.stringify({
     manifest: 1, ...(part ? {} : { id: PLUGIN, version: "1.0.0" }), name: "Notes", engines: { moss: `^${PLUGIN_API_VERSION}` },
     contributes: { mcpServers: { notes: { type: "http", url: URL_, ...(o.headers === undefined ? {} : { headers: o.headers }),
-      ...(part ? { oauth: { clientId: "${setting:appId}", clientSecret: "${secret:appSecret}", scopes: ["read"], issuer: o.own!.issuer ?? SITE, callbackPort: o.own!.port } } : {}) } } },
+      ...(part ? { oauth: { clientId: "${setting:appId}", clientSecret: "${secret:appSecret}", scopes: ["read"], issuer: o.own!.issuer ?? SITE, callbackPort: o.own!.port, ...(o.own!.host === undefined ? {} : { callbackHost: o.own!.host }) } } : {}) } } },
     ...(part ? { settings: { appId: { type: "string", title: "App id", required: true }, appSecret: { type: "secret", title: "App secret" } } } : {}),
   }));
   if (part) writeFileSync(join(bundled, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", version: "1.0.0" }));
@@ -354,9 +354,9 @@ describe("the session's card", () => {
 
 describe("a service that lets only registered apps in, reached with the person's own app", () => {
   const secret = "dummy-secret-1";
-  const ready = async (own: { appId?: string; secret?: string; issuer?: string }, holds: string | undefined = own.secret) => {
+  const ready = async (own: { appId?: string; secret?: string; issuer?: string; host?: "localhost" }, holds: string | undefined = own.secret) => {
     const port = 20_000 + Math.floor(Math.random() * 20_000);
-    return world({ own: { ...own, port }, as: { dcr: false, preregistered: [{ clientId: "own-app", ...(holds === undefined ? {} : { clientSecret: holds }), redirectUris: [`http://127.0.0.1:${port}/callback`] }] } });
+    return world({ own: { ...own, port }, as: { dcr: false, preregistered: [{ clientId: "own-app", ...(holds === undefined ? {} : { clientSecret: holds }), redirectUris: [`http://${own.host ?? "127.0.0.1"}:${port}/callback`] }] } });
   };
 
   test("its page's id and secret sign it in, the token is renewed with them, and the secret is said nowhere", async () => {
@@ -370,6 +370,14 @@ describe("a service that lets only registered apps in, reached with the person's
     expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
     expect(w.service.tokenPosts.slice(posts)).toEqual(["refresh_token"]);
     expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes(secret)]).toEqual([true, false]);
+  }, 60_000);
+
+  test("a service that takes no way back but localhost is given that one", async () => {
+    const w = await ready({ appId: "own-app", secret, host: "localhost" });
+    const { authorizeUrl } = await w.signIns.signIn(w.id, "notes");
+    expect(new URL(new URL(authorizeUrl).searchParams.get("redirect_uri")!).hostname).toBe("localhost");
+    await w.browser(authorizeUrl);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
   }, 60_000);
 
   test("an app without a secret signs in with its id alone", async () => {

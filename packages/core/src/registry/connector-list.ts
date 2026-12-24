@@ -87,6 +87,7 @@ export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((
  *  there. Suggest raises no card for one, since that would lead to a refusal; it tells the bot that it is there. */
 const SET_UP: readonly Omit<KnownPart, "on">[] = [
   { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
+  { id: "slack", plugin: "moss/slack", name: "Slack", about: "Your channels, direct messages and searches in Slack, through a Slack app of your own workspace.", asks: "You make an app on Slack's page, which is filled in already, and paste its two codes here.", setUp: true },
   { id: "github", plugin: "moss/github", name: "GitHub", about: "Your repositories, issues and pull requests on GitHub, with a token of your own.", asks: "You make a token on GitHub's page, which is filled in already, and paste it here.", setUp: true },
 ];
 /** Those, whatever the system. */

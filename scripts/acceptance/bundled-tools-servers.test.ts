@@ -129,7 +129,7 @@ describe("the bundled servers the step calls", () => {
       expect(s?.startsHelper).toBe(true);
       // The only other servers that start a helper app are the person's own apps on a Mac (MOSS Connect), and none of them runs before the person
       // connects it; nor does what they set up by hand. The rest not run are the plugins MOSS lists as not available yet.
-      const waits = (k: string) => /^moss\/(mac-[a-z-]+|google|github)\//.test(k);
+      const waits = (k: string) => /^moss\/(mac-[a-z-]+|google|github|slack)\//.test(k);
       expect(all.filter((x) => x.key !== SKY && x.startsHelper === true && !/^moss\/mac-/.test(x.key))).toEqual([]);
       expect(all.filter((x) => waits(x.key) && x.notOffered === undefined)).toEqual([]);
       expect(all.filter((x) => /^moss\/mac-/.test(x.key)).length).toBe(7);

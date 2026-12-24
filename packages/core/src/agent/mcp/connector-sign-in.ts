@@ -34,7 +34,7 @@ export interface ConnectorAuth {
 }
 
 /** The app a server lets sign in, where it takes no app it doesn't know: its id, its secret if it has one, and the one sign-in service they go to. */
-export interface ConnectorApp { clientId: string; secret?: string; scopes?: string[]; issuer: string; callbackPort?: number }
+export interface ConnectorApp { clientId: string; secret?: string; scopes?: string[]; issuer: string; callbackPort?: number; callbackHost?: "localhost" }
 
 export interface ConnectorSignInDeps {
   /** The sign-in doors, once the engine's own server has made them. */
@@ -238,7 +238,7 @@ export class ConnectorSignIns {
     let started;
     const app = k.app;
     const at = { name: this.#o.nameOf(pluginId), scope: "user" as const, type: "http" as const, url: k.url, ...(app === undefined ? {} : { oauth: {
-      clientId: app.clientId, ...(app.scopes === undefined ? {} : { scopes: app.scopes }), ...(app.callbackPort === undefined ? {} : { callbackPort: app.callbackPort }), ...(app.secret === undefined ? {} : { clientSecretRef: { kind: "keychain" as const } }),
+      clientId: app.clientId, ...(app.scopes === undefined ? {} : { scopes: app.scopes }), ...(app.callbackPort === undefined ? {} : { callbackPort: app.callbackPort }), ...(app.callbackHost === undefined ? {} : { callbackHost: app.callbackHost }), ...(app.secret === undefined ? {} : { clientSecretRef: { kind: "keychain" as const } }),
     } }) };
     try {
       // The secret goes to the sign-in service the plugin names, and to no other: one that moved is refused there.

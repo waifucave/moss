@@ -36,8 +36,8 @@ describe("the connectors MOSS knows", () => {
   });
 
   test("what the person sets up themselves is there on every system, with its page's steps", () => {
-    const has = ["moss/google", "moss/github"].map((id) => ({ id, state: "off", enabled: false }) as never);
-    expect(setUpList(has).map((p) => [p.name, p.setUp, p.on])).toEqual([["Google", true, false], ["GitHub", true, false]]);
+    const has = ["moss/google", "moss/slack", "moss/github"].map((id) => ({ id, state: "off", enabled: false }) as never);
+    expect(setUpList(has).map((p) => [p.name, p.setUp, p.on])).toEqual([["Google", true, false], ["Slack", true, false], ["GitHub", true, false]]);
     for (const p of setUpList(has)) {
       const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../../../plugins", ...p.plugin.replace("moss/", "moss/plugins/").split("/"), "moss.json"), "utf8")) as { guide: { url?: string }[]; enabledByDefault: boolean };
       expect([p.id, m.enabledByDefault, new URL(m.guide[0]!.url!).protocol]).toEqual([p.id, false, "https:"]);

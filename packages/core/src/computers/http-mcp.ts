@@ -44,7 +44,7 @@ interface HttpEntry {
   name?: string;
   url: string;
   headers?: Record<string, string>;
-  oauth?: { clientId: string; clientSecret?: string; scopes?: string[]; issuer: string; callbackPort?: number };
+  oauth?: { clientId: string; clientSecret?: string; scopes?: string[]; issuer: string; callbackPort?: number; callbackHost?: "localhost" };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -116,7 +116,7 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
       headers = Object.fromEntries(Object.entries(entry.headers ?? {}).map(([k, v]) => [k, interpolate(v, fill)]));
       const o = entry.oauth, secret = /^\$\{secret:(.+)\}$/.exec(o?.clientSecret ?? "")?.[1];
       // A secret nobody entered is none: many apps have none.
-      if (o !== undefined) app = { clientId: interpolate(o.clientId, fill).trim(), issuer: o.issuer, ...(o.scopes === undefined ? {} : { scopes: o.scopes }), ...(o.callbackPort === undefined ? {} : { callbackPort: o.callbackPort }), ...(secret !== undefined && secrets.has(secret) ? { secret: secrets.get(secret)! } : {}) };
+      if (o !== undefined) app = { clientId: interpolate(o.clientId, fill).trim(), issuer: o.issuer, ...(o.scopes === undefined ? {} : { scopes: o.scopes }), ...(o.callbackPort === undefined ? {} : { callbackPort: o.callbackPort }), ...(o.callbackHost === undefined ? {} : { callbackHost: o.callbackHost }), ...(secret !== undefined && secrets.has(secret) ? { secret: secrets.get(secret)! } : {}) };
     } catch (err) {
       // Which value is missing, never the values.
       throw new ContractError("failed", `${pluginId}'s MCP server ${server} can't open: ${err instanceof Error ? err.message : "its url or headers don't fill"}`);
