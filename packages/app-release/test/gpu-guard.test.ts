@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GPU_CLEAN_STARTS_TO_CLEAR, GPU_FLAG_MAX_CHARS, nodeGpuFiles, GPU_CRASHES_TO_FLAG, GpuCrashCount, flagText, installGpuGuard, isGpuCrash, startDecision } from "../src/gpu-guard";
+import { watchDrawing, GPU_CLEAN_STARTS_TO_CLEAR, GPU_FLAG_MAX_CHARS, nodeGpuFiles, GPU_CRASHES_TO_FLAG, GpuCrashCount, flagText, installGpuGuard, isGpuCrash, startDecision } from "../src/gpu-guard";
 
 describe("startDecision", () => {
   test("no file: acceleration stays on and nothing is written", () => {
@@ -55,6 +55,23 @@ describe("GpuCrashCount", () => {
     }
     expect(c.crashes).toBe(0);
   });
+});
+
+test("watchDrawing: a window put together without graphics is told once, and again when graphics are back; nothing is said before Chromium knows", () => {
+  let status: { gpu_compositing?: string } = { gpu_compositing: "disabled_software" }, update = () => {};
+  const told: boolean[] = [];
+  const plain = watchDrawing({ getGPUFeatureStatus: () => status, on: (_e, l) => { update = l; } }, (p) => told.push(p));
+  expect(plain()).toBe(false);
+  update(); update();
+  expect([plain(), told]).toEqual([true, [true]]);
+  status = { gpu_compositing: "enabled" };
+  update();
+  expect([plain(), told]).toEqual([false, [true, false]]);
+  for (const [said, is] of [["unavailable_off", true], ["enabled_on", false], [undefined, false]] as const) {
+    status = said === undefined ? {} : { gpu_compositing: said };
+    update();
+    expect([said, plain()]).toEqual([said, is]);
+  }
 });
 
 describe("installGpuGuard", () => {

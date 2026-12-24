@@ -22,6 +22,7 @@ import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
 import { plainOf } from "./strings";
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { browserOfApp, extensionName, type OwnBrowser } from "../browser/own-browser";
+import type { CardWords } from "./card-words";
 
 /** The two questions' name in what this side declares (`capabilities.experimental["opensky/access"]`). */
 export const BROWSER_CHOICE_TAKES = { blocked: true, busy: true } as const;
@@ -46,32 +47,33 @@ export const BROWSER_CHOICES = ["builtin", "setup", "again", "connect", "page", 
 export type BrowserChoiceId = (typeof BROWSER_CHOICES)[number];
 
 /** What the card asks, by why the browser can't be used. `app`: the name on the window the person reads it in. */
-function cardOf(why: CardWhy, name: string, id: string, app: string): { title: string; note: string; options: NonNullable<MossApprovalRequest["options"]> } {
+function cardOf(why: CardWhy, name: string, id: string, app: string): { title: string; note: string; words: CardWords; options: NonNullable<MossApprovalRequest["options"]> } {
   const builtin = { id: "builtin", kind: "approve", label: `Use ${app}'s browser` } as const;
   const no = { id: "no", kind: "deny", label: "Not now" } as const;
   const kind = browserOfApp(id), called = kind?.name ?? name;
   const connect = { id: "connect", kind: "approve", label: `Connect ${called}` } as const;
+  const instead: CardWords = { title: `Use ${app}'s browser instead?`, does: `go on in ${app}'s own browser` };
   switch (why) {
-    case "connect": return { title: `Let agents work in ${called} behind your windows?`, note: `They get tabs of their own and leave yours alone. It adds ${extensionName(kind ?? { key: "" })}.`, options: [connect, no] };
-    case "connect-instead": return { title: `Connect ${called} to ${app}?`, note: `In this desktop session your agents can only use it through ${extensionName(kind ?? { key: "" })}.`, options: [connect, builtin, { ...no, more: true }] };
-    case "adding": return { title: `Add ${extensionName(kind ?? { key: "" })}`, note: `${name} shows its page now. Everything goes on by itself once it is added.`, options: [{ id: "page", kind: "approve", label: "Show the page again" }, builtin, { ...no, more: true }] };
-    case "refused": return { title: `Use ${app}'s browser instead?`, note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
-    case "permissions": return { title: `Allow ${app} to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
-    case "reopen": return { title: `Close ${name} and open it again once`, note: "Then your bots and agents can use it.", options: [{ id: "again", kind: "approve", label: "It's open again" }, builtin, { ...no, more: true }] };
-    case "unavailable": return { title: `Use ${app}'s browser instead?`, note: `${name} can't be used here right now.`, options: [builtin, no] };
+    case "connect": return { words: { title: `Connect ${called}?`, does: `work in ${called} behind your windows` }, title: `Let agents work in ${called} behind your windows?`, note: `They get tabs of their own and leave yours alone. It adds ${extensionName(kind ?? { key: "" })}.`, options: [connect, no] };
+    case "connect-instead": return { words: { title: `Connect ${called}?`, does: `use ${called} from ${app}` }, title: `Connect ${called} to ${app}?`, note: `In this desktop session your agents can only use it through ${extensionName(kind ?? { key: "" })}.`, options: [connect, builtin, { ...no, more: true }] };
+    case "adding": return { words: { title: "Add its extension?", does: `work in ${called} through its extension` }, title: `Add ${extensionName(kind ?? { key: "" })}`, note: `${name} shows its page now. Everything goes on by itself once it is added.`, options: [{ id: "page", kind: "approve", label: "Show the page again" }, builtin, { ...no, more: true }] };
+    case "refused": return { words: instead, title: `Use ${app}'s browser instead?`, note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
+    case "permissions": return { words: { title: "Set up access?", does: `use ${name}` }, title: `Allow ${app} to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
+    case "reopen": return { words: { title: `Open ${called} again?`, says: `can use ${name} once you have closed it and opened it again` }, title: `Close ${name} and open it again once`, note: "Then your bots and agents can use it.", options: [{ id: "again", kind: "approve", label: "It's open again" }, builtin, { ...no, more: true }] };
+    case "unavailable": return { words: instead, title: `Use ${app}'s browser instead?`, note: `${name} can't be used here right now.`, options: [builtin, no] };
   }
 }
 
 /** The card, raised where the conversation is. `on`: the browser's environment, when that is another one. */
 export function blockedRequest(q: { id: string; name: string; why: CardWhy }, who: { session: string; bot?: string; waits: boolean }, computer: string, on?: string): MossApprovalRequest {
   const name = cardName(q.id, q.name);
-  const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`, q.id, who.bot === undefined ? "MOSS Code" : "MOSS");
+  const { title, note, words, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`, q.id, who.bot === undefined ? "MOSS Code" : "MOSS");
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer], effect: "screen", cardAlways: true,
     // Its app wasn't looked up when macOS's permissions are missing or MOSS Screen can't run (it is then known by its name alone): the card has the browser's own mark.
     access: { kind: "app", row: accessRowId(q.why === "permissions" || q.id === q.name ? APP_ACCESS_OWN_BROWSER : q.id), name, title },
     fields: { reason: { type: "text", text: plainOf(note) }, computer: { type: "text", text: plainOf(computer) } },
-    options,
+    options, words,
   };
 }
 

@@ -39,6 +39,12 @@ import { readOwnFile } from "../bots/own-file";
 import { parseRoutine, patchRoutine, routineFileName, routineHash, triggerSummary, withId, withPaused, ROUTINE_FILE_MAX_BYTES, type RoutineFile, type RoutinePatch, type RoutineTrigger } from "./file";
 import { firesBetween, nextRunInZone } from "./zone";
 import { isLate, untrusted, WEBHOOK_LATE_MS } from "../../../../plugins/moss/plugins/trigger-webhook/src/webhook";
+import { nameInLine } from "../approvals/title-name";
+
+/** How a routine runs at a level, in its card's sentence. */
+const LEVEL_RUNS: Record<Level, string> = {
+  "read-only": "only reading", ask: "and ask before everything", "ask-risky": "and ask only before risky actions", "accept-edits": "and change files without asking", automatic: "fully automatic",
+};
 
 export { untrusted, WEBHOOK_LATE_MS };
 
@@ -748,7 +754,7 @@ export class RoutineEngine {
           computer: { type: "text", text: this.#o.computer },
           command: { type: "code", code: l.routine.body.slice(0, 64_000), language: "markdown" },
         },
-        words: { labels: { detail: "Which one", command: "What it does" } },
+        words: { labels: { detail: "Which one", command: "What it does" }, title: "Let a routine do more?", says: `wants ${nameInLine(l.routine.name) ?? "a routine"} to run ${LEVEL_RUNS[level]}`, folded: ["command"], acts: nameInLine(l.routine.name) === undefined ? ["detail"] : [] },
       });
       if (!decision.allowed || decision.by !== "card") return;
       const oks = this.#oks();

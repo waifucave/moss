@@ -20,7 +20,8 @@ export const wishNow = (): Wish | undefined => wanted.getStore();
 export const WANTED_BY = "Wanted by";
 /** The request saying who wanted it: a row of its own in `reason`, which every screen shows at first look (the rest of a card can sit behind
  *  "Show everything"). A card with a reason already gets the row among its other rows. */
-export function wantedBy<R extends Pick<ApprovalRequest, "fields">>(req: R, who: string): R {
+export function wantedBy<R extends Pick<ApprovalRequest, "fields" | "words">>(asked: R, who: string): R {
+  const req: R = { ...asked, words: { ...asked.words, by: who } };
   const row = { label: WANTED_BY, value: who, name: true as const };
   const { detail, source, reason } = req.fields;
   if (reason === undefined) return { ...req, fields: { ...req.fields, reason: { type: "rows", rows: [row] } } };

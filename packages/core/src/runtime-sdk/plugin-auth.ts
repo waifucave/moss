@@ -56,7 +56,7 @@ import { MOSS_CREDENTIAL_INVENTORY } from "./keychain";
 import { onCardYes, type CardYesOutput } from "../plugin-host/card-yes";
 import type { OAuthRenewal } from "./model-plugins/oauth-renewal";
 import type { ConnectorSignIns } from "../agent/mcp/connector-sign-in";
-import { titleWithName } from "../approvals/title-name";
+import { nameInLine, titleWithName } from "../approvals/title-name";
 
 /** One `auth` entry as a manifest has it (the plugin SDK's `AuthSchema`), and the provider of the `models` entry it
  *  belongs to. */
@@ -611,6 +611,7 @@ export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; 
       const name = o.nameOf?.(p.id) ?? p.id;
       const opened = await o.openCard({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-sign-out", options: verbs("Sign out"),
+        words: { title: titleWithName({ kind: "bundled", bundled: o.bundled?.(p.id) === true }, name, (n) => `Sign out of ${n}?`, "Sign out of a plugin?"), does: `sign out of ${nameInLine(name) ?? "this plugin"} here and delete its saved sign-in`, acts: nameInLine(name) === undefined ? ["source"] : [] },
         // The plugin's name is its own text: a row of its own, never a word of the engine's title.
         fields: { title: { type: "text", text: titleWithName({ kind: "bundled", bundled: o.bundled?.(p.id) === true }, name, (n) => `Sign ${n} out?`, "Sign out of this plugin?") }, source: { type: "rows", rows: [{ label: "Plugin", value: name, name: true }] }, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } },
       });

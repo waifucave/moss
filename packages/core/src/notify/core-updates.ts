@@ -4,8 +4,7 @@
 //
 // A bot's conversation (`sessionKind: "bot"`, the MOSS phones' pushes):
 // * a bot's turn the user didn't start ends normally having said something (its origin is `bot`, `agent`, `plugin`,
-//   `peer` or `routine` — a routine's write-up of its report)                                            -> `message`
-// * an agent's report reaches the bot's conversation (a `task-notification` input)                      -> `agent-finished`
+//   `peer`, `routine` or `task-notification` — a routine's or an agent's report the bot wrote up)       -> `message`
 // * a routine's raw result is posted into the bot's conversation (a posted `routine` input, the fallback when
 //   its bot could not write it up; `failed` as it says)                                                  -> `routine-result`
 // * a card or a question now waits in a conversation (`needsYou` went up)                                -> `card`, `question`
@@ -23,11 +22,10 @@
 //   name as an agent's; a turn that ends within `FINISH_MIN_MS` of it is not announced a second time)
 // * the user answers in it (their message, a card or question taken off) -> `answered`, as above.
 // Nothing for the rest: no progress, no tool call, no status change, no short turn, no turn the person interrupted or
-// stopped, no finish of an agent a bot or a routine started (its report reaches the bot's conversation, which pushes it to the
+// stopped, no finish of an agent a bot or a routine started (its report is for the bot, whose own words about it are pushed to the
 // MOSS phones above), and nothing for a side thread (a routine's run: its result reaches the bot's conversation).
 //
-// A user-started reply is for the sealed phone path alone when away. Plugins hear no preview. Nor are the turns an
-// agent's report starts (its own kind said it). A turn that ends having said nothing (a routine's report the bot
+// A user-started reply is for the sealed phone path alone when away. Plugins hear no preview. A turn that ends having said nothing (a routine's report the bot
 // deliberately left quiet: nothing for the person in it) announces no message either.
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionKind, SessionView } from "@waifucave/moss-protocol";
@@ -43,7 +41,7 @@ export interface CoreNoticeSink {
 }
 
 /** The origins whose turn's end is a bot's message to the user. */
-const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer", "routine"]);
+const MESSAGE_ORIGINS: ReadonlySet<string> = new Set(["bot", "agent", "plugin", "peer", "routine", "task-notification"]);
 
 /** A coding session's or an agent's turn is announced as finished only when it ran at least this long: a shorter one is
  *  the person's own wait, in front of the app. */
@@ -196,9 +194,8 @@ export class CoreNotices {
       case "input": {
         const input = record.input;
         if (input.from === "user") this.o.sink.answered(f.key);
-        // A bot's conversation hears an agent's report and a routine's result; a coding session or an agent is told neither.
+        // A bot's conversation hears a routine's result; a coding session or an agent isn't told of it. (An agent's report is the bot's alone.)
         else if (f.as !== "bot") return;
-        else if (input.from === "task-notification") this.#announce({ kind: "agent-finished", ...this.#named(f, id) });
         // A routine report given as a notification is the bot's to write up (its turn's end is the message above);
         // a posted result — the fallback, or one written before the flag — is the person's in the conversation.
         else if (input.from === "routine" && input.notify !== true) this.#announce({ kind: "routine-result", ...this.#named(f, id), ...(input.failed === undefined ? {} : { failed: input.failed }) });

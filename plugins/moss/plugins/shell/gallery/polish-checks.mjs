@@ -250,6 +250,32 @@ export const actOf = (page, id) =>
 
 const box = (page, id, target) => page.locator(`[data-story="${id}"] ${target}`).first().boundingBox();
 
+/** What the pointer's rest on each kind of thing brings. The picture waits for that, not for a time: the app's own short delays (a tab's copy, the menu
+ *  of +) ran later than any fixed wait on a busy runner, and the check then found nothing where the picture taken right after it showed the copy
+ *  (12-24, whole-tab-1024). */
+export const BRINGS = [
+  [/cl-tab__close$/, (target) => target],
+  [/cl-tab__main$/, () => "[data-pill-float]"],
+  [/cl-panel-tabs__new$/, () => "[data-new-tab-menu]"],
+  [/-resizer$/, (target) => `${target} .cl-divider__knob`],
+  [/__actions(:has\([^)]*\))?$/, (target) => `${target}:hover`],
+  [/cl-turns__tick(:nth-child\(\d+\))?$/, () => ".cl-turns__card"],
+];
+
+/** Waits until nothing in the story moves any more on its own (its transitions and entrances; what runs for ever is held still already). */
+const landed = (page, id) =>
+  page.evaluate(async (id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    await frames();
+    for (;;) {
+      const moving = story.getAnimations({ subtree: true }).filter((a) => a.timeline === document.timeline && a.playState === "running" && a.effect?.getTiming().iterations !== Infinity);
+      if (moving.length === 0) return;
+      await Promise.allSettled(moving.map((a) => a.finished));
+      await frames();
+    }
+  }, id);
+
 /** Does what the story asks before its picture; returns where the pointer is and a release to call after the shot. */
 export async function perform(page, id, act) {
   const b = await box(page, id, act.target);
@@ -272,8 +298,13 @@ export async function perform(page, id, act) {
   const y = b.y + b.height * (act.y ?? 0.5);
   await page.mouse.move(x, y, { steps: 4 });
   if (act.kind === "hover") {
-    // Past the copy's and the menu's short delays.
-    await page.waitForTimeout(700);
+    const brings = BRINGS.find(([of]) => of.test(act.target))?.[1](act.target);
+    if (brings === undefined) throw new Error(`it isn't said what the pointer on ${act.target} brings (BRINGS)`);
+    await page.locator(`[data-story="${id}"] ${brings}`).first().waitFor({ state: "visible", timeout: 10_000 }).catch(async () => {
+      await page.mouse.move(0, 0);
+      throw new Error(`nothing came of it in 10 s: ${brings}`);
+    });
+    await landed(page, id);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
   if (act.kind === "mark") {
@@ -334,17 +365,24 @@ export async function checkCrossAtRest(page, id, target) {
   return out;
 }
 
+/** Longer than a tab's copy takes to come (`TAB_FLOAT_DELAY_MS`). */
+export const COPY_WOULD_HAVE_COME_MS = 400;
+
 /** With the pointer on a tab's cross: it is drawn, and it is what a press there meets (no name and no copy over it). */
 export const checkCross = (page, id, target, at) =>
-  page.evaluate(([id, target, x, y]) => {
+  page.evaluate(async ([id, target, x, y, late]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const cross = story?.querySelector(target);
     const out = [];
+    // That no copy comes can't be waited for. The page's own timers go off in their order, however late: one asked for now, and longer, goes off after
+    // the one the pointer would have started on its way here.
+    await new Promise((ok) => setTimeout(ok, late));
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     if (!cross || getComputedStyle(cross).visibility === "hidden") out.push("the pointer on the tab does not bring its cross");
     else if (!cross.contains(document.elementFromPoint(x, y))) out.push("something lies over the cross under the pointer");
     if (story?.querySelector("[data-pill-float]")) out.push("a copy of the tab floats while the pointer is on its cross");
     return out;
-  }, [id, target, at.x, at.y]);
+  }, [id, target, at.x, at.y, COPY_WOULD_HAVE_COME_MS]);
 
 /** After a divider's hover or drag: the circle at the pointer's height, the line highlighted from the window's top to its bottom. */
 export async function checkHandle(page, id, target, at) {

@@ -46,6 +46,9 @@ import {
   admitStatement, groupKeyRef, groupStatement, HandshakeError, joinStatement, pairKeyRef, pairStatement, quorumOf, removeStatement,
   ROLLBACK_MS, STATEMENT_FRESH_MS, type GroupMember, type HandshakeClient,
 } from "./handshake";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
+import type { CardWords } from "../approvals/card-words";
 
 export const GROUP_LINK = {
   /** Both sides' group, key and size; the receiver answers with its own. */
@@ -241,6 +244,8 @@ export class GroupKeeper {
         what: { type: "text", text: "The device named below let the ones listed under it in during the last 7 days. They leave with it, unless you check them to keep them. Check only the ones you recognise." },
         detail: nameRows([{ label: "The device to remove", value: name }]),
       },
+      words: { title: "Remove a device?", does: `remove ${nameInLine(name) ?? "this device"} from your devices, and the ones it let in that you leave unticked`, acts: nameInLine(name) === undefined ? ["detail"] : [] },
+      options: verbs("Remove", "Keep"),
       children: dropped.map((m, i) => ({ id: ids[i]!, label: this.#labelOf(g, m), checked: false })),
     }, { noTimeout: true });
     if (!answer.ok) {
@@ -568,6 +573,7 @@ export class GroupKeeper {
     await this.#o.store.set(groupKeyRef(id), key.seed(), { synced: false });
     this.#o.registry.setGroup({ id, joinedAt: this.#o.clock.now(), ownKey: mine, members: {}, recoveredFrom: old.id, pendingCreate: create });
     try {
+      await this.#o.registry.kept();
       await hs.createGroup(create);
       const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
       this.#o.registry.setGroup(rest);
@@ -591,15 +597,16 @@ export class GroupKeeper {
     const picked = await this.#pick({
       title: "Start a new group for your devices?",
       detail: "This environment can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. The environments you check are asked to move with it; leave out any you don't trust.",
+      words: { title: "Start a new group?", does: "start a new group for your devices, with the ticked environments" },
     }, computers);
     if (picked) this.#inviteAll(old, group, "recovery", picked);
   }
 
   /** A card with a checked box for each computer; the ones still checked when the user agrees, or undefined. */
-  async #pick(text: { title: string; detail: string; rows?: readonly { label: string; value: string }[] }, computers: string[], change: "device-add" | "device-revoke" = "device-add"): Promise<string[] | undefined> {
+  async #pick(text: { title: string; detail: string; words: CardWords; rows?: readonly { label: string; value: string }[] }, computers: string[], change: "device-add" | "device-revoke" = "device-add"): Promise<string[] | undefined> {
     const ids = computers.map((_, i) => `c${i + 1}`);
     const answer = await this.#ask({
-      kind: "change", origin: "user", computers: [], effect: "other", change,
+      kind: "change", origin: "user", computers: [], effect: "other", change, words: text.words, options: verbs(text.rows === undefined ? "Start" : "Move"),
       // The engine's words never hold a device's name: it is a row of its own (`nameRows`), and a checkbox is the name alone.
       fields: text.rows === undefined
         ? { title: { type: "text", text: text.title }, detail: { type: "list", items: [text.detail] } }
@@ -673,6 +680,8 @@ export class GroupKeeper {
         what: { type: "text", text: "Another of your devices asks to revoke the device named below." },
         detail: nameRows([{ label: "The device to remove", value: name }, { label: "Asked by", value: asker }, ...keptNames.map((n) => ({ label: "Kept", value: n }))]),
       },
+      words: { title: "Remove a device?", by: asker, does: `remove ${nameInLine(name) ?? "a device"} from your devices`, acts: nameInLine(name) === undefined || nameInLine(asker) === undefined ? ["detail"] : [] },
+      options: verbs("Remove", "Keep"),
     });
     if (!ok) throw new ContractError("refused", "the user didn't agree");
     return { by: g.ownKey, sig: toBase64Url(key.sign(removeStatement(p.group, p.key, p.t, keeps))) };
@@ -706,11 +715,13 @@ export class GroupKeeper {
         title: "Move this environment into a new group?",
         detail: "The device named below was paired with another of your devices and moved into its group. The environments you check are asked to move too.",
         rows: [{ label: "The device asking", value: asker }],
+        words: { title: "Move to a new group?", by: asker, does: "move this environment and the ticked ones into another group of devices", acts: ["what", "detail"] },
       }
       : {
         title: "Move this environment to a new group?",
         detail: "The device named below can't stay in your devices' group: another device removed it, or its revoke couldn't get your devices' agreement. Say yes only if you know why. The environments you check are asked to move too.",
         rows: [{ label: "The device asking", value: asker }],
+        words: { title: "Move to a new group?", by: asker, does: "move this environment and the ticked ones into another group of devices", acts: ["what", "detail"] },
       }, others);
     if (!picked) throw new ContractError("refused", "the user didn't agree");
     await this.#serial(() => this.#moveVia(from, p.group as string, mine, p.reason as "merge" | "recovery", picked));
@@ -759,6 +770,7 @@ export class GroupKeeper {
       const create = { group: g.id, key: g.ownKey, t, sig: toBase64Url(key.sign(groupStatement(g.id, g.ownKey, t))) };
       this.#o.registry.setGroup({ ...g, pendingCreate: create });
       try {
+        await this.#o.registry.kept();
         await hs.createGroup(create);
         const { pendingCreate: _c, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);
@@ -777,6 +789,7 @@ export class GroupKeeper {
         const from = g2.pendingJoin.from;
         const join = { key: g2.ownKey, t, sig: toBase64Url(key.sign(joinStatement(g2.id, g2.ownKey, t, from))), by: admit.by, bysig: admit.sig, ...(from ? { from } : {}) };
         this.#o.registry.setGroup({ ...g2, pendingJoin: join });
+        await this.#o.registry.kept();
         await hs.joinGroup(g2.id, join);
         const { pendingJoin: _j, ...rest } = this.#o.registry.group()!;
         this.#o.registry.setGroup(rest);

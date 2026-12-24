@@ -13,6 +13,8 @@ Once your environments are [paired](/docs/pairing/), a bot works on all of them 
 2. Ask *“Attach to Studio and run git status in my web-app folder.”* The bot uses `attach_environment`. Changing folders in a command alone won’t switch environments.
 3. Ask *“Switch back to Laptop”* when you’re done. The attachment lasts across messages. If Studio goes offline, the bot won’t silently run your commands elsewhere.
 
+This page is about bots. To take a coding session to another environment, see [Moving a session](/docs/sessions/#move-a-session-to-another-environment).
+
 If only Studio has a plugin you need, ask the bot to attach there and find the tool. It can use `run_tool` to run it on Studio under [Studio’s tool settings](/docs/plugins/).
 
 ## One folder tree
@@ -24,15 +26,15 @@ A bot sees `home/<Environment>/` for each of your environments that runs MOSS: `
 - **Moving or copying files between environments** is `transfer_files`, which sends the files straight from one environment to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was, and nothing that is already there is overwritten.
 - **An environment that is off** answers *environment offline* at once, so nothing waits on it. A bot attached to an environment that goes off stays attached to it: its calls say the environment is off, and none of them runs on another environment.
 - **Attached is kept.** The environment a bot is attached to survives a restart of MOSS and a move of the bot to another environment. If that environment is no longer paired, the bot starts on the environment it runs on and is told so.
-- **The browser follows the attachment.** The Browser tool takes no environment: a new tab opens on the environment the bot is attached to. A tab stays where it was opened, so after the bot attaches elsewhere its calls on that tab still go there, and the answer says where the tab is.
-- **Computer use follows the attachment too.** A bot attached to Studio that uses computer use acts on Studio's screen, through Studio's own helper, under Studio's approval level, cards and rules; the tool is the same one it had before it attached. Where the attached environment can't do it (it has no helper, it isn't a Mac, it is a phone, or it is off), the bot gets one line saying so and nothing runs.
+- **The browser follows the attachment.** A new tab in MOSS's built-in browser opens on the environment the bot is attached to. A tab stays where it was opened, also after the bot attaches elsewhere.
+- **Computer use follows it between Macs.** When both environments are Macs, a bot attached to Studio that uses computer use acts on Studio's screen, under Studio's approval level, cards and rules. A bot that runs on Windows or Linux uses the apps of the environment it runs on; only its new browser tabs open on the attached one. Where the attached environment can't do it, or is off, the bot gets one line saying so and nothing runs.
 - **A plugin answers from where it is installed.** A plugin installed on the environment the bot runs on keeps answering from that environment, whichever one the bot is attached to, and a copy of it on the attached environment is never offered as well. A bot's tools are loaded once and stay the same when it attaches elsewhere.
 - **Tools available only elsewhere** appear in tool search after the bot attaches there. The bot can use them without installing the plugin here.
 - **A phone is an environment too.** A paired iPhone with MOSS open and connected is listed by `list_environments` as kind `phone`, online; with MOSS closed it is offline and can't be attached. A bot attached to a phone has its browser only: new tabs open on the phone, and its commands, file tools and `transfer_files` each answer one line saying so, until it attaches back to an environment.
 
 ### By folder (Beta 1)
 
-New MOSS sessions start attached. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
+New MOSS sessions start attached. You can change that in **Settings**, **Devices**, **How agents reach your other environments**. *By folder (Beta 1)* is the way MOSS worked before attaching: a command runs on the environment that holds its folder, `cd home/Studio/web-app && git status` runs git on Studio, and a plain `mv` or `cp -r` between two environments' folders sends the files straight from one environment to the other. A session keeps the way it started with, so the sessions you had before attaching existed stay by folder. The coding agents MOSS Code runs for you other than its own (Claude Code, Codex) work the way they did until their attach tools arrive.
 
 ## Other environments' folders in a bot's commands (Linux)
 
@@ -68,11 +70,11 @@ Every action is judged by the [approval level](/docs/approvals/) of the environm
 
 ## The main environment
 
-One environment runs your bots' conversations: the **main environment**. MOSS picks it for you: an always-on environment, a server first, then a desktop. You can choose another in Settings, under **Paired devices**, with **Make main**; that asks you on a card first.
+One environment runs your bots' conversations: the **main environment**. MOSS picks it for you: an always-on environment, a server first, then a desktop. You can choose another in Settings, under **Devices**: press **Transfer main** beside the main one and pick an environment that is on. That asks you on a card first.
 
 The other devices show everything live, and lend the bots their files and commands. When the main environment is off or can't be reached, another of your environments that runs MOSS takes over. When the main comes back, it takes each bot back between turns, never in the middle of one. A phone never runs your bots.
 
-Your bots run on one environment at a time. When you press **Make main** while a bot is busy on another environment, MOSS keeps your choice and moves your bots as soon as that environment lets them go. If both environments start at the same moment, the one you set up first keeps your bots. If the main environment can reach neither your other environments nor the MOSS service that says which environment runs them, your bots pause, and MOSS tells you why. They start again as soon as it reaches either.
+Your bots run on one environment at a time. When you transfer main while a bot is busy on another environment, MOSS keeps your choice and moves your bots as soon as that environment lets them go. If both environments start at the same moment, the one you set up first keeps your bots. If the main environment can reach neither your other environments nor the MOSS service that says which environment runs them, your bots pause, and MOSS tells you why. They start again as soon as it reaches either.
 
 ## An environment with no app
 

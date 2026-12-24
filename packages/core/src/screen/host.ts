@@ -136,6 +136,8 @@ export interface ScreenHostOptions {
   tuning?: Partial<ScreenTuning>;
   helperTimeouts?: Partial<HelperTimeouts>;
   /** A session ended on its own (not by its viewer, not because its device went): told to that device. */
+  /** How many watch this computer's live screen changed (stills, a small preview, don't count). */
+  watched?(count: number): void;
   emit?(device: string, event: { type: "screen_ended"; stream: string; display: number; reason: ScreenEndReason; message?: string }): void;
   log?(line: string): void;
 }
@@ -394,9 +396,15 @@ export class ScreenHost {
     this.busy++;
     this.clearIdle();
     try {
-      const { helper, grants } = await this.readGrants(await this.ensureHelper());
+      const took = this.parts(), up = await this.ensureHelper();
+      took.mark("its program");
+      const { helper, grants } = await this.readGrants(up);
+      took.mark("the permissions");
       if (grants !== undefined && !grants.screenRecording) return { displays: [], reason: SCREEN_RECORDING_OFF };
-      return { displays: await helper.displays() };
+      const displays = await helper.displays();
+      took.mark("the list");
+      this.opts.log?.(`displays listed in ${took.said()}`);
+      return { displays };
     } catch (e) {
       return { displays: [], reason: e instanceof Error ? e.message : "the screen helper didn't answer" };
     } finally {
@@ -598,6 +606,16 @@ export class ScreenHost {
     helper?.shutdown();
   }
 
+  /** How long each part of what a person waits for took: `mark` at the end of one, `said` for the log. */
+  private parts(): { mark(name: string): void; said(): string } {
+    const began = this.now(), done: string[] = [];
+    let last = began;
+    return {
+      mark: (name) => { const t = this.now(); done.push(`${name} ${Math.round(t - last)}`); last = t; },
+      said: () => `${Math.round(last - began)} ms (${done.join(", ")})`,
+    };
+  }
+
   private async readGrants(helper: HelperClient) {
     if (helper.knowsPermissions) {
       try { return await this.checkedGrants(helper, false); }
@@ -704,7 +722,10 @@ export class ScreenHost {
     if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this environment yet (${none})`);
     const same = this.find(a.device, a.display);
     if (same !== undefined && same.live) return answerOf(same);
-    const { helper, grants } = await this.readGrants(await this.ensureHelper());
+    const took = this.parts(), up = await this.ensureHelper();
+    took.mark("its program");
+    const { helper, grants } = await this.readGrants(up);
+    took.mark("the permissions");
     this.clearIdle();
     if (grants !== undefined && !grants.screenRecording) {
       this.touch();
@@ -716,6 +737,7 @@ export class ScreenHost {
       throw new ScreenError("no_display", `this environment has no display ${a.display}`);
     }
     if (this.settling !== undefined) await this.settling;
+    took.mark("the display");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
       throw new ScreenError("busy", `this environment's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
@@ -726,6 +748,7 @@ export class ScreenHost {
       this.touch();
       throw new ScreenError("offline", e instanceof Error ? e.message : "that device can't be reached");
     }
+    took.mark("the link");
     if (this.closed) throw new ScreenError("closed", "this environment's screen control is closing");
     if (helper.closed || this.helper !== helper) throw new ScreenError("failed", "the screen helper stopped");
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
@@ -764,6 +787,7 @@ export class ScreenHost {
     }
     cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
+    this.tellWatched();
     if (!fresh) {
       // Joining a running capture: its config first (a restart has none yet: it comes with the new stream), then a keyframe of its own.
       if (cap.config !== undefined) this.send(viewer, cap.config, peekFrame(cap.config)!);
@@ -792,7 +816,8 @@ export class ScreenHost {
     }
     if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
     viewer.live = true;
-    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}`);
+    took.mark("the capture");
+    this.opts.log?.(`watch ${viewer.id} of display ${display.id} started: ${viewer.mode}, ${viewer.path}, at most ${viewer.maxKbps} kbps, window ${viewer.window}; ready in ${took.said()}`);
     return answerOf(viewer);
   }
 
@@ -988,7 +1013,7 @@ export class ScreenHost {
         // The sound ends with the stream it went with.
         this.soundKbps = 0;
         this.tuneSound();
-        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
+        this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}${typeof ev.encoderMs === "number" && typeof ev.captureMs === "number" ? `, the encoder in ${Math.round(ev.encoderMs)} ms, the system's capture in ${Math.round(ev.captureMs)} ms` : ""}`);
         return;
       }
       case "stats":
@@ -1407,10 +1432,15 @@ export class ScreenHost {
     v.offData();
     v.offEnd();
     this.viewers.delete(v.id);
+    this.tellWatched();
     const cap = this.capture;
     if (v.control !== undefined) this.detachControl(v, v.control, true);
     this.clearUnacked(cap, v);
     cap?.viewers.delete(v);
+  }
+
+  private tellWatched(): void {
+    this.opts.watched?.([...this.viewers.values()].filter((v) => v.mode === "video").length);
   }
 
   private afterRemove(v: Viewer): void {

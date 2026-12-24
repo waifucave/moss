@@ -307,8 +307,10 @@ export async function hears(whom: Whom): Promise<boolean> {
 async function deafWhy(): Promise<string> {
   if ((await activeMode()).other) return "The voice picked in Settings doesn't listen.";
   const chosen = await need().settings.get<string>("listener").catch(() => undefined);
-  const all = await listeners();
-  const by = all.find((l) => l.id === chosen) ?? all.find((l) => l.entry.value.fallback === true);
+  // Only the one the sentence is about is asked: each other would have to start for it.
+  const { all, language } = await listening();
+  const entry = all.find((e) => listenerId(e) === chosen) ?? all.find((e) => e.value.fallback === true);
+  const by = entry === undefined ? undefined : await listenerOf(entry, chosen, language, true);
   if (by === undefined) return all.length > 0 ? "Pick who writes down what you say." : "Nothing here can write down what you say.";
   return `${by.name} can't write it down: ${by.why ?? "it isn't set up"}.`;
 }

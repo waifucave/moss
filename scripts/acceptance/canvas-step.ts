@@ -173,7 +173,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
   if (refused.isError !== true || !String(refused.text).includes("No session you may message")) fail(`C's SendMessage to the bot's conversation answered ${JSON.stringify(refused).slice(0, 300)}, not a refusal`);
   await heard("C's turn to end", c, (evs) => (evs.some((e) => e.type === "turn_completed") ? true : undefined));
   const after = await history(bot!.mainSession);
-  if (JSON.stringify(after).includes("CROSS-TO-BOT") || after.some((e) => e.type === "session_message")) fail("the message reached the bot's conversation");
+  if (JSON.stringify(after).includes("CROSS-TO-BOT") || botRead(ctx, "CROSS-TO-BOT")) fail("the message reached the bot's conversation");
   void botBefore;
   done.push(`2 C (${c}) sent to the default bot's conversation (${bot!.mainSession}): refused ("${String(refused.text).slice(0, 70)}…"), nothing in the conversation`);
   return done.join("; ");
@@ -186,7 +186,7 @@ async function run(ctx: ExampleCtx): Promise<string> {
  *  with its words, never a `user_message`; B's agent reads it as another session's and a `session_link` from K to B is heard. Then C,
  *  a session the person started, is scripted to message K (a session a bot created: delivered) and Alpha's conversation (refused in
  *  the one sentence while Alpha has never written to C, nothing delivered). Alpha's conversation then writes to C; C's agent, woken
- *  by it, answers Alpha's conversation, and that reply now lands there as a `session_message` from C, never the person's. */
+ *  by it, answers Alpha's conversation: Alpha is told it, and the person's chat with Alpha doesn't show it. */
 export async function canvasBotReachStep(ctx: ExampleCtx): Promise<string> {
   try {
     return await botReach(ctx);
@@ -195,6 +195,8 @@ export async function canvasBotReachStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
+/** Whether a bot's model was sent these words (the sessions of this row run on the fixture's own fake agent, never on the provider). */
+const botRead = (ctx: Pick<ExampleCtx, "requests">, words: string): boolean => ctx.requests().some((q) => JSON.stringify(q.body ?? "").includes(JSON.stringify(words).slice(1, -1)));
 const FROM_BOT = "CROSS-FROM-BOT-SESSION: the nightly report is ready for you.";
 const ANSWER = "CROSS-ANSWER: thanks, noted.";
 const FROM_ALPHA = "CROSS-FROM-ALPHA: please confirm you have the report.";
@@ -259,7 +261,7 @@ async function botReach(ctx: ExampleCtx): Promise<string> {
   const listsBot = cText.split("\n").some((l) => l.startsWith(`- ${bot.mainSession} `));
   if (!cText.includes(b) || !cText.includes(k.id) || listsBot) fail(`C's ListSessions reads "${cText.slice(0, 1500)}": it must name B (${b}: ${cText.includes(b)}) and K (${k.id}: ${cText.includes(k.id)}), and not Alpha's conversation (${bot.mainSession}: ${listsBot}; Alpha has not written to C)`);
   await heard("C's first turn to end", c, (evs) => (evs.some((e) => e.type === "turn_completed") ? true : undefined));
-  if (JSON.stringify(await history(bot.mainSession)).includes("CROSS-ANSWER")) fail("C's message reached Alpha's conversation before Alpha had written to C");
+  if (JSON.stringify(await history(bot.mainSession)).includes("CROSS-ANSWER") || botRead(ctx, "CROSS-ANSWER")) fail("C's message reached Alpha's conversation before Alpha had written to C");
   done.push(`2 C (${c}), a session the person started, sent to K ("Sent": K's conversation holds a session_message from C) and was refused for Alpha's conversation ("${String(toBot!.text).slice(0, 60)}…"): nothing reached it, and C's ListSessions names B and K and no bot's conversation`);
 
   // Alpha's conversation writes to C (a bot's own message to a session the person started); C's agent answers, and the answer now reaches it.
@@ -271,12 +273,12 @@ async function botReach(ctx: ExampleCtx): Promise<string> {
     return r.length >= 3 ? r[2] : undefined;
   }, async () => `C's report: ${reportOf(reportC).map((x) => x.type).join(", ") || "none"}`);
   if (reply!.isError === true || !String(reply!.text).includes("Sent")) fail(`C's reply to Alpha's conversation answered ${JSON.stringify(reply).slice(0, 300)}: Alpha had written to C, so C may answer it`);
-  const landed = await heard("Alpha's conversation to hold C's reply", bot.mainSession, (evs) => evs.find((e) => e.type === "session_message" && e.fromSession === c));
-  if (landed.text !== REPLY) fail(`Alpha's conversation holds ${JSON.stringify(landed).slice(0, 300)}, not C's reply`);
-  if ((await history(bot.mainSession)).some((e) => e.type === "user_message" && JSON.stringify(e).includes("CROSS-REPLY"))) fail("C's reply reached Alpha's conversation as the user's own");
+  // The bot reads it; the person's chat with the bot doesn't show it (what another session says to a bot is the bot's).
+  await until("Alpha to be told C's reply", 90_000, async () => (botRead(ctx, REPLY) ? true : undefined));
+  if ((await history(bot.mainSession)).some((e) => e.type === "session_message" || (e.type === "user_message" && JSON.stringify(e).includes("CROSS-REPLY")))) fail("C's reply is shown in the person's chat with Alpha");
   const back = await until("the session_link from C to Alpha's conversation", 30_000, async () => links.find((l) => (l.from as { session?: string } | undefined)?.session === c && (l.to as { session?: string } | undefined)?.session === bot.mainSession));
   if (back.link !== "message") fail(`the link reads ${JSON.stringify(back).slice(0, 300)}, not a message from ${c}`);
-  done.push(`3 Alpha's conversation wrote to C; C answered it and the reply landed in Alpha's conversation as a session_message from ${c} with its words, never the user's, and a session_link from C to it was heard`);
+  done.push(`3 Alpha's conversation wrote to C; C answered it, Alpha was told its words, the person's chat with Alpha shows none of it, and a session_link from C to it was heard`);
   return done.join("; ");
 }
 
@@ -294,7 +296,7 @@ async function botReach(ctx: ExampleCtx): Promise<string> {
 //   4. A title: a coding session on the default model is titled after its first turn; the fake provider's request for the
 //      title names the default's family's light model, its turn's the default.
 
-export const CANVAS_BOT_REACH_STEP = "the canvas · a session a bot started messages a session the person started (a session_message from that session, heard as a session_link, never the person's); a session the person started may message a session a bot created but is refused for a bot's conversation until that bot has written to it, and once it has, its reply lands there as a session_message from that session";
+export const CANVAS_BOT_REACH_STEP = "the canvas · a session a bot started messages a session the person started (a session_message from that session, heard as a session_link, never the person's); a session the person started may message a session a bot created but is refused for a bot's conversation until that bot has written to it, and once it has, its reply reaches the bot, and the person's chat with it shows none of it";
 export const CANVAS_CHILD_STEP = "the canvas · a child session joins its parent: Alpha's Agent starts a session whose view names her conversation as its parent and her as its starter, her view waits on it, and the app hears the spawn's and the report's session_link (no words)";
 export const CANVAS_SUBAGENT_STEP = "the canvas · a subagent row: an agent declaring Claude Code's subagents quirk plays a Task call as Claude Code's adapter sends it, and the session's view lists the row under it, running, then ended";
 export const CANVAS_WAITING_STEP = "the canvas · waiting: a coding session's command in the background is counted on its view; while its turn runs the session reads running (running wins), after it waiting, and once the command ends neither";

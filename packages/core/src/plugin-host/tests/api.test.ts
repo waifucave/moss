@@ -484,6 +484,8 @@ describe("confirm", () => {
         title: { type: "text", text: "A plugin asks" }, what: { type: "text", text: "Shuffle the whole deck?" },
         source: { type: "rows", rows: [{ label: "Plugin", value: "Tarot" }, { label: "Id", value: "tarot" }, { label: "Source", value: "local" }] },
       },
+      // The engine's own sentence says who asks; the plugin's text stands under it, always in view.
+      words: { title: "Answer a plugin?", line: "Tarot asks you this.", acts: ["what"] },
     });
     for (const bad of ["", "   ", "x".repeat(2001), "\uD800", 3, "\u202e\u200f"]) expect(await code(call(r, "tarot", "confirm", [bad]))).toBe("invalid");
   });

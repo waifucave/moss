@@ -7,6 +7,7 @@ import type { SealedValue } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { ApprovalBroker } from "../../contracts/approval-broker";
 import type { ApiCallContext, ApiHandlers } from "./router";
+import { nameInLine } from "../../approvals/title-name";
 
 /** The longest text a plugin may put on its card. */
 export const CONFIRM_TEXT_MAX = 2000;
@@ -56,6 +57,7 @@ export function confirmApi(broker: Pick<ApprovalBroker, "request">, o: { now?: (
         pluginId: ctx.pluginId,
         ...(session === undefined ? {} : { session }),
         fields: { title: { type: "text", text: "A plugin asks" }, what: { type: "text", text }, source },
+        words: { title: "Answer a plugin?", line: `${nameInLine(name) ?? "A plugin"} asks you this.`, acts: ["what", ...(nameInLine(name) === undefined ? ["source"] : [])] },
       });
       return { allowed: decision.allowed, card: decision.cardId ?? "" };
     } finally {

@@ -14,6 +14,7 @@ import { tombstoneBot, tombstoneConversation, tombstoneSessions } from "./tombst
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, type SessionFileDeps } from "./session-files";
 import { agentSessionsOf, placedOf } from "./agent-sessions";
 import { orderThere, settleThere, type PlacedDeps } from "./placed";
+import { nameInLine } from "../approvals/title-name";
 
 export interface BotDeletionMethodsDeps {
   home: string;
@@ -70,6 +71,8 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
         card: {
           change: "bot-delete",
           title: left === undefined ? "Delete this bot?" : "Some of its files couldn't be deleted. Try again?",
+          asks: left === undefined ? "Delete a bot?" : "Try again?",
+          ...(left === undefined ? { does: `delete ${nameInLine(name) ?? "this bot"} for good. It can't be undone` } : {}),
           yes: "Delete",
           what: left === undefined ? "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead." : left.message,
           rows: [
