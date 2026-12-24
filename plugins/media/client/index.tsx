@@ -89,6 +89,7 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: MediaApp; vie
     importPicked: () => ctl.importPicked(),
     save: () => ctl.save(),
     saveAs: () => ctl.saveAs(),
+    rename: (name: string) => ctl.rename(name),
     history: (action: "undo" | "redo") => editor.call("execute", [`edit.${action}`, {}]).catch(() => undefined),
     about: () => setAbout((v) => !v),
   };

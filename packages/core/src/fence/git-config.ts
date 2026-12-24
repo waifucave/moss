@@ -14,6 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { blocking } from "../loop-watch";
+import { gitProgram } from "../platform/git-program";
 export interface GitConfigKey {
   /** Dotted display form, lowercased except any subsection. */
   readonly dotted: string;
@@ -117,7 +118,7 @@ export function parseGitConfigWithGit(text: string): Map<string, string[]> | nul
     dir = mkdtempSync(join(tmpdir(), "moss-gitcfg-"));
     const f = join(dir, "config");
     writeFileSync(f, text, { mode: 0o600 });
-    const r = blocking("git config --list (child process)", () => spawnSync("git", ["config", "--file", f, "--list", "-z", "--no-includes"], { encoding: "buffer", timeout: 10_000 }));
+    const r = blocking("git config --list (child process)", () => spawnSync(gitProgram(), ["config", "--file", f, "--list", "-z", "--no-includes"], { encoding: "buffer", timeout: 10_000 }));
     if (r.status !== 0 || r.error) return null;
     const m = new Map<string, string[]>();
     for (const rec of (r.stdout as Buffer).toString("utf8").split("\0")) {

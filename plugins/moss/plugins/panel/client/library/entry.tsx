@@ -33,6 +33,8 @@ const PARTS_AWAY = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\s(?:sr
 
 const PREVIEWS_KEPT = 400;
 const previews = new Map<string, Promise<LibraryPreview>>();
+/** The files renamed in this window, by the id they had: another page may still ask for one by it. */
+const movedTo = new Map<string, string>();
 
 export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const core = useCore();
@@ -55,6 +57,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const { entries: editors } = useSpotEntries("file.edit");
   /** A new file: `item` as the page shows it until the list has it, `placed` once it was given its place. */
   const [draft, setDraft] = useState<{ key: string; item: LibraryItem; entry: string; extension: string; name: string; placed?: true } | undefined>(undefined);
+  /** What was renamed here, by the id it had, for as long as the engine's list still has it under that. */
+  const [renamed, setRenamed] = useState<ReadonlyMap<string, LibraryItem>>(() => new Map());
   /** Where the editor's first save goes, by its question. */
   const [place, setPlace] = useState<{ ask: number; path?: string; name?: string } | undefined>(undefined);
   const [dirty, setDirty] = useState(false);
@@ -142,13 +146,14 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     if (core === undefined || wanted === undefined) return;
     let live = true;
     const session = /^[so]\.([A-Za-z0-9_-]+)\./.exec(wanted)?.[1];
-    const find = (cursor?: string): Promise<void> => (core.call("library.list", { ...(session === undefined ? {} : { session }), limit: 100, ...(cursor === undefined ? {} : { cursor }) }) as Promise<Page>).then((p) => {
-      const it = p.items.find((i) => i.id === wanted);
+    const find = (id: string, cursor?: string): Promise<void> => (core.call("library.list", { ...(session === undefined ? {} : { session }), limit: 100, ...(cursor === undefined ? {} : { cursor }) }) as Promise<Page>).then((p) => {
+      const it = p.items.find((i) => i.id === id), now = movedTo.get(id);
       if (!live) return;
       if (it !== undefined) setSelected(it);
-      else if (p.more && p.cursor !== undefined) return find(p.cursor);
+      else if (p.more && p.cursor !== undefined) return find(id, p.cursor);
+      else if (now !== undefined && id === wanted) return find(now);
     });
-    find().catch(() => undefined);
+    find(wanted).catch(() => undefined);
     return () => { live = false; };
   }, [core, wanted]);
 
@@ -191,23 +196,49 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   }, [core, at, viewer]);
 
   const mine = page?.of === of ? page : undefined;
+  const renamedItems = useMemo(() => {
+    const items = mine?.items ?? [];
+    if (renamed.size === 0) return items;
+    const there = new Set(items.map((i) => i.id));
+    return items.flatMap((i) => { const to = renamed.get(i.id); return to === undefined ? [i] : there.has(to.id) ? [] : [to]; });
+  }, [mine?.items, renamed]);
   // What is listed of it now, so an environment that came back is seen.
-  const now = selected === undefined ? undefined : mine?.items.find((i) => i.id === selected.id) ?? selected;
+  const now = selected === undefined ? undefined : renamedItems.find((i) => i.id === selected.id) ?? selected;
   useEffect(() => { if (now !== undefined && selected !== undefined && (now.off !== selected.off || now.at !== selected.at)) setSelected(now); }, [now?.off, now?.at]);
   const edited = draft !== undefined ? { id: draft.key, entry: draft.entry, extension: draft.extension } : editor !== undefined && now !== undefined && now.off !== true ? { id: now.id, entry: editor, extension, path: now.own!.path! } : undefined;
   const onPlace = (_id: string, ask: number, ext: string) => {
     if (core === undefined || draft === undefined) return setPlace({ ask });
     setProblem(undefined);
     (core.call("library.place", { name: draft.name.trim() === "" ? draft.item.name : draft.name, extension: ext }) as Promise<{ id: string; name: string; path: string; folder: string }>).then((r) => {
+      // The name is this new file's now, whatever had it before.
+      movedTo.delete(r.id);
+      setRenamed((m) => { if (!m.has(r.id)) return m; const next = new Map(m); next.delete(r.id); return next; });
       setPlace({ ask, path: r.path, name: r.name });
       setDraft((d) => (d === undefined ? d : { ...d, placed: true, name: r.name, item: { ...d.item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
     }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? err.message : L.failed); });
   };
+  /** The file edited here has another name: the page, its list and what is opened later go by that. Its editor stays the one it is, under the
+   *  key it has, with what isn't saved in it. */
+  const onRenamed = (_id: string, path: string) => {
+    const was = beside;
+    if (edited === undefined || was?.own === undefined) return;
+    const name = path.slice(path.lastIndexOf("/") + 1), item: LibraryItem = { ...was, id: was.id.slice(0, was.id.length - was.name.length) + name, name, own: { ...was.own, path } };
+    setProblem(undefined);
+    setDraft({ key: edited.id, entry: edited.entry, extension: edited.extension, name, placed: true, item });
+    // Where the editor finds it when it has to start again.
+    setPlace({ ask: 0, path, name });
+    setSelected(undefined);
+    movedTo.delete(item.id);
+    movedTo.set(was.id, item.id);
+    for (const [from, to] of movedTo) if (to === was.id) movedTo.set(from, item.id);
+    setRenamed((r) => { const next = new Map([...r].map(([from, to]) => [from, to.id === was.id ? item : to] as const)); next.set(was.id, item); next.delete(item.id); return next; });
+    setSaved((n) => n + 1);
+  };
   // A session's own file stays listed without what the library kept of it; one that was only there goes.
-  const shownItems = useMemo(() => (mine?.items ?? []).flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [mine?.items, gone]);
-  const listed = draft?.placed === true ? mine?.items.find((i) => i.id === draft.item.id) : undefined;
+  const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
+  const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
-  const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
+  const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
     setDirty(s.dirty);
     if (!s.dirty) setSaved((n) => n + 1);
     if (s.saved === undefined || s.saved !== saving) return;

@@ -361,6 +361,23 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(asked.last, .some(nil))
     }
 
+    /// Started on an environment that can't be reached now: said as it is, not as an error, and what was started is kept instead of started again.
+    func testAStartOnAnEnvironmentThatIsAwayIsSaidAndKept() async throws {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        m.firstMessage = "Fix the login"
+        await c.startAway("Laptop can't be reached now, and your session was started there. It is in your list when it is back.")
+        let none = await m.start()
+        XCTAssertNil(none)
+        XCTAssertNil(m.errorText)
+        XCTAssertEqual(m.note, "Laptop can't be reached now, and your session was started there. It is in your list when it is back.")
+        XCTAssertNotNil(m.pendingID, "the one that was started")
+        XCTAssertEqual(m.firstMessage, "Fix the login")
+        m.noted()
+        XCTAssertNil(m.note); XCTAssertNil(m.pendingID)
+    }
+
     func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {
         let decoder = JSONDecoder()
         let session = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"session","session":"a"},"to":{"session":"b"},"count":3}"#.utf8))

@@ -131,6 +131,8 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
+      // The trial that says whether a landing's content has been tested already: a landing's two runs, and nobody waits for it.
+      if (cond === "github.event_name == 'merge_group' || github.event_name == 'pull_request'") return event === "merge_group" || event === "pull_request";
       // Only `scope=own` prints this output, and only a manual run can be one.
       if (cond.includes("needs.changes.outputs.own == 'true' &&") && event !== "workflow_dispatch") return false;
       // The acceptance run and the lane gate: a push to an integration branch and a manual run only; with `|| merge_group`, a queue group too.
@@ -151,7 +153,7 @@ describe("ci-changes", () => {
     // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
     const OWN_ONLY = ["core-linux-own", "parity-mac", "typecheck-at-once", "workspaces-at-once", "core-linux-at-once", "scripts-at-once", "short-tests"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
-    expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
+    expect(on("pull_request")).toEqual(["already-tested", "changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
     expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...OWN_ONLY, ...LANE_ONLY].includes(id)).sort());
@@ -163,7 +165,7 @@ describe("ci-changes", () => {
     expect(["lane-gate", on("pull_request").includes("lane-gate"), on("merge_group").includes("lane-gate"), on("push").includes("lane-gate"), on("workflow_dispatch").includes("lane-gate")]).toEqual(["lane-gate", false, false, true, true]);
     // The queue is the full run: every acceptance run, the CLI's and the mount's suites and the computers unit on Windows run in it, on a push's and a manual run's job types too, never on a pull request, and `gate` waits for each.
     for (const id of QUEUE_FULL) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
-    // The Windows acceptance (lane WA) is a manual run's only (and the twice-a-day dispatch's, nightly-lane-int.yml): 25 jobs of half an hour each are not for every queue group.
+    // The Windows acceptance (lane WA) is a manual run's only (and the all-day dispatch's, nightly-lane-int.yml): 25 jobs of half an hour each are not for every queue group.
     expect(["acceptance-windows", on("pull_request").includes("acceptance-windows"), on("merge_group").includes("acceptance-windows"), on("push").includes("acceptance-windows"), on("workflow_dispatch").includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false, false, true]);
     // And the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0).
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
@@ -181,7 +183,7 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", "short-tests", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["already-tested", "short-tests", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
     for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
@@ -296,7 +298,7 @@ describe("ci-changes", () => {
     // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own", "at_once"].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade", "short-tests"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "already-tested", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade", "short-tests"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -850,7 +852,7 @@ describe("the scope a run states", () => {
   });
 });
 
-// Where the full run happens: a push to an integration branch runs the tip checks, the merge queue runs everything, the twice-a-day workflow
+// Where the full run happens: a push to an integration branch runs the tip checks, the merge queue runs everything, the all-day workflow
 // starts the rest (owner's decision of 2026-12-15).
 describe("the shape of the full run", () => {
   const root = join(import.meta.dir, "..");
@@ -892,11 +894,11 @@ describe("the shape of the full run", () => {
     expect(machine[cache]!.with!.path).toBe("${{ runner.temp }}/moss-headless/cft");
   });
 
-  test("the twice-a-day workflow: a push to lane-int/moss and two schedules, one at a time, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
-    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { push: unknown; schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } }; concurrency: unknown; jobs: Record<string, { if?: string }> };
+  test("the all-day workflow: a push to lane-int/moss and two schedules, one at a time, a force input, and every workflow that left the push trigger is dispatched on lane-int/moss and can be", () => {
+    const nightly = Bun.YAML.parse(text("nightly-lane-int.yml")) as { on: { push: unknown; schedule: Array<{ cron: string }>; workflow_dispatch: { inputs: Record<string, { default: unknown }> } }; jobs: Record<string, { if?: string; concurrency?: unknown }> };
     expect(nightly.on.push).toEqual({ branches: ["lane-int/moss"] });
-    expect(nightly.concurrency).toEqual({ group: "full-run-lane-int", "cancel-in-progress": false });
-    expect([nightly.jobs.dispatch!.if, nightly.jobs["job-limits"]!.if]).toEqual([undefined, "${{ github.event_name != 'push' }}"]);
+    expect(nightly.jobs.dispatch!.concurrency).toEqual({ group: "full-run-lane-int", "cancel-in-progress": false });
+    expect([nightly.jobs.dispatch!.if, nightly.jobs["job-limits"]!.if]).toEqual([undefined, "${{ github.event_name != 'push' && github.event.inputs.ended != 'true' }}"]);
     expect(nightly.on.schedule).toHaveLength(2);
     const hours = nightly.on.schedule.map((c) => Number(c.cron.split(" ")[1]));
     expect(Math.abs(hours[1]! - hours[0]!)).toBe(12);
@@ -919,7 +921,7 @@ describe("the shape of the full run", () => {
     expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
   });
 
-  test("a push to lane-int starts ci.yml's quick checks and no other workflow but the one that starts the full run when it is due (the rest run in the merge queue and twice a day)", () => {
+  test("a push to lane-int starts ci.yml's quick checks and no other workflow but the one that starts the full run when it is due (the rest run in the merge queue and all day on its tip)", () => {
     for (const f of readdirSync(join(root, ".github", "workflows")).filter((x) => x.endsWith(".yml") && x !== "ci.yml" && x !== "nightly-lane-int.yml")) {
       const doc = Bun.YAML.parse(text(f)) as { on?: string | string[] | { push?: { branches?: string[]; "branches-ignore"?: string[] } | null } };
       // A bare `on: push` (or `on: [push, …]`, or `push:` with nothing under it) is every branch, lane-int too.
@@ -946,7 +948,7 @@ describe("the shape of the full run", () => {
     expect(COVERED).toEqual(["local-ports-apparmor.yml"]);
     for (const f of COVERED) {
       expect([f, onLane(f)]).toEqual([f, false]);
-      // ...and it still runs where it did: a push to main, the merge queue (its paths), the weekly schedule, by hand, and the twice-a-day run.
+      // ...and it still runs where it did: a push to main, the merge queue (its paths), the weekly schedule, by hand, and the all-day run.
       const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group: { paths: string[] }; schedule: unknown[]; workflow_dispatch: unknown } };
       expect(doc.on.push.branches).toEqual(["main"]);
       expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
@@ -986,7 +988,7 @@ describe("effectiveScope", () => {
     expect(effectiveScope({ ...lane, asked: "scoped", areas: "packages" })).toEqual({ scope: "scoped" });
     expect(effectiveScope({ ...lane, asked: "own" })).toEqual({ scope: "own" });
   });
-  test("never on main, lane-int/**, a merge group, a push or the twice-a-day dispatch; no base commit already runs everything", () => {
+  test("never on main, lane-int/**, a merge group, a push or the all-day dispatch; no base commit already runs everything", () => {
     for (const ref of ["main", "lane-int/moss", "lane-int/x", "gh-readonly-queue/main/pr-1-abc", "cowork/output-integration"]) expect([ref, effectiveScope({ ...lane, ref, asked: "all" }).scope]).toEqual([ref, "all"]);
     for (const event of ["merge_group", "push", "schedule", "pull_request"]) expect([event, effectiveScope({ ...lane, event, asked: "all" }).scope]).toEqual([event, "all"]);
     // (nightly-lane-int.yml dispatches `only=all scope=all` on lane-int/moss)

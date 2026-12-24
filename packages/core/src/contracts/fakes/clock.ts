@@ -1,6 +1,7 @@
 // FakeClock: time moves only when a test says so. `advance` fires every timer that falls due, in order, including
 // timers set while it runs. Timers run on monotonic time, so `correct` (a sync moving the shared time) never fires or
 // delays one.
+import { logFlushesForTests } from "../../sessions/event-log";
 import type { Clock, ClockStatus, TimerHandle } from "../clock";
 
 interface Timer {
@@ -92,9 +93,15 @@ export class FakeClock implements Clock {
   }
 }
 
-/** Lets promise callbacks run: the fakes settle through microtasks. */
+/** Lets promise callbacks run: the fakes settle through microtasks. What waits for a conversation log's flush to the drive
+ *  (a turn's beginning, a message's answer) runs too: those flushes are waited for. */
 export async function flush(rounds = 20): Promise<void> {
-  for (let i = 0; i < rounds; i++) await Promise.resolve();
+  for (;;) {
+    for (let i = 0; i < rounds; i++) await Promise.resolve();
+    const drives = logFlushesForTests();
+    if (drives === undefined) return;
+    await drives;
+  }
 }
 
 /** Advances a fake clock in steps, letting promises settle between them, so code that awaits between timers (a

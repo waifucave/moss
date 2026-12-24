@@ -6,9 +6,13 @@
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
+// A step with `wait` is taken that many seconds later: after work the editor does by itself, such as cleaning a photo.
+// A scene with `photo` gives a signature on paper, as a phone takes it, not one on nothing.
 // A scene with `ink` says where the ink of its stroke has to be.
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
-// for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample.
+// for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample; `"large"` is an A4 page at 600 dpi.
+// A scene with `reader` has a stand-in for the computer's text recognition that answers after so many seconds.
+// A step with `clock` says how long the page stood still during that many seconds after it: the frames that came late.
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -17,7 +21,7 @@ import { createReadStream, mkdirSync, readFileSync, statSync, writeFileSync } fr
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { extname, join, resolve, sep } from "node:path";
-import { scannedPage, signaturePicture } from "./scanned-page.mjs";
+import { scannedPage, scannedWords, signaturePicture } from "./scanned-page.mjs";
 
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("Run the pictures on the CI runner");
 const { chromium } = createRequire(new URL("../../plugins/moss/plugins/shell/package.json", import.meta.url))("playwright");
@@ -53,7 +57,7 @@ const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => 
 // editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
 // `mac`: the page is told that it runs on a Mac, whose signs the shortcuts then have to be written in.
 const onMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-async function open(theme, size, { mac = false, scan = false } = {}) {
+async function open(theme, size, { mac = false, scan = false, photo = false, reader = 0 } = {}) {
   const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
   const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US", ...(mac ? { userAgent: onMac } : {}) });
   if (mac) await context.addInitScript(() => {
@@ -62,11 +66,26 @@ async function open(theme, size, { mac = false, scan = false } = {}) {
   });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   if (scan) {
-    const body = await scannedPage(context);
+    const body = await scannedPage(context, scan);
     await context.route(origin + "/sample", route => route.fulfill({ body, contentType: "application/pdf", headers: { "Cross-Origin-Resource-Policy": "same-origin" } }));
   }
+  // A stand-in for the computer's own text recognition (plugins/creative/client/reader.ts), which this runner has none of: it knows the scanned
+  // page of scanned-page.mjs and answers after so many seconds.
+  if (reader) await context.addInitScript(([seconds, lines]) => {
+    globalThis.mossReader = {
+      about: async () => ({ languages: [["en-US", "English"], ["fr-FR", "French"], ["de-DE", "German"], ["ja-JP", "Japanese"]], preferred: "en-US" }),
+      open() {
+        const port = { onmessage: null, onerror: null, terminate() {}, postMessage(m) {
+          if (m.type !== "page") return;
+          const k = m.width / 1240;
+          setTimeout(() => port.onmessage?.({ data: { type: "lines", id: m.id, lines: JSON.stringify(lines.map(l => l.map(([w, x0, y0, x1, y1]) => [w, x0 * k, y0 * k, x1 * k, y1 * k, 100]))) } }), seconds * 1000);
+        } };
+        return port;
+      },
+    };
+  }, [reader, await scannedWords(context)]);
   const page = await context.newPage();
-  page.on("filechooser", async chooser => chooser.setFiles({ name: "signature.png", mimeType: "image/png", buffer: await signaturePicture(context) }));
+  page.on("filechooser", async chooser => chooser.setFiles({ name: "signature.png", mimeType: "image/png", buffer: await signaturePicture(context, photo) }));
   const errors = [];
   page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
   page.on("console", m => { if (["warning", "error"].includes(m.type()) && !m.text().includes("GL Driver Message")) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
@@ -134,6 +153,14 @@ async function shown(page, query) {
 }
 
 async function step(page, size, s, base) {
+  if (s.wait) await page.waitForTimeout(s.wait * 1000);
+  if (s.clock) await page.evaluate(() => {
+    const late = globalThis.lateFrames = [];
+    let last = performance.now();
+    const start = last;
+    const tick = () => { const at = performance.now(); if (at - last > 100) late.push([Math.round(last - start), Math.round(at - last)]); last = at; globalThis.lateFrames === late && requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
   if (s.at) {
     const found = (await shown(page, s.at)).filter(w => w.label === s.at && Array.isArray(w.rect))[s.nth ?? 0];
     if (!found) throw new Error(`${s.at} does not show`);
@@ -195,7 +222,7 @@ async function step(page, size, s, base) {
   }
   if (s.key) await page.keyboard.press(s.key);
   else if (s.type) await page.keyboard.type(s.type);
-  else if (s.press) await page.locator(s.press).click();
+  else if (s.press) await page.locator(s.press).click({ button: s.button ?? "left" });
   else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
   else if (s.run) await page.evaluate(([id, [command, params]]) => {
     const editor = globalThis[id];
@@ -230,6 +257,11 @@ async function step(page, size, s, base) {
     else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
   }
   await settle(page);
+  if (s.clock) {
+    await page.waitForTimeout(s.clock * 1000);
+    const late = await page.evaluate(() => { const l = globalThis.lateFrames; globalThis.lateFrames = undefined; return l; });
+    console.log(`${base} stood still (ms after the step, ms long): ${JSON.stringify(late)}; longest ${Math.max(0, ...late.map(l => l[1]))}`);
+  }
 }
 
 // Every scene starts from a freshly opened document: what one opened never shows in the next.

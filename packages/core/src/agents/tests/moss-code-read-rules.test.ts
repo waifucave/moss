@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 
@@ -47,6 +48,8 @@ test("a rule added while MOSS Code runs: its next turn starts a new runtime, res
     expect((opened[0]!.options as { managedSettings?: unknown }).managedSettings).toEqual({ permissions: { deny: ["Read(//rules-v1)"] } });
     expect((opened[1]!.options as { managedSettings?: unknown }).managedSettings).toEqual({ permissions: { deny: ["Read(//rules-v2)"] } });
     expect((opened[1]!.options as { resume?: string }).resume).toBe(id);
+    // Each start tells the runtime MOSS's own git.
+    expect(opened.map((o) => (o.options as { gitProgram?: string }).gitProgram)).toEqual([runtimeGit().gitProgram, runtimeGit().gitProgram]);
     expect(s.agentSessionId).toBe(id);
     expect((await s.prompt({ text: "four" })).stopReason).toBe("end_turn");
     expect(opened).toHaveLength(2);

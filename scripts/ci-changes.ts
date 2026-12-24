@@ -50,7 +50,7 @@ export const CI_GLOBAL: readonly Pattern[] = [
 
 /** The Windows fence's own definition: the called workflow and its PowerShell. It is the `windows` area alone: it starts `windows-fence` (a Windows runner) and no macOS job.
  *  (`machine-windows` has no step for these files: its steps run on the workspaces, the daemon and the app. The merge queue's frozen map, scripts/ci/queue-map.ts, still sends it to the old areas.) */
-const WINDOWS_CI: readonly Pattern[] = [".github/workflows/windows-fence.yml", "scripts/ci/windows-fence/"];
+const WINDOWS_CI: readonly Pattern[] = [".github/workflows/windows-fence.yml", "scripts/ci/windows-fence/", "scripts/ci/win-modules.ps1", "scripts/ci/win-default-profile.ps1"];
 
 /** Paths no job reads: documents and the repository's own housekeeping. A change to only these runs no area (the names-and-layout
  *  checks and the gate run always). Everything else must be in an area, or it runs every area. */
@@ -150,11 +150,11 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // (and the sources of the Windows-only core tests that job runs: the plugin host's pipe link and process, the plugin guard's run folder, the ACL read-back, the caller probe, the secrets store, the deletion's wait for a held folder)
   windows: [...WINDOWS_CI, "packages/core/src/plugin-host/", "packages/core/src/registry/plugin-run.ts", "packages/core/src/platform/win-acl.ts", "packages/core/src/platform/caller-probe.ts",
     "packages/core/src/secrets/", "packages/core/src/deletion/", "packages/core/test/platform/win-acl.test.ts"],
-  // the fence and the approval checks, and the Windows launcher's own sources: the windows-fence end-to-end job as a guard IN the lane gate
+  // the fence and the approval checks, and the Windows launcher's own sources: the windows-fence setup and end-to-end jobs as a guard IN the lane gate
   // (`windows-fence-guard`, lane WS11), so a change that weakens the fence or its share refusal never reaches the integration branch green
-  // (and the guard's own test file: weakening the test weakens the guard)
-  fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
-    "scripts/ci/windows-fence/build-launcher.ps1", "scripts/ci/windows-fence/pinned-msvc.ps1"],
+  // (and the guard's own test file and the list of its parts: weakening the test weakens the guard)
+  fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", "packages/core/test/fence/win-parts.ts", "packages/core/test/fence/fails-closed.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
+    "scripts/ci/windows-fence/build-launcher.ps1", "scripts/ci/windows-fence/pinned-msvc.ps1", "scripts/ci/windows-fence/suite.ps1"],
   cli: [...CORE, "packages/cli/"],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
   // repo-wide source scans (the native channel's anti-wiring test reads every package's src/ and scripts/), so any
@@ -216,7 +216,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
 export const PARKED: readonly CiArea[] = ["swift", "cowork", "previewdevice"];
 
 /** What a push to an integration branch runs (besides the names and layout checks, which always run): the Linux typecheck, the lockfile check
- *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the twice-a-day run's (nightly-lane-int.yml). */
+ *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the all-day run's (nightly-lane-int.yml). */
 export const TIP_AREAS: readonly CiArea[] = ["typecheck", "lockfiles", "codegen"];
 
 export const CI_AREA_NAMES = Object.keys(CI_AREAS) as CiArea[];
@@ -511,7 +511,7 @@ function bunTestArgs(run: string): string[] {
 }
 
 /** Every `bun test` the workflows' steps run, with the ci.yml job behind it: ci.yml's own jobs, and the called workflows' jobs under the
- *  ci.yml job that calls them (windows-fence.yml's under `windows-fence`, its end-to-end job under `windows-fence-guard` too; parity.yml's
+ *  ci.yml job that calls them (windows-fence.yml's under `windows-fence`, its setup and end-to-end jobs under `windows-fence-guard` too; parity.yml's
  *  under `parity`). Read from the workflows each time, so a step that starts running a file moves its home with it. */
 export function workflowTests(root: string = resolve(import.meta.dir, "..")): StepTests[] {
   const read = (file: string) => (Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { jobs: Record<string, WfJob> }).jobs;
@@ -545,7 +545,7 @@ export function workflowTests(root: string = resolve(import.meta.dir, "..")): St
   for (const [id, job] of Object.entries(ci)) {
     if (job.uses !== undefined) {
       const called = read(job.uses.replace(/^\.\/\.github\/workflows\//, ""));
-      for (const [cid, cjob] of Object.entries(called)) if (id !== "windows-fence-guard" || cid === "e2e") add(id, cjob);
+      for (const [cid, cjob] of Object.entries(called)) if (id !== "windows-fence-guard" || cid === "e2e" || cid === "setup") add(id, cjob);
     } else add(id, job);
   }
   return out;
@@ -786,7 +786,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
 
 /** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
  *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
- *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  main, an integration branch (`lane-int/**`, which the all-day dispatch runs), a merge-queue group or a push; and a run with no base
  *  commit already runs everything (fail closed), so there is nothing to lower. */
 export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
   const ref = i.ref.replace(/^refs\/heads\//, "");
@@ -902,7 +902,7 @@ if (import.meta.main) {
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
   const baseShort = base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {};
   const scoped = own !== undefined ? ownScopeOf({ changed, own, why, ...baseShort }) : scopeOf({ changed, areas, units, why, ...baseShort, onlyAcceptance });
-  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the twice-a-day run's`;
+  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the all-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
@@ -934,7 +934,7 @@ if (import.meta.main) {
       return "Left out " + job + " — " + reason;
     });
     if (own.outputs.windows_fence && !own.outputs.windows_suite) {
-      for (const job of ["e2e", "first-run", "standard-user", "standard-user-interactive"]) omitted.push("Left out windows-fence/" + job + " — Windows unit tests only");
+      for (const job of ["setup", "e2e", "first-run", "standard-user", "standard-user-interactive"]) omitted.push("Left out windows-fence/" + job + " — Windows unit tests only");
     }
     for (const unit of ON_GITHUB) if (!units.includes(unit)) omitted.push("Left out acceptance and acceptance-linux / " + unit + " — no matching step, shared harness change or request");
     for (const unit of units) if (!own.mac.units.includes(unit)) omitted.push("Left out acceptance / " + unit + " — Linux only here (acceptance-linux ran it)");

@@ -12,6 +12,7 @@ import { botChildFor } from "../../../src/agents/bot-child";
 import { notAvailableHere } from "../../../src/agents/sandbox/in-process";
 import { IN_PROCESS_BACKEND_ID, inProcessAgentBackend, type InProcessBackendDeps } from "../../../src/runtime-sdk/turn-loop/subagent-backend";
 import type { CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
+import { runtimeGit } from "../../../src/platform/git-program";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -67,7 +68,8 @@ describe("the moss subagent where the core serves the shell (Windows, the fence 
     expect(await backend.detect()).toEqual({ installed: true, identityOk: true, versionOk: true, sandboxed: true });
     const session = await backend.start(specOf(root, "alpha"));
     try {
-      const options = seen.options as Options & { canUseTool: CanUseTool };
+      const options = seen.options as Options & { canUseTool: CanUseTool; gitProgram?: string };
+      expect(options.gitProgram).toBe(runtimeGit().gitProgram);
       // The runtime's own Bash and PowerShell are not offered; the core's are, under their plain names, from its in-process server.
       expect(options.tools).not.toContain("Bash");
       expect(options.tools).not.toContain("PowerShell");

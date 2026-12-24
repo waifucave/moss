@@ -219,6 +219,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   /** A file of a bot's conversation that was sent into the library: found there, as a coding session's is. */
   const isKept = (id: string, seq: number, n: number): boolean => deps.keptFiles?.() !== undefined && listedFile(replyDoorDeps(), id, seq, n)?.file !== undefined;
   const found = new Map<string, { at: number; name: Named; file: Found }>();
+  /** The person hears that their answer was taken once the drive holds it. (An answer an agent waits for is recorded as that wait ends, in this same
+   *  step of the engine.) */
+  const answerKept = async (id: string): Promise<void> => {
+    await new Promise<void>((r) => setTimeout(r, 0));
+    if (!(await host.settled(id))) throw new ContractError("failed", "Your answer couldn't be saved on this environment. Check its disk, then restart MOSS there.");
+  };
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
     const v = view(id);
@@ -609,6 +615,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const said = deps.connectorQuestion(id, callId, { answers, skipped: skipped === true });
         if (said !== undefined) {
           if (!said.ok) throw new ContractError(said.code, said.message);
+          await answerKept(id);
           return { ok: true as const };
         }
       }
@@ -635,6 +642,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const outcome = skipped === true ? deps.questions?.skip(id, callId) ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` } : deps.questions?.answer(id, callId, answers, by, notes)
         ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` };
       if (!outcome.ok) throw new ContractError(outcome.code, outcome.message);
+      await answerKept(id);
       return { ok: true as const };
     }),
 

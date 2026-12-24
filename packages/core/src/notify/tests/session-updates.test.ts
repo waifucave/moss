@@ -299,6 +299,7 @@ describe("a background agent", () => {
     await w.settle();
     w.clock.advance(FINISH_MIN_MS);
     botsAgent.end({ text: "done" });
+    await w.settle();
     mine.end({ text: "done" });
     await w.settle();
     expect(w.heard.map((u) => [u.kind, u.sessionKind, u.session, u.bot, u.phones])).toEqual([

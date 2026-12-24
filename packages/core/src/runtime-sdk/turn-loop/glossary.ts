@@ -417,7 +417,7 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
 export const STARTING_WAIT_MS = 5_000;
 
 /** The plugins still starting once they had `STARTING_WAIT_MS` to list their tools, of those the session gets. Returns at once when none is starting. */
-export async function stillAfterWait(mcp: { stillStarting(): { id: string; name: string }[]; settled(ms: number): Promise<void> }, serves: (pluginId: string) => boolean): Promise<{ id: string; name: string }[]> {
+export async function stillAfterWait(mcp: { stillStarting(): { id: string; name: string }[]; settled(ms: number): Promise<unknown> }, serves: (pluginId: string) => boolean): Promise<{ id: string; name: string }[]> {
   if (!mcp.stillStarting().some((p) => serves(p.id))) return [];
   await mcp.settled(STARTING_WAIT_MS).catch(() => {});
   return mcp.stillStarting().filter((p) => serves(p.id));

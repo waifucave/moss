@@ -63,6 +63,7 @@ describe("waiting", () => {
     host.open({ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio" }, new FakeSessionDriver());
     host.open({ id: "agent_1", kind: "agent", bot: "moss", parent: "b_moss", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
     expect(host.get("b_moss")!.waiting).toEqual({ tasks: 0, children: 1 });
+    await flush();
     // The parent's view was sent again when its child started.
     expect(views.filter((v) => v.id === "b_moss").at(-1)!.waiting).toEqual({ tasks: 0, children: 1 });
     host.taskStarted("b_moss", "bash_1");
@@ -71,6 +72,7 @@ describe("waiting", () => {
     expect(host.get("b_moss")!.waiting).toEqual({ tasks: 1, children: 0 });
     host.taskEnded("b_moss", "bash_1");
     expect(host.get("b_moss")!.waiting).toBeUndefined();
+    await flush();
     expect(views.filter((v) => v.id === "b_moss").at(-1)!.waiting).toBeUndefined();
     // A session it doesn't know, or a task never started, changes nothing.
     host.taskStarted("s_nobody", "x");

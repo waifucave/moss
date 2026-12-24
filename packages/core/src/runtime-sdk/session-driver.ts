@@ -81,6 +81,7 @@ import { linkedRouterSupportsRunHome, disposeFailedRunHome } from "./run-home-su
 import { isRetiredCatalogTag } from "../providers/catalog-role-problems";
 import { MOSS_PEER_VERSIONS } from "./versions";
 import { hookShellPathFor } from "./hook-shell";
+import { runtimeGit } from "../platform/git-program";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { mossSystemPromptFor } from "./system-prompt";
 import { dispatchEffortFor } from "../agent/dispatch-config";
@@ -1314,6 +1315,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         ...(deps.hooksFor === undefined ? {} : { hooks: deps.hooksFor({ ...capSession, capabilityKeys }).moss }),
         // Windows, from the runtime that takes it: the shell a settings file's command hooks run in is Git for Windows' bash, as the Bash tool's.
         ...(hookShell === undefined ? {} : { hookShellPath: hookShell }),
+        ...runtimeGit(),
         // P8d-8 (D30): a LIVE read at every incarnation — `runtimes.advisorModel` when the user set
         // one, else MOSS's own D30 default for this session's model family (`advisor-reviewer.ts`'s
         // `d30DefaultModel`), so `Options.advisor.model` is ALWAYS explicit rather than depending on

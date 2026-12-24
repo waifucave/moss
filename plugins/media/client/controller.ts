@@ -17,6 +17,7 @@ import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedM
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
+import { renamedPath } from "../../creative/shared/rename";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
@@ -528,6 +529,28 @@ export class PanelController {
 
   answerSheet(yes: boolean): void {
     this.#sheet?.(yes);
+  }
+
+  /** Rename…: the document's own file gets another name, in its folder; what is open stays as it is, unsaved changes too. Only for a file opened from
+   *  MOSS's folders: one picked with Open… or Save as… is known here by its permission only. */
+  async rename(typed: string): Promise<boolean> {
+    return this.#serial(async () => {
+      const t = this.view.target;
+      const ch = this.#channel;
+      if (t?.kind !== "path") return false;
+      try {
+        const to = renamedPath(t.path, typed);
+        if (to === t.path) return true;
+        if (ch === undefined) throw new Error("the Media plugin isn't connected; try again in a moment");
+        await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
+        this.#o.editor.renamed(baseName(to));
+        this.#update({ target: { kind: "path", path: to }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        return true;
+      } catch (e) {
+        this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
+        return false;
+      }
+    });
   }
 
   async #write(to: Target, bytes: Uint8Array): Promise<void> {

@@ -48,6 +48,7 @@ export type ToHost =
   | { op: "mine"; nonce: string }
   /** The person's own Open… over unsaved work: the editor restarts to drop it, and this file (it comes as the bytes) waits at the host for the new frame. */
   | { op: "keep"; name: string; at: number }
+  | import("./rename").RenameMsg
   | { op: "write"; to: { kind: "path"; path: string } | { kind: "grant"; token: string } }
   // The library's own backup, kept in the plugin's data folder: written in pieces (begin, each piece at its offset, end), read back in pieces.
   | { op: "backup-begin"; total: number; photos?: number }
@@ -58,6 +59,10 @@ export type ToHost =
   /** A restore at open failed (`on`) or the restored library is confirmed (off): no backup is written over the kept one while it is on. */
   | { op: "backup-hold"; on: boolean }
   /** Whether the once-only sentence was shown before; `mark` records that it is being shown now. */
-  | { op: "notice"; mark?: boolean };
+  | { op: "notice"; mark?: boolean }
+  // PDF only: the computer's own text recognition (host/read.ts): what it reads, the picture of one page (it comes as the bytes), and a Cancel.
+  | { op: "read-about" }
+  | { op: "read-page"; id: number; language?: string }
+  | { op: "read-stop"; id: number };
 
 export type SaveAnswer = { saved: true; name: string; to: string } | { saved: false; reason: string };

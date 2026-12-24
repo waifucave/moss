@@ -89,6 +89,11 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
 
+      # The PDF panel reads scans with Tesseract where a person has it; ci.yml's Linux rows run without it.
+      - name: Tesseract, as a person installs it
+        if: runner.os == 'Linux' && inputs.rows == 'creative'
+        run: bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-deu
+
       # Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 24.04's AppArmor turns off by default.
       - name: Chromium's sandbox
         if: runner.os == 'Linux'
@@ -114,6 +119,13 @@ jobs:
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       # Windows: the coding agent needs the fence, as acceptance-windows in ci.yml builds it.
       - name: Windows fence for the agent · build srt-win from the pinned source

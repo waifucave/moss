@@ -377,6 +377,13 @@ jobs:
     steps: &machine-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -654,6 +661,13 @@ jobs:
         include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'sealed-core') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
     steps: &sealed-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1310,6 +1324,13 @@ jobs:
     steps: &installers-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1486,6 +1507,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1637,6 +1665,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -2359,6 +2394,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -3144,6 +3186,18 @@ jobs:
         shell: pwsh
         run: scripts/ci/win-quiet.ps1
 
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
+      # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
+      # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
+      - name: The image's toolchains out of new Windows accounts (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-default-profile.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -3398,11 +3452,17 @@ jobs:
   # whose change runs the `computers` unit, as the Linux packaged job does (about 36 minutes here and 26-33 in the packaged form,
   # two Windows jobs beside the run's longer ones; in `gate`), and alone with `--only computers-windows`.
   computers-windows:
-    name: computers unit · windows
+    name: computers unit · windows · ${{ matrix.part }}
     needs: changes
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
+    # The unit's rows on three runners (scripts/acceptance/computers-parts.ts says which rows a part has, and its test that this list is that one): each
+    # pairs its own two engines, and its table is held to its own rows. One runner took 43 to 57 minutes over them all.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b, c]
     defaults:
       run:
         shell: bash
@@ -3411,6 +3471,7 @@ jobs:
       MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
+      MOSS_ACCEPT_COMPUTERS_PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -3421,6 +3482,12 @@ jobs:
       - name: Windows Defender off the work folders (this runner only)
         shell: pwsh
         run: scripts/ci/win-quiet.ps1
+
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
       # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
@@ -3530,7 +3597,7 @@ jobs:
         continue-on-error: true
         if: ${{ !cancelled() }}
         with:
-          name: computers-windows
+          name: computers-windows-${{ matrix.part }}
           path: ${{ runner.temp }}/computers-windows
           retention-days: 7
           if-no-files-found: warn
@@ -3541,7 +3608,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: computers-windows
+          ARTIFACT: computers-windows-${{ matrix.part }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
@@ -3575,6 +3642,12 @@ jobs:
       - name: Windows Defender off the work folders (this runner only)
         shell: pwsh
         run: scripts/ci/win-quiet.ps1
+
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
       # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
@@ -3806,6 +3879,18 @@ jobs:
       MOSS_PINNED_BUN: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The image's PowerShell toolkits (Az, Microsoft.Graph and more) off the machine's module folders: with them every Windows PowerShell of
+      # a sandbox setup and of an account's reset spends 25 to 39 s looking for its first cmdlet (the numbers are in the script).
+      - name: The image's PowerShell toolkits off the module folders (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
+      # Every fenced command's account is made anew from the default profile, where this image keeps 1.1 GB of toolchains: set aside,
+      # so a command here makes Windows write what it writes on a person's computer (the numbers are in the script).
+      - name: The image's toolchains out of new Windows accounts (this runner only)
+        shell: pwsh
+        run: scripts/ci/win-default-profile.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -4180,6 +4265,51 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: apple/Cowork/WinterCoworkLibkrun
         run: python3 -I -B tests/test_queue_guards.py
+
+  # A TRIAL (the owner, 2026-12-24: main doesn't test the same content twice): says for a landing which run has already tested exactly this content, the
+  # whole of it and green, or why there is no such proof (scripts/ci/proven.ts), and names the last run of the kinds the gate doesn't ask for (the phones,
+  # the Windows acceptance and the rest) with what was red. Everything runs all the same: no job and no gate reads this one.
+  # The scripts are main's own copy, never the landing's; what they judge is fetched beside it (commits and trees, nothing run from it).
+  already-tested:
+    name: already tested? (a trial, nothing is skipped)
+    if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15 # not measured: new with this trial
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.sha }}
+      BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Whether main's copy has the trial's scripts yet
+        id: copy
+        run: |
+          if [ -f scripts/ci/proven.ts ]; then echo "there=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice title=already tested::main has no copy of scripts/ci/proven.ts yet: nothing can be said before the next landing"; fi
+
+      - name: A run that tested exactly this
+        if: steps.copy.outputs.there == 'true'
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$HEAD_SHA"
+          git fetch -q --no-tags --depth=600 --filter=tree:0 origin "+refs/heads/lane-int/moss:refs/remotes/origin/lane-int/moss"
+          bun scripts/ci/proven.ts --repo "$REPO" --head "$HEAD_SHA" --base "$BASE_SHA" --event "$EVENT"
+
+      - name: The last run of what the gate doesn't ask for
+        if: ${{ !cancelled() && steps.copy.outputs.there == 'true' }}
+        run: bun scripts/ci/reds.ts --repo "$REPO" --unasked --summary "$GITHUB_STEP_SUMMARY"
 
   # The one check branch protection needs: it passes when every job above passed or was skipped because this change
   # does not touch its inputs, and fails when any failed or was cancelled.
