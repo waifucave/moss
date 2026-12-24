@@ -221,7 +221,7 @@ index 07fb8f8..2c0ed80 100644
  /// the keytips take their rects), then About.
  fn side_menu(ui: &mut Ui, band: f32, current: &str, has_document: bool, choice: &MenuChoice) {
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
-index 35d3e1b..385c288 100644
+index 35d3e1b..37e6906 100644
 --- a/crates/ui-egui/src/canvas.rs
 +++ b/crates/ui-egui/src/canvas.rs
 @@ -699,6 +699,17 @@ fn navigation_options(animations: bool) -> NavigationOptions {
@@ -269,7 +269,20 @@ index 35d3e1b..385c288 100644
          .options(options)
          // Hide White Space cuts each page to its text area: without the bodies the pages show whole.
          .bodies(&bodies)
-@@ -953,7 +971,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -931,7 +949,11 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+             crate::dialogs_smart_art::frame_button(app, ui, body.pages, layout);
+             if let Some(pass) = body.pass {
+                 ran = true;
+-                let response = run_page_tool(app, ui, layout, body, pass);
++                let mut response = run_page_tool(app, ui, layout, body, pass);
++                // MOSS: the bar and the cards lie over the page; a secondary click on them isn't the page's.
++                if response.context.as_ref().is_some_and(|r| !matches!(r.source, ContextSource::Key) && crate::quiet::covers(r.at)) {
++                    response.context = None;
++                }
+                 // A right click the page tool left asks for the menu: what it clicked becomes the selection first, so
+                 // the menu acts on it (the page tool takes the primary button only).
+                 if let Some(request) = response.context.filter(|r| !matches!(r.source, ContextSource::Key)) {
+@@ -953,7 +975,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
                              let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
                              fix.delta = (
                                  overshoot((r.min.x, r.max.x), (body.rect.min.x, body.rect.max.x)),
@@ -278,16 +291,20 @@ index 35d3e1b..385c288 100644
                              );
                          }
                          None => {
-@@ -1005,7 +1023,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -1004,8 +1026,10 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+         let s = rect.height() / page_h;
          let top_left = rect.min + vec2(c.x * s, c.top * s);
          let r = Rect::from_min_size(top_left, vec2((c.width * s).max(2.0), c.height * s)).expand2(vec2(40.0, 60.0));
-         fix.delta =
+-        fix.delta =
 -            (overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)), overshoot((r.min.y, r.max.y), (body_rect.min.y, body_rect.max.y)));
-+            (overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)), overshoot((r.min.y, r.max.y), (body_rect.min.y, crate::quiet::clear_of_the_bar(body_rect))));
++        fix.delta = (
++            overshoot((r.min.x, r.max.x), (body_rect.min.x, body_rect.max.x)),
++            overshoot((r.min.y, r.max.y), (body_rect.min.y, crate::quiet::clear_of_the_bar(body_rect))),
++        );
          fix.go_to = None;
      }
      // A jump to a page that was not placed at all (`go_to`) puts the caret's line at the view's top edge: the follow
-@@ -1055,7 +1073,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
+@@ -1055,7 +1079,7 @@ fn show_pages(app: &mut WordApp, ui: &mut Ui, layout: &Arc<DocLayout>, full: Rec
      if zoomed && state.fit == Fit::None {
          let pct = (state.zoom * 100.0).round().clamp(10.0, 500.0);
          let _ = app.run("view.zoom", json!({"value": pct}));
@@ -432,7 +449,7 @@ new file mode 100644
 index 0000000..2f1ac47
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1011 @@
+@@ -0,0 +1,1031 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -465,6 +482,8 @@ index 0000000..2f1ac47
 +    /// The document the panel was last set up for.
 +    static DOCUMENT: Cell<Option<u64>> = const { Cell::new(None) };
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// Where the bar and the cards lay in the last frame.
++    static OVER: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
 +    /// The person has chosen a size for this document.
 +    static SIZED: Cell<bool> = const { Cell::new(false) };
 +    /// The panes as last seen: a command that opens one opens the card it is in.
@@ -619,6 +638,7 @@ index 0000000..2f1ac47
 +        SHARE.set(false);
 +    }
 +    let look = p.look();
++    OVER.with_borrow_mut(Vec::clear);
 +    foot(app, ui, &places, &p, &look);
 +    bar(app, ui, &places, &p, &look);
 +    bubble(app, ui, &places, &p, &look);
@@ -626,12 +646,12 @@ index 0000000..2f1ac47
 +        tab_card(app, ui, &places, &p, &look);
 +    }
 +    if open.left {
-+        parts::card(ui, &places, Side::Left, 250.0, "outline", &look, |ui| panes::quiet_body(app, ui, Pane::Navigation));
++        over(parts::card(ui, &places, Side::Left, 250.0, "outline", &look, |ui| panes::quiet_body(app, ui, Pane::Navigation)));
 +    }
 +    if open.right {
-+        parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &p, &look));
++        over(parts::card(ui, &places, Side::Right, 264.0, "options", &look, |ui| options(app, ui, &p, &look)));
 +    } else if SHARE.get() {
-+        parts::card(ui, &places, Side::Right, parts::RIGHT_W, "share", &look, |ui| share(app, ui, &p));
++        over(parts::card(ui, &places, Side::Right, parts::RIGHT_W, "share", &look, |ui| share(app, ui, &p)));
 +    }
 +}
 +
@@ -788,7 +808,8 @@ index 0000000..2f1ac47
 +
 +/// Whether the strip over the page or the bar itself has the command `id`.
 +fn in_place(id: &str) -> bool {
-+    wordcraft_engine::ribbon::DEFAULT_QAT.contains(&id) || BAR.iter().any(|(t, _)| t.command().is_some_and(|c| c.0 == id))
++    // The bar's table button opens the grid of sizes and has no command of its own.
++    id == "insert.table" || wordcraft_engine::ribbon::DEFAULT_QAT.contains(&id) || BAR.iter().any(|(t, _)| t.command().is_some_and(|c| c.0 == id))
 +}
 +
 +/// What the list under More offers for the bar, and whether it is there: the likely commands, then the person's others. A
@@ -805,7 +826,8 @@ index 0000000..2f1ac47
 +    for (id, on) in tools_offered(app) {
 +        let Some(spec) = app.session.registry.get(&id) else { continue };
 +        let change = json!({(if on { "qatRemove" } else { "qatAdd" }): id});
-+        let _ = MenuItem::command(CommandRef::with_params("tools.customizeRibbon", change)).label(tl!(spec.label).to_string()).check(on).show(ui);
++        let _ =
++            MenuItem::command(CommandRef::with_params("tools.customizeRibbon", change)).label(tl!(spec.label).replace('&', "&&")).check(on).show(ui);
 +    }
 +    line(ui);
 +    let _ = MenuItem::heading(tl!("Any button in the cards: a secondary click adds it").to_string()).show(ui);
@@ -826,6 +848,7 @@ index 0000000..2f1ac47
 +    let (rect, at) = parts::lay_bar(places, &keep);
 +    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    over(rect);
 +    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
 +    let mut hidden = Vec::new();
 +    let mut hidden_own = Vec::new();
@@ -941,6 +964,16 @@ index 0000000..2f1ac47
 +    item(ui, tl!("More Styles…"), "view.stylesPane", json!({"value": true}));
 +}
 +
++/// The bar or a card lies at `r` in this frame.
++fn over(r: Rect) {
++    OVER.with_borrow_mut(|o| o.push(r));
++}
++
++/// Whether the bar or a card lies over the page at `at`.
++pub(crate) fn covers(at: egui::Pos2) -> bool {
++    parts::hosted() && OVER.with_borrow(|o| o.iter().any(|r| r.contains(at)))
++}
++
 +#[cfg(test)]
 +fn seen(id: &str, r: Rect) {
 +    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
@@ -1016,7 +1049,7 @@ index 0000000..2f1ac47
 +        app.ui.tab = crate::DEFAULT_TAB.into();
 +    }
 +    let mut close = false;
-+    parts::card(ui, places, Side::OverBar, 920.0, "tab", look, |ui| {
++    let card = parts::card(ui, places, Side::OverBar, 920.0, "tab", look, |ui| {
 +        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
 +        let name = tabs.iter().find(|(t, _)| *t == app.ui.tab).map_or_else(String::new, |(_, l)| l.clone());
 +        let end = ui.painter().text(pos2(head.min.x + 2.0, head.center().y), Align2::LEFT_CENTER, &name, semibold(13.0), p.text).max.x;
@@ -1036,6 +1069,8 @@ index 0000000..2f1ac47
 +        ui.add_space(6.0);
 +        crate::ribbon::quiet_row(app, ui);
 +    });
++    over(card);
++    seen("tab_card", card);
 +    if close {
 +        TAB.set(false);
 +    }
@@ -1133,6 +1168,7 @@ index 0000000..2f1ac47
 +    let rect = places.bubble(around, n, false);
 +    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    over(rect);
 +    let at = |i: usize| parts::bubble_cell(rect, i);
 +    if cells {
 +        for (i, icon, name, id) in [
@@ -1202,6 +1238,7 @@ index 0000000..2f1ac47
 +    let rect = places.bubble(around, n, false);
 +    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    over(rect);
 +    let at = |i: usize| parts::bubble_cell(rect, i);
 +    let resp = mark(ui, at(0), "b_wrap", "wrapText", tl!("Wrap Text"), false, p);
 +    menu(ui, tl!("Wrap Text"), &resp, |ui, _| {
@@ -1449,7 +1486,7 @@ new file mode 100644
 index 0000000..b07b4be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,231 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1492,6 +1529,18 @@ index 0000000..b07b4be
 +            self.frames(if pressed { 2 } else { 1 });
 +        }
 +        self.frames(5);
++    }
++
++    /// A secondary click there; whether the page's own menu is open after it.
++    fn page_menu_at(&mut self, pos: egui::Pos2) -> bool {
++        self.h.event(egui::Event::PointerMoved(pos));
++        self.frames(1);
++        for pressed in [true, false] {
++            self.h.event(egui::Event::PointerButton { pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
++            self.frames(2);
++        }
++        self.frames(4);
++        self.app().canvas.context_menu_open
 +    }
 +
 +    fn ask(&mut self, what: &str) {
@@ -1633,6 +1682,19 @@ index 0000000..b07b4be
 +}
 +
 +#[test]
++fn a_secondary_click_in_a_card_is_not_the_pages() {
++    let mut p = Panel::new(1286.0);
++    p.app().run("ui.tab", json!({"tab": "Review"})).unwrap();
++    p.frames(8);
++    let card = p.at("tab_card").expect("the card isn't open");
++    let edge = egui::pos2(card.center().x, card.max.y - 3.0);
++    assert!(!p.page_menu_at(edge), "the page's menu opens over the card");
++    p.press("tab_close");
++    assert!(p.at("tab_card").is_none());
++    assert!(p.page_menu_at(edge), "the page's menu doesn't open on the page");
++}
++
++#[test]
 +fn the_person_puts_a_command_of_their_own_in_the_bar() {
 +    let mut p = Panel::new(1286.0);
 +    assert!(p.at("view.marks").is_none());
@@ -1640,7 +1702,7 @@ index 0000000..b07b4be
 +    assert!(p.at("file.save").is_none() && p.at("edit.undo").is_none());
 +    let offered = |p: &mut Panel| crate::quiet::tools_offered(p.app());
 +    assert!(offered(&mut p).contains(&("review.spelling".to_string(), false)));
-+    for id in ["file.new", "file.open", "file.save", "edit.undo", "view.marks"] {
++    for id in ["file.new", "file.open", "file.save", "edit.undo", "insert.table", "view.marks"] {
 +        assert!(offered(&mut p).iter().all(|(o, _)| o != id), "{id} is offered for the bar");
 +    }
 +    p.app().run("tools.customizeRibbon", json!({"qatAdd": "view.marks"})).unwrap();
