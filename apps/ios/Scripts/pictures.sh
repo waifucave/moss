@@ -413,6 +413,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   # The files the library keeps: one that opens, one on an environment that is off, one deleted.
   shoot $AP moss $MOSS files-kept -screen conversation -scenario keptFiles -open alpha
+  # A file's card in each of its states, and every kind of permission card with bots of three colours (after only: the states are new to the fake).
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS file-states -screen conversation -scenario fileStates -open alpha
+    KIND_COLOURS=(ember mint ink)
+    for kind in $(seq 0 17); do
+      shoot $AP moss $MOSS "card-kind-$kind-${KIND_COLOURS[$((kind % 3))]}" -screen conversation -scenario cardKinds -open alpha -kind "$kind" -kindColour "${KIND_COLOURS[$((kind % 3))]}"
+    done
+    for colour in mint ink; do shoot $AP moss $MOSS "card-kind-0-$colour" -screen conversation -scenario cardKinds -open alpha -kind 0 -kindColour "$colour"; done
+  fi
   shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS library -screen conversation -scenario keptFiles -open alpha -settingsTab library
   shoot $AP moss $MOSS library-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

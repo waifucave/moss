@@ -16,6 +16,8 @@ public actor FakeEngineClient: EngineClient {
         case replyFiles
         /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
         case keptFiles
+        /// A file's card in each of its states: where it lies, on its way with a stop, too large, why it can't be had.
+        case fileStates
         case paleRail
         case seenSpacing
         case headerFade
@@ -277,6 +279,14 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.keptConversation
+        case .fileStates:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.fileStatesConversation
+            keptStates = Dictionary(uniqueKeysWithValues: SampleData.fileStates.map { ($0.id, $0) })
+            #if DEBUG
+            Task { @MainActor in Fetches.shared.pose(SampleData.filesComing, here: [SampleData.fileStates[1].id]) }
+            #endif
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -407,6 +417,8 @@ public actor FakeEngineClient: EngineClient {
         case .cardKinds:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             let one = UserDefaults.standard.object(forKey: "kind") == nil ? nil : UserDefaults.standard.integer(forKey: "kind")
+            // `-kindColour`: the bot in another of its colours.
+            if let colour = UserDefaults.standard.string(forKey: "kindColour"), let i = botList.firstIndex(where: { $0.id == "alpha" }) { botList[i].face?.color = colour }
             cardList = SampleData.cardKinds.enumerated().filter { one == nil || $0.offset == one }.map(\.element)
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
