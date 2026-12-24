@@ -77,6 +77,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
   const said: string[] = [];
   let installed = false;
   let switchedOff = false;
+  let watch: Awaited<ReturnType<typeof watchWindow>> | undefined;
   const refusals = () => ctx.appLog().split("\n").filter((l) => l.includes(`tree: ${COPY_ID}:`) && l.includes("refused"));
   try {
     // The code session its turns run in (the newest), and the window put on THAT one: the sidebar's first row can be another session's
@@ -104,14 +105,8 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     const card = await until("the conversation copy's OK card", 30_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === COPY_ID));
     const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: card.id })).card);
     for (const line of COPY_OK_LINES) if (!text.includes(line)) fail(`the copy's OK card doesn't say "${line}": ${text.slice(0, 300)}`);
-    await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
-    await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
-      async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
-    said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
-
-    // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
-    //    The window loads anew for it. The person has half a sentence in the box and looks on: what they see stays as it is until the new window stands
-    //    there with all of it.
+    // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
+    // only after that: what they see stays as it is until the new window stands there with all of it.
     await toSessionTab(ctx, session);
     const HALF = "Half a sentence that isn't sent";
     const box = await until("the session's message box", 30_000, async () => {
@@ -121,15 +116,21 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     await cdp.click(box.session, box.c.x, box.c.y);
     await cdp.send("Input.insertText", { text: HALF }, box.session);
     await sleep(1_500);
-    const watch = await watchWindow(cdp);
+    watch = await watchWindow(cdp);
     if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
+    await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
+    await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
+      async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
+    said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
+
+    // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: false }, 30_000);
     switchedOff = true;
-    await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined)).catch(async (err: unknown) => { await watch.stop(); throw err; });
+    await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined));
     await sleep(3_000);
     const watched = await watch.stop();
     if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
-    if (watched.documents !== 2) fail(`${watched.documents} document(s) stood in the window one after the other, not the old one and the new one`);
+    if (watched.documents < 2) fail(`the window never loaded anew while it was watched (${watched.looks} looks)`);
     said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
     // The box is left empty for the rows after.
     for (const d of await treeDocs(cdp)) {
@@ -216,6 +217,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     said.push("the door refused the copy only the page's own click (no press of the user's), and nothing for want of a capability");
     return said.join("; ");
   } finally {
+    await watch?.stop();
     if (switchedOff) await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: true }, 30_000).catch(() => undefined);
     if (installed) {
       const rm = await rpc.request<{ card?: string }>("plugin.remove", { id: COPY_ID }).catch(() => undefined);

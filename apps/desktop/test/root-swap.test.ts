@@ -28,20 +28,20 @@ test("the old document stays until the new one has drawn, a second load takes th
   await import(`../src/core/root${"?swap"}`);
   await new Promise((r) => setTimeout(r, 100));
   /** The window's frames, the one a person sees first with no mark. */
-  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")].map((f) => `${f.src.split("?")[1]}${f.style.visibility === "hidden" ? " hidden" : ""}${f.inert ? " inert" : ""}`);
+  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")].map((f) => `${f.src.split("?")[1]}${f.style.opacity === "0" ? " unseen" : ""}${f.inert ? " inert" : ""}`);
   const again = (name: string) => tell({ type: "child-reload", child: "m-1", url: `about:blank?${name}` });
   expect(frames()).toEqual(["first"]);
   again("second");
   tell({ type: "child-size", child: "m-1", height: 820 });
-  expect(frames()).toEqual(["first inert", "second hidden inert"]);
+  expect(frames()).toEqual(["first inert", "second unseen inert"]);
   again("third");
-  expect(frames()).toEqual(["first inert", "third hidden inert"]);
+  expect(frames()).toEqual(["first inert", "third unseen inert"]);
   tell({ type: "child-drawn", child: "m-1" });
   expect(frames()).toEqual(["third"]);
   // Overdue: not before it has loaded (it would be a blank page).
   again("fourth");
   tell({ type: "child-drawn", child: "m-1", late: true });
-  expect(frames()).toEqual(["third inert", "fourth hidden inert"]);
+  expect(frames()).toEqual(["third inert", "fourth unseen inert"]);
   document.querySelector("#moss-stage iframe[data-moss-pending]")!.dispatchEvent(new Event("load"));
   expect(frames()).toEqual(["fourth"]);
 });

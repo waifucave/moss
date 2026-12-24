@@ -170,7 +170,7 @@ function frameFor(item: { mount: string; url: string; ref: string; name?: string
 const rendered = new Map<string, (late: boolean) => void>();
 
 /** The same mount's document loaded again (a layer installed after it was served, which it may now frame): the new
- *  frame loads hidden and inert behind the one showing (no input, no focus, nothing of it seen: a card it draws shows
+ *  frame loads unseen and inert over the one showing (no input, no focus, nothing of it seen: a card it draws shows
  *  only once it is the page), and takes its place once nothing in it waits any more for what it shows (`child-drawn`: its
  *  sidebar, its page, its message box), so the window never shows an empty stage, a part filling in or a first page that isn't the
  *  user's (the parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. A new one that
@@ -187,7 +187,9 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
   // (nothing is faded or covered, so a sealed card frame inside it is drawn as it was).
   stage.style.cursor = "progress";
   const frame = frameFor(item);
-  frame.style.visibility = "hidden";
+  // Seen through, not hidden: the browser draws nothing in the frames of a hidden one, and a plugin's frame made in there stayed undrawn, and heard
+  // no animation frame, after the change (macOS: the conversation of a plugin showed no new message). Nothing see-through counts as visible to a sealed button.
+  frame.style.opacity = "0";
   frame.inert = true;
   frame.dataset.mossPending = "";
   let swapped = false;
@@ -198,7 +200,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     if (late && !loaded) { overdue = true; return; }
     swapped = true;
     if (rendered.get(item.mount) === drawn) rendered.delete(item.mount);
-    frame.style.visibility = "";
+    frame.style.opacity = "";
     frame.inert = false;
     delete frame.dataset.mossPending;
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";

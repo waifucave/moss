@@ -21,7 +21,7 @@ export interface Watched { /** How many looks found a document on the screen, an
 export async function watchWindow(cdp: Cdp): Promise<{ first: Record<string, unknown>; stop: () => Promise<Watched> }> {
   const root = cdp.mainPage();
   if (root === undefined) throw new Error("no main window to watch");
-  const showing = async (): Promise<string | undefined> => (await cdp.evaluate(root, "[...document.querySelectorAll('#moss-stage iframe')].filter((f) => f.style.visibility !== 'hidden').map((f) => f.src).join(' ')").catch(() => undefined)) as string | undefined;
+  const showing = async (): Promise<string | undefined> => (await cdp.evaluate(root, "[...document.querySelectorAll('#moss-stage iframe')].filter((f) => f.dataset.mossPending === undefined).map((f) => f.src).join(' ')").catch(() => undefined)) as string | undefined;
   const look = async (): Promise<{ at: string; seen: Record<string, unknown> } | undefined> => {
     const at = await showing();
     if (at === undefined || at === "") return undefined;
