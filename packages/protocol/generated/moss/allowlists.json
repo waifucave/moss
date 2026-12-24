@@ -1022,6 +1022,8 @@
       "tool.setAvailability",
       "tool.setPermission",
       "tool.takeBackRule",
+      "usage.plans",
+      "usage.rows",
       "usage.summary"
     ],
     "receives": [
@@ -1064,7 +1066,8 @@
       "session_proposal",
       "session_removed",
       "settings_changed",
-      "turn_step"
+      "turn_step",
+      "usage_changed"
     ],
     "daemonSends": []
   },

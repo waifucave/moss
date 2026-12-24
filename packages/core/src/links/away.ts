@@ -19,3 +19,9 @@ export function awayWords(computer: string, o: { out: OutOf | undefined; there?:
 
 /** `about`: what a refused start is about, so a page says it at the right place (`START_ABOUT`). */
 export const awayError = (computer: string, { about, ...o }: Parameters<typeof awayWords>[1] & { about?: StartAbout }): ContractError => new ContractError("computer_offline", awayWords(computer, o), about === undefined ? undefined : { about });
+
+/** A call about `computer` that the one door left here: it is this one, or none of the person's. */
+export function namedHere(computer: string | undefined, self: (() => string) | undefined): void {
+  if (computer === undefined || self === undefined || computer.toLowerCase() === self().toLowerCase()) return;
+  throw new ContractError("not_found", `There's no environment called ${computer.slice(0, 128)} among yours.`, { about: "environment" });
+}

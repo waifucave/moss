@@ -5566,7 +5566,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return pluginListSync.list.updateHeld(pluginId);
           },
         },
-        computerNames: ownComputerNames,
+        computerNames: ownComputerNames, self: () => daemonParts?.node?.registry.self().name ?? "",
         deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),
         onRemoved: (id) => {
           pluginListSync?.removed(id);
