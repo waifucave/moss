@@ -762,7 +762,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     ...(areas !== undefined ? [areas.handlers] : []),
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),
-    streamsApi({ hub: streams }),
+    streamsApi({
+      hub: streams,
+      startHost: async (id) => {
+        if (host.status(id).state === "running" || hostedRecordOf(o.registry, o.home, id, o.bundledDigests) === undefined) return false;
+        await host.ensureStarted(id);
+        return true;
+      },
+    }),
     downloadsApi(downloads),
     ...(o.activity !== undefined ? [activityApi(o.activity)] : []),
     ...(o.pictures !== undefined && o.pictureSessions !== undefined ? [picturesApi({ pictures: o.pictures, hub: streams, sessions: o.pictureSessions, now: () => (o.clock ?? new SystemClock()).now() })] : []),
