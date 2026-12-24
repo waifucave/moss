@@ -295,7 +295,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [api, props.session]);
   const session = liveSession ?? loadedSession;
   const kind = session?.kind ?? props.sessionKind;
-  const computers = useLoad(() => api.computers?.list?.(), [api]);
+  // Read again as one of them comes, goes or changes.
+  const [computersRev, setComputersRev] = useState(0);
+  useEffect(() => api.computers?.watch?.(() => setComputersRev((n) => n + 1)), [api]);
+  const computers = useLoad(() => api.computers?.list?.(), [api, computersRev]);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
   const catalog = useLoad(() => host?.models(), [host, rev, session?.status]);
   // The draft is the user's: it outlives a reload of the window's document (installing or turning on a plugin with

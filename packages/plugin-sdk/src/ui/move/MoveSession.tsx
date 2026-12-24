@@ -128,8 +128,8 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, onPrep
   let body: ReactNode, foot: ReactNode;
   switch (stand?.state) {
     case undefined:
-      body = stand === undefined ? <p>{S.moveLooking}</p> : <p>{S.moveStart(where)}</p>;
-      foot = stand === undefined ? null : <>{button(S.moveSkipAsking, () => onPrepare(false))}{button(S.moveContinue, () => onPrepare(true), true)}</>;
+      body = stand === undefined ? <p>{chat === undefined ? S.moveLooking : S.moveLookingChat}</p> : chat !== undefined ? null : <p>{S.moveStart(where)}</p>;
+      foot = stand === undefined ? null : chat !== undefined ? button(S.moveAgain, () => onPrepare(false), true) : <>{button(S.moveSkipAsking, () => onPrepare(false))}{button(S.moveContinue, () => onPrepare(true), true)}</>;
       break;
     case "packing":
       body = <><p role="status">{S.movePacking(where)}</p>{stand.asking && <p className="cl-move__quiet">{S.moveAsking}</p>}</>;
@@ -199,7 +199,7 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, onPrep
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 /** The page over the window, with the engine behind it. `aside`: a request waits, so nothing is drawn; what the page knows is kept. */
-export function MoveSession({ session, title, to, chat = false, aside, call, onOpen, onClose }: { session: string; title: string; to: string; chat?: boolean; aside: boolean; call: Call; onOpen(session: string): void; onClose(): void }) {
+export function MoveSession({ session, title, to, chat = false, asked, aside, call, onOpen, onClose }: { session: string; title: string; to: string; chat?: boolean; /** The press has asked already: undefined when it is being looked at, else why not. */ asked?: Promise<string | undefined>; aside: boolean; call: Call; onOpen(session: string): void; onClose(): void }) {
   const [stand, setStand] = useState<MoveStand | null | undefined>(undefined);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -210,18 +210,21 @@ export function MoveSession({ session, title, to, chat = false, aside, call, onO
   }, [call, session]);
   useEffect(() => {
     live.current = true;
+    if (asked !== undefined) {
+      // (One that goes on already refuses a second: then that one is what is shown.)
+      void asked.then(async (why) => {
+        const now = await call("session.moveStatus", { id: session }).catch(() => null) as MoveStand | null;
+        if (!live.current) return;
+        setStand(why === undefined || underWay(now) ? now : null);
+        if (why !== undefined && !underWay(now)) setRefused(why);
+      });
+      return () => { live.current = false; };
+    }
     // What an earlier move ended with is not this one's: the page starts anew unless one still goes on.
     void call("session.moveStatus", { id: session }).then((now) => { if (live.current) setStand(underWay(now as MoveStand | null) ? now as MoveStand : null); }, () => { if (live.current) setStand(null); });
     return () => { live.current = false; };
   }, [call, session]);
-  // A chat's agent isn't asked anything: how large it is, is looked at right away. Nothing is copied before the person's yes.
-  const begun = useRef(false);
   const [stays, setStays] = useState<readonly string[]>([]);
-  useEffect(() => {
-    if (!chat || stand !== null || begun.current) return;
-    begun.current = true;
-    act("session.move", { computer: to, ask: false });
-  });
   useEffect(() => {
     if (!chat) return;
     call("session.offers", { id: session }).then((o) => { const f = (o as { folders?: unknown } | undefined)?.folders; if (live.current && Array.isArray(f)) setStays(f.filter((x): x is string => typeof x === "string")); }, () => undefined);
@@ -251,12 +254,16 @@ export function MoveSession({ session, title, to, chat = false, aside, call, onO
 /** What a menu or a button needs to open the page: `open` with the session and where to, and `page` to draw
  *  in the window (`.cl-window`), over everything else. */
 export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined; aside: boolean; onOpen(session: string): void }): { open(id: string, title: string, to: string, chat?: boolean): void; page: ReactNode } {
-  const [moving, setMoving] = useState<{ id: string; title: string; to: string; chat: boolean } | undefined>(undefined);
-  const open = useCallback((id: string, title: string, to: string, chat = false) => setMoving({ id, title, to, chat }), []);
+  const [moving, setMoving] = useState<{ id: string; title: string; to: string; chat: boolean; asked?: Promise<string | undefined> } | undefined>(undefined);
+  const open = useCallback((id: string, title: string, to: string, chat = false) => {
+    // A chat's agent isn't asked anything: the press itself has it looked at, how large it is. Nothing is copied before the person's yes.
+    const asked = !chat || call === undefined ? undefined : call("session.move", { id, computer: to, ask: false }).then(() => undefined, (err: unknown) => (err instanceof Error && err.message !== "" ? err.message : S.moveRefused));
+    setMoving({ id, title, to, chat, ...(asked === undefined ? {} : { asked }) });
+  }, [call]);
   return {
     open,
     page: moving === undefined || call === undefined ? null : (
-      <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} chat={moving.chat} aside={aside} call={call}
+      <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} chat={moving.chat} {...(moving.asked === undefined ? {} : { asked: moving.asked })} aside={aside} call={call}
         onOpen={(id) => { setMoving(undefined); onOpen(id); }} onClose={() => setMoving(undefined)} />
     ),
   };

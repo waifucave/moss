@@ -257,6 +257,23 @@ describe("the sidebar entry", () => {
       expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
     });
 
+    test("a chat's press asks by itself; refused, the page says why and offers it again", async () => {
+      let works = true;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => (works ? null : { state: "packing", computer: "Laptop", asking: false }), "session.move": () => { if (works) throw new Error("This session is working. Move it when it is done, or stop it first."); return { ok: true }; } } as never });
+      await openMenu("chat-1");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+      expect(moves(core)).toHaveLength(1);
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toContain("This session is working.");
+      works = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.move", { id: "chat-1", computer: "Laptop", ask: false }]);
+      expect(screen.getByText("Getting ready to move to Laptop")).toBeTruthy();
+    });
+
     test("a chat another environment runs can be brought here, while that one can be reached", async () => {
       const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
       await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });

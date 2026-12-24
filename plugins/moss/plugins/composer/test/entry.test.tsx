@@ -15,7 +15,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { lead?: true; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { lead?: true; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; onComputers?: (l: () => void) => void; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -44,7 +44,7 @@ async function mount(s: SessionView = session({}), opts: { lead?: true; task?: b
     ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => opts.computers ?? [STUDIO] },
+    computers: { list: async () => opts.computers ?? [STUDIO], watch: (l: () => void) => { opts.onComputers?.(l); return () => undefined; } },
     ...(opts.files ? { files: fakeFiles(opts.files) } : {}),
   });
   const runtime = runtimeWith({
@@ -1309,6 +1309,16 @@ describe("the composer entry", () => {
       expect(screen.getByRole("dialog", { name: "Move Garden calendar to Studio" })).toBeTruthy();
       expect(core.calls.find((c) => c.method === "session.move")?.params).toEqual({ id: "code-1", computer: "Studio", ask: false });
       cleanup();
+    });
+
+    test("that environment goes off while the chat is open: the line follows it", async () => {
+      const now = [...THREE];
+      let changed = () => {};
+      await mount(mine({ chat: {}, computer: "Laptop" }), { computers: now, calls, onOpenSession: () => undefined, onComputers: (l) => { changed = l; } });
+      expect(screen.getByRole("button", { name: "Move here" })).toBeTruthy();
+      now[1] = computerView("Laptop", { device: "d2", level: "ask", state: "offline" });
+      await act(async () => { changed(); await settle(); });
+      expect(screen.getByRole("button", { name: "Go on here with a copy" })).toBeTruthy();
     });
 
     test("that environment off: a copy with what was said, and what it lacks is said before the press; where nothing of it is here, no button", async () => {

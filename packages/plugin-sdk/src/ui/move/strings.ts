@@ -3,6 +3,7 @@ export const S = {
   moveTitle: (title: string, to: string) => `Move ${title} to ${to}`,
   moveClose: "Close",
   moveLooking: "Looking at how the session stands",
+  moveLookingChat: "Looking at how large the chat is",
   moveStart: (to: string) => `Its agent is asked first what it still needs on ${to}. Nothing is copied before you say so.`,
   moveContinue: "Continue",
   moveSkipAsking: "Continue without asking",
