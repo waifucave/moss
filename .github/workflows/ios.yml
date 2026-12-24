@@ -360,11 +360,12 @@ jobs:
           DEST="id=$SIM"
           RETRY="-run-tests-until-failure -test-iterations 120"
           # Try only: what the simulator's test process does when it keeps working long after a check was given up on.
-          ( busy=0; n=0; while sleep 5; do
+          ( set +e; busy=0; n=0; while sleep 5; do
               line="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ {print $1, int($2); exit}')"; cpu="${line#* }"
               if [ "${cpu:-0}" -gt 80 ]; then busy=$((busy+1)); else busy=0; fi
-              if [ "$busy" -ge 6 ] && [ "$n" -lt 3 ]; then n=$((n+1)); busy=0; echo "IW BUSY $(date -u +%T) testmanagerd $cpu %"; sample "${line% *}" 3 -mayDie -file "$RUNNER_TEMP/busy-$n.txt" >/dev/null 2>&1; fi
+              if [ "$busy" -ge 4 ] && [ "$n" -lt 3 ]; then n=$((n+1)); busy=0; echo "IW BUSY $(date -u +%T) testmanagerd $cpu %"; sample "${line% *}" 3 -mayDie -file "$RUNNER_TEMP/busy-$n.txt" >/dev/null 2>&1; fi
             done ) &
+          BUSY=$!; trap 'kill $BUSY 2>/dev/null || true' EXIT
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
