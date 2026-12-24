@@ -298,7 +298,10 @@ class MossWindow {
     // A person presses what is there when they press: once the page has no read on its way (`data-loading`, MOSS's
     // Settings pages: a card that fills in above a button moves it from under a press measured a moment before, row 107's
     // miss), the target's point is measured until it holds still across two readings and the element at it is the target.
+    // The pointer is on it before it is pressed, and it is measured once more under the pointer: a card in the conversation stands still from
+    // then on (card-hold.ts), and until then what comes in may still push it.
     let last: { x: number; y: number } | undefined;
+    let on: { x: number; y: number } | undefined;
     let moved = 0;
     let loading = false;
     const at = await this.x.until(`the window's ${selector}${text !== undefined ? ` "${text}"` : ""}, holding still with nothing loading`, 20_000, async () => {
@@ -311,7 +314,11 @@ class MossWindow {
       last = p;
       if (!steady) return undefined;
       const hit = await this.eval<boolean>(`((x, y, sel, text) => { const t = document.elementFromPoint(x, y); const el = t && t.closest(sel); return !!el && (text === null || (el.innerText || el.getAttribute('aria-label') || '').includes(text)); })(${p.x}, ${p.y}, ${JSON.stringify(selector)}, ${JSON.stringify(text ?? null)})`).catch(() => false);
-      return hit ? p : undefined;
+      if (!hit) return undefined;
+      if (on !== undefined && Math.abs(on.x - p.x) < 1 && Math.abs(on.y - p.y) < 1) return p;
+      on = p;
+      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
+      return undefined;
     }, 150);
     if (moved > 0) console.error(`acceptance: MOSS click: ${selector}${text !== undefined ? ` "${text}"` : ""} moved ${moved} time(s) before it held still; pressed where it settled`);
     const what = `${selector}${text !== undefined ? ` "${text}"` : ""}`;
@@ -1819,6 +1826,21 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   // Her words after the question come in under the open card and push it up: a press measured before them lands where Skip had just been.
   await s.w.waitFor("her words after the second question, under its card", `(() => { const q = [...document.querySelectorAll(${JSON.stringify(pendingSel)})].find((x) => x.textContent.includes(${JSON.stringify(u)})); return q !== undefined && [...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes('ACCEPTANCE-DONE') && (q.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ? 'said' : null; })()`, 60_000);
+  // With the pointer on Skip, more that comes in under the card leaves it where it is; the pointer gone, the conversation follows its end again.
+  const skipAt = () => s.w.eval<{ x: number; y: number; end: boolean } | null>(`(() => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(), m = document.querySelector('.messages'); return r === undefined ? null : { x: r.left + r.width / 2, y: r.top + r.height / 2, end: m.scrollHeight - m.clientHeight - m.scrollTop <= 12 }; })()`);
+  const pointer = async (x: number, y: number) => s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, await s.w.main());
+  let rest = await skipAt();
+  await s.x.until("the pointer on a Skip that stands still", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
+  await sleep(300);
+  const held = await skipAt() ?? s.x.fail("the second question has no Skip");
+  const v = tag("UNDER");
+  await s.c.request("session.send", { id: a.mainSession, message: { text: v, clientMessageId: randomUUID() } }, 30_000);
+  await s.w.waitFor("her answer to a message from elsewhere, under the open card", `[...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes(${JSON.stringify(v)})) ? 'said' : null`, 60_000);
+  await sleep(600);
+  const still = await skipAt() ?? s.x.fail("the second question went while the pointer was on it");
+  if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it`);
+  await pointer(2, 2);
+  await s.x.until("the conversation at its end again once the pointer left the card", 10_000, async () => ((await skipAt())?.end === true ? true : undefined));
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
   await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) ? 'skipped' : null`, 60_000)
