@@ -68,6 +68,8 @@ export class KeptFiles {
   }
 
   isMain(): boolean { return same(this.o.main(), this.o.self()); }
+  /** The other environment these files are kept on; undefined: this one, or none is known. */
+  keeper(): string | undefined { return this.isMain() ? undefined : this.o.main(); }
   watch(fn: () => void): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
 
   /** Keeps a file as it is now; the message goes out with its id, wherever the main environment is. */

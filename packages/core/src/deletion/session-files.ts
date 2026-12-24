@@ -7,9 +7,9 @@
 // | `sessions-runtime/<id>.json`, `.stderr.log`, `.stderr.log.1` | a bot session's driver state, its runtime's stderr |
 // | `sessions-runtime/<id>.local.json`                        | what the local model answered while the bot's own was out of reach |
 // | `sessions-runtime/local-model/*/<id>.kv`                  | what the local model has read of it, kept while its engine is let go |
-// | the runtime's own transcript, `sdk/projects/…`            | by the backend id the driver state names     |
+// | the runtime's own files, `<store>/projects/<folder>/<uuid>.*` | by the ids MOSS wrote down (`agent-sessions.ts`) |
 // | `agents/<id>/` or `bots/<bot>/agents/<id>/`               | an agent session's ACP transcript            |
-// | `run/agents/<id>.json`                                    | a stopped agent's record (what a resume reads) |
+// | `run/agents/<id>.json`, `.began`                          | a stopped agent's record (what a resume reads), its agent sessions' ids |
 // | `scratch/_/<stem>/`                                       | a session with no bot: its working files     |
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
 // | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | pictures staged for it before they were kept |
@@ -19,7 +19,8 @@
 //
 // A bot's scratch folder and memory are the bot's, not one conversation's: they stay (deleting the bot removes them).
 // Before anything is removed the session is written to a journal (`transcripts/deleting.json`), so a stop in the middle
-// is finished at the next start (`finishSessionDeletions`); nothing here follows a link (each path is removed as itself).
+// is finished at the next start (`finishSessionDeletions`); nothing here follows a link (each path is removed as itself). What couldn't be
+// removed stays in the journal, and whoever asked hears it (`LeftBehind`): nothing is said to be gone that is still there.
 import { removeOwnFolder } from "../fence/live-folder";
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,7 +29,9 @@ import { sessionScratchDir } from "../bots/paths";
 import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
-import { agentRecordPath } from "../agents/records";
+import { agentRecordPath, beganSessions, readAgentRecord, removeAgentRecord, removeBegan } from "../agents/records";
+import { ContractError } from "../contracts/common";
+import { leftBehind, SAVED_ID } from "./agent-sessions";
 import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
@@ -41,11 +44,20 @@ export interface DeletedSession {
   id: string;
   bot?: string;
   kind: string;
+  /** The runtime's saved sessions that go with it (`agentSessionsOf`), read before its record went. */
+  saved?: string[];
+}
+
+/** Part of what was to be deleted is still on the disk. The rest is gone, and this is tried again at the next start. */
+export class LeftBehind extends ContractError {
+  constructor(readonly sessions: readonly string[]) {
+    super("failed", "It is off your list, but some of its files couldn't be removed. MOSS tries again the next time it starts.");
+  }
 }
 
 export interface SessionFileDeps {
   home: string;
-  /** Deletes the runtime's own transcript by its backend id (`mossSessions(home).deleteSession`). */
+  /** Deletes a saved session of the runtime's whole (`removeSavedSession`); throws when any of it is still there. */
   deleteRuntimeTranscript?(backendSessionId: string): Promise<unknown>;
   /** The runtime state's rows for the session (`runtime.onSessionDeleted`). */
   onRuntimeRows?(sessionId: string): void;
@@ -61,7 +73,8 @@ function readJournal(home: string): DeletedSession[] {
     const v = JSON.parse(readFileSync(journalPath(home), "utf8")) as unknown;
     // Only entries shaped as the engine writes them: a session id, and a bot id when there is one. A hand-made or
     // damaged entry is dropped, never turned into paths.
-    return Array.isArray(v) ? (v as DeletedSession[]).filter((x) => x && SessionId.safeParse(x.id).success && (x.bot === undefined || BotId.safeParse(x.bot).success) && typeof x.kind === "string") : [];
+    return Array.isArray(v) ? (v as DeletedSession[]).filter((x) => x && SessionId.safeParse(x.id).success && (x.bot === undefined || BotId.safeParse(x.bot).success) && typeof x.kind === "string")
+      .map(({ saved, ...x }) => ({ ...x, ...(Array.isArray(saved) ? { saved: saved.filter((s) => typeof s === "string" && SAVED_ID.test(s)) } : {}) })) : [];
   } catch {
     return [];
   }
@@ -81,18 +94,14 @@ function writeJournal(home: string, sessions: DeletedSession[]): void {
 /** Writes the sessions about to be deleted into the journal, before anything of theirs is removed. */
 export function journalSessionDeletion(home: string, sessions: DeletedSession[]): void {
   const have = readJournal(home);
-  writeJournal(home, [...have, ...sessions.filter((s) => !have.some((h) => h.id === s.id))]);
+  const known = (s: DeletedSession) => have.find((h) => h.id === s.id)?.saved ?? [];
+  const now = sessions.map((s) => { const saved = [...new Set([...known(s), ...(s.saved ?? [])])]; return { ...s, ...(saved.length === 0 ? {} : { saved }) }; });
+  writeJournal(home, [...have.filter((h) => !sessions.some((s) => s.id === h.id)), ...now]);
 }
 
 /** Takes sessions off the journal without removing anything (their deletion was refused before it began). */
 export function unjournalSessions(home: string, ids: readonly string[]): void {
   writeJournal(home, readJournal(home).filter((x) => !ids.includes(x.id)));
-}
-
-/** Removes a path as itself (a link is removed, never followed); absent is fine. A session's scratch folder may hold a
- *  live folder of another computer: that is never entered (fence/live-folder.ts). */
-function removePath(path: string): void {
-  removeOwnFolder(path, (line) => console.error(`deletion: ${line}`));
 }
 
 /** Every path kept beside one session, besides its log and meta. */
@@ -111,6 +120,7 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);
   // A stopped agent's daemon record (`run/agents/<id>.json`, which a stop leaves for a later message to resume it by).
   tryAdd(() => agentRecordPath(home, s.id));
+  tryAdd(() => agentRecordPath(home, s.id).replace(/\.json$/, ".began"));
   tryAdd(() => pointsDir(home, s.id));
   tryAdd(() => sessionTmpDirPath(s.id));
   // A coding session's files from a paired phone, in their folder beside the home (lane PH's `staged-files.ts`).
@@ -120,23 +130,46 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   return paths;
 }
 
-/** Removes what is kept beside each deleted session, then takes it off the journal. */
+const stillThere = (path: string): boolean => { try { lstatSync(path); return true; } catch { return false; } };
+
+/** Removes what is kept beside each deleted session, then takes it off the journal. One that can't be removed whole stays on it, the others
+ *  still go, and it is thrown at the end (`LeftBehind`). */
 export async function removeSessionFiles(deps: SessionFileDeps, sessions: DeletedSession[]): Promise<void> {
+  const left: string[] = [];
+  const journaled = readJournal(deps.home);
   for (const s of sessions) {
     forgetReading(s.id);
-    // The runtime's own transcript, by the backend id the driver kept: read before its state file goes.
+    // The runtime's own saved sessions: those read before its record went, those written down since, and a bot's, which its state names.
+    const saved = new Set([...(s.saved ?? []), ...(journaled.find((j) => j.id === s.id)?.saved ?? []), ...beganSessions(deps.home, s.id)]);
+    const current = readAgentRecord(deps.home, s.id)?.agentSessionId;
+    if (current !== undefined) saved.add(current);
+    const state = join(deps.home, "sessions-runtime", `${driverStem(s.id)}.json`);
     try {
-      const raw = JSON.parse(readFileSync(join(deps.home, "sessions-runtime", `${driverStem(s.id)}.json`), "utf8")) as { backendSessionId?: unknown };
-      if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) await deps.deleteRuntimeTranscript?.(raw.backendSessionId).catch(() => undefined);
+      const raw = JSON.parse(readFileSync(state, "utf8")) as { backendSessionId?: unknown };
+      if (typeof raw.backendSessionId === "string") saved.add(raw.backendSessionId);
     } catch {
-      // No driver state: no runtime transcript.
+      // No driver state.
     }
+    let whole = true;
+    const failed = (what: string, err?: unknown) => {
+      whole = false;
+      deps.log?.(`[sessions] ${s.id}: ${what} wasn't removed${err === undefined ? "" : ` (${err instanceof Error ? err.name : "error"})`}; tried again at the next start`);
+    };
+    for (const id of saved) {
+      if (!SAVED_ID.test(id)) continue;
+      try { await deps.deleteRuntimeTranscript?.(id); } catch (err) { failed("a saved session of its agent", err); }
+    }
+    // What names the saved sessions goes only once they are gone.
+    const names = new Set([state, ...["json", "began"].map((e) => join(deps.home, "run", "agents", `${s.id}.${e}`))]);
     for (const p of sessionSidePaths(deps.home, s)) {
+      if (!whole && names.has(p)) continue;
+      let kept = false;
       try {
-        removePath(p);
+        // A scratch folder may hold another computer's files, mounted: that is never entered, and stays (fence/live-folder.ts).
+        removeOwnFolder(p, (line) => { kept = p.startsWith(join(deps.home, "scratch")); console.error(`deletion: ${line}`); });
+        if (!kept && stillThere(p)) failed("a file beside it");
       } catch (err) {
-        deps.log?.(`[sessions] ${s.id}: a file beside it wasn't removed (${err instanceof Error ? err.name : "error"}); tried again at the next start`);
-        throw err;
+        failed("a file beside it", err);
       }
     }
     try {
@@ -144,8 +177,15 @@ export async function removeSessionFiles(deps: SessionFileDeps, sessions: Delete
     } catch {
       // The runtime's own deletion logs its failures.
     }
-    writeJournal(deps.home, readJournal(deps.home).filter((x) => x.id !== s.id));
+    if (whole) writeJournal(deps.home, readJournal(deps.home).filter((x) => x.id !== s.id));
+    else left.push(s.id);
   }
+  if (left.length > 0) throw new LeftBehind(left);
+}
+
+/** Tries again what a deletion of these sessions left (`LeftBehind`). */
+export async function removeWhatIsLeft(deps: SessionFileDeps, ids: readonly string[]): Promise<void> {
+  await removeSessionFiles(deps, readJournal(deps.home).filter((s) => ids.includes(s.id)));
 }
 
 /** At start: finishes every session deletion a stop cut short. Never throws. */
@@ -158,4 +198,21 @@ export async function finishSessionDeletions(deps: SessionFileDeps): Promise<num
     // Left in the journal for the next start.
   }
   return left.length;
+}
+
+/** At start: what deletions of an earlier MOSS left of the runtime's own files, where it is certain whose they were (`leftBehind`). Never throws. */
+export async function clearLeftBehind(deps: SessionFileDeps): Promise<number> {
+  let gone = 0;
+  try {
+    const { saved, records } = await leftBehind(deps.home);
+    let whole = true;
+    for (const id of saved) {
+      try { await deps.deleteRuntimeTranscript?.(id); gone++; } catch { whole = false; /* tried again at the next start */ }
+    }
+    if (whole) for (const id of records) { removeAgentRecord(deps.home, id); removeBegan(deps.home, id); }
+  } catch (err) {
+    deps.log?.(`[sessions] what earlier deletions left couldn't be looked at (${err instanceof Error ? err.name : "error"})`);
+  }
+  if (gone > 0) deps.log?.(`[sessions] ${gone} saved session(s) of deleted conversations were still there; removed`);
+  return gone;
 }

@@ -204,7 +204,7 @@ export class Library {
     const there = new Set(views.map((v) => v.id));
     for (const id of [...this.#known.keys()]) if (!there.has(id)) this.forget(id);
     if (this.o.own !== undefined) this.#ownAt(this.o.self(), await ownFiles(this.o.own.dir));
-    if (this.o.kept !== undefined && this.#now() - this.#keptAt >= (this.o.waits?.askMs ?? 60_000)) {
+    if (this.o.kept !== undefined && this.#now() - this.#keptAt >= (this.o.waits?.askMs ?? 30_000)) {
       this.#keptAt = this.#now();
       const got = await this.o.kept.list();
       // While the main environment is off, what it last said stands.

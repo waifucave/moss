@@ -8,7 +8,13 @@ import type { StreamEvent, StreamHub } from "./hub";
 
 export interface StreamsApiOptions {
   hub: StreamHub;
+  /** Starts a plugin's host half that isn't up yet, and settles once it runs: true when it wasn't up, false when it was, or there is none.
+   *  A component's stream brings its other half up, as its `host.call` does. */
+  startHost?(pluginId: string): Promise<boolean>;
 }
+
+/** How long a host half that has just started has to say it accepts the stream. */
+const ACCEPT_AFTER_START_MS = 2_000;
 
 const who = (ctx: ApiCallContext) => ({ pluginId: ctx.pluginId, side: ctx.process });
 
@@ -40,7 +46,10 @@ export function streamsApi(o: StreamsApiOptions): ApiHandlers {
       const name = stringArg(args, 0, "a stream's name", 128);
       const opts = args[1];
       if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) throw new ContractError("invalid", "a stream's options are an object: { meta? }");
-      return o.hub.open(who(ctx), name, (opts as { meta?: unknown } | null | undefined)?.meta, listenerArg<StreamEvent>(args, 2));
+      const listener = listenerArg<StreamEvent>(args, 2);
+      const open = () => o.hub.open(who(ctx), name, (opts as { meta?: unknown } | null | undefined)?.meta, listener);
+      if (ctx.process !== "ui" || o.startHost === undefined || o.hub.accepts(who(ctx), name)) return open();
+      return o.startHost(ctx.pluginId).then((started) => (started ? o.hub.accepted(who(ctx), name, ACCEPT_AFTER_START_MS) : undefined)).then(open);
     },
     "streams.write": (ctx, args) => o.hub.write(stringArg(args, 0, "a stream's id", 128), who(ctx), args[1]),
     "streams.end": (ctx, args) => {

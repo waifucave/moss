@@ -55,6 +55,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [saved, setSaved] = useState(0);
+  /** Deleted from the library here: out of the list at once, also while the list still has it from before. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   const [space, setSpace] = useState<{ bytes: number; on: string } | undefined>(undefined);
   /** The file the page asks about before it is deleted; `busy`: it is being deleted. */
   const [deleting, setDeleting] = useState<{ id: string; busy?: true } | undefined>(undefined);
@@ -196,6 +198,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       setDraft((d) => (d === undefined ? d : { ...d, placed: true, name: r.name, item: { ...d.item, id: r.id, name: r.name, own: { folder: r.folder, path: r.path } } }));
     }, (err: unknown) => { setPlace({ ask }); setProblem(err instanceof Error && err.message !== "" ? err.message : L.failed); });
   };
+  // A session's own file stays listed without what the library kept of it; one that was only there goes.
+  const shownItems = useMemo(() => (mine?.items ?? []).flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [mine?.items, gone]);
   const listed = draft?.placed === true ? mine?.items.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
   const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
@@ -212,7 +216,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   return (
     <Library
       {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" || (reads !== undefined && shown?.is.text !== undefined) ? { source: { on: source, onChange: setSource } } : {})}
-      items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
+      items={shownItems} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
       news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; }).sort((a, b) => placeOf(a.makes) - placeOf(b.makes))}
@@ -228,7 +232,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
         if (core === undefined) return;
         setDeleting({ id: beside.id, busy: true });
-        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
       } } })}
       onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
       onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}

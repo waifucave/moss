@@ -16,6 +16,8 @@ export interface ComposerAttachment {
   path?: string;
   /** An asset URL the host resolved for an image's thumbnail. */
   previewUrl?: string;
+  /** A part of a page the person pointed at: its picture is drawn small with its name and this, the page, beside it. */
+  place?: string;
 }
 
 export interface ComposerMessage {

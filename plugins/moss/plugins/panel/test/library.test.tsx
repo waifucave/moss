@@ -306,7 +306,7 @@ describe("the library", () => {
 
   test("what is kept: the space it takes at the list's foot, and a file deleted after its question, with every sending of it", async () => {
     const KEPT = { id: "k.file_a", name: "notes.md", kind: "document", at: 10_000, computer: "Studio", kept: { files: ["file_a", "file_b"], attached: true } };
-    let there = [KEPT, { ...ALL[0]!, kept: undefined }];
+    let there: unknown[] = [KEPT, ALL[0]!];
     const w = mount({
       "library.list": () => ({ items: there, more: false, asking: false }), "library.space": () => ({ on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }),
       "library.remove": () => { there = there.slice(1); return { ok: true }; },

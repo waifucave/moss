@@ -49,8 +49,6 @@ export interface ModelsListDeps {
   signedIn(): Promise<ReadonlySet<string>> | ReadonlySet<string>;
   /** The user's default model (§6.1), a qualified catalog id. */
   defaultModel?(): string | undefined;
-  /** The list of the computer that keeps the session, when that is another one. */
-  there?(session: string): Promise<unknown> | undefined;
   /** What a session's runtime takes (lanes D and K); without it every session takes the catalog. */
   sessionModels?(session: string): SessionModels | undefined | Promise<SessionModels | undefined>;
   /** The models bots run on now: a vendor-retired one among them stays listed. */
@@ -241,9 +239,6 @@ export async function listModels(deps: ModelsListDeps, params: { session?: strin
     ...(options !== undefined && options.length > 0 ? { options: options.slice(0, 32) } : {}),
     ...(def !== undefined && def.length > 0 && def.length <= 200 ? { default: def } : {}),
   });
-  // (That computer away or older: this one's own list, as for a session it doesn't know better.)
-  const far = params.session === undefined ? undefined : await deps.there?.(params.session)?.then((r) => MODELS_LIST.result.parse(r), () => undefined);
-  if (far !== undefined) return far as ModelsListResult;
   if (params.session !== undefined && deps.sessionModels !== undefined) {
     const takes = await deps.sessionModels(params.session);
     if (takes === undefined) throw new ContractError("not_found", `no session ${params.session}`);
