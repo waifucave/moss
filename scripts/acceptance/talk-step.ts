@@ -1,38 +1,34 @@
 // A talk with a coding session, aloud (spec §5.4 `user.send`, "A talk"), in a real window: opened by the wave in the box, shown over the box and on the session's row,
 // ended there. The fixture voice (`acceptance-voice`: no key, no network) stands in for the provider and a test build's generated clip for the microphone, so no run
 // opens a device. The microphone turned off and on again plays that clip once more: one thing said.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { picture } from "./code-voice-step";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const TALK_STEP = "a talk with a coding session, aloud: no button while it is switched off; the wave in the box opens one, the line over the box and the session's row show it, what is said arrives as the person's message and the answer sounds; the voice stops and the microphone goes off on a press; in another session a press moves the talk there; the row's mark and End end it, what it cost goes by itself and a reason stays until it is closed";
+export const TALK_STEP = "a talk with a coding session, aloud: no button while it is switched off; with nobody to talk through a press leads to Settings, Voice, where the switch and the pick are; the wave in the box opens one, the line over the box and the session's row show it, what is said arrives as the person's message and the answer sounds; the voice stops and the microphone goes off on a press; in another session a press moves the talk there; the row's mark and End end it, what it cost goes by itself and a reason stays until it is closed";
 
-const VOICE = "acceptance-voice", CHOSEN = `${VOICE}#stand-in#stand-in`;
+const VOICE = "acceptance-voice", STOPPED = "The stand-in stopped by itself.", STAND_IN = "=Acceptance conversation Stand-in";
 /** What the stand-in hears each time, and what it says it cost (its host half's TALK_HEARD and TALK_COST). */
 const HEARD = "Say hello to the talk", COST = "It cost about $0.12";
 const WAVE = ".cl-composer .cl-voice-wave", ROW = ".cl-sidebar__talk";
+/** In Settings, Voice: the switch, and the stand-in among who one can talk through. */
+const SWITCH = "[data-item=talk] [role=switch]", PICK = "[data-item=talk] .cl-voice-choice__pick[role=radio]";
 
 export async function talkStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
   const done: string[] = [];
-  const file = join(ctx.home, "settings.json");
-  let installed = false, before: string | undefined;
+  let installed = false;
   const sessions: string[] = [];
-  const switchTo = (on: boolean): void => {
-    const now = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : {};
-    writeFileSync(`${file}.talk`, `${JSON.stringify({ ...now, talks: { enabled: on } }, null, 2)}\n`, { mode: 0o600 });
-    renameSync(`${file}.talk`, file);
-  };
-  const find = async (selector: string): Promise<{ doc: string; x: number; y: number } | undefined> => {
+  const find = async (selector: string, text?: string): Promise<{ doc: string; x: number; y: number } | undefined> => {
     for (const d of await treeDocs(cdp)) {
-      const c = await cdp.centerOf(d.session, selector).catch(() => undefined);
+      const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
       if (c !== undefined) return { doc: d.session, ...c };
     }
     return undefined;
   };
-  const press = async (selector: string) => {
-    const at = await until(`${selector} to press`, 20_000, () => find(selector), async () => `the line says ${JSON.stringify(await line())}`);
+  const press = async (selector: string, text?: string) => {
+    const at = await until(`${selector} to press`, 20_000, () => find(selector, text), async () => `the line says ${JSON.stringify(await line())}`);
     await cdp.click(at.doc, at.x, at.y);
   };
   const labelled = (name: string) => `.cl-talk [aria-label="${name}"]`;
@@ -47,6 +43,7 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
   const none = (ms = 15_000) => until("no line over the box", ms, async () => ((await line()).length === 0 ? true : undefined), async () => JSON.stringify(await line()));
   const played = async () => { let n = 0; for (const d of await treeDocs(cdp)) n = Math.max(n, Number(await cdp.evaluate(d.session, "document.documentElement.dataset.voiceTalkPlayed ?? 0").catch(() => 0))); return n; };
   const open = async () => (await rpc.request<{ talks: { session: string }[] }>("talk.list", {})).talks.map((t) => t.session);
+  const switchedOn = async () => (await rpc.request<{ on: boolean }>("talk.list", {})).on;
   const said = async (id: string) => (await ctx.history(id)).filter((e) => (e as { type?: unknown; text?: unknown }).type === "user_message" && (e as { text?: unknown }).text === HEARD) as { spoken?: { cut?: { heard?: string } } }[];
   /** One thing said: the microphone off (the line says so) and on again. */
   const speak = async (id: string) => {
@@ -59,7 +56,6 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     return until("what was said as the person's message", 40_000, async () => { const all = await said(id); return all.length === had + 1 ? all.at(-1) : undefined; }, async () => `${(await said(id)).length} of them, ${had} before; the line says ${JSON.stringify(await line())}`);
   };
   try {
-    before = existsSync(file) ? readFileSync(file, "utf8") : undefined;
     const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
     const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model ?? fail("Alpha has no model to give the coding sessions");
     for (const title of ["Talk one", "Talk two"]) {
@@ -74,11 +70,12 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     installed = true;
     await ctx.pressCard(`${r.id}'s OK card`, (c) => c.kind === "plugin-ok" && c.pluginId === VOICE);
     await until(`${VOICE} running`, 30_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: VOICE })).plugin.state === "running" ? true : undefined));
-    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: CHOSEN });
+    // What was picked is gone: nobody is set up to talk through.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: "nobody#none#none" });
     await toSessionTab(ctx, one);
     await until("the session's box", 30_000, () => find(".cl-composer textarea"));
     if ((await find(WAVE)) !== undefined) fail("the wave is in the box while talks are switched off");
-    switchTo(true);
+    await rpc.request("talk.allow", { on: true });
     await until("the wave in the box once talks are switched on", 30_000, () => find(WAVE));
     if ((await line()).length > 0) fail("a line stands over the box before a talk is open");
     // Beside the microphone as in the look reference: the middles 36 apart.
@@ -88,6 +85,23 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     }, async () => `${(await find(".cl-composer .cl-voice-talk__button"))?.x} less ${(await find(WAVE))?.x}`);
     await picture(ctx, "talk-button");
     done.push(`the wave came with the switch, ${Math.round(apart)} from the microphone`);
+
+    // Nobody to talk through: a press leads to where one is picked, beside the switch itself.
+    await press(WAVE);
+    await until("Settings at who one talks through", 20_000, () => find(PICK, STAND_IN), async () => `${JSON.stringify(await line())}; app: ${ctx.appLog().split("\n").slice(-4).join(" | ")}`);
+    if ((await open()).length > 0 || (await line()).length > 0) fail("a talk opened with nobody to hold it");
+    await picture(ctx, "talk-settings");
+    await press(SWITCH);
+    await until("talks switched off by the press", 10_000, async () => (!(await switchedOn()) ? true : undefined));
+    await until("the list gone with it", 10_000, async () => ((await find(PICK)) === undefined ? true : undefined));
+    await press(SWITCH);
+    await until("talks switched on by the press", 10_000, async () => ((await switchedOn()) ? true : undefined));
+    await press(PICK, STAND_IN);
+    await until("the pick kept", 10_000, () => find(`${PICK}[aria-checked=true]`, STAND_IN));
+    await picture(ctx, "talk-settings-picked");
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await until("Settings closed", 10_000, async () => ((await find(".cl-settings__sections")) === undefined ? true : undefined));
+    done.push("with nobody to talk through a press led to Settings, where the switch and the pick were kept");
 
     await press(WAVE);
     await says("Listening");
@@ -130,23 +144,23 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     await none(25_000);
     done.push("the row's mark and End each ended it, and its cost went by itself");
 
-    // One that can't be held: why stays, until it is closed.
-    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: "nobody#none#none" });
+    // One that ends by itself: why stays, until it is closed.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: `${VOICE}#stand-in#stops` });
     await press(WAVE);
-    await says("What you picked to talk through isn't installed");
+    await says(STOPPED);
     await picture(ctx, "talk-why");
     await sleep(10_000);
-    await says("What you picked to talk through isn't installed");
+    await says(STOPPED);
     await press(labelled("Dismiss"));
     await none();
-    if ((await open()).length > 0) fail("a talk nobody holds is still open");
+    if ((await open()).length > 0) fail("a talk that ended is still open");
     done.push("a reason stayed until it was closed");
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
     await rpc.request("talk.end", {}).catch(() => undefined);
-    if (before !== undefined) { writeFileSync(`${file}.talk`, before, { mode: 0o600 }); renameSync(`${file}.talk`, file); } else switchTo(false);
+    await rpc.request("talk.allow", { on: false }).catch(() => undefined);
     await rpc.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: null }).catch(() => undefined);
     for (const id of sessions) await rpc.request("session.stop", { id }).catch(() => undefined);
     if (installed) {

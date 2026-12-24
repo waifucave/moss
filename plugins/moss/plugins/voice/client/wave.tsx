@@ -1,6 +1,7 @@
 // The wave beside the microphone in a coding session's box: a press opens a talk with that session (`useTalk`: the app opens one only for the part the press landed
 // in, so the button is this plugin's own), another ends it; pressed in another session it moves the talk there. What the talk is at, this plugin's host half says
 // (`talk`), and the button hands it to the box, which draws the line over it. That a talk is open the box knows from the engine, with or without this part.
+// While nobody is set up to talk through, a press opens Settings, Voice at that choice instead.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { EntryProps, OpenTalk } from "@waifucave/moss-plugin-sdk";
 import { MossIcon, useOpen, usePluginApi, useTalk } from "@waifucave/moss-plugin-sdk/ui";
@@ -62,20 +63,32 @@ export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) 
     return () => { live = false; off(); };
   }, [api]);
 
-  const has = talk !== undefined, tell = useRef(talk?.tell);
+  // Whether there is somebody to talk through, asked before the press: the press itself opens the talk or Settings, whichever it is, and counts only a moment.
+  const unset = useRef(false), offered = talk !== undefined;
+  const ask = useCallback(() => {
+    void Promise.resolve(api.host.call<{ ready?: unknown }>("talkReady", {})).then((r) => { unset.current = r?.ready === false; }, () => undefined);
+  }, [api]);
+  useEffect(() => {
+    if (!offered) return;
+    const off = [api.settings.watch(null, ask), api.points.watch("moss.voice.conversations", ask)];
+    ask();
+    return () => { for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
+  }, [api, ask, offered]);
+  const settings = useCallback((): void => void open({ kind: "settings", section: `${api.plugin.id}#settings`, item: "talk" }).catch(() => undefined), [api, open]);
+
+  const has = offered, tell = useRef(talk?.tell);
   tell.current = talk?.tell;
   useEffect(() => {
     if (!has) return;
     const id = state?.talk;
     const call = (name: string, more: Record<string, unknown> = {}): void => void Promise.resolve(api.host.call(name, { talk: id, ...more })).catch(() => undefined);
-    const settings = (): void => void open({ kind: "settings", section: `${api.plugin.id}#settings` }).catch(() => undefined);
     tell.current?.(state === undefined && refused === undefined ? undefined : {
       ...(state as TalkTold | undefined), ...(refused !== undefined ? { refused } : {}),
       onMicrophone: (on) => call("talkMicrophone", { on }), onHush: () => call("talkHush"),
       ...(state?.setUp === true ? { onSettings: settings } : {}),
       onAway: () => { if (refused !== undefined) setRefused(undefined); else call("talkAway"); },
     });
-  }, [api, has, open, state, refused]);
+  }, [api, has, settings, state, refused]);
   useEffect(() => () => tell.current?.(undefined), []);
 
   const here = talk?.open !== undefined && talk.open.session === session;
@@ -83,13 +96,14 @@ export function WaveButton({ props: { session, talk } }: EntryProps<WaveProps>) 
     if (talk === undefined || session === undefined || opening) return;
     setRefused(undefined);
     if (here) return talk.end();
+    if (unset.current) { ask(); return settings(); }
     setOpening(true);
     void begin(session, talk.environment).then(() => setOpening(false), (err: unknown) => { setOpening(false); setRefused(said(err)); });
-  }, [talk, session, here, opening, begin]);
+  }, [talk, session, here, opening, begin, ask, settings]);
   if (talk === undefined || session === undefined) return null;
   const name = here ? S.talkEnd : talk.open !== undefined ? S.talkMove : S.talkBegin;
   return (
-    <button type="button" className="cl-voice-wave" data-on={here || undefined} aria-pressed={here} aria-busy={opening || undefined} aria-label={name} title={name} onMouseDown={(e) => e.preventDefault()} onClick={press}>
+    <button type="button" className="cl-voice-wave" data-on={here || undefined} aria-pressed={here} aria-busy={opening || undefined} aria-label={name} title={name} onPointerEnter={ask} onFocus={ask} onMouseDown={(e) => e.preventDefault()} onClick={press}>
       <MossIcon name="waveform" size={18} />
     </button>
   );

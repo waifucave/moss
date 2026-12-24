@@ -223,6 +223,42 @@
         "additionalProperties": false
       }
     },
+    "talk.allow": {
+      "doc": "Turns talks on or off on this environment. Off, none can be opened and the one that is open ends.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "library.list": {
       "doc": "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
       "owner": "D",

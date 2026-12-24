@@ -47,7 +47,7 @@ describe("a talk", () => {
     expect(() => w.open("nobody")).toThrow("no session nobody");
     expect(() => w.open("s1", { plugin: "other/voice" })).toThrow("may not send messages as you");
     w.on = false;
-    expect(() => w.open("s1")).toThrow("isn't switched on yet");
+    expect(() => w.open("s1")).toThrow("is switched off");
     expect(w.told).toEqual([]);
   });
 
@@ -130,7 +130,7 @@ describe("the doors", () => {
   const ctx = (pluginId: string) => ({ pluginId }) as ApiCallContext;
 
   test("the window's: opened with its connection, listed, ended; only for the person", async () => {
-    const w = world(), m = talkMethods(() => w.talks), me = conn({ kind: "user", device: "dev-9" }, 4);
+    const w = world(), turned: boolean[] = [], m = talkMethods(() => w.talks, async (on) => { turned.push(on); }), me = conn({ kind: "user", device: "dev-9" }, 4);
     const { talk } = (await m["talk.open"]!(me, { session: "s1", plugin: VOICE, window: "7" })) as { talk: { id: string } };
     expect(await m["talk.list"]!(me, {})).toEqual({ talks: [talk], on: true });
     await w.talks.say(VOICE, talk.id, { text: "Hi" });
@@ -139,6 +139,9 @@ describe("the doors", () => {
     await m["talk.end"]!(me, { id: talk.id });
     expect(await m["talk.end"]!(me, { id: talk.id })).toEqual({ ok: true });
     expect(await m["talk.list"]!(me, {})).toEqual({ talks: [], on: true });
+    expect(await m["talk.allow"]!(me, { on: false })).toEqual({ ok: true });
+    await expect(Promise.resolve(m["talk.allow"]!(conn({ kind: "plugin", pluginId: VOICE }), { on: true }))).rejects.toThrow("only the user");
+    expect(turned).toEqual([false]);
   });
 
   test("a plugin's: it hears of its own talks alone, says what was said with what was cut, and closes it", async () => {

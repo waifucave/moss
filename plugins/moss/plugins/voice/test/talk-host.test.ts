@@ -9,7 +9,7 @@ const TALK: OpenTalk = { id: "talk_1", session: "s_1", environment: "Studio", pl
 const FISH = { pluginId: "moss/fish-audio", entryId: "fish-audio", value: { name: "Fish Audio", talk: "talk", ready: "ready", models: [{ id: "live-3", title: "Live 3", words: "agent", detail: "$1 an hour" }, { id: "mini", title: "Mini", words: "itself", detail: "$1.20 an hour" }] } };
 const OPENAI = { pluginId: "moss/model-openai", entryId: "openai", value: { name: "OpenAI", talk: "talk", ready: "ready", models: [{ id: "gpt-live-1.2", title: "GPT Live 1.2", words: "itself", detail: "$3 an hour" }] } };
 
-function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: true; noSound?: true } = {}) {
+function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: true; noSound?: true; silent?: true } = {}) {
   const w = {
     calls: [] as [string, string, Record<string, unknown>][], played: [] as number[], closed: [] as string[], sent: [] as Record<string, unknown>[], said: [] as unknown[], followed: [] as string[], log: [] as string[],
     talks: (_: OpenTalk[]): void => {}, out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, mic: undefined as unknown as (s: ReadableStream<Uint8Array>, m: Record<string, unknown>) => void,
@@ -27,7 +27,7 @@ function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: tr
     points: {
       entries: async (p: string) => (p === CONVERSATIONS ? [FISH, OPENAI] : []),
       call: async (_p: string, e: { pluginId: string }, field: string, args: Record<string, unknown>, opts?: { method?: string }) => {
-        if (field === "ready") { const why = o.notReady?.[e.pluginId]; return why === undefined ? { ready: true } : { ready: false, why }; }
+        if (field === "ready") { if (o.silent === true) throw new Error("it didn't answer"); const why = o.notReady?.[e.pluginId]; return why === undefined ? { ready: true } : { ready: false, needs: "key", why }; }
         w.calls.push([e.pluginId, opts!.method!, args]);
         return { on: true };
       },
@@ -36,7 +36,7 @@ function world(o: { chosen?: string; notReady?: Record<string, string>; bot?: tr
         return new ReadableStream<Uint8Array>({ start(c) { w.out = c; } });
       },
     },
-    settings: { get: async () => o.chosen }, ui: { send: (_: string, s: Record<string, unknown>) => w.sent.push(s) }, conversation: reads("conversation"), sessions: reads("sessions"),
+    settings: { get: async () => o.chosen, set: async (_: string, v: string) => { o.chosen = v; } }, ui: { send: (_: string, s: Record<string, unknown>) => w.sent.push(s) }, conversation: reads("conversation"), sessions: reads("sessions"),
   } as unknown as HostPluginApi;
   const host = new TalkHost({
     api: () => api, whom: async () => (o.bot === true ? { bot: "alpha" } : { code: true }), voice: async () => ({ plugin: "moss/fish-audio", voice: "clara" }), language: async () => "de", wordsLanguage: async () => "de",
@@ -146,12 +146,33 @@ describe("a talk's host half", () => {
     w.talks([]);
   });
 
-  test("the choices name each with its price, why one can't, and the one used now", async () => {
+  test("the list names each with its price, why one can't and what it waits for, and the one used now; the agent's own words first", async () => {
     const w = world({ notReady: { "moss/model-openai": "add your OpenAI key in Settings first" } });
-    expect(await w.host.choices()).toEqual([
-      { value: "moss/fish-audio#fish-audio#live-3", title: "Fish Audio: Live 3", detail: "$1 an hour", now: true },
-      { value: "moss/fish-audio#fish-audio#mini", title: "Fish Audio: Mini", detail: "$1.20 an hour" },
-      { value: "moss/model-openai#openai#gpt-live-1.2", title: "OpenAI: GPT Live 1.2", detail: "$3 an hour", off: "add your OpenAI key in Settings first" },
+    expect(await w.host.holders()).toEqual([
+      { id: "moss/fish-audio#fish-audio#live-3", name: "Fish Audio Live 3", ready: true, price: "$1 an hour", used: true },
+      { id: "moss/fish-audio#fish-audio#mini", name: "Fish Audio Mini", ready: true, price: "$1.20 an hour" },
+      { id: "moss/model-openai#openai#gpt-live-1.2", name: "OpenAI GPT Live 1.2", ready: false, needs: "key", why: "add your OpenAI key in Settings first", price: "$3 an hour" },
     ]);
+  });
+
+  test("whether there is somebody to talk through: the pick, else one that speaks the agent's own words; one that couldn't be asked is left to the talk", async () => {
+    const key = "add your key in Settings first";
+    expect(await world().host.ready()).toBe(true);
+    expect(await world({ notReady: { "moss/fish-audio": key } }).host.ready()).toBe(false);
+    expect(await world({ chosen: "moss/model-openai#openai#gpt-live-1.2", notReady: { "moss/fish-audio": key } }).host.ready()).toBe(true);
+    expect(await world({ chosen: "moss/gone#x#y" }).host.ready()).toBe(false);
+    expect(await world({ silent: true }).host.ready()).toBe(true);
+  });
+
+  test("the one they give a key for is who they talk through once the key is there, a voice that talks by itself too", async () => {
+    const o: Parameters<typeof world>[0] = { notReady: { "moss/model-openai": "add your OpenAI key in Settings first" } };
+    const w = world(o);
+    expect(await w.host.want("nobody#no#none")).toBe(false);
+    expect(await w.host.want("moss/model-openai#openai#gpt-live-1.2")).toBe(true);
+    expect((await w.host.holders()).find((h) => h.used)?.name).toBe("Fish Audio Live 3");
+    delete o.notReady!["moss/model-openai"];
+    expect(await w.host.ready()).toBe(true);
+    expect(o.chosen).toBe("moss/model-openai#openai#gpt-live-1.2");
+    expect((await w.host.holders()).find((h) => h.used)).toMatchObject({ name: "OpenAI GPT Live 1.2", chosen: true });
   });
 });

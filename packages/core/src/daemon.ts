@@ -4237,6 +4237,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
   let newSessionKeyTaken = false;
+  // The windows and the list hear of it at once: a write of the engine's own isn't among the changes told to `settingsChangeListeners`.
+  const setTalks = async (enabled: boolean): Promise<void> => {
+    writeSettings((s) => ({ ...s, talks: { ...s.talks, enabled } }));
+    talks.look();
+    settingsListWire.settingsChanged();
+  };
   const settingsListWire = settingsListWiring({
     keyTaken: () => newSessionKeyTaken,
     alerts: {
@@ -4293,6 +4299,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
     },
     agentsPerBot: () => agentsPerBotFrom(settings),
+    talks: () => settings?.talks?.enabled === true, setTalks,
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
@@ -4358,7 +4365,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   talks.watch((open) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on }));
   settingsChangeListeners.add(() => talks.look());
-  Object.assign(mossLaneHandlers, talkMethods(() => talks));
+  Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
   const engineNotices = new EngineNoticeStore({ home: mossHome, emit: (change) => void mossServer?.coreEvent({ type: "notice_changed", ...change }, { to: noticeAudience }), log: (line) => console.error(line) });
   Object.assign(mossLaneHandlers, laneMethodHandlers(noticeMethods({ store: engineNotices })));

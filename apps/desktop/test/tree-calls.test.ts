@@ -501,6 +501,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "talk.list": { needs: ["sessions.read"], gesture: false },
   "talk.end": { needs: ["sessions.work"], gesture: true },
+  "talk.allow": { needs: ["user.send"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
@@ -620,6 +621,7 @@ const WORST: Record<string, Worst> = {
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "talk.list": "read", // whether the person speaks with a session aloud, with which, and since when
+  "talk.allow": "harmless change", // the switch for talks: on, one still opens by the person's own press alone, and the app shows it
   "talk.end": "harmless change", // that talk is over: nothing listens or speaks any more
   "library.list": "read", // names, sizes and times of what the coding sessions made
   "library.own": "read", // the folder the person's own library files lie in

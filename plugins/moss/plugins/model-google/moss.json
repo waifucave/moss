@@ -68,7 +68,7 @@
             "id": "gemini-live-1",
             "title": "Gemini Live 1",
             "words": "itself",
-            "detail": "about $0.30 an hour heard, $1.08 spoken",
+            "detail": "About $0.30 an hour heard, $1.08 spoken",
             "help": "It talks by itself and hands work to the agent. Billed by tokens on your own Google account: about $0.005 for a minute heard and $0.018 for a minute spoken (as of 23 December 2026), beside what the agent costs."
           }
         ]

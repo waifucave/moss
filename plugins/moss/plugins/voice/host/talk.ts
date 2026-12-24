@@ -8,6 +8,7 @@ import type { HostPluginApi, OpenTalk, PointEntry } from "@waifucave/moss-plugin
 import { SOUND } from "../src/frames";
 import { spokenAnswer } from "../src/spoken";
 import { Talking, type TalkState } from "../src/talking";
+import { Wanted } from "./wanted";
 
 export const CONVERSATIONS = "moss.voice.conversations";
 /** The background part's microphone, and the voice to it. */
@@ -41,6 +42,13 @@ export interface TalkHostDeps {
   playing(): Promise<void>;
   log(line: string): void;
 }
+
+/** One that could hold a talk, as Settings, Voice lists it. */
+export interface TalkHolder { id: string; name: string; ready: boolean; why?: string; needs?: "key" | "new-key"; chosen?: true; about?: string; price?: string; used?: true }
+/** Why one can't: `unasked` where it couldn't say. */
+interface NotReady { why: string; needs?: "key" | "new-key"; unasked?: true }
+/** Nobody to hold a talk, for the person to set up. */
+class NotSetUp extends Error {}
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
@@ -90,19 +98,44 @@ export class TalkHost {
     this.#over(live.talk, why);
   }
 
-  /** Each that could hold it, with what an hour costs, for the setting's choices. */
-  async choices(): Promise<{ value: string; title: string; detail?: string; help?: string; off?: string; now?: true }[]> {
+  /** Each that could hold it, for Settings: with what an hour costs, whether it can now, and the one used marked. Those that speak the agent's own words come first. */
+  async holders(): Promise<TalkHolder[]> {
+    await this.#wanted.settle();
     const all = await this.#holders(), chosen = await this.#chosen(), used = await this.#holder(all, chosen).catch(() => undefined);
-    const ready = new Map<string, Promise<string | undefined>>();
-    const whyNot = (h: Holder): Promise<string | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = ready.get(key) ?? this.#whyNot(h); ready.set(key, r); return r; };
-    return Promise.all(all.map(async (h) => {
-      const why = await whyNot(h);
+    const asked = new Map<string, Promise<NotReady | undefined>>();
+    const notReady = (h: Holder): Promise<NotReady | undefined> => { const key = `${h.entry.pluginId}#${h.entry.entryId}`; const r = asked.get(key) ?? this.#notReady(h); asked.set(key, r); return r; };
+    const rows = await Promise.all(all.map(async (h) => {
+      const not = await notReady(h);
       return {
-        value: h.id, title: `${h.name}: ${h.model.title}`, ...(h.model.detail !== undefined ? { detail: h.model.detail } : {}), ...(h.model.help !== undefined ? { help: h.model.help } : {}),
-        ...(why !== undefined ? { off: why } : {}), ...(used?.id === h.id ? { now: true as const } : {}),
+        words: h.model.words, row: {
+          id: h.id, name: `${h.name} ${h.model.title}`, ready: not === undefined, ...(not !== undefined ? { why: not.why } : {}), ...(not?.needs !== undefined ? { needs: not.needs } : {}),
+          ...(h.id === chosen ? { chosen: true as const } : {}), ...(h.model.help !== undefined ? { about: h.model.help } : {}), ...(h.model.detail !== undefined ? { price: h.model.detail } : {}),
+          ...(used?.id === h.id ? { used: true as const } : {}),
+        },
       };
     }));
+    return [...rows.filter((r) => r.words === "agent"), ...rows.filter((r) => r.words !== "agent")].map((r) => r.row);
   }
+
+  /** The person goes to give this one's key: they talk through it once the key is there. */
+  want(id: unknown): Promise<boolean> { return this.#wanted.want(id); }
+
+  /** Whether a talk opened now would have somebody to hold it. One that couldn't be asked counts: the talk itself says what is wrong. */
+  async ready(): Promise<boolean> {
+    await this.#wanted.settle();
+    return this.#holder(await this.#holders(), await this.#chosen()).then(() => true, (err: unknown) => !(err instanceof NotSetUp));
+  }
+
+  readonly #wanted = new Wanted({
+    chosen: () => this.#chosen(),
+    look: async (id) => {
+      const h = (await this.#holders()).find((x) => x.id === id);
+      if (h === undefined) return undefined;
+      const not = await this.#notReady(h);
+      return { ready: not === undefined, why: not?.why };
+    },
+    pick: async (id) => { await this.d.api().settings.set("conversation", id); },
+  });
 
   // ---- who holds it ----
 
@@ -115,26 +148,28 @@ export class TalkHost {
     })) : []));
   }
 
-  async #whyNot({ entry }: Holder): Promise<string | undefined> {
+  async #notReady({ entry }: Holder): Promise<NotReady | undefined> {
     if (typeof entry.value.ready !== "string") return undefined;
     try {
-      const r = (await this.d.api().points.call(CONVERSATIONS, entry, "ready", {}, { timeoutMs: CALL_MS })) as { ready?: unknown; why?: unknown } | undefined;
-      return r?.ready === false ? (text(r.why) ?? "it isn't set up").slice(0, 300) : undefined;
+      const r = (await this.d.api().points.call(CONVERSATIONS, entry, "ready", {}, { timeoutMs: CALL_MS })) as { ready?: unknown; why?: unknown; needs?: unknown } | undefined;
+      return r?.ready === false ? { why: (text(r.why) ?? "it isn't set up").slice(0, 300), ...(r.needs === "key" || r.needs === "new-key" ? { needs: r.needs } : {}) } : undefined;
     } catch (err) {
-      return (err instanceof Error ? err.message : String(err)).slice(0, 300);
+      return { why: (err instanceof Error ? err.message : String(err)).slice(0, 300), unasked: true };
     }
   }
 
   async #holder(all: Holder[], chosen: string | undefined): Promise<Holder> {
     const mine = chosen === undefined ? undefined : all.find((h) => h.id === chosen);
-    if (chosen !== undefined && mine === undefined) throw new Error("What you picked to talk through isn't installed or is turned off.");
-    let why: string | undefined;
+    if (chosen !== undefined && mine === undefined) throw new NotSetUp("What you picked to talk through isn't installed or is turned off.");
+    let why: string | undefined, unasked = false;
     for (const h of mine !== undefined ? [mine] : all.filter((x) => x.model.words === "agent")) {
-      const not = await this.#whyNot(h);
+      const not = await this.#notReady(h);
       if (not === undefined) return h;
-      why ??= `${h.name}: ${not}.`;
+      why ??= `${h.name}: ${not.why}.`;
+      unasked ||= not.unasked === true;
     }
-    throw new Error(why ?? "Nothing here can hold a conversation. It comes with a voice plugin.");
+    why ??= all.length === 0 ? "Nothing here can hold a conversation. It comes with a voice plugin." : "Pick who you talk through.";
+    throw unasked ? new Error(why) : new NotSetUp(why);
   }
 
   // ---- the talk ----
@@ -211,8 +246,8 @@ export class TalkHost {
     if (this.#live?.talk.id === talk.id) { const { out } = this.#live; this.#live = undefined; void out?.close().catch(() => undefined); }
     if (tell) this.#told(talk, { phase: "over", ...(why !== undefined ? { why } : {}) });
     // Whether that is for the person to set up: the line then leads to Settings.
-    if (why !== undefined) void (async () => this.#holder(await this.#holders(), await this.#chosen()))().catch(() => {
-      if (this.#state?.talk === talk.id && this.#state.phase === "over") { this.#state = { ...this.#state, setUp: true }; this.#send(this.#state); }
+    if (why !== undefined) void (async () => this.#holder(await this.#holders(), await this.#chosen()))().catch((err: unknown) => {
+      if (err instanceof NotSetUp && this.#state?.talk === talk.id && this.#state.phase === "over") { this.#state = { ...this.#state, setUp: true }; this.#send(this.#state); }
     });
     if (why !== undefined) this.d.log(`the talk is over: ${why}`);
     void this.d.api().talks?.close(talk.id).catch(() => undefined);

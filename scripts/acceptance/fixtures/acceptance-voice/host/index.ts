@@ -61,6 +61,8 @@ export async function live(args: { take: string; audio?: unknown; end?: true; dr
 export const TALK_HEARD = "Say hello to the talk";
 /** What it says it cost. */
 export const TALK_COST = 0.12;
+/** Why the model `stops` ended. */
+export const TALK_STOPPED = "The stand-in stopped by itself.";
 const TALK_ASK_BYTES = 38_400;
 /** An answer's half seconds: long enough for a picture in light and one in dark. */
 const TALK_PIECES = 16;
@@ -79,11 +81,13 @@ const say = (t: StandIn, event: Record<string, unknown>): void => put(t, 0, new 
 
 /** The `moss.voice.conversations` entry's `talk`: it writes down the same words whatever it hears, and speaks an answer as eight seconds of the tone. No key, no network. */
 export const talk = {
-  async open(args: { talk: string }): Promise<ReadableStream<Uint8Array>> {
+  async open(args: { talk: string; model?: string }): Promise<ReadableStream<Uint8Array>> {
     return new ReadableStream<Uint8Array>({
       start(out) {
         const t: StandIn = { out, heard: 0, asked: 0, said: new Map(), timers: new Set() };
         standIns.set(args.talk, t);
+        // The model `stops` gives up by itself, with a reason.
+        if (args.model === "stops") return void t.timers.add(setTimeout(() => { say(t, { type: "end", why: "failed", said: TALK_STOPPED }); standIns.delete(args.talk); try { out.close(); } catch { /* closed */ } }, 1_000));
         t.timers.add(setTimeout(() => say(t, { type: "ready", words: "agent", receipts: true }), 1_000));
       },
     });

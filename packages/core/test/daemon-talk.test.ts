@@ -152,6 +152,23 @@ darwinTest("what the plugin hears the person say is the person's own message, sp
 
 darwinTest("until it is switched on, a talk is refused", async () => {
   const app = await (await start(false))();
-  expect((await app.request("talk.open", { session: "s_talk", plugin: "moss/voice", window: "1" }))["error"]).toMatchObject({ message: "Talking with a session aloud isn't switched on yet." });
+  expect((await app.request("talk.open", { session: "s_talk", plugin: "moss/voice", window: "1" }))["error"]).toMatchObject({ message: "Talking with a session aloud is switched off." });
+  expect((await app.request("talk.list", {}))["result"]).toEqual({ talks: [], on: false });
+});
+
+darwinTest("the person's switch: turned on, a talk opens and the settings list says so; turned off in the list, the open one ends", async () => {
+  const app = await (await start(false))();
+  const ons = () => app.heard.map((m) => m["params"] as { type?: string; on?: boolean } | undefined).filter((p) => p?.type === "talks_changed").map((p) => p!.on);
+  const listed = async () => ((await app.request("settings.list", {}))["result"] as { computers: { computer: string; entries: { id: string; value?: unknown }[] }[] }).computers[0]!.entries.find((e) => e.id === "talks.enabled")?.value;
+  expect(await listed()).toBe(false);
+  expect((await app.request("talk.allow", { on: true }))["result"]).toEqual({ ok: true });
+  await until(() => ons().at(-1) === true);
+  expect(await listed()).toBe(true);
+  const open = () => app.request("talk.open", { session: "s_talk", plugin: "moss/voice", window: "1" });
+  let opened = await open();
+  for (let i = 0; i < 400 && opened["error"] !== undefined; i++) { await Bun.sleep(10); opened = await open(); }
+  expect(opened["error"]).toBeUndefined();
+  expect((await app.request("settings.set", { computer: "Studio", id: "talks.enabled", value: false }))["error"]).toBeUndefined();
+  await until(() => ons().at(-1) === false);
   expect((await app.request("talk.list", {}))["result"]).toEqual({ talks: [], on: false });
 });

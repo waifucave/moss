@@ -49,6 +49,12 @@ export const TALK_METHODS = {
     params: z.object({}), result: z.object({ talks: z.array(OpenTalk).max(8), on: z.boolean() }),
     doc: "The talks that are open now, and whether one can be opened at all (`on`, the person's switch).",
   }),
+  talkAllow: defineMethod({
+    /** The person's press in Settings; the settings list has the same switch (`talks.enabled`). */
+    name: "talk.allow", owner: "D", roles: ["app", "cli"], userOnly: true, chat: { setting: "talks.enabled" },
+    params: z.object({ on: z.boolean() }), result: Ok,
+    doc: "Turns talks on or off on this environment. Off, none can be opened and the one that is open ends.",
+  }),
 } as const;
 
 export const TalksChangedEvent = coreEvent("talks_changed", { talks: z.array(OpenTalk).max(8), on: z.boolean() });

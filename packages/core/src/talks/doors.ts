@@ -1,4 +1,4 @@
-// The talks' doors (`service.ts`): the window's (`talk.open`, `talk.end`, `talk.list`) and the plugin's host half's (`talks.*`).
+// The talks' doors (`service.ts`): the window's (`talk.open`, `talk.end`, `talk.list`, `talk.allow`) and the plugin's host half's (`talks.*`).
 import { TALK_METHODS, type OpenTalk } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import { ContractError } from "../contracts/common";
@@ -9,7 +9,8 @@ import type { Talks } from "./service";
 
 const M = TALK_METHODS;
 
-export function talkMethods(talks: () => Talks): Record<string, MossHandler> {
+/** `allow`: writes the person's switch. */
+export function talkMethods(talks: () => Talks, allow: (on: boolean) => Promise<void>): Record<string, MossHandler> {
   return {
     [M.talkOpen.name]: (conn, params) => handler(M.talkOpen, (p, ctx) => {
       const { device } = requireUser(ctx, "open a talk");
@@ -22,6 +23,11 @@ export function talkMethods(talks: () => Talks): Record<string, MossHandler> {
       return { ok: true as const };
     })(params, { caller: conn.caller }),
     [M.talkList.name]: (conn, params) => handler(M.talkList, () => ({ talks: talks().list(), on: talks().on }))(params, { caller: conn.caller }),
+    [M.talkAllow.name]: (conn, params) => handler(M.talkAllow, async ({ on }, ctx) => {
+      requireUser(ctx, "turn talks on or off");
+      await allow(on);
+      return { ok: true as const };
+    })(params, { caller: conn.caller }),
   };
 }
 

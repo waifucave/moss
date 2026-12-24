@@ -63,6 +63,9 @@ export interface SettingsSources {
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
   };
   setAgentsPerBot?(n: number): Promise<void>;
+  /** Whether the person can talk with a session aloud here (`talks/service.ts`), and the switch. */
+  talks?(): boolean;
+  setTalks?(on: boolean): Promise<void>;
   /** Another program here has the key for a new session, as the app said last. */
   keyTaken?(): boolean;
   /** This environment. */
@@ -213,14 +216,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), talks: s.talks?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot" | "setTalks"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -413,6 +416,13 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     else put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "text", value: coding.instructions, belongs: "computer", rule: "open" }, async (value) => { await c.setInstructions(value as string); });
     put({ ...at, id: "coding.memory", title: "Memory", help: "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.", kind: "toggle", value: coding.memory, belongs: "computer", rule: "open" }, async (value) => { await c.setMemory(value as boolean); });
     put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
+  }
+
+  if (state.talks !== undefined && s.setTalks !== undefined) {
+    put({
+      id: "talks.enabled", section: "coding", title: "Talk with your agents", help: "A wave beside the microphone opens a talk with the session: you speak, its answer is said aloud, and one press ends it.",
+      apps: CODE, kind: "toggle", value: state.talks, belongs: "computer", rule: "open",
+    }, async (value) => { await s.setTalks!(value as boolean); });
   }
 
   // ---- Appearance

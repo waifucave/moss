@@ -2,8 +2,9 @@
 // replies", this plugin's own `speakReplies`). Which voice speaks
 // isn't kept here: its own point `moss.voice.modes` takes one filler at a time (P4), and Settings draws its picker (titled "Voice")
 // and tells the user when the one they picked stops. Then who writes down what the person says to his bots and coding sessions (or why nobody can), in
-// which language, and the voice they answer in. A choice shows only where there is one.
-import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+// which language, and the voice they answer in. A choice shows only where there is one. Last, talking with a session aloud: the engine's own switch
+// (`talk.allow`, off until the person turns it on), and once it is on, who they talk through.
+import { HelpMark, MossIcon, useCore, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
@@ -30,18 +31,23 @@ function One({ label, help, choices, now, onPick }: { label: string; help: strin
 /** One that doesn't say whether it is set up can be picked, and is used once it is. */
 const pickable = (l: Listener): boolean => l.ready || l.unsaid === true;
 
-/** Who writes it down, one a line, all he could have: the name, its own sentence behind a question mark, and what it costs. One that can't now stands there grey: a
+/** What a list is for: its title, what stands behind its question mark, and where what is said goes. */
+interface About { label: string; help: string; goes: string }
+const LISTENS: About = { label: S.listens, help: S.listensDetail, goes: S.listensGoes };
+const TALKS: About = { label: S.talksThrough, help: S.talksThroughDetail, goes: S.talksGoes };
+
+/** Who does it, one a line, all he could have: the name, its own sentence behind a question mark, and what it costs. One that can't now stands there grey: a
  *  press on one that waits for his key alone takes the key (`onKey`; `entering` is where it is typed, when that is here), on any other it says why. */
-function Listeners({ note, choices, now, onPick, onKey, entering }: { note: string | undefined; choices: readonly Listener[]; now: string | undefined; onPick: (id: string) => void; onKey: ((l: Listener) => void) | undefined; entering: Entering | undefined }) {
+function Listeners({ about, note, choices, now, onPick, onKey, entering }: { about: About; note: string | undefined; choices: readonly Listener[]; now: string | undefined; onPick: (id: string) => void; onKey: ((l: Listener) => void) | undefined; entering: Entering | undefined }) {
   const id = useId();
   const [asked, setAsked] = useState<string | undefined>(undefined);
   return (
     <div className="cl-settings__row cl-settings__row--stacked" role="group" aria-labelledby={id}>
       <div className="cl-settings__text">
-        <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
-        <span className="cl-settings__detail">{S.listensGoes}</span>
+        <span className="cl-settings__label" id={id}>{about.label}<HelpMark text={about.help} /></span>
+        <span className="cl-settings__detail">{about.goes}</span>
       </div>
-      <div className="cl-voice-choices" role="radiogroup" aria-label={S.listens}>
+      <div className="cl-voice-choices" role="radiogroup" aria-label={about.label}>
         {choices.map((c) => {
           const off = !pickable(c);
           const key = off && c.needs !== undefined && onKey !== undefined;
@@ -81,7 +87,7 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
   // His own pick can't now: it is said unasked, as another writes it down meanwhile, or nobody does.
   const lost = listeners.find((l) => l.chosen === true && !pickable(l));
   const note = lost !== undefined ? whyNot(lost) : used !== undefined ? undefined : listeners.length === 0 ? S.listensNobody : S.listensPick;
-  if (listeners.length >= 2 || (offered.length === 1 && used === undefined)) return <Listeners note={note} choices={listeners} now={used?.id} onPick={onPick} onKey={onKey} entering={entering} />;
+  if (listeners.length >= 2 || (offered.length === 1 && used === undefined)) return <Listeners about={LISTENS} note={note} choices={listeners} now={used?.id} onPick={onPick} onKey={onKey} entering={entering} />;
   // One alone that can't: there is nothing to press, so it says why at once.
   const line = used?.about ?? (listeners[0] !== undefined && !pickable(listeners[0]) ? whyNot(listeners[0]) : note);
   return (
@@ -91,6 +97,68 @@ export function WhoListens({ listeners, onPick, onKey, entering }: { listeners: 
         {line !== undefined && <span className="cl-settings__detail">{line}</span>}
       </div>
       {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
+    </div>
+  );
+}
+
+/** Where that provider's key is entered. */
+const keyOf = (l: Listener) => ({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` }) as const;
+
+/** Talking with a session aloud: the switch, and once it is on, who with (`item` "talk": where the wave leads while nobody is set up). */
+function TalkRows() {
+  const api = usePluginApi();
+  const core = useCore();
+  const open = useOpen();
+  const id = useId();
+  const [on, setOn] = useState<boolean | undefined>(undefined);
+  const [holders, setHolders] = useState<Listener[] | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (core === undefined) return;
+    let live = true, heard = false;
+    const off = core.on("talks_changed", (e) => { heard = true; if (live) setOn(e.on === true); });
+    // An engine without talks: no row.
+    void Promise.resolve(core.call("talk.list", {})).then((r: { on?: unknown } | undefined) => { if (live && !heard && typeof r?.on === "boolean") setOn(r.on); }, () => undefined);
+    return () => { live = false; off(); };
+  }, [core]);
+  const turn = useRef(0);
+  const load = useCallback(() => {
+    const mine = ++turn.current;
+    void Promise.resolve(api.host.call<Listener[]>("talkers")).then((l) => { if (mine === turn.current && Array.isArray(l)) setHolders(l); }, () => undefined);
+  }, [api]);
+  useEffect(() => {
+    if (on !== true) return;
+    const off = [api.settings.watch(null, load), api.points.watch("moss.voice.conversations", load)];
+    load();
+    return () => { turn.current++; for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
+  }, [api, load, on]);
+  if (core === undefined || on === undefined) return null;
+  const toggle = () => {
+    setFailed(false);
+    setOn(!on);
+    void Promise.resolve(core.call("talk.allow", { on: !on })).catch(() => { setOn(on); setFailed(true); });
+  };
+  const used = holders?.find((h) => h.used === true), lost = holders?.find((h) => h.chosen === true && !h.ready);
+  const note = holders === undefined || (used !== undefined && lost === undefined) ? undefined
+    : lost !== undefined ? (lost.needs === "key" ? S.talksKey(lost.name) : whyNot(lost)) : holders.length === 0 ? S.talksNobody : !holders.some((h) => h.ready) && holders.some((h) => h.needs !== undefined) ? S.talksKeys : S.talksPick;
+  return (
+    <div {...(!on || holders !== undefined ? { "data-item": "talk" } : {})}>
+      <div className="cl-settings__row" role="group" aria-labelledby={id}>
+        <div className="cl-settings__text">
+          <span className="cl-settings__label" id={id}>{S.talks}<HelpMark text={S.talksDetail} /></span>
+          {failed && <span className="cl-settings__detail" role="alert">{S.talksFailed}</span>}
+        </div>
+        <div className="cl-settings__control">
+          <button type="button" role="switch" aria-checked={on} aria-label={S.talks} className="cl-settings__switch" onClick={toggle}><span className="cl-settings__knob" /></button>
+        </div>
+      </div>
+      {on && holders !== undefined && (
+        <Listeners
+          about={TALKS} note={note} choices={holders} now={used?.id} entering={undefined}
+          onPick={(v) => void Promise.resolve(api.settings.set("conversation", v)).then(load, load)}
+          onKey={(h) => void Promise.resolve(api.host.call("talkWithKey", { id: h.id })).then(() => open(keyOf(h))).catch(() => undefined)}
+        />
+      )}
     </div>
   );
 }
@@ -118,10 +186,8 @@ function CodingRows() {
     return () => { for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
   }, [api, load]);
   if (listeners === undefined) return null;
-  // Where that provider's key is entered; it is his pick once it is there.
-  const giveKey = (l: Listener) => {
-    void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` })).catch(() => undefined);
-  };
+  // It is his pick once its key is there.
+  const giveKey = (l: Listener) => void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open(keyOf(l))).catch(() => undefined);
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const used = listeners.find((l) => l.used === true);
   return (
@@ -131,6 +197,7 @@ function CodingRows() {
         <LanguageRow all={languages} value={language} onPick={(v) => { setLanguage(v); set("language", v); }} />
       )}
       {speakers !== undefined && speakers.choices.length >= 2 && <One label={S.answers} help={S.answersDetail} choices={speakers.choices} now={speakers.now} onPick={(v) => set("speaker", v)} />}
+      <TalkRows />
     </>
   );
 }

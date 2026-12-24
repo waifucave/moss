@@ -2,7 +2,7 @@
 // messages. A press opens one and the engine keeps it: which session, which plugin, how long. It is one at a time, as there is one microphone, and it ends by a
 // press, by the plugin, with the window it was opened in, when this computer sleeps, when the session or the plugin goes, and after `TALK_MAX_MS`.
 //
-// While one is open the window shows it, drawn by the app itself. Until that sign is there, talks are behind a switch that is off (`on`).
+// While one is open the window shows it, drawn by the app itself. Talks are behind the person's switch (`on`, `talks.enabled`), off until they turn it on.
 import { randomUUID } from "node:crypto";
 import { TALK_MAX_MS, type OpenTalk, type SessionView, type SpokenWords } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -52,7 +52,7 @@ export class Talks {
 
   /** The person's press. `conn`: the app's connection it came over, with which it ends. */
   open(p: { session: string; environment?: string; plugin: string; window: string; conn: number; device?: string }): OpenTalk {
-    if (!this.o.on()) throw new ContractError("refused", "Talking with a session aloud isn't switched on yet.");
+    if (!this.o.on()) throw new ContractError("refused", "Talking with a session aloud is switched off.");
     if (!this.o.mayTalk(p.plugin)) throw new ContractError("refused", `${p.plugin} may not send messages as you`);
     const here = this.o.computer();
     const view = this.o.session(p.session);
