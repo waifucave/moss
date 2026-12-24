@@ -165,6 +165,7 @@ fun ConversationScreen(
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
+    onOpenVersion: (BoxPanel.Version) -> Unit = {},
     sessions: com.waifucave.moss.phone.vm.SessionsListModel? = null,
     onArchived: () -> Unit = {},
     privateClient: com.waifucave.moss.phone.client.EngineClient? = null,
@@ -269,7 +270,10 @@ fun ConversationScreen(
     }
     // Place an already-pending card above the composer in the very first layout, before it
     // starts accepting taps. A saved reading position, search target or explicit top still wins.
-    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && scrollTo == null
+    // A version is opened at the message that has versions.
+    @Suppress("NAME_SHADOWING") val scrollTo = scrollTo ?: model.startsAtMessage
+    val aims = scrollTo != null || model.startsAt != null
+    val openAtCard = waitingCards.isNotEmpty() && !startsAtTop && !aims
     val emptyRow = model.messages.isEmpty() && model.errorText == null
     val itemCount = rows.size + (if (emptyRow) 1 else 0) + (if (model.hasEarlier) 1 else 0)
     val list = rememberLazyListState(
@@ -296,7 +300,7 @@ fun ConversationScreen(
         val at = rows.indexOfFirst { rowKey(it) == first.key }
         if (at >= 0) list.requestScrollToItem(at + (if (model.hasEarlier) 1 else 0), -first.offset)
     }
-    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
+    var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && !aims) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
     var positioned by rememberSaveable(model, scrollTo) { mutableStateOf(false) }
@@ -446,6 +450,8 @@ fun ConversationScreen(
     // The list was read again after a gap: what another device saw meanwhile.
     LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
+    // The person's messages here that have versions.
+    val versions = if (!model.isChat || row == null || row.sideOf != null || sessions == null) emptyMap() else model.versions(ChatVersions.places(row.id, sessions.sessions))
     // The session's side chats: `sideChats` is the open panel (at one chat, or at the list).
     val beside = if (row?.sideOf == null) sessions?.beside else null
     val sideWaits = row?.let { beside?.waiting(it.id)?.firstOrNull() }
@@ -456,6 +462,7 @@ fun ConversationScreen(
     }
     // A typed command's panel of the session (its changes open in the header).
     LaunchedEffect(model.opens) {
+        (model.opens as? BoxPanel.Version)?.let { model.opens = null; onOpenVersion(it); return@LaunchedEffect }
         val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
         model.opens = null
         panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
@@ -526,10 +533,12 @@ fun ConversationScreen(
                             is Item.Msg -> if (item.m.action != null) ActionRow(item.m.action, item.m.id in expandedActions,
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
-                            } else MessageActions(item.m, model::replyTo) {
+                            } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
+                            }
+                                versions[item.m.id]?.let { place -> VersionsLine(place) { model.opens = BoxPanel.Version(it, place.at, null) } }
                             }
                             is Item.CardItem -> CardView(item.card, item.card.id in cards.answering, cards.note(item.card),
                                 onAnswer = { o -> scope.launch { cards.answer(item.card, o) } },

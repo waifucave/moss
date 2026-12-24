@@ -76,6 +76,7 @@ public struct AppLaunch {
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
             case "chats": l.scenario = .chats
+            case "chatVersions": l.scenario = .chatVersions
             case "heldCard": l.scenario = .heldCard
             case "cardAway": l.scenario = .cardAway
             case "answerThere": l.scenario = .answerThere
@@ -753,6 +754,16 @@ public struct MossCodeRoot: View {
         Task { await newSession.beside(row, linked: paired?.name) }
     }
 
+    /// Another version of the chat on the screen, at the message that has versions.
+    private func openVersion(_ id: String, at: Int64?, unsent: String?) async {
+        if !sessions.sessions.contains(where: { $0.id == id }) { await sessions.load() }
+        guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
+        let model = bar.conversation(for: row)
+        model.startsAt = at
+        if let unsent { model.putBack(unsent) }
+        openRow(row)
+    }
+
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -830,6 +841,7 @@ public struct MossCodeRoot: View {
                 switch panel {
                 case .changes: sessions.openingChanges = s.id
                 case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break
                 }
             }))

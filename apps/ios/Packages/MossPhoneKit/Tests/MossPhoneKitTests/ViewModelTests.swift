@@ -336,6 +336,8 @@ final class ViewModelTests: XCTestCase {
         var requests = await c.started
         XCTAssertEqual(requests.last?.root, "home/Workstation/project")
         m.begin(chat: true)
+        // Its agent's models are read first; the button rests until then.
+        while m.loading { await Task.yield() }
         _ = await m.start()
         requests = await c.started
         XCTAssertEqual(requests.last?.computer, "Workstation")

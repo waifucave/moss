@@ -300,6 +300,8 @@ for AP in light dark; do
   shoot $AP code $CODE chats-menu
   shoot $AP code $CODE chats-choose
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
+  shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions
+  shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
   shoot $AP code $CODE new-replies-done -screen session -open c1 -scenario newRepliesDone -scrollTo 'c1#2'

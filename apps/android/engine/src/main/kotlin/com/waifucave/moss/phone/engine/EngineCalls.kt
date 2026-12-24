@@ -141,6 +141,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
+        is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
     }
 
     /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */

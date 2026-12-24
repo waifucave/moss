@@ -11,7 +11,7 @@ struct EnvironmentList: View {
     @State private var selected: String?
 
     private var groups: [SessionGroup] {
-        let visible = sessions.sessions.filter {
+        let visible = sessions.rows.filter {
             $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") && (selected == nil || $0.computer == selected)
         }
         let byPath = Dictionary(grouping: visible) { $0.chat ? "chats" : $0.computer + "\u{0}" + ($0.root ?? "") }

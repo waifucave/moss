@@ -329,6 +329,8 @@ data class SessionRow(
     val seen: Long? = null,
     /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
     val chat: Boolean = false,
+    /** Another version of a chat, from a message the person wrote anew. */
+    val version: ChatVersion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"

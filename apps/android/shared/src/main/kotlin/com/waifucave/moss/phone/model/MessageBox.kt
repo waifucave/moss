@@ -40,6 +40,8 @@ sealed class BoxAct {
     data object Compact : BoxAct()
     /** A side chat beside the session; its id comes back. */
     data object SideChat : BoxAct()
+    /** Another version of a chat, up to the person's message at this place, which they write anew; its id comes back. */
+    data class Anew(val seq: Long) : BoxAct()
 }
 
 /** One line the box takes after a `/`. */
@@ -158,4 +160,6 @@ sealed class BoxPanel {
     data object Changes : BoxPanel()
     /** `unsent`: words that didn't go when it was begun; they wait in its box. */
     data class SideChat(val id: String, val unsent: String?) : BoxPanel()
+    /** Another version of this chat, at the message with this place. `unsent`: words that didn't go there. */
+    data class Version(val id: String, val at: Long?, val unsent: String?) : BoxPanel()
 }

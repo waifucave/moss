@@ -10,6 +10,16 @@ object SampleChats {
         ChatMessage("chat1#1", MessageRole.user, "What does a week by train to the coast cost for two?", ago(180)),
         ChatMessage("chat1#4", MessageRole.agent, "About 640 euros: 180 for the train, 390 for a simple room and 70 for local buses.", ago(60)),
     )
+    /** The first chat, with a second message, and a version of it from that message, written anew. */
+    val versions: List<SessionRow> get() = sessions.take(2) + chat("chat1b", null, 20).copy(version = ChatVersion("chat1", "chat1", 6, files = true)) + sessions.drop(2)
+    val more: List<ChatMessage> get() = messages + listOf(
+        ChatMessage("chat1#7", MessageRole.user, "And by car?", ago(50)),
+        ChatMessage("chat1#10", MessageRole.agent, "About 590 euros: 130 for fuel and parking, 390 for the room and 70 for buses.", ago(45)),
+    )
+    val anew: List<ChatMessage> get() = messages.map { it.copy(id = it.id.replace("chat1#", "chat1b#")) } + listOf(
+        ChatMessage("chat1b#8", MessageRole.user, "And for four people?", ago(30)),
+        ChatMessage("chat1b#11", MessageRole.agent, "About 1,170 euros: 360 for the train, 670 for two simple rooms and 140 for local buses.", ago(20)),
+    )
     private fun chat(id: String, title: String?, since: Long) = SessionRow(id, computer = SampleData.computerName, title = title, status = SessionStatus.idle,
         startedAt = ago(since + 200), updatedAt = ago(since), backend = "moss-code", model = "claude-opus", root = "home/chats/$id-7f3a", level = "ask-risky", chat = true)
 }

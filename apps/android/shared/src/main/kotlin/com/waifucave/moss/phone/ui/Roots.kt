@@ -642,6 +642,17 @@ fun MossCodeApp(
                     val saved = openedSessions[next]
                     if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
                 }
+                /** Another version of the chat on the screen, at the message that has versions. */
+                fun openVersion(to: BoxPanel.Version) {
+                    scope.launch {
+                        if (sessions.sessions.none { it.id == to.id }) sessions.load()
+                        val row = sessions.sessions.firstOrNull { it.id == to.id } ?: return@launch
+                        val conversation = bar.conversation(row)
+                        conversation.startsAt = to.at
+                        to.unsent?.let(conversation::putBack)
+                        selectOnBar(stack, row)
+                    }
+                }
                 var awaitingRow by remember { mutableStateOf<String?>(null) }
                 var starting by remember { mutableStateOf(false) }
                 fun startHomeSession(unsent: Boolean = false) {
@@ -731,7 +742,7 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
-                                                        sessions = sessions, onOpenSession = { selectOnBar(stack, it) }, onArchived = {
+                                                        sessions = sessions, onOpenSession = { selectOnBar(stack, it) }, onOpenVersion = ::openVersion, onArchived = {
                                                             openedSessions.entries.removeAll { it.value.id == active.session.id }
                                                             if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
                                                         },

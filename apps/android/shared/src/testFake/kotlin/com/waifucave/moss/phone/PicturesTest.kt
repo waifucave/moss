@@ -125,6 +125,8 @@ val PICTURES = listOf(
     Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
     Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
+    code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
+    code("chats-versions-list", FakeLaunch.of(Screen.search, Scenario.chatVersions)),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),

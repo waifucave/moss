@@ -313,9 +313,9 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
             when {
                 !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                 model.loadFailed && model.sessions.isEmpty() -> UnreachableNotice(null, null, { refresh(); scope.launch { model.load() } })
-                tab == PhoneTab.Environments -> Environments(model.sessions, directory, browser, pad, project, pick)
+                tab == PhoneTab.Environments -> Environments(model.rows, directory, browser, pad, project, pick)
                 else -> {
-                    val graph = remember(model.sessions, bots, directory) { canvasGraph(model.sessions, bots, directory) }
+                    val graph = remember(model.rows, bots, directory) { canvasGraph(model.rows, bots, directory) }
                     SessionCanvas(graph, browser, directory, pad, pick)
                 }
             }

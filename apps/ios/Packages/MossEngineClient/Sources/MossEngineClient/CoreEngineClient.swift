@@ -1316,22 +1316,25 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
-        // A side chat whose answer never came is looked for among the session's own: never begun twice.
-        func beside() async throws -> [String] { try await c.sessions().filter { $0.sideOf == session }.map(\.id) }
-        let before = act == .sideChat ? try await beside() : []
+        // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
+        var makes = act == .sideChat
+        if case .anew = act { makes = true }
+        func beside() async throws -> [String] { try await c.sessions().filter { act == .sideChat ? $0.sideOf == session : $0.version?.from == session }.map(\.id) }
+        let before = makes ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
         case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
+        case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
         catch LinkError.timeout(let why) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             if act == .compact { return nil }
-            let made = act == .sideChat ? try await beside().filter { !before.contains($0) } : []
+            let made = makes ? try await beside().filter { !before.contains($0) } : []
             if made.count == 1 { return made[0] }
             throw LinkError.timeout(why)
         }

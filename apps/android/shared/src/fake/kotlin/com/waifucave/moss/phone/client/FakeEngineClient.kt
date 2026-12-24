@@ -29,6 +29,8 @@ class FakeEngineClient(
         newReplies, newRepliesDone,
         /** Paired; two chats among the sessions, one still without a title. */
         chats,
+        /** The same, the first chat with two versions. */
+        chatVersions,
         /** Paired; a session waits with a card. Its environment is away. It can be answered only there. */
         heldCard, cardAway, answerThere,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
@@ -228,6 +230,12 @@ class FakeEngineClient(
                 sessionList.clear()
                 sessionList.addAll(SampleChats.sessions)
                 conversations["chat1"] = SampleChats.messages.toMutableList()
+            }
+            Scenario.chatVersions -> {
+                cardList = mutableListOf()
+                sessionList.clear(); sessionList.addAll(SampleChats.versions)
+                conversations["chat1"] = SampleChats.more.toMutableList()
+                conversations["chat1b"] = SampleChats.anew.toMutableList()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
                 val works = scenario == Scenario.newReplies
@@ -915,6 +923,17 @@ class FakeEngineClient(
                 conversations[chat.id] = mutableListOf()
                 emit(EngineEvent.SessionChanged(chat))
                 chat.id
+            }
+            is BoxAct.Anew -> {
+                val row = sessionList.first { it.id == session }
+                if (!row.chat || statusLines[session] != null) throw Failure("only in a chat at rest")
+                val made = row.copy(id = "version${++nextSeq}", title = null, startedAt = clock(), updatedAt = clock(), version = ChatVersion(row.chatRoot, session, act.seq))
+                conversations[made.id] = conversations[session].orEmpty().mapNotNull { m ->
+                    m.id.substringAfter('#', "").toLongOrNull()?.takeIf { it < act.seq }?.let { m.copy(id = "${made.id}#$it") }
+                }.toMutableList()
+                sessionList.add(made)
+                emit(EngineEvent.SessionChanged(made))
+                made.id
             }
         }
     }

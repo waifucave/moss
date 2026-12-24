@@ -8,7 +8,8 @@ public struct ConversationScreen: View {
     @FocusState private var composing: Bool
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.conversationStartsAtTop) private var startsAtTop
-    @Environment(\.conversationScrollTo) private var scrollTarget
+    @Environment(\.conversationScrollTo) private var askedTarget
+    private var scrollTarget: String? { askedTarget ?? model.startsAtMessage }
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls

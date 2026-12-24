@@ -109,6 +109,8 @@ public actor FakeEngineClient: EngineClient {
         case newReplies, newRepliesDone
         /// Paired; two chats among the sessions, one still without a title.
         case chats
+        /// The same, the first chat with two versions.
+        case chatVersions
         /// Paired; a session waits with a card, and answers keep coming in above it. Its environment is away. It can be answered only there.
         case heldCard, cardAway, answerThere
         /// Paired; the coding session c1 works, and two messages wait for its turn's end.
@@ -479,6 +481,12 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.chats + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
             conversations["chat1"] = SampleData.chatMessages
+        case .chatVersions:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.chatVersions + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            conversations["chat1"] = SampleData.chatMore
+            conversations["chat1b"] = SampleData.chatAnew
         case .newReplies, .newRepliesDone:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1014,6 +1022,21 @@ public actor FakeEngineClient: EngineClient {
             conversations[id] = []
             emit(.sessionChanged(chat))
             return id
+        case .anew(let seq):
+            guard var row = sessionList.first(where: { $0.id == session }), row.chat, statusLines[session] == nil else { throw Failure("only in a chat at rest") }
+            nextSeq += 1
+            let from = conversations[session] ?? []
+            row.version = ChatVersion(root: row.chatRoot, from: session, at: seq)
+            row.id = "version\(nextSeq)"; row.title = nil; row.startedAt = clock(); row.updatedAt = clock()
+            conversations[row.id] = from.compactMap { m in
+                guard let at = EarlierShown.seq(ofMessage: m.id), at < seq else { return nil }
+                var m = m
+                m.id = "\(row.id)#\(at)"
+                return m
+            }
+            sessionList.append(row)
+            emit(.sessionChanged(row))
+            return row.id
         }
     }
 

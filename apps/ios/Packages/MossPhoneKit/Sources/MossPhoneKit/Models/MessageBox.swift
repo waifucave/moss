@@ -63,6 +63,8 @@ public enum BoxAct: Equatable, Sendable {
     case compact
     /// A side chat beside the session; its id comes back.
     case sideChat
+    /// Another version of a chat, up to the person's message at this place, which they write anew; its id comes back.
+    case anew(Int64)
 }
 
 /// An environment whose MOSS doesn't offer the message box to a phone yet.

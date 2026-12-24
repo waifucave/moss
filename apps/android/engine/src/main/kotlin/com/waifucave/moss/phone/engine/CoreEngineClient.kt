@@ -1174,9 +1174,9 @@ class CoreEngineClient(
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
-            // A side chat whose answer never came is looked for among the session's own: never begun twice.
-            BoxAct.SideChat -> {
-                suspend fun beside() = sessions().filter { it.sideOf == session }.map { it.id }
+            // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat, is BoxAct.Anew -> {
+                suspend fun beside() = sessions().filter { if (act == BoxAct.SideChat) it.sideOf == session else it.version?.from == session }.map { it.id }
                 val before = beside()
                 ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
             }
