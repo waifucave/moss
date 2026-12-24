@@ -138,6 +138,30 @@ describe("no time limit", () => {
   });
 });
 
+describe("what a command's own sandbox on Linux keeps from it", () => {
+  const run = async (report: object, cwd = "/w") => {
+    let end!: (r: object) => void;
+    const entry = {
+      linuxSandboxReady: () => true, sandboxUnavailableMessage: () => "", buildHostSandboxRunInputs: (i: object) => ({ ...i }), movedAsideNote: () => "", notePath: (p: string) => p,
+      notWritableLine: (r: string[]) => (r.length === 0 ? "" : `not writable: ${r.join(", ")}`), maskedForReadsLine: (w: { folder: string }[]) => (w.length === 0 ? "" : `hidden: ${w.map((x) => x.folder).join(", ")}`),
+      runCommand: (o: { onSpawned?: (i: object) => void }) => { o.onSpawned?.({ pid: 1, startReport: report }); return new Promise((r) => { end = r; }); },
+    };
+    const handle = await runtimeLocalStarter({ settings: () => ({}) as never, env: () => ({}), home: "/h", mossHome: "/m", entry: async () => entry as never })({ session: "s1", command: "x", cwd })({ onOutput: () => {}, signal: signal() });
+    end({ exitCode: 1, ...report });
+    return { said: handle.readOnlyFolder, note: (await handle.done).note };
+  };
+
+  test("its own folder read-only: known as it starts, and said with its end as the session's Bash is told", async () => {
+    expect(await run({ notWritable: ["/tmp", "/w"] })).toEqual({ said: "This folder is read-only to this command: its sandbox couldn't look through all of it for protected files.", note: "not writable: /tmp, /w" });
+    expect(await run({ writeRootsLeftOut: [{ path: "/w", reason: "missing" }] })).toEqual({ said: "This folder is read-only to this command.", note: "[sandbox] left out of this command's writable folders (read-only to it): /w (missing)" });
+  });
+
+  test("another folder than its own: said with its end alone; nothing kept from it: nothing said", async () => {
+    expect(await run({ notWritable: ["/tmp"], unfinishedReadWalks: [{ folder: "/tmp" }] }, "/tmp/w")).toEqual({ said: undefined, note: "not writable: /tmp\nhidden: /tmp" });
+    expect(await run({})).toEqual({ said: undefined, note: undefined });
+  });
+});
+
 describe("64 commands a session", () => {
   const where: Where = { kind: "here" };
 

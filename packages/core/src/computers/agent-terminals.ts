@@ -123,7 +123,9 @@ export class AgentTerminals {
       signal: gone.signal, onOutput: (c) => this.#say(t, n, typeof c === "string" ? c : dec.decode(c, { stream: true })),
     });
     const stop = () => { gone.abort(); handle.stop(); };
-    void handle.done.then((end) => this.#ended(t, n, end.code, end.why === "exited" || end.why === "stopped" ? undefined : end.note));
+    if (handle.readOnlyFolder !== undefined) this.#say(t, n, `${handle.readOnlyFolder}\r\n`);
+    // (A file its sandbox moved aside at its end, or a folder it couldn't write, is said here too: the person looks at the tab, not at a tool's answer.)
+    void handle.done.then((end) => this.#ended(t, n, end.code, end.note === undefined ? undefined : `${end.note.replace(/\r?\n/g, "\r\n")}\r\n`));
     const send = (text: string, eof: boolean) => void handle.input(text, eof).catch(() => { /* it has ended, or takes no input */ });
     const keys = new PipeKeys({ echo: (x) => this.#say(t, n, x), send: (x) => send(x, false), end: () => send("", true), interrupt: stop });
     return {

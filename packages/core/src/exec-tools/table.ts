@@ -55,6 +55,8 @@ export interface CommandHandle {
   stop(): void;
   /** Settles once, when the command has ended; never rejects. */
   done: Promise<CommandEnd>;
+  /** Its own folder is read-only to it, known as it starts: why, in a sentence. */
+  readOnlyFolder?: string;
 }
 
 /** What the table gives a starter: where output goes, and what ends the command from outside. */
