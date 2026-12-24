@@ -19,6 +19,7 @@
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
 import { useLeftNote } from "./card-notes";
+import { WHOLE_MS } from "./card-whole";
 import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -356,6 +357,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
   if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
   const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
+  // A card that waits is known before the conversation is read: it comes with it, never alone at the top of an empty page (unless the reading takes long).
+  const [waited, setWaited] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (ready) return;
+    const t = setTimeout(() => setWaited(props.session), WHOLE_MS);
+    return () => clearTimeout(t);
+  }, [ready, props.session]);
   const reached = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ready || goTo === undefined || reached.current === goTo.ask) return;
@@ -589,6 +597,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     <Spot key={entry} name="composer.action" spotKey="voice" entry={entry} props={{ bot: micBot, session: props.session, insert }} />
   ))), [archived, mics, micBot?.id, props.session]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const shown = useMemo(() => (ready || waited === props.session ? items as ConversationItem[] : (items as ConversationItem[]).filter((i) => i.kind !== "approval" || i.state !== "pending")), [items, ready, waited, props.session]);
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
@@ -605,7 +615,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         session={props.session}
         navigateTurns={shownKind === "coding" || shownKind === "agent"}
         {...(accent !== undefined ? { accent } : {})}
-        items={items as ConversationItem[]}
+        items={shown}
         turn={turn}
         {...(own?.session === props.session && own.tokens !== undefined ? { turnTokens: own.tokens } : {})}
         {...(fresh !== undefined ? { fresh } : {})}

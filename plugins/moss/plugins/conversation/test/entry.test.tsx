@@ -510,6 +510,17 @@ describe("the conversation entry", () => {
     expect(document.querySelector(".cl-conv-approval")).toBeNull();
   });
 
+  test("a card that waits comes with its conversation, never alone before it is read", async () => {
+    let read!: (page: { events: CoreEvent[]; hasMore: boolean }) => void;
+    const cards = { list: [card("card_here", { kind: "tool", session: "s_alpha", bot: "alpha", issuedAt: 5_000 })] as CardMeta[], listeners: new Set<() => void>() };
+    mount({ cards, liveHistory: () => new Promise((r) => { read = r as typeof read; }) });
+    await act(() => settle());
+    expect(document.querySelector(".cl-conv-approval")).toBeNull();
+    await act(async () => { read({ events: HISTORY, hasMore: false }); await settle(); });
+    expect(document.querySelector(".cl-conv-approval")).toBeTruthy();
+    expect(document.querySelectorAll(".cl-conv__unit").length).toBeGreaterThan(1);
+  });
+
   test("a note on a card reaches the agent as the person's message, or they are told it didn't, with their words and a way to send them", async () => {
     const cards = { list: [] as CardMeta[], listeners: new Set<() => void>() };
     const tell = () => act(() => { for (const l of cards.listeners) l(); });

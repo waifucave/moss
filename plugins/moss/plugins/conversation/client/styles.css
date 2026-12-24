@@ -2006,6 +2006,10 @@ button.cl-conv-diff:hover {
 
 /* Approval cards: this view's layout around the core's sealed frames. */
 
+/* A card on its way: its frames take their sizes out of sight, and only the room it had before is kept (card-whole.tsx). */
+.cl-conv-approval[data-arriving] { position: relative; }
+.cl-conv-approval[data-arriving] > [data-moss-card] { position: absolute; inset: 0 0 auto; visibility: hidden; }
+
 .cl-conv-approval__card {
   min-width: 0;
   overflow-wrap: anywhere;

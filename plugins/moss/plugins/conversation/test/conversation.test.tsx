@@ -3,6 +3,7 @@ import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-pl
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { WHOLE_MS } from "../client/card-whole";
 import { NOTE_SETTLES_MS } from "../client/messages/CardAnswers";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
@@ -1033,6 +1034,25 @@ describe("approvals", () => {
       if (place) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", place); else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
       Object.defineProperty(HTMLElement.prototype, "clientHeight", high);
     }
+  });
+
+  test("a card is seen once it is whole: held back until its last frame is in, then for good; one that never gets there is shown after a moment", async () => {
+    const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = () => container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;
+    const frames = () => [...card().querySelectorAll<HTMLIFrameElement>("iframe[data-moss-sealed]")];
+    const place = (f: HTMLIFrameElement) => act(async () => { fireEvent.load(f); window.dispatchEvent(new MessageEvent("message", { source: f.contentWindow, data: { mossSealedSize: { width: 90, height: 30 } } })); await settle(1); });
+    expect(frames().length).toBeGreaterThan(2);
+    expect(card().hasAttribute("data-arriving")).toBe(true);
+    for (const f of frames().slice(0, -1)) await place(f);
+    expect(card().hasAttribute("data-arriving")).toBe(true);
+    await place(frames().at(-1)!);
+    expect(card().hasAttribute("data-arriving")).toBe(false);
+    unmount();
+    const again = await renderSettled({ items: APPROVAL_PENDING });
+    const late = () => again.container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;
+    expect(late().hasAttribute("data-arriving")).toBe(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, WHOLE_MS + 100)); });
+    expect(late().hasAttribute("data-arriving")).toBe(false);
   });
 
   test("a frame that never says how tall its words are brings the link too: nobody knows that the command is whole", async () => {
