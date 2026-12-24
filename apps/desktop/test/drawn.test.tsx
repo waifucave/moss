@@ -42,3 +42,20 @@ test("a document says it has drawn once its spots are answered, a plugin's frame
   await pass(() => read(true));
   expect(drawn).toBe(1);
 });
+
+test("a layer set up after another in the same process says its own word: what the first one said, or still waits for, is not its", async () => {
+  const words: string[] = [];
+  const layer = (name: string) => {
+    const bridge = new Proxy({ token: name, onMessage: () => () => undefined, reportDrawn: () => { words.push(name); } } as Record<string, unknown>, { get: (t, k: string) => (k in t ? t[k] : () => undefined) }) as unknown as LayerBridge;
+    const Page = () => { ui.useDrawing(name === "waits"); return h("p", null, name); };
+    ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
+    render(h(ui.LayerRoot, { info: { mount: name, pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context: { os: "macos", material: "vibrancy", safeMode: false, window: { narrow: false } }, css: [] } }));
+  };
+  const said = async (n: number) => { for (const end = Date.now() + 10_000; words.length < n && Date.now() < end; ) await new Promise((r) => setTimeout(r, 20)); };
+  layer("first");
+  await said(1);
+  layer("waits");
+  layer("third");
+  await said(2);
+  expect(words).toEqual(["first", "third"]);
+}, 25_000);
