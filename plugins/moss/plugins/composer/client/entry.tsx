@@ -910,7 +910,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
       {...(lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {...(kind === "coding" && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
+      {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

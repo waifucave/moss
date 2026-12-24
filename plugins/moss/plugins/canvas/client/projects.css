@@ -482,7 +482,7 @@
   padding: 0 12px;
   border: none;
   border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
   color: var(--moss-color-text);
   font: inherit;
   font-size: var(--moss-font-size-control);
@@ -495,7 +495,7 @@
 }
 
 .cv-project__button:disabled {
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
   color: var(--moss-color-text-placeholder);
   cursor: default;
 }
