@@ -5,7 +5,7 @@ import type { AtWork } from "@waifucave/moss-protocol";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { Conversation } from "./conversation/Conversation";
 import { bridge } from "./bridge";
-import { WORK_WORDS, workLine } from "../../../../packages/app-release/src/menu-work";
+import { WORK_WORDS, workLine, workParts } from "../../../../packages/app-release/src/menu-work";
 import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/rows";
 
 const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
@@ -88,8 +88,8 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
   const at = work ?? view.atWork ?? [];
   const working = at.length > 0 ? <div className="menu-work" role="group" aria-label="Using this computer">{at.map(w => {
-    const line = workLine(w);
-    return <div key={w.session + (w.on ?? "")} role="status"><MossIcon name="computer-use" size={15} /><span title={line}>{line}</span>
+    const { who, does } = workParts(w);
+    return <div key={w.session + (w.on ?? "")} role="status" aria-label={workLine(w)} title={workLine(w)}><MossIcon name="computer-use" size={15} />{who && <b>{who}</b>}<span>{does}</span>
       {!w.unreached && <button aria-label={"Stop " + w.name} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
   })}</div> : null;
   return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>

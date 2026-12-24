@@ -36,9 +36,9 @@ const WORK = [
 /** The item of both apps as it is and while somebody is at work: real size and large, on both bars. */
 function WorkMarks() {
   const mark = (code: boolean, working: boolean, scale: 1 | 2) => { const m = code ? shardPixels(false, undefined, scale) : botPixels(false, false, scale); return working ? workPixels(m, false, scale) : m; };
-  return <div style={{ width: 560, background: "var(--list-bg)", padding: 16 }}>{[false, true].map(dark => <div key={String(dark)} style={{ background: dark ? "#252525" : "#fff", padding: 14, marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+  return <div style={{ width: 440, background: "var(--list-bg)", padding: 16 }}>{[false, true].map(dark => <div key={String(dark)} style={{ background: dark ? "#252525" : "#fff", padding: 14, marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
     {[false, true].flatMap(code => [false, true].map(working => <span key={String(code) + String(working)} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-      <Mask mask={mark(code, working, 1)} dark={dark} size={18} width={18} /><Mask mask={mark(code, working, 2)} dark={dark} size={36} width={72} />
+      <Mask mask={mark(code, working, 1)} dark={dark} size={18} width={18} /><Mask mask={mark(code, working, 2)} dark={dark} size={36} width={54} />
     </span>))}
   </div>)}</div>;
 }

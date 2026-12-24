@@ -1,13 +1,16 @@
 import type { CodeRow } from "../code-menu";
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
-import { WORK_WORDS, workLine, type AtWorkRow } from "../../../../packages/app-release/src/menu-work";
+import { WORK_WORDS, workLine, workParts, type AtWorkRow } from "../../../../packages/app-release/src/menu-work";
 
 /** One who uses this computer now, with its Stop. */
 export function workRow(w: AtWorkRow, stop: (session: string) => Promise<unknown>) {
-  const row = document.createElement("div"), text = document.createElement("span");
+  const row = document.createElement("div"), name = document.createElement("b"), text = document.createElement("span");
+  const { who, does } = workParts(w);
   row.setAttribute("role", "status");
-  text.textContent = text.title = workLine(w);
-  row.append(iconElement("computer-use", 15), text);
+  row.setAttribute("aria-label", row.title = workLine(w));
+  name.textContent = who;
+  text.textContent = does;
+  row.append(iconElement("computer-use", 15), ...(who === "" ? [] : [name]), text);
   if (w.unreached) return row;
   const button = document.createElement("button");
   button.textContent = WORK_WORDS.stop;

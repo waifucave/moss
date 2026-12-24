@@ -116,9 +116,17 @@ export type WorkWord = keyof typeof WORK_WORDS;
 export type SayWork = (key: WorkWord, vars: Record<string, string>) => string;
 const english: SayWork = (key, vars) => WORK_WORDS[key].replace(/\{(\w+)\}/g, (_, v: string) => vars[v] ?? "");
 
+const whoOf = (row: AtWorkRow, say: SayWork): string => row.on === undefined ? row.name : say("there", { name: row.name, computer: row.on });
+
 /** The one line about it: who, and in which app. */
 export function workLine(row: AtWorkRow, say: SayWork = english): string {
   if (row.unreached === true && row.on !== undefined) return say("unreached", { computer: row.on, name: row.name });
-  const who = row.on === undefined ? row.name : say("there", { name: row.name, computer: row.on });
+  const who = whoOf(row, say);
   return row.app === undefined ? say(row.looks ? "looking-screen" : "using-mouse", { who }) : say(row.looks ? "looking" : "using", { who, app: row.app });
+}
+
+/** The same line for a narrow panel, in two parts: a long name gives way before what is done and where. */
+export function workParts(row: AtWorkRow): { who: string; does: string } {
+  const line = workLine(row), who = row.unreached === true ? "" : whoOf(row, english);
+  return { who, does: line.slice(who.length).trimStart() };
 }

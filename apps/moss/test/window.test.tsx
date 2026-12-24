@@ -1682,7 +1682,8 @@ test("the menu panel says who uses the computer, with a Stop for each, and has n
   const r = render(h(MenuPanel, {}));
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
   try {
-    expect([...r.container.querySelectorAll(".menu-work > div")].map(d => d.textContent)).toEqual(["Juniper is using NotesStop", "Studio can’t be reached. Fix the list can’t go on here."]);
+    expect([...r.container.querySelectorAll(".menu-work > div")].map(d => d.getAttribute("aria-label"))).toEqual(["Juniper is using Notes", "Studio can’t be reached. Fix the list can’t go on here."]);
+    expect(r.container.querySelectorAll(".menu-work button")).toHaveLength(1);
     await act(async () => { fireEvent.click(r.container.querySelector(".menu-work button")!); });
     expect(actions).toContainEqual({ stopWork: "s_a" });
   } finally { r.unmount(); }

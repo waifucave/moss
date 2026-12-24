@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { WORK_STEPS, WorkSign, workLine, workPixels } from "../src/menu-work";
+import { WORK_STEPS, WorkSign, workLine, workParts, workPixels } from "../src/menu-work";
 
 const mark = (scale: 1 | 2) => { const p = new Uint8Array(18 * scale * 18 * scale * 4); for (let i = 3; i < p.length; i += 4) p[i] = 255; return p; };
 
@@ -60,4 +60,9 @@ test("the line names who and the app, or the screen, and says when a stop couldn
   expect(workLine({ session: "s", name: "Alpha", looks: false })).toBe("Alpha is using your mouse and keyboard");
   expect(workLine({ session: "s", name: "Beta", on: "Studio", app: "Notes", looks: false })).toBe("Beta on Studio is using Notes");
   expect(workLine({ session: "s", name: "Beta", on: "Studio", app: "Notes", looks: false, unreached: true })).toBe("Studio can’t be reached. Beta can’t go on here.");
+});
+
+test("in a narrow panel the name and what it does are two parts of the same line", () => {
+  expect(workParts({ session: "s", name: "Check the shop page", on: "Studio", app: "Safari", looks: true })).toEqual({ who: "Check the shop page on Studio", does: "is looking at Safari" });
+  expect(workParts({ session: "s", name: "Beta", on: "Studio", looks: false, unreached: true })).toEqual({ who: "", does: "Studio can’t be reached. Beta can’t go on here." });
 });
