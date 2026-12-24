@@ -51,7 +51,7 @@ export interface CorePluginHostOptions {
   /** The core's own record of an installed plugin, or undefined when it isn't installed. */
   record(pluginId: string): HostedRecord | undefined;
   /** The link to a plugin-host process (made, or reused, by the caller): `own` is per plugin. */
-  connect(process: HostProcess, pluginId: string): RpcPeer;
+  connect(process: HostProcess, pluginId: string): RpcPeer | Promise<RpcPeer>;
   /** Tests only: smaller limits for the plugins' `net.fetch` (fetch-daemon.ts); production never passes it. */
   fetchLimits?: Partial<{ creditWaitMs: number }>;
   invocations?: InvocationTable;
@@ -128,7 +128,8 @@ export class CorePluginHost implements PluginHost {
       await prev;
       await this.#turn();
       if (h.peer !== undefined && !h.peer.closed) return h.peer;
-      const peer = blocking("plugin host: connect", () => this.#o.connect(h.process, pluginId));
+      const connected = blocking("plugin host: connect", () => this.#o.connect(h.process, pluginId));
+      const peer = connected instanceof Promise ? await connected : connected;
       h.peer = peer;
       if (!this.#wired.has(peer)) {
         this.#wired.add(peer);

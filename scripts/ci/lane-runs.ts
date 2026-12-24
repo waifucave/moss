@@ -14,7 +14,7 @@
 //       2026-12-23 00:42 UTC, 6,460 of 31,363 Mac minutes went to a head that a newer run of its branch had already replaced.)
 //   bun scripts/ci/lane-runs.ts dispatch-covered --ref lane/x --sha <head> --base <commit> [--repo owner/name]
 //       the workflows an own run covers in place of their own push trigger (COVERED): when the lane's diff since --base touches the paths a
-//       workflow's merge-queue trigger names, it is dispatched on the head, once per head.
+//       workflow names, it is dispatched on the head, once per head.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -136,13 +136,14 @@ export function cancelOlder(gh: Gh, cur: { ref: string; sha: string; createdAt: 
 }
 
 /** The workflows whose push trigger no longer starts on a lane's branch because the lane's own run covers them: dispatched on the head when the
- *  diff touches the paths their merge-queue trigger names. (A workflow's own file is among those paths, so a change to it runs it.) */
-export const COVERED: readonly string[] = ["local-ports-apparmor.yml"];
+ *  diff touches the paths their merge-queue trigger names, or their push to main where they have none in the queue. (A workflow's own file is among
+ *  those paths, so a change to it runs it.) */
+export const COVERED: readonly string[] = ["local-ports-apparmor.yml", "local-model.yml"];
 
-/** The paths a covered workflow's merge-queue trigger names, `dir/**` as the prefix `dir/`. */
+/** The paths a covered workflow names (COVERED), `dir/**` as the prefix `dir/`. */
 export function coveredPaths(file: string, root = ROOT): string[] {
-  const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { on?: { merge_group?: { paths?: string[] } | null } };
-  return (doc.on?.merge_group?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
+  const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { on?: { merge_group?: { paths?: string[] } | null; push?: { paths?: string[] } | null } };
+  return (doc.on?.merge_group?.paths ?? doc.on?.push?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
 }
 
 export function coveredFor(changed: readonly string[], root = ROOT): string[] {

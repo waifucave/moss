@@ -107,8 +107,8 @@ describe("the pinned launcher", () => {
   });
 
   test("the launcher has Authenticode digest pins for x64 and arm64", () => {
-    expect(SRT_WIN_PINS.x64).toBe("9d3e4ab1b12967d1b0a18da16992414f33165005e714d694cb187c5d470f5cfe"); // re-measured 2026-12-04 with patches 0001-0013 (run 47414034505) (windows-launcher.ts)
-    expect(SRT_WIN_PINS.arm64).toBe("aa9d481f7ec9b522c5d053c42d2cf4eaa0a438fdd6f997a0a4c214421eae7f14"); // measured natively on windows-11-arm, 2026-12-04 (run 47414034505)
+    expect(SRT_WIN_PINS.x64).toBe("837b3375cd1d665cf84c8e2ff2cab848b47fe7c7084ad3d189570e86a375307c"); // re-measured 2026-12-24 with patches 0001-0014 (run 51621202461) (windows-launcher.ts)
+    expect(SRT_WIN_PINS.arm64).toBe("a6a47e937fda18e29fb047a8380bbcada988cf513b453d17228af58a18939038"); // measured natively on windows-11-arm, 2026-12-24 (run 51621202461)
   });
 
   test("a missing launcher is missing, and only the exact digest pins", () => {
@@ -734,6 +734,11 @@ describe("the launch session protocol (ruling 1)", () => {
     const a = execArgs({ launcher: "s", shell: ["bash"], denyRead: ["dr"], denyWrite: ["dw"], env: { HOME: "h" }, writeRoots: ["w"], user: "moss-sb-a-1" });
     expect(a).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--write-restricted-token",
       "--deny-read", "dr", "--deny-write", "dw", "--write-root", "w", "--env", "HOME=h", "--", "bash"]);
+  });
+  test("the launcher passes its input on only for a run whose input is kept open", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, forwardStdin: true })).toEqual(["s", "exec", "--quiet", "--forward-stdin", "--user", "moss-sb-a-1", "--write-restricted-token", "--", "bash"]);
+    expect(execArgs(o)).not.toContain("--forward-stdin");
   });
   test("a session ends with revoke then forget/restore", () => {
     expect(sessionRevokeArgs({ launcher: "s", sid, holderPid: 7 })).toEqual(
