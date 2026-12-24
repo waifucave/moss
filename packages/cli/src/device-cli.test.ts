@@ -194,6 +194,22 @@ describe("moss device list and revoke", () => {
     expect(twin.calls.map((c) => c.method)).not.toContain("device.revoke");
   });
 
+  test("leave asks y/N and says the others hear of it later; add-back brings back one this environment alone had removed, said in the list", async () => {
+    const no = fakeDaemon();
+    expect((await runDevice(["leave"], no.conn, io(["n"]))).output).toBe("nothing changed");
+    expect(no.calls.map((c) => c.method)).not.toContain("device.leave");
+    const d = fakeDaemon();
+    const list = d.conn.request.bind(d.conn);
+    d.conn.request = (async (method: string, params?: unknown) => method === "device.list"
+      ? { devices: [{ id: "d1", name: "Server", isThis: true, isMain: true }], removedHere: [{ id: "d7", name: "Old laptop", kind: "desktop" }] }
+      : method === "device.leave" || method === "device.addBack" ? (d.calls.push({ method, params }), { applied: true }) : list(method, params)) as typeof d.conn.request;
+    expect((await runDevice(["list"], d.conn, io([]))).output).toBe("Server (this environment)  main\nOld laptop  desktop  removed here");
+    expect((await runDevice(["leave"], d.conn, io(["y"]))).output).toBe("this environment left your devices");
+    expect((await runDevice(["add-back", "Old laptop"], d.conn, io(["y"]))).output).toBe("added Old laptop back");
+    expect(d.calls.filter((c) => c.method === "device.addBack").map((c) => c.params)).toEqual([{ id: "d7" }]);
+    expect((await runDevice(["add-back", "Nope"], d.conn, io(["y"]))).code).toBe(1);
+  });
+
   test("an error from the engine is shown plain (control and bidi characters folded)", async () => {
     const d = fakeDaemon();
     d.conn.request = (async () => { throw new Error("bad\u202e\u0007thing"); }) as typeof d.conn.request;

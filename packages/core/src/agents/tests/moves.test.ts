@@ -155,11 +155,11 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const throughDoor = doored(methods, () => there, () => true);
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
     const press = async (method: string, params: unknown, from: "app" | "phone" = "app"): Promise<unknown> => {
-      try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "remote", ...(from === "app" ? {} : { device: "phone" }) } } as never); } catch (err) { return toMethodError(err).message; }
+      try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "ios", ...(from === "app" ? {} : { device: PHONE }) } } as never); } catch (err) { return toMethodError(err).message; }
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), models, moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? { kind: "phone" } : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -1700,7 +1700,7 @@ describe("a chat goes to another environment", () => {
     await waitFor(() => w.there.host.get(anew) !== undefined, "Laptop lists the version");
     const { id: again } = await press(w.there, "session.branch", { id, place: "folder", instead: said }) as { id: string };
     expect([w.host.keptHere(again), w.host.get(again)!.chat!.version!.root]).toEqual([true, id]);
-    await expect(actHere({} as never, { method: "session.branch", params: { id, place: "folder" }, phone: true })).rejects.toThrow("at one of your computers");
+    await expect(actHere({ record: () => ({ kind: "phone" }) } as never, { method: "session.branch", params: { id, place: "folder" }, phone: true, by: { device: PHONE, client: "ios" } })).rejects.toThrow("at one of your computers");
     // Moved by a phone linked to the other environment.
     await press(w.there, "session.move", { id, computer: "Laptop", ask: false });
     const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await press(w.there, "session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };

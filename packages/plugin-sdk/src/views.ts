@@ -188,6 +188,7 @@ export type DeviceView = {
   }[];
   isThis: boolean;
   isMain: boolean;
+  isCaller?: true;
   addedAt: number;
   lastSeenAt?: number;
   answers?: {

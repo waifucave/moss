@@ -661,7 +661,7 @@ describe("pairing", () => {
       expect(phone.registry.pairs()).toHaveLength(1);
     });
 
-    test("a revoked phone can't come back as the other app: it pairs again only with a new key", async () => {
+    test("a removed phone is out until the person pairs it again: a new pairing, confirmed, brings it back", async () => {
       const net = new MemoryNetwork();
       const host = await device(net, "Studio");
       const phone = await device(net, "Phone", { kind: "phone", os: "ios", app: "moss" });
@@ -669,9 +669,16 @@ describe("pairing", () => {
       await host.registry.revoke(phone.key.id);
       expect(host.registry.get(phone.key.id)).toMatchObject({ app: "moss" });
       expect(host.registry.list().some((d) => d.id === phone.key.id)).toBe(false);
+      // A code entered and not confirmed changes nothing.
       const view = await host.pairing.begin();
-      expect(isContractError(await phone.pairing.join(view.qr!).catch((e: unknown) => e), "refused")).toBe(true);
-      expect(host.registry.get(phone.key.id)).toMatchObject({ app: "moss" });
+      await phone.pairing.join(view.qr!);
+      expect(host.registry.list().some((d) => d.id === phone.key.id)).toBe(false);
+      await host.pairing.cancel(view.pairingId);
+      expect(host.registry.get(phone.key.id)?.revokedAt).toBeDefined();
+      // The phone heard of its removal, so its list is without the host too.
+      await phone.registry.revoke(host.key.id);
+      await pairBoth(host, phone);
+      expect(host.registry.list().find((d) => d.id === phone.key.id)).toMatchObject({ app: "moss" });
     });
   });
 

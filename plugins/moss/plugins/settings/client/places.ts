@@ -95,7 +95,7 @@ export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Plac
   "plugin.field": both("plugins"), "plugin.list": both("plugins"), "plugin.setEnabled": both("plugins"), "plugin.remove": both("plugins"),
   "plugin.index.search": both("app"), "plugin.connector.list": both("app"), "plugin.install": both("app"),
   "plugin.auth.list": both("keys"), "plugin.auth.signIn": both("keys"), "plugin.auth.signOut": both("keys"),
-  "device.list": both("devices"), "device.pair.begin": both("devices"), "device.rename": both("devices"), "device.revoke": both("devices"), "main.set": both("devices"),
+  "device.list": both("devices"), "device.pair.begin": both("devices"), "device.rename": both("devices"), "device.revoke": both("devices"), "device.leave": both("devices"), "device.addBack": both("devices"), "main.set": both("devices"),
   "tool.permissions": both("tools"), "tool.setPermission": both("tools"), "tool.setAvailability": both("tools"), "tool.takeBackRule": both("tools"),
   "notify.mutes": both("plugins"), "notify.setMuted": both("plugins"),
   "reads.list": both("privacy"), "reads.deny": both("privacy"), "reads.remove": both("privacy"),

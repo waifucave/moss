@@ -40,7 +40,7 @@ test("each thing goes by its own call; an environment that is away is said in a 
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
 });
 
-test("a phone's call carried here is the phone's own where this environment knows it, refused once it isn't the person's any more, and as before where it isn't known yet", async () => {
+test("a phone's call carried here is the phone's own where this environment knows it, refused where it isn't one of the person's devices, or isn't named", async () => {
   const phone = "phone00000000000000a", laptop = "laptop0000000000000a", callers: unknown[] = [];
   const records: Record<string, { kind: string; revokedAt?: number }> = { [phone]: { kind: "phone" }, gone0000000000000000: { kind: "phone", revokedAt: 5 }, tower000000000000000: { kind: "desktop" } };
   const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
@@ -51,12 +51,10 @@ test("a phone's call carried here is the phone's own where this environment know
   expect(callers.pop()).toEqual([{ kind: "user", client: "android", device: phone }, { device: laptop, phone: true }]);
   // (A mode is the phone's to choose as its own composer offers it here: the handler's rule, not a second one.)
   expect(await act("session.setConfig", { device: phone, client: "ios" })).toEqual({ ok: true });
-  for (const device of ["gone0000000000000000", "tower000000000000000"]) expect(await why(act("session.setModel", { device, client: "ios" }))).toBe("This phone isn't one of your devices any more, so Studio takes nothing from it.");
+  for (const by of [{ device: "gone0000000000000000", client: "ios" }, { device: "tower000000000000000", client: "ios" }, { device: "nobody00000000000000", client: "ios" }, undefined]) expect(await why(act("session.setModel", by))).toBe("Studio doesn't have this phone among your devices, so it takes nothing from it.");
   // What a phone can't press at all it can't press through another environment, known or not.
   expect(await why(act("session.resend", { device: phone, client: "ios" }))).toBe("This is done on a computer.");
-  callers.length = 0;
-  for (const by of [undefined, { device: "nobody00000000000000", client: "ios" }]) expect(await act("session.setModel", by)).toEqual({ ok: true });
-  expect(callers).toEqual([[{ kind: "user", client: "app" }, { device: laptop, phone: true }], [{ kind: "user", client: "app" }, { device: laptop, phone: true }]]);
+  expect(callers).toHaveLength(1);
 });
 
 test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {

@@ -97,6 +97,9 @@ export interface LeaseCoordinatorOptions {
   clock: Clock;
   /** Whether the user is using this computer now (the app's last input; lane E). */
   userActive?(): boolean;
+  /** The person's devices as one group (links/group.ts `lead`): the person made this computer the main one, but it doesn't vote in
+   *  the lease's record yet. It founds a record where it does, and the others follow. Settles once this computer is on it. */
+  lead?(): Promise<void>;
   /** Lane D's `BotService.handBack`: no new turn, the running one ends, then it releases the lease. Without it the
    *  lease is released at once. */
   handBack?(o?: { to?: string }): Promise<void>;
@@ -417,6 +420,14 @@ export class LeaseCoordinator {
       throw new ContractError("refused", `${who.Subject} can't become the main computer: ${who.it} has no account and no group with ${x}, and ${x} is on ${on}. Sign ${who.subject} in to the same account as ${x}.`);
     }
     await this.lease.refresh().catch(() => undefined);
+    // A record this computer doesn't vote in yet: it can lead a new one, but not past a holder that can't be asked to let go,
+    // or the bots would run in both places.
+    const rec = this.lease.known();
+    const runs = rec.holderRaw !== null && rec.expiresAt !== null && this.#o.clock.now() < rec.expiresAt && rec.holder !== this.#o.self;
+    if (this.#o.lead !== undefined && runs && !this.lease.votes(this.#o.clock.now()) && (rec.holder === null || !this.#linkUp(rec.holder))) {
+      const holder = rec.holder === null ? "Another of your environments" : this.#nameOf(rec.holder);
+      throw new ContractError("offline", `${holder} runs your bots and can't be reached now. Choose ${who.subject} when it is on.`);
+    }
     // The lease moves only through its record at the handshake: out of reach, nothing can move it here now.
     if (this.lease.reachable || this.#holdsLive()) return;
     const k = this.lease.known();
@@ -454,6 +465,7 @@ export class LeaseCoordinator {
           // Not reached after all: the user's choice takes it.
         }
       }
+      await this.#leadIfNeeded();
       return this.lease.takeOver();
     }
     if (!this.lease.hasScope() && !this.lease.holds() && this.#canRun !== undefined && !this.#canRun() && this.#otherComputers().some((d) => this.#linkUp(d.id))) {
@@ -488,6 +500,7 @@ export class LeaseCoordinator {
     }
     if (!live || k.holder !== this.#o.self) {
       try {
+        await this.#leadIfNeeded();
         // With no handshake to ask, the user's own choice is the takeover (lease.ts).
         const state = await this.lease.acquire(this.lease.hasScope() ? {} : { byUser: true });
         // Told to the linked computers, so one that is then asked to take them over knows these are running here and waits for the hand-over.
@@ -924,12 +937,23 @@ export class LeaseCoordinator {
   #mayStartTenure(): boolean {
     if (this.#o.clock.monotonic() < this.#notVoterUntil) return false;
     if (this.lease.known().holder === this.#o.self) return true;
-    return this.lease.votes(this.#o.clock.now());
+    return this.lease.votes(this.#o.clock.now()) || this.#leads();
+  }
+
+  /** Whether this computer, without a vote yet, takes the bots all the same: the person made it the main one. */
+  #leads(): boolean {
+    return this.#o.lead !== undefined && this.lease.hasScope() && this.choice.isSelf() && this.choice.record()?.via === "user";
+  }
+
+  async #leadIfNeeded(): Promise<void> {
+    if (!this.#leads() || this.lease.votes(this.#o.clock.now()) || this.lease.known().holder === this.#o.self) return;
+    await this.#o.lead!();
   }
 
   /** Acquires; false when refused. A `not_voter` refusal means "don't act": no new tenure is tried for a minute. */
   async #acquire(why: string): Promise<boolean> {
     try {
+      await this.#leadIfNeeded();
       await this.lease.acquire();
       return true;
     } catch (e) {

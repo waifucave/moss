@@ -80,6 +80,20 @@ export interface LinkTransportOptions {
    *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
   onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
+  /** The person's devices as one group (links/one-group.ts): what a computer that is out hears at this door in place of a
+   *  bare refusal, and what this one makes of it when it is told so elsewhere. A removed device gets no link either way. */
+  group?: {
+    /** The hello feature a computer names that takes such an answer. */
+    feature: string;
+    /** Whether that removed computer is told why. */
+    told(peer: string): boolean;
+    /** A removed computer dialled in, with what it knows (`shows`): the signed statements to answer it with. */
+    atDoor(peer: string, shows: unknown): Promise<unknown>;
+    /** `peer`'s door turned this device away and said this: whether this device is out. */
+    turnedAway(peer: string, said: unknown): Promise<boolean>;
+    /** What to show at `peer`'s door, when it turned this device away though it belongs. */
+    shows(peer: string): unknown;
+  };
   /** The mark of this transport's start that its hellos carry (`newStartMark`): made at random when none is given. A
    *  value is for a test; `null` sends none, as a build that predates the mark does. */
   startMark?: string | null;
@@ -126,7 +140,7 @@ const DEFAULTS = {
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log" | "startMark">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log" | "startMark" | "group">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log" | "group">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
 /** Measured only (the mount trace seam): the live folder's calls whose time on the link is split, by the tag of their
@@ -143,6 +157,9 @@ const MAX_SEQ_JUMP = 1_000_000;
 function seqOk(seq: unknown, last: number): seq is number {
   return typeof seq === "number" && Number.isSafeInteger(seq) && seq >= 0 && seq <= last + MAX_SEQ_JUMP;
 }
+
+/** How long a removed computer's connection stays open after its answer went out, so the answer arrives. */
+const DOOR_LINGER_MS = 1_000;
 
 /** How long a retired, idle connection stays open before its dialler closes it, so its last bytes get out. */
 const RETIRE_LINGER_MS = 250;
@@ -225,7 +242,9 @@ export class MossLinkTransport implements LinkTransport {
     this.#o.directIdleTimeoutMs = opts.directIdleTimeoutMs ?? opts.idleTimeoutMs ?? LINK_IDLE_TIMEOUT_MS;
     this.#offs.push(opts.wire.onIncoming(ALPN_LINK, (conn) => void this.#accept(conn)));
     this.#offs.push(opts.registry.watch((c) => {
-      if (c.type === "revoked") this.#revoked(c.id);
+      if (c.type === "revoked") this.#revoked(c.id, c.parted === true);
+      // Back after a removal: a link of its own, with nothing of the one that was cut.
+      else if (c.type === "added" && this.#links.get(c.device.id)?.revoked === true) this.#links.delete(c.device.id);
     }));
     this.#schedule();
   }
@@ -419,6 +438,10 @@ export class MossLinkTransport implements LinkTransport {
     }
     const peer = await deviceIdFor(conn.peerKey);
     const d = this.#o.registry.get(peer);
+    if (d !== undefined && d.revokedAt !== undefined && this.#o.group?.told(peer) === true) {
+      new Session(conn, new PeerLink(peer, this), this, this.#o.group).start();
+      return;
+    }
     if (!d || d.revokedAt !== undefined) {
       conn.close(d ? CLOSE_REVOKED : CLOSE_UNPAIRED, d ? "the device was revoked" : "not a paired device");
       return;
@@ -443,11 +466,14 @@ export class MossLinkTransport implements LinkTransport {
     return Math.max(0, this.#o.unpairedGraceMs - (this.#o.clock.now() - d.addedAt));
   }
 
-  #revoked(peer: string): void {
+  #revoked(peer: string, parted = false): void {
     const l = this.#links.get(peer);
     if (!l) return;
     l.revoked = true;
-    l.shutdown(CLOSE_REVOKED, "the device was revoked");
+    // One that left isn't told that it was removed; and a computer the group took out dials again and hears why at the door.
+    const g = this.#o.group;
+    if ((parted && this.#o.registry.get(peer)?.runsCore === true) || (g?.told(peer) === true && (l.view().features ?? []).includes(g.feature))) l.shutdown(CLOSE_UNPAIRED, "not a paired device");
+    else l.shutdown(CLOSE_REVOKED, "the device was revoked");
   }
 
   /** @internal A session was adopted: the tick runs only while sessions live (its work is their keepalives and
@@ -1037,7 +1063,11 @@ class Session {
   /** The device that dialled this connection. */
   dialler: string;
 
-  constructor(conn: WireConn, link: PeerLink, t: MossLinkTransport) {
+  /** Set for a removed computer's connection: its hello is answered with why, and nothing else is ever served on it. */
+  readonly #door: NonNullable<LinkTransportOptions["group"]> | undefined;
+
+  constructor(conn: WireConn, link: PeerLink, t: MossLinkTransport, door?: NonNullable<LinkTransportOptions["group"]>) {
+    this.#door = door;
     this.conn = conn;
     this.#link = link;
     this.#t = t;
@@ -1084,7 +1114,7 @@ class Session {
     if (this.conn.outbound) {
       const proposed = this.#link.lastSeq + 1;
       this.#link.lastSeq = proposed;
-      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: proposed };
+      const hello = { protocolVersion: PEER_PROTOCOL_VERSION_RANGE.current, device: t.self, ...t.epochOf(), features: helloFeatures(t.opts.features, t.opts.treeProtocol), ...(t.startMark === undefined ? {} : { startMark: t.startMark }), connSeq: proposed, ...this.#shows() };
       const p = this.#send("control", ["q", 0, "peer.hello", hello]);
       this.#pending.set(0, {
         method: "peer.hello",
@@ -1094,11 +1124,46 @@ class Session {
         },
         reject: (e) => {
           this.#pending.delete(0);
-          this.#fail(e);
+          void this.#turnedAway(e);
         },
       });
       p.catch((e: unknown) => this.#fail(e instanceof Error ? e : new Error(String(e))));
     }
+  }
+
+  #shows(): { group?: unknown } {
+    const shows = this.#t.opts.group?.shows(this.#link.peer);
+    return shows === undefined ? {} : { group: shows };
+  }
+
+  /** The peer's door refused the hello. When it said why (this device is out of the person's devices, as far as it knows),
+   *  that is read first: only what checks out here means this device was removed. */
+  async #turnedAway(e: Error): Promise<void> {
+    const g = this.#t.opts.group;
+    const said = isContractError(e) ? e.detail?.group : undefined;
+    if (g !== undefined && said !== undefined && said !== null) {
+      const out = await g.turnedAway(this.#link.peer, said).catch(() => false);
+      if (out) this.#link.peerRevoked();
+      else this.#link.wanted = this.#link.wanted && this.#t.opts.group?.shows(this.#link.peer) !== undefined;
+    }
+    this.#fail(e);
+  }
+
+  /** The whole of what a removed computer gets here: its hello answered with the statements that say it is out. */
+  #answerAtDoor(id: number, lane: number, h: { features?: unknown; group?: unknown } | undefined): void {
+    const door = this.#door!;
+    const peer = this.#link.peer;
+    const why = this.#t.opts.registry.get(peer);
+    if (!featuresOf(h?.features).includes(door.feature)) {
+      this.close(CLOSE_REVOKED, "the device was revoked");
+      return;
+    }
+    void door.atDoor(peer, h?.group).then(
+      (group) => this.#reply(lane, id, false, { code: "refused", message: `${why?.name ?? peer} isn't one of the devices here`, detail: { group } }),
+    ).catch(() => undefined).then(() => {
+      // Time for the answer to arrive: the far side closes as soon as it has read it.
+      this.#t.opts.clock.setTimeout(() => this.close(CLOSE_UNPAIRED, "not a paired device"), DOOR_LINGER_MS);
+    });
   }
 
   #helloAnswered(v: unknown): void {
@@ -1118,6 +1183,10 @@ class Session {
     const h = v as { protocolVersion?: unknown; device?: unknown; connSeq?: unknown; features?: unknown; epoch?: unknown; epochScope?: unknown; startMark?: unknown };
     if (this.conn.outbound || this.#ready) {
       this.close(CLOSE_PROTOCOL, "an unexpected hello");
+      return;
+    }
+    if (this.#door !== undefined) {
+      this.#answerAtDoor(id, lane, v as { features?: unknown; group?: unknown } | undefined);
       return;
     }
     if (h?.device !== this.#link.peer || !seqOk(h.connSeq, this.#link.lastSeq)) {

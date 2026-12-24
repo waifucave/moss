@@ -535,3 +535,84 @@ async fn unpaired_the_phone_pairs_the_same_computer_again_as_a_new_device() {
     conn.disconnect();
     engine.stop().await;
 }
+
+/// Two environments pair: `joiner` with the code `host` shows, and the person confirms the words on `host`.
+async fn pair_engines(host: &mut Engine, joiner: &mut Engine) {
+    let begun = host.ok(json!({ "cmd": "begin" })).await;
+    joiner.ok(json!({ "cmd": "join", "qr": begun["qr"] })).await;
+    let words = host.ok(json!({ "cmd": "words", "pairingId": begun["pairingId"] })).await;
+    let r = host.ok(json!({ "cmd": "confirm", "pairingId": begun["pairingId"], "words": words })).await;
+    assert!(r["refused"].is_null(), "{r}");
+}
+
+/// A phone whose app knows nothing of the group, as the ones people have: it asks for no other environment, and all it had goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_paired_before_the_group_goes_on_where_it_was_paired_and_is_paired_anew_after_a_removal() {
+    if !enabled() {
+        return;
+    }
+    let named = |n: &str| ["--agents".to_string(), "--name".to_string(), n.to_string()];
+    let mut studio = Engine::start_with(&named("Studio")).await;
+    let mut laptop = Engine::start_with(&named("Laptop")).await;
+    let core = phone(Arc::new(MemStorage::default()));
+    let computer = pair(&mut studio, &core, None, true).await.0.expect("the pairing with Studio");
+    let me = core.identity().device_id;
+    let opts = || ConnectOptions { client_name: "before the group".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 };
+    let conn = core.clone().connect(computer.id.clone(), opts()).await.unwrap();
+    until_event(&conn, "Studio", |e| matches!(e, ConnEvent::Up)).await;
+
+    // Studio is in a group from now on; the phone's link stays, and Laptop lists the phone.
+    pair_engines(&mut studio, &mut laptop).await;
+    laptop.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    conn.call("bot.list".into(), "{}".into()).await.expect("a call to Studio");
+    assert_eq!(core.paired_computers().unwrap().iter().map(|c| c.id.clone()).collect::<Vec<_>>(), [computer.id.clone()]);
+
+    // Its presses for a session that Laptop keeps go through Studio.
+    let session = laptop.ok(json!({ "cmd": "openCoding" })).await["id"].as_str().unwrap().to_string();
+    until_listed(&conn, &session).await;
+    press(&conn, &session, "Go on").await;
+    assert_eq!(laptop.ok(json!({ "cmd": "agentGot", "session": session, "turns": 1 })).await, json!(["Go on"]));
+
+    // Removed on Laptop, it is out on Studio too; paired anew, with the key it had, it goes on, with either.
+    laptop.ok(json!({ "cmd": "revoke", "device": me })).await;
+    until_event(&conn, "out on Studio", |e| matches!(e, ConnEvent::Revoked)).await;
+    conn.disconnect();
+    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired anew, with Laptop");
+    assert_eq!(core.identity().device_id, me);
+    studio.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    let conn = core.clone().connect(again.id.clone(), opts()).await.unwrap();
+    until_event(&conn, "Laptop", |e| matches!(e, ConnEvent::Up)).await;
+    until_listed(&conn, &session).await;
+    press(&conn, &session, "And the rest").await;
+    conn.disconnect();
+    // And as a new device, once the person unpaired it on the phone.
+    for c in core.paired_computers().unwrap() {
+        core.forget_computer(c.id).unwrap();
+    }
+    assert_ne!(core.identity().device_id, me);
+    let anew = pair(&mut studio, &core, None, true).await.0.expect("paired as a new device");
+    let conn = core.clone().connect(anew.id.clone(), opts()).await.unwrap();
+    until_event(&conn, "Studio again", |e| matches!(e, ConnEvent::Up)).await;
+    laptop.ok(json!({ "cmd": "waitDevice", "device": core.identity().device_id })).await;
+    press(&conn, &session, "Now this").await;
+    conn.disconnect();
+    core.shutdown().await;
+    studio.stop().await;
+    laptop.stop().await;
+}
+
+/// The session is on the list this environment gives.
+async fn until_listed(conn: &Connection, session: &str) {
+    let end = tokio::time::Instant::now() + Duration::from_secs(45);
+    while !conn.sessions().await.expect("sessions()").iter().any(|r| r.id == session) {
+        assert!(tokio::time::Instant::now() < end, "timed out waiting for {session} on the list");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Two presses for a session: a message, and Stop.
+async fn press(conn: &Connection, session: &str, text: &str) {
+    let message = json!({ "id": session, "message": { "text": text, "clientMessageId": text.replace(' ', "-") } });
+    conn.call("session.send".into(), message.to_string()).await.expect("a message to a session of another environment");
+    conn.call("session.interrupt".into(), json!({ "id": session }).to_string()).await.expect("Stop for a session of another environment");
+}
