@@ -56,6 +56,7 @@ function connect(): Promise<void> {
         for (const name of m.hello) {
           bridge[name] = name.startsWith("on")
             ? (fn: (...args: unknown[]) => void) => { const all = heard.get(name) ?? new Set(); heard.set(name, all); all.add(fn); return () => all.delete(fn); }
+            : name === "send" ? (...args: unknown[]) => { const about = page.dataset.about; return call(name, about === undefined || args[4] !== undefined ? args : [args[0], args[1], args[2] ?? [], args[3] ?? [], JSON.parse(about)]); }
             : (...args: unknown[]) => call(name, args);
         }
         bridge.onShow = (fn: (what: ShowWhat) => void) => { shows.add(fn); return () => shows.delete(fn); };
@@ -77,6 +78,16 @@ async function take(next: Setup): Promise<void> {
   setup = next;
   if (look) await styles();
 }
+
+// A file dragged out of the browser is fetched from the server by the folder or app it is let go of over. The glass window's preload
+// (data-moss-glass) hands it over itself, as the app's own would.
+window.addEventListener("dragstart", (e) => {
+  const said = e.dataTransfer?.getData("application/x-moss-file") ?? "";
+  if (said === "" || "mossGlass" in page.dataset) return;
+  const name = (JSON.parse(said) as { name: string }).name;
+  void fetch("/copy", { method: "POST", body: said });
+  e.dataTransfer!.setData("DownloadURL", `application/octet-stream:${name}:${location.origin}/copy/${encodeURIComponent(name)}`);
+});
 
 async function start(): Promise<void> {
   window.addEventListener("message", (e: MessageEvent<Setup>) => { if (e.origin === location.origin && e.source === window.parent && e.data.theme !== undefined) void take(e.data); });

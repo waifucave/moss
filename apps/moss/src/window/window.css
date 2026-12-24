@@ -1027,19 +1027,38 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 @media (prefers-color-scheme: dark) { .top-tab__close:hover { background: color-mix(in srgb, var(--text) 17%, transparent); } }
 .top-tab__close:active { background: color-mix(in srgb, var(--text) 24%, transparent); }
 /* The chat behind a file keeps its size and so its place: it is there again as it was left. */
-.middle > .conversation[hidden] { display: flex !important; position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
-.file-page { --cl-dock-height: 76px; position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: inherit; }
-/* The file runs on under its two buttons and fades there, as a chat does under the message box. */
-.file-page > .side__file { position: absolute; inset: 0; padding: 0; border-radius: inherit; }
-.file-page .side__sheet { flex: 1; min-height: 0; border-radius: inherit; padding: 28px 28px 92px; }
+.middle > .conversation[hidden] { display: flex !important; position: absolute; inset: 0; z-index: 2; visibility: hidden; pointer-events: none; }
+.middle > .conversation[hidden] > :not(.composer, .file-talk) { opacity: 0; }
+/* On a file's page the chat's own message box stands at its foot at the left, smaller, and over it what was said there. */
+.conversation[data-floating][hidden] > .composer { visibility: visible; pointer-events: auto; position: absolute; left: 0; bottom: 0; width: min(376px, 100%); margin: 0; padding: 8px 16px 16px; box-sizing: border-box; }
+.conversation[data-floating] > .composer[data-small] .composer__box { min-height: 40px; }
+.conversation[data-floating] > .composer[data-small] .composer__box textarea { min-height: 40px; padding-block: 9px; }
+.conversation[data-floating] > .composer[data-small] .composer__box > button { height: 30px; margin: 5px 2px; }
+.conversation[data-floating] > .composer[data-small] .composer__box > button:not(.stop) { width: 30px; }
+.conversation[data-floating] > .composer[data-small] .composer__box > button > svg { width: 20px; height: 20px; }
+.conversation[data-floating] > .composer[data-small] .composer__box > textarea:focus::placeholder { color: var(--muted) !important; }
+.file-talk { visibility: visible; pointer-events: auto; position: absolute; left: 16px; bottom: 64px; width: min(344px, calc(100% - 32px)); max-height: min(360px, calc(100% - 140px)); box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; border-radius: 32px; corner-shape: superellipse(1.7); background: var(--bg); box-shadow: 0 0 0 1px var(--card-rim), 0 8px 30px rgb(0 0 0 / 18%); }
+.file-talk > * { flex: none; }
+.file-talk .messages__time { display: none; }
+/* Over a page of any colour the small box is nearly solid. */
+.conversation[data-floating] > .composer[data-small] .composer__box { background: color-mix(in srgb, var(--bot-bg) 90%, transparent); }
+.file-page { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: inherit; }
+/* The file runs to the window's foot, under the message box; its end scrolls clear of it. A pixel stays free at the top for the page's rim. */
+.file-page > .side__file { position: absolute; inset: 1px 0 0; padding: 0; border-radius: inherit; }
+.file-page .side__sheet { flex: 1; min-height: 0; border-radius: inherit; padding: 28px 28px 84px; }
 .file-page .side__sheet img { width: min(760px, 100%); }
 .file-page .side__sheet[data-kind="image"] { place-items: center; overflow: hidden; }
 .file-page .side__sheet[data-kind="image"] img { width: auto; min-width: min(560px, 100%); max-height: 100%; object-fit: contain; }
-.file-page .side__file > footer { position: absolute; z-index: 2; bottom: 20px; left: 0; right: 0; justify-content: center; pointer-events: none; }
-.file-page .side__file > footer > * { pointer-events: auto; }
-.file-page .side__file > footer > p { text-align: center; }
-.file-page .side__do:not(:first-child) { background: color-mix(in srgb, var(--text) 12%, var(--bg)); }
-.file-page__text { flex: 1; min-height: 0; box-sizing: border-box; width: 100%; margin: 0; padding: 28px max(28px, calc(50% - 380px)) 40px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
+/* Open and Show in folder, at the page's upper right corner. */
+.file-page__does { position: absolute; z-index: 2; top: 14px; right: 14px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 240px; }
+.file-page__does > .round-button { width: 36px; height: 36px; }
+.file-page__does > p { flex: 0 0 100%; margin: 0; padding: 8px 12px; border-radius: 14px; background: var(--bot-bg); font-size: 13px; }
+/* Where a dragged file would go: the bot's face, or the message box of the page. */
+.row[data-drop] .rail-face { scale: 1.16; }
+.row[data-drop] { background: var(--hover); border-radius: 18px; corner-shape: superellipse(1.65); }
+.middle[data-drop] .composer__box { outline: 2px solid var(--user-bg, var(--text)); outline-offset: 2px; }
+.top-tab, .reply-files__chip, .reply-files__picture { -webkit-user-drag: element; }
+.file-page__text { flex: 1; min-height: 0; box-sizing: border-box; width: 100%; margin: 0; padding: 28px max(28px, calc(50% - 380px)) 84px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
 
 /* ---- What the person attaches: small in the message box, over the words; in the conversation pictures as pictures, files as cards. ---- */
 .conversation[data-floating] .composer__box:has(> .staged) { flex-wrap: wrap; row-gap: 0; }

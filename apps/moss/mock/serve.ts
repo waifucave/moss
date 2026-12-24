@@ -18,7 +18,7 @@ process.env.HOME = home;
 process.env.MOSS_HOME = home;
 const { bridgeOver, sampleEngine } = await import("./world");
 const { fake, engine } = await sampleEngine(home);
-const bridge = bridgeOver(engine, fake) as unknown as Record<string, (...args: unknown[]) => unknown>;
+const bridge = bridgeOver(engine, fake, home) as unknown as Record<string, (...args: unknown[]) => unknown>;
 
 const root = join(import.meta.dir, "..", "..", "..");
 const file = (path: string): string => readFileSync(join(root, path), "utf8");
@@ -58,6 +58,16 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
       return new Response(stylesFor(css, q.get("theme") ?? "light"), { headers: { "content-type": "text/css", "cache-control": "no-store" } });
     },
     "/reply-math.woff2": () => new Response(Bun.file(join(root, "plugins/moss/plugins/conversation/client/reply-math.woff2"))),
+    // A file that is dragged out: written as a copy first (the page says which), then fetched by the system, or handed over by the glass window.
+    "/copy": async (req: Request) => {
+      const from = req.headers.get("origin");
+      if (req.method !== "POST" || (from !== null && from !== `http://127.0.0.1:${port}`)) return new Response("Not here.", { status: 403 });
+      return new Response(String(await bridge.copyOf!(await req.json())));
+    },
+    "/copy/:name": (req: Request) => {
+      const name = decodeURIComponent(new URL(req.url).pathname.slice("/copy/".length));
+      return /[\/]|^\./.test(name) ? new Response("Not here.", { status: 403 }) : new Response(Bun.file(join(home, "shown", name)));
+    },
     "/bridge": (req: Request, s: Server<{ ends: (() => void)[] }>) => {
       // Only this mockup's own page speaks here.
       if (req.headers.get("origin") !== `http://127.0.0.1:${s.port}`) return new Response("Not here.", { status: 403 });
@@ -68,7 +78,7 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
     open(page) {
       pages.add(page);
       tell([page], { hello: Object.keys(bridge) });
-      for (const name of ["onView", "onMessage", "onConversationReset"]) {
+      for (const name of ["onView", "onMessage", "onConversationReset", "onHanded"]) {
         page.data.ends.push(bridge[name]!((...args: unknown[]) => tell([page], { event: name, args })) as () => void);
       }
     },

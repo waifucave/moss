@@ -4,6 +4,7 @@
 // says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
 // take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
 // tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
+import { dragOf } from "../drags";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -245,7 +246,7 @@ export function BotHome({ bot, title = "Home", onFile }: { bot: string; /** Its 
       : "text" in view ? <pre className="ma2-memory__text">{view.text}</pre>
       : !view.entries.length ? <p className="muted">This folder is empty.</p>
       : view.entries.map(({ name, folder }) =>
-        <button key={name} type="button" data-home-entry={name} onClick={() => { const to = path ? path + "/" + name : name; if (folder || onFile === undefined) setPath(to); else onFile(to); }}>
+        <button key={name} type="button" data-home-entry={name} {...(folder ? {} : dragOf({ bot, name, kind: "file", path: path ? path + "/" + name : name }))} onClick={() => { const to = path ? path + "/" + name : name; if (folder || onFile === undefined) setPath(to); else onFile(to); }}>
           {folder ? <IconFolder /> : documentIcon(name)}<bdi>{name}</bdi>
         </button>)}
   </section>;

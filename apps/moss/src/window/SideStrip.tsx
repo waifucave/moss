@@ -5,6 +5,7 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
+import { dragOf } from "./drags";
 import { bridge } from "./bridge";
 import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow } from "../shared/view";
@@ -83,14 +84,14 @@ const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] 
 
 function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void; onHomeFile?: (path: string) => void }) {
   return <div className="side__files">{files.length > 0 ? <h3>Sent to you</h3> : null}<ul className="side__list">{[...files].reverse().map((f) => (
-    <li key={`${f.seq}-${f.n}`}><button type="button" onClick={() => onFile(f)}>
-      <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" /> : <MossIcon name="file" size={20} />}</span>
+    <li key={`${f.seq}-${f.n}`}><button type="button" {...dragOf({ ...f, bot: bot.id })} onClick={() => onFile(f)}>
+      <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" draggable={false} /> : <MossIcon name="file" size={20} />}</span>
       <span className="side__words">{f.name}<small>{kindOf(f.name)}</small></span>
     </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} /></div>;
 }
 
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
-export function FileView({ bot, file }: { bot: string; file: Attachment }) {
+export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
   const [failed, setFailed] = useState(false);
   const act = (action: "open" | "reveal"): void => {
     if (file.seq === undefined || file.n === undefined) return;
@@ -101,7 +102,7 @@ export function FileView({ bot, file }: { bot: string; file: Attachment }) {
       <div className="side__sheet" data-kind={file.kind}>
         {file.preview !== undefined ? <img src={file.preview} alt={file.name} /> : <None more="Open it to see it in its own app."><MossIcon name="file" size={44} />{kindOf(file.name)}</None>}
       </div>
-      {file.n === undefined ? null : <footer>
+      {file.n === undefined || bare === true ? null : <footer>
         <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
         <button type="button" className="side__do" onClick={() => act("reveal")}>Show in folder</button>
         {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}

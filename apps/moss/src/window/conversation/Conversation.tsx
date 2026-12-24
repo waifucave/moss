@@ -26,6 +26,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
 import { documentIcon } from "../../../../../plugins/moss/plugins/shell/client/icons";
+import { dragOf, FILE, FilesOf } from "../drags";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
 import { calm, JumpToEnd } from "./JumpToEnd";
@@ -41,7 +42,7 @@ import { bridge, dividerTime, shortTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
-import type { Attached, Attachment, BotRow, CardRow, Message, MossView } from "../../shared/view";
+import type { Attached, Attachment, ShownFile, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -76,7 +77,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab). */ away?: boolean; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** Opens the page with the bot's look and its name. */ onCustomize?: () => void; /** What stands at the top right: the bell. */ corner?: ReactNode; /** A file is in front of it (its tab): only its message box shows, small. */ away?: boolean; /** That file. */ about?: ShownFile; /** Files dropped for this bot, on their way into the message box. */ brought?: readonly Attached[]; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -424,7 +425,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
-    <main className="conversation" hidden={props.away} inert={props.away === true} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
+    <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       {!props.compact && <UltraThinMaterial as="header" surface="bar" className="conversation__head">
         <div className="conversation__who">
           <Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={64} surface="header" />
@@ -455,9 +456,26 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
-      <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
+      <Composer small={props.away === true} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
+}
+
+/** Over the small message box on a file's page: what was said since the person wrote there, his words and the bot's. A press on the file
+ *  puts it away. */
+function Beside({ since, messages, asker, askerName, accent, line }: { since: string | undefined; messages: readonly Shown[]; asker: string; askerName: string; accent: ReplyAccent | undefined; line: ReactNode }) {
+  const [from, setFrom] = useState(() => Date.now()), box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { setFrom(Date.now()); }, [since, asker]);
+  useEffect(() => {
+    const away = (e: PointerEvent): void => { if (e.target instanceof Element && e.target.closest(".file-page .side__file, .file-page__text") !== null) setFrom(Date.now()); };
+    window.addEventListener("pointerdown", away);
+    return () => window.removeEventListener("pointerdown", away);
+  }, []);
+  const at = messages.findIndex((m) => m.from === "user" && m.at >= from), fresh = at < 0 ? [] : messages.slice(at);
+  useLayoutEffect(() => { const el = box.current; if (el !== null) el.scrollTop = el.scrollHeight; });
+  if (fresh.length === 0) return null;
+  return <div ref={box} className="file-talk" role="log" aria-live="polite">{rowBlocks(fresh, []).map((block) => <Rows key={block.key} block={block} asker={asker} askerName={askerName} live={false} accent={accent} onAction={() => {}} last={false} />)}{line}</div>;
 }
 
 /** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
@@ -494,6 +512,7 @@ export function withoutAnsweredCards(messages: readonly Shown[]): Shown[] {
  *  name greyed with "not found". */
 const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
   const files = props.files ?? [];
+  const drag = (f: Attachment) => dragOf({ ...f, bot: props.bot, ...(props.seq !== undefined ? { seq: props.seq } : {}) });
   const open = bridge().openReplyFile;
   const preview = useContext(FilePreview);
   const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
@@ -545,11 +564,11 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
             },
           };
           return f.preview !== undefined && f.kind === "image" && !isGone ? (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...common}>
-              <img className="reply-files__img" src={f.preview} alt={f.name} />
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...common} {...drag(f)}>
+              <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} />
             </button>
           ) : (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common}>
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common} {...drag(f)}>
               {label}
             </button>
           );
@@ -569,19 +588,20 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 
 /** What the person sent with a message: pictures as pictures, files as cards, over the words. One with a picture of it opens (its tab). */
 function SentFiles({ files }: { files: readonly Attachment[] }) {
+  const of = useContext(FilesOf), drag = (f: Attachment) => dragOf(of === undefined ? undefined : { ...f, bot: of });
   const open = useContext(FilePreview);
   const pictures = files.filter((f) => f.kind === "image" && f.preview !== undefined), rest = files.filter((f) => !pictures.includes(f));
   return (<>
     {pictures.length > 0 ? (
       <div className="sent-pictures" data-several={pictures.length > 1 || undefined}>
-        {pictures.map((f, i) => <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} onClick={() => open?.(f)}><img className="reply-files__img" src={f.preview} alt={f.name} /></button>)}
+        {pictures.map((f, i) => <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open?.(f)}><img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /></button>)}
       </div>
     ) : null}
     {rest.map((f, i) => {
       const inside = <><span className="attachment__icon" aria-hidden="true">{documentIcon(f.name, 20)}</span><span className="attachment__text"><span className="attachment__name">{f.name}</span><span className="attachment__kind">{kindOf(f.name)}</span></span></>;
       return f.preview !== undefined && open !== undefined
-        ? <button key={`${f.name}-${i}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} onClick={() => open(f)}>{inside}</button>
-        : <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>{inside}</div>;
+        ? <button key={`${f.name}-${i}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
+        : <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind} {...drag(f)}>{inside}</div>;
     })}
   </>);
 }
@@ -874,7 +894,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** On a file's page: smaller, at its foot. */ small?: boolean; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -910,7 +930,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
-  }, [text]);
+  }, [text, props.small]);
   const [images, setImages] = useState<Attached[]>([]);
   const [files, setFiles] = useState<Attached[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -937,9 +957,11 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     // A refusal (the press check's, the engine's) keeps the words and the pictures here and says why; a call that fails outright says
     // so the same way, and pressing Send again is a new press.
     props.leaving.current++;
-    const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id))
+    // The first message written on a file's page takes the file along, so the bot knows which one is meant.
+    const about = props.about !== undefined && told.current !== props.about.name ? props.about : undefined;
+    const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...(about !== undefined ? [about] : []))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
-    if (r.ok) { setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
+    if (r.ok) { told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };
   // What the window keeps (names and ids): a message carries at most 4 pictures and 10 files. What won't fit is let go of in main
   // and said, never silently cut. A chip's x, and this composer going away (another bot shown), tell main to drop the id.
@@ -950,6 +972,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     if (ids.length > 0) bridge().releaseAttachments(ids);
     setImages([]); setFiles([]);
   }, [props.bot.id]);
+  const told = useRef<string | undefined>(undefined);
+  useEffect(() => { told.current = undefined; }, [props.about?.name, props.bot.id]);
   const drop = (id: string): void => bridge().releaseAttachments([id]);
   const take = (got: Attached[]): void => {
     if (got.length === 0) return;
@@ -968,6 +992,13 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };
+  const { brought, onBrought } = props;
+  useEffect(() => {
+    if (brought === undefined) return;
+    onBrought?.();
+    take([...brought]);
+    field.current?.focus({ preventScroll: true });
+  }, [brought]);
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.
@@ -996,13 +1027,16 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   // Something dropped on the composer: the preload reads each file's path, main keeps it (the window holds names only), and the
   // engine carries the file to the bot (a picture goes as a picture). A refusal is the engine's own sentence, shown as it is.
   const onDrop = (e: DragEvent<HTMLDivElement>): void => {
+    // One of the window's own files is taken by the window, which knows whose it is (drags.ts).
+    if (e.dataTransfer.types.includes(FILE)) return;
     e.preventDefault();
+    e.stopPropagation();
     const dropped = [...e.dataTransfer.files];
     if (dropped.length === 0) return;
     void bridge().dropAttachments(dropped).then(take);
   };
   return (
-    <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div ref={props.dock} className="composer" data-composer data-small={props.small || undefined} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
       {why === undefined && said !== undefined ? (
         <p className="composer__why" role="status">

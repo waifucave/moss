@@ -5,7 +5,8 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { MossBridge } from "../src/shared/view";
+import type { Attached, MossBridge, ShownFile } from "../src/shared/view";
+import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
 import { components, PICTURES } from "./components";
 
@@ -137,9 +138,19 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
 
 /** The window's bridge over that engine, as the main process wires it; what needs a real computer (a file dialog, a browser, the
  *  microphone) does nothing here. */
-export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
+export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): MossBridge & { copyOf: (file: ShownFile) => Promise<string> } {
   let turn = 0;
-  const attached = new Map<string, { path: string; preview: string }>();
+  const attached = new Map<string, { path: string; preview?: string }>();
+  const handed = new Set<(bot: string, items: Attached[]) => void>();
+  /** Keeps a shown file for the next message, as main does with one that is picked. */
+  const keep = (file: ShownFile): Attached => {
+    const id = crypto.randomUUID(), plain = file.preview?.split(",").at(-1);
+    attached.set(id, { path: `/sample/${file.name}`, ...(plain !== undefined ? { preview: plain } : {}) });
+    return { id, name: file.name, kind: file.kind, ...(file.preview !== undefined ? { preview: file.preview } : {}) };
+  };
+  const homeText = (path: string): string | undefined => path === LONG ? "- Bread and coffee\n- Sunscreen\n- A map of the harbour\n"
+    : path === "Packing list.md" ? "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" : undefined;
+  const copyOf = (file: ShownFile): Promise<string> => sampleFile(home, file, file.path === undefined ? undefined : homeText(file.path));
   /** A bot that is stopped: its sample turn ends where it is. */
   const quiet = (bot: string): void => {
     turn++;
@@ -165,9 +176,15 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
   return {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: none,
     conversation: (bot, before) => engine.conversation(bot, before), onMessage: (fn) => engine.onMessage(fn), onConversationReset: (fn) => engine.onConversationReset(fn),
-    send: async (bot, text, images, files) => {
+    copyOf,
+    handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
+    onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
+    // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
+    openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
+    send: async (bot, text, images, files, about) => {
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
-      const pictures = those(images), papers = those(files);
+      const along = about === undefined ? undefined : attached.get(keep(about).id);
+      const pictures = [...those(images), ...(along !== undefined && about!.kind === "image" ? [along] : [])], papers = [...those(files), ...(along !== undefined && about!.kind === "file" ? [along] : [])];
       if (pictures.length + papers.length > 0) {
         fake.say(bot, { type: "user_message", text, clientName: "MOSS", ...(pictures.length > 0 ? { images: pictures } : {}), ...(papers.length > 0 ? { files: papers } : {}) });
         void answerSoon(bot);
@@ -187,8 +204,8 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
     botHome: async (bot, path) => {
-      if (path === LONG) return { text: "- Bread and coffee\n- Sunscreen\n- A map of the harbour\n" };
-      if (path === "Packing list.md") return { text: "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" };
+      const text = homeText(path);
+      if (text !== undefined) return { text };
       const home = await engine.botHome(bot, path);
       return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
     }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),

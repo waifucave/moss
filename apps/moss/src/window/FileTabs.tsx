@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
 import { bridge } from "./bridge";
-import { SoftEdge } from "./conversation/Conversation";
+import { dragOf } from "./drags";
 import { FileView } from "./SideStrip";
-import type { Attachment, BotHomeView } from "../shared/view";
+import type { Attachment, BotHomeView, ShownFile } from "../shared/view";
 
 const ROUND = 12, FLARE = 14, HIGH = 40;
 /** The outline of the tab in front, its foot running out into the page's edge; every curve is Apple's continuous one (corners.ts). `rim`: one
@@ -30,6 +30,8 @@ export type OpenFile = { key: string; bot: string; name: string } & ({ file: Att
 export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
 export const homeFile = (bot: string, path: string): OpenFile => ({ key: `${bot}:${path}`, bot, name: path.split("/").at(-1) ?? path, path });
 
+export const shownFile = (open: OpenFile): ShownFile => ("file" in open ? { ...open.file, bot: open.bot } : { bot: open.bot, name: open.name, kind: "file", path: open.path });
+
 export interface Tabs { files: readonly OpenFile[]; front: OpenFile | undefined; open: (file: OpenFile) => void; show: (key: string | undefined) => void; close: (key: string) => void }
 export function useFileTabs(): Tabs {
   const [{ files, at }, set] = useState<{ files: OpenFile[]; at?: string }>({ files: [] });
@@ -52,23 +54,33 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
   if (tabs.files.length === 0) return null;
   return (
     <div className="top-tabs" role="tablist" aria-label="Open files" ref={row} style={SHAPE}>
-      {tabs.files.map(({ key, name }) => (
-        <div key={key} className="top-tab" data-front={key === front || undefined} title={name} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
+      {tabs.files.map((file) => { const { key, name } = file; return (
+        <div key={key} className="top-tab" data-front={key === front || undefined} title={name} {...dragOf(shownFile(file))} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}
           <button type="button" role="tab" className="top-tab__show" aria-selected={key === front} onClick={() => tabs.show(key === front ? undefined : key)}>{documentIcon(name, 20)}<span className="top-tab__name">{shortName(name)}</span></button>
           <button type="button" className="top-tab__close" aria-label={`Close ${name}`} title="Close" onClick={() => tabs.close(key)}><MossIcon name="close" size={20} /></button>
-        </div>))}
+        </div>); })}
     </div>
   );
 }
 
 /** The file in front, as large as the page. */
 export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell and the strip's button. */ corner?: ReactNode; /** The cards of other bots that wait. */ strip?: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  const file = shownFile(open), { bot, seq, n } = file;
+  const act = bridge().openShown !== undefined ? (action: "open" | "reveal") => bridge().openShown!(file, action)
+    : seq !== undefined && n !== undefined && bridge().openReplyFile !== undefined ? (action: "open" | "reveal") => bridge().openReplyFile!(bot, seq, n, action) : undefined;
+  const press = (action: "open" | "reveal"): void => void act?.(action).then((r) => setFailed(!r.ok), () => setFailed(true));
   return (
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {"file" in open ? <><FileView bot={open.bot} file={open.file} /><SoftEdge at="foot" /></> : <HomeFile bot={open.bot} path={open.path} />}
+      {"file" in open ? <FileView bare bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
+      {act === undefined ? null : <div className="file-page__does">
+        <button type="button" className="round-button" aria-label="Open in its own app" title="Open in its own app" onClick={() => press("open")}><MossIcon name="open" size={20} /></button>
+        <button type="button" className="round-button" aria-label="Show in folder" title="Show in folder" onClick={() => press("reveal")}><MossIcon name="folder" size={20} /></button>
+        {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}
+      </div>}
     </main>
   );
 }

@@ -223,6 +223,10 @@ export interface Attachment {
   state?: string;
 }
 
+/** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
+ *  the bot's own folder (`path`). */
+export interface ShownFile extends Attachment { bot: string; path?: string }
+
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
 export interface QuestionView {
   question: string;
@@ -496,7 +500,8 @@ export interface MossBridge {
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[]): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -505,6 +510,11 @@ export interface MossBridge {
   dropAttachments(files: readonly File[]): Promise<Attached[]>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
+  /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
+  handFile?(bot: string, file: ShownFile): Promise<void>;
+  onHanded?(fn: (bot: string, items: Attached[]) => void): () => void;
+  /** Opens a shown file in its own app, or shows it in its folder. */
+  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
@@ -687,6 +697,9 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",
+  handFile: "none",
+  onHanded: "none",
+  openShown: "none",
   createBot: "call",
   markRead: "none",
   placeBot: "none",
