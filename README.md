@@ -11,6 +11,13 @@
 
 ## What you can do in MOSS
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/moss-dark.webp">
+    <img alt="MOSS on a Mac. On the left, the bots. In the middle, the bot MOSS compares three trains in a table and sends back the trip plan as a file. On the right, what it does by itself: a morning summary, watching train prices, sorting receipts." src="assets/readme/moss-light.webp" width="100%">
+  </picture>
+</p>
+
 - **Talk to a bot.** Each bot has [one conversation](services/site/content/docs/conversation.md) that goes on, its own instructions, and a [memory](services/site/content/docs/memory.md) it keeps.
 - **Give it work.** A bot reads and changes files, runs commands in a [sandbox](services/site/content/docs/sandbox.md), [reads web pages](services/site/content/docs/web-fetch.md) and hands coding work to an agent. A [routine](services/site/content/docs/routines.md) runs on a schedule or when a service calls it.
 - **Let it use your apps.** With the built-in OpenSky, a bot works in the [apps and browsers](services/site/content/docs/approvals.md#using-your-apps) on your environment. It asks for each app, until you choose to always allow it.
@@ -21,7 +28,7 @@ You decide [how much a bot may do](services/site/content/docs/approvals.md) befo
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/card-dark.webp">
-    <img alt="A card in the conversation asks: Allow Juniper to use Calendar? Its button says Always allow, and More options stands beside it." src="assets/readme/card-light.webp" width="380">
+    <img alt="A card in the conversation. Use Calendar? MOSS wants to use this app on Studio. The button says Always allow, and More options stands beside it." src="assets/readme/card-light.webp" width="380">
   </picture>
 </p>
 
@@ -53,7 +60,7 @@ You can also do much of this from a terminal with [the `moss` command](services/
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-bot-dark.webp">
-    <img alt="MOSS on an iPhone: a bot named Juniper compares three trains in a table and sends back the trip plan as a file." src="assets/readme/phone-bot-light.webp" width="32%">
+    <img alt="MOSS on an iPhone: the same conversation as on the Mac, with the table of trains and the trip plan." src="assets/readme/phone-bot-light.webp" width="32%">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-session-dark.webp">

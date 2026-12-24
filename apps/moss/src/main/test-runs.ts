@@ -308,16 +308,18 @@ const README_CONVERSATION = `(async () => {
   if (!line) throw new Error("no status line in Maple's conversation");
   if (!inView(card) || !inView(line)) throw new Error("the card or the status line is not in view");
 })()`;
-/** The README's picture of MOSS's window: her conversation and her routines beside it, both there, and the Mac's window buttons where the system draws
- *  them (an offscreen window has none; the gallery's frames draw the same three). */
-const README_CHAT = `(async () => {
-  if (!/Watch train prices/.test(document.body.innerText)) document.querySelector("[data-panel-tab=routines] [role=tab]")?.click();
-  for (let i = 0; i < 40 && !/Watch train prices/.test(document.body.innerText); i++) await new Promise((r) => setTimeout(r, 250));
-  if (!/Watch train prices/.test(document.body.innerText)) throw new Error("MOSS's routines are not beside her conversation");
-  if (!/Trip plan\\.pdf/.test(document.body.innerText)) throw new Error("no trip plan in MOSS's conversation");
+/** The README's picture of MOSS's window: the bots, and her conversation with the plan she sent (or, with `wanted`, her routines beside it, where the bots
+ *  give way), and the Mac's window buttons where the system draws them (an offscreen window has none; the gallery's frames draw the same three). */
+const README_CHAT = (wanted: string): string => `(async () => {
+  const there = () => !document.getElementById("moss-start") && document.body.innerText.includes("Trip plan") && document.body.innerText.includes(${JSON.stringify(wanted)});
+  for (let i = 0; i < 120 && !there(); i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (i === 8) document.querySelector("[data-panel-tab=routines] [role=tab]")?.click();
+  }
+  if (!there()) throw new Error("not in MOSS's window: the trip plan, or " + ${JSON.stringify(wanted)});
   const row = document.createElement("div");
   row.id = "readme-window-buttons";
-  row.style.cssText = "position:fixed;z-index:99999;left:12px;top:14px;display:flex;gap:10px;pointer-events:none";
+  row.style.cssText = "position:fixed;z-index:99999;left:15px;top:15px;display:flex;gap:10px;pointer-events:none";
   for (const c of ["#ff5f57", "#febc2e", "#28c840"]) { const b = document.createElement("span"); b.style.cssText = "width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .18);background:" + c; row.append(b); }
   document.getElementById(row.id)?.remove();
   document.body.append(row);
@@ -764,7 +766,8 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
-  { name: "readme-chat", go: { bot: "moss", panel: true, side: "routines", strip: false }, run: README_CHAT },
+  { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT("9:35") },
+  { name: "readme-chat-routines", go: { bot: "moss", panel: true, side: "routines", strip: false }, run: README_CHAT("Watch train prices") },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
