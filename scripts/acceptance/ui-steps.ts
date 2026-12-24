@@ -3056,8 +3056,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // The second turned off: the first stands in, the picker says so, and the daemon tells the user once.
       await rpc.request("plugin.setEnabled", { id: ACTIVE_IDS.two, enabled: false }, 30_000);
       const offActive = await until("the first standing in", 20_000, async () => { const a = (await asked(ACTIVE_IDS.deck)).active; return a.includes(ACTIVE_IDS.one) ? a : undefined; }).catch(async () => (await asked(ACTIVE_IDS.deck)).active);
-      await openPlugins().catch(() => undefined);
-      const note = (await drawnPicker("the picker with the first standing in", (d) => d.note.includes("isn't running")).catch(() => undefined))?.note ?? "";
+      // Its layers gone load the window's document again too: opened again until the note shows, as above.
+      let note = "";
+      for (let attempt = 0; attempt < 3 && note === ""; attempt++) {
+        await openPlugins().catch(() => undefined);
+        note = (await drawnPicker("the picker with the first standing in", (d) => d.note.includes("isn't running")).catch(() => undefined))?.note ?? "";
+      }
       const noticeLine = `${ACTIVE_POINT}: ${ACTIVE_NAMES.two} isn't running, so ${ACTIVE_NAMES.one} takes its place for now.`;
       const notice = ctx.daemonLog === undefined ? false : await until("the daemon's notice", 10_000, async () => (ctx.daemonLog!().includes(noticeLine) ? true : undefined)).catch(() => false);
       await rpc.request("plugin.setEnabled", { id: ACTIVE_IDS.two, enabled: true }, 30_000);
