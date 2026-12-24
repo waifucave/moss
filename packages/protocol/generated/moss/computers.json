@@ -2365,7 +2365,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "access": {
@@ -2490,7 +2491,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "binds": {
@@ -2962,7 +2964,8 @@
                         "bot-delete",
                         "home-erase",
                         "local-model",
-                        "default-model"
+                        "default-model",
+                        "connector-sign-in"
                       ]
                     },
                     "access": {
@@ -3087,7 +3090,8 @@
                         "bot-delete",
                         "home-erase",
                         "local-model",
-                        "default-model"
+                        "default-model",
+                        "connector-sign-in"
                       ]
                     },
                     "binds": {
@@ -3915,7 +3919,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -4040,7 +4045,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -4600,7 +4606,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -4725,7 +4732,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -5279,7 +5287,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -5404,7 +5413,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -5956,7 +5966,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -6081,7 +6092,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -6634,7 +6646,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -6759,7 +6772,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -7278,7 +7292,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -7403,7 +7418,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -7922,7 +7938,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -8047,7 +8064,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -8640,7 +8658,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -8765,7 +8784,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -9320,7 +9340,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -9445,7 +9466,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -10132,7 +10154,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -10257,7 +10280,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -10840,7 +10864,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -10965,7 +10990,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -11533,7 +11559,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -11658,7 +11685,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -12187,7 +12215,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -12312,7 +12341,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -12868,7 +12898,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -12993,7 +13024,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -13505,7 +13537,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -13630,7 +13663,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -14139,7 +14173,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -14264,7 +14299,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -14779,7 +14815,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -14904,7 +14941,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -15466,7 +15504,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -15591,7 +15630,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -16342,7 +16382,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -16467,7 +16508,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -17362,7 +17404,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -17487,7 +17530,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -18019,7 +18063,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "access": {
@@ -18144,7 +18189,8 @@
                           "bot-delete",
                           "home-erase",
                           "local-model",
-                          "default-model"
+                          "default-model",
+                          "connector-sign-in"
                         ]
                       },
                       "binds": {

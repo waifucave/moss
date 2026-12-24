@@ -95,7 +95,7 @@ describe("the new session page", () => {
     expect(screen.queryByRole("menuitemradio", { name: /^Chat/ })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Search folders" })).not.toBeNull();
     // Nor the branch a folder is on.
-    expect(screen.getByRole("menuitemradio", { name: /^docs-site/ }).textContent).toBe("docs-site");
+    expect((await screen.findByRole("menuitemradio", { name: /^docs-site/ })).textContent).toBe("docs-site");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
     fireEvent.click(await pill(/^Folder: docs-site/));
     fireEvent.click(screen.getByRole("menuitem", { name: "No folder" }));
@@ -112,7 +112,7 @@ describe("the new session page", () => {
     const e = door();
     const other = show(e, { initialChat: true });
     fireEvent.click(await pill(/^Add a folder$/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^docs-site/ }));
     await pill(/^Folder: docs-site/);
     write("What is in it?");
     await waitFor(() => expect(send().disabled).toBe(false));

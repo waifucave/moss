@@ -248,7 +248,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                     items(section.rows, key = { "add-" + it.id }) { row ->
                         Row(
                             Modifier.fillMaxWidth().clickable(enabled = !model.isFull, role = Role.Button) { model.add(row.id) }
-                                .semantics(mergeDescendants = true) { contentDescription = "Add ${row.title ?: "Untitled"}, ${row.computer}" }
+                                .semantics(mergeDescendants = true) { contentDescription = "Add ${row.title ?: row.untitled}, ${row.computer}" }
                                 .testTag("bar-add-${row.id}")
                                 .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -256,7 +256,7 @@ fun BarEditorContent(model: TabBarModel, initialQuery: String = "", onDone: () -
                             SessionIcon(model.shownIcon(row), 24.dp, c.secondary)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                NameText(row.title ?: "Untitled", MossType.line, c.text, Modifier.testTag("name"))
+                                NameText(row.title ?: row.untitled, MossType.line, c.text, Modifier.testTag("name"))
                                 Text(barDetail(row, withState = true), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(MossIcon.PlusCircle.vector, null, tint = if (model.isFull) c.tertiary else c.text)
@@ -276,13 +276,13 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
             SessionIcon(item.icon, 24.dp, c.text)
             Spacer(Modifier.width(12.dp))
             Column {
-                NameText(item.row.title ?: "Untitled", MossType.line, c.text, Modifier.testTag("name"))
+                NameText(item.row.title ?: item.row.untitled, MossType.line, c.text, Modifier.testTag("name"))
                 Text(barDetail(item.row), style = MossType.footnote, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, "Move ${item.row.title ?: "Untitled"} up") }
-        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(MossIcon.ArrowDown.vector, "Move ${item.row.title ?: "Untitled"} down") }
-        IconButton(onClick = { model.remove(item.id) }) { Icon(MossIcon.MinusCircle.vector, "Remove ${item.row.title ?: "Untitled"} from the bar") }
+        IconButton(onClick = { model.move(item.id, -1) }, enabled = model.canMove(item.id, -1)) { Icon(MossIcon.ArrowUp.vector, "Move ${item.row.title ?: item.row.untitled} up") }
+        IconButton(onClick = { model.move(item.id, 1) }, enabled = model.canMove(item.id, 1)) { Icon(MossIcon.ArrowDown.vector, "Move ${item.row.title ?: item.row.untitled} down") }
+        IconButton(onClick = { model.remove(item.id) }) { Icon(MossIcon.MinusCircle.vector, "Remove ${item.row.title ?: item.row.untitled} from the bar") }
     }
 }
 
@@ -290,7 +290,7 @@ private fun BarEditRow(item: BarItem, model: TabBarModel) {
 fun barDetail(row: SessionRow, withState: Boolean = false): String {
     val parts = ArrayList<String>()
     if (withState && row.motion == SessionMotion.running) parts += "Running"
-    if (row.project.isNotEmpty()) parts += row.project
+    if (row.place.isNotEmpty()) parts += row.place
     row.branch?.let { parts += it }
     if (!withState || parts.isEmpty()) parts.add(0, row.computer)
     return parts.joinToString(" · ")

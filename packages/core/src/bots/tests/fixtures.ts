@@ -111,6 +111,8 @@ export interface Boot {
  *  the bot service over a registry holding `plugins`. Call `shutdown` to release everything, as a daemon stopping
  *  would. */
 export async function boot(opts: {
+  /** The connectors' long work: it takes the answers to its own questions. */
+  connectorTasks?: BotSideOptions["connectorTasks"];
   home: string; plugins: FakePluginInput[]; clock?: FakeClock; hasKeyFor?: (model: string) => boolean; computer?: string;
   modelOffer?: (model: string) => "offered" | "starting" | "absent" | "not-running";
   refreshModels?: () => Promise<void>;
@@ -145,6 +147,7 @@ export async function boot(opts: {
     home: opts.home, computer: opts.computer ?? "Studio", registry, drivers: drivers.factory, clock,
     defaultModel: () => ({ model: "fireworks/kimi-k3" }),
     ...(opts.hasKeyFor === undefined ? {} : { hasKeyFor: opts.hasKeyFor }),
+    ...(opts.connectorTasks === undefined ? {} : { connectorTasks: opts.connectorTasks }),
     ...(opts.modelOffer === undefined ? {} : { modelOffer: opts.modelOffer }),
     ...(opts.movedOn === undefined ? {} : { movedOn: opts.movedOn }),
     ...(opts.endedName === undefined ? {} : { endedName: opts.endedName }),

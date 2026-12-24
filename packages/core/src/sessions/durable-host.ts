@@ -1613,8 +1613,10 @@ export class DurableSessionHost implements SessionHost {
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
-    this.tasks.gone(id);
-    if (this.graph.has(id)) this.graph.tasksGone(id);
+    const on = this.tasks.gone(id);
+    if (!this.graph.has(id)) return;
+    this.graph.tasksGone(id);
+    for (const task of on) this.graph.taskStarted(id, task);
   }
 
   /** What the session's folder says of its work, for its view: read here for a session that runs here (work/feed.ts), told by
@@ -1703,6 +1705,12 @@ export class DurableSessionHost implements SessionHost {
    *  driver.) */
   #elsewhere(s: Hosted): boolean {
     return s.meta.kind !== "bot" && s.copy && s.driver === undefined && this.#computer !== undefined && s.meta.computer !== this.#computer;
+  }
+
+  /** Whether this computer runs the session now: what the engine itself writes into its log belongs here. */
+  runsNowHere(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && !this.#elsewhere(s) && this.#runHere(s);
   }
 
   /** Whether `deliver` and `stop` send this session's input and stops to the computer that runs it. */
