@@ -1,13 +1,10 @@
-// A download from an outside host, inside a CI job, tried again a bounded number of times when the host says it is busy or the
-// connection drops: HTTP 429 or 503 (the server's `Retry-After` honoured, in seconds or as a date), or a reset, refused, timed-out or
-// unresolved connection. Every other answer, a 404 or a 500 among them, is returned at once: a retry must not hide a real fault.
-// The same rule as the headless browser's installer (packages/core/src/browser/headless/install.ts), for the repo's scripts: four tries
-// in all, no single wait over 30 s, and no more than 60 s of waits.
+// A download from an outside host, inside a CI job or a build, tried again a bounded number of times when the host is briefly unwell: a 5xx or 429 (the
+// server's `Retry-After` honoured, in seconds or as a date), or a connection that breaks, is refused or times out. Every other answer, a 404 among
+// them, is returned at once: a retry must not hide a real fault. The rule and its limits are the engine's own (packages/core/src/ask-again.ts): four
+// tries in all, no single wait over 30 s, and no more than 60 s of waits.
+import { brokenConnection, MAX_WAITS_MS, retryDelayMs, TRIES, unwellStatus } from "../packages/core/src/ask-again";
 
-export const RETRY_STATUSES: ReadonlySet<number> = new Set([429, 503]);
-
-/** The connection errors that are the network's for a moment (Node's codes and Bun's names), never the request's. */
-export const RETRY_ERRORS: ReadonlySet<string> = new Set(["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "EPIPE", "ConnectionClosed", "ConnectionRefused", "FailedToOpenSocket", "TimeoutError"]);
+export { retryDelayMs };
 
 export interface RetryOptions {
   /** Tries in all, the first included (default 4). */
@@ -23,32 +20,12 @@ export interface RetryOptions {
   now?: () => number;
 }
 
-const MAX_ONE_WAIT_MS = 30_000;
-
-/** The wait before try `attempt + 1`: the server's `Retry-After` when it sends one, else 2 s, 4 s, 8 s; never more than 30 s. Pure. */
-export function retryDelayMs(header: string | null, attempt: number, now: number = Date.now()): number {
-  let ms = 2000 * 2 ** (attempt - 1);
-  if (header !== null && header.trim() !== "") {
-    const secs = Number(header);
-    const at = Date.parse(header);
-    if (Number.isFinite(secs) && secs >= 0) ms = secs * 1000;
-    else if (Number.isFinite(at)) ms = Math.max(0, at - now);
-  }
-  return Math.min(ms, MAX_ONE_WAIT_MS);
-}
-
-function transientError(e: unknown): string | undefined {
-  const err = e as { code?: unknown; name?: unknown };
-  for (const k of [err?.code, err?.name]) if (typeof k === "string" && RETRY_ERRORS.has(k)) return k;
-  return undefined;
-}
-
 /** `fetch(url, init)`, tried again while the host is busy or the connection drops (above); the last answer or error is the result. */
 export async function fetchWithRetry(url: string, init: RequestInit = {}, o: RetryOptions = {}): Promise<Response> {
   const get = o.fetch ?? fetch;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
-  const tries = o.tries ?? 4;
-  const maxWait = o.maxWaitMs ?? 60_000;
+  const tries = o.tries ?? TRIES;
+  const maxWait = o.maxWaitMs ?? MAX_WAITS_MS;
   const now = o.now ?? Date.now;
   let waited = 0;
   for (let attempt = 1; ; attempt++) {
@@ -56,10 +33,10 @@ export async function fetchWithRetry(url: string, init: RequestInit = {}, o: Ret
     let why: string;
     try {
       res = await get(url, o.timeoutMs !== undefined ? { ...init, signal: AbortSignal.timeout(o.timeoutMs) } : init);
-      if (!RETRY_STATUSES.has(res.status)) return res;
+      if (!unwellStatus(res.status)) return res;
       why = `HTTP ${res.status}`;
     } catch (e) {
-      const code = transientError(e);
+      const code = brokenConnection(e);
       if (code === undefined || attempt >= tries) throw e;
       why = code;
       const wait = retryDelayMs(null, attempt, now());

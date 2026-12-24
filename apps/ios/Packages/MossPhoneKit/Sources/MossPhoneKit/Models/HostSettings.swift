@@ -119,9 +119,15 @@ public struct HostDevice: Identifiable, Hashable, Sendable {
     public var lastSeen: Int64?
     /// This phone's own row, whichever of its apps asks. Only an environment that keeps the person's devices as one group says it.
     public var isCaller: Bool
-    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false) {
+    /// When it was paired.
+    public var added: Int64?
+    public init(id: String, name: String, kind: Kind = .environment, apps: [PhoneApp] = [], isSelf: Bool = false, isMain: Bool = false, online: Bool = false, lastSeen: Int64? = nil, isCaller: Bool = false, added: Int64? = nil) {
+        self.added = added
         self.id = id; self.name = name; self.kind = kind; self.apps = apps; self.isSelf = isSelf; self.isMain = isMain; self.online = online; self.lastSeen = lastSeen; self.isCaller = isCaller
     }
+
+    /// Another device of the same kind has the same name.
+    public func isTwin(in devices: [HostDevice]) -> Bool { devices.contains { $0.id != id && $0.kind == kind && $0.name == name } }
 
     /// What a device's own page offers.
     public enum Offer: Hashable, Sendable { case leave, transferMain, makeMain, remove }
@@ -229,7 +235,7 @@ private enum Wire {
     struct RuleList: Decodable { let rules: [String] }
     struct SecretRow: Decodable { let name: String; let purpose: String; let lastUsedHere: Double? }
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
-    struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let isCaller: Bool? }
+    struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double?; let addedAt: Double?; let isCaller: Bool? }
     struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
     struct Instructions: Decodable { let text: String }
 }
@@ -379,7 +385,7 @@ public extension HostRequest where Answer == [HostDevice] {
             return try JSONDecoder().decode(Wire.DeviceList.self, from: data).devices.rows.map { r in
                 HostDevice(id: r.id, name: visible(r.name), kind: r.kind == "phone" ? .phone : r.kind == "browser" ? .browser : .environment,
                            apps: (r.apps ?? r.app.map { [$0] } ?? []).compactMap { $0 == "moss" ? .moss : $0 == "code" ? .code : nil },
-                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true)
+                           isSelf: r.isThis, isMain: r.isMain, online: r.online || r.isThis, lastSeen: r.lastSeenAt.map { Int64($0) }, isCaller: r.isCaller == true, added: r.addedAt.map { Int64($0) })
             }
         }
     }

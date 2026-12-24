@@ -339,11 +339,11 @@ fn reason_of(m: &Cbor) -> String {
 }
 
 /// Dials the computer the QR names and runs the exchange up to the words.
-pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, relays: Vec<String>, open: OpenPairing) -> Result<Pairing, CoreError> {
-    begin_offer(ep, identity, storage, parse_qr(qr)?, app, relays, open).await
+pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, relays: Vec<String>, open: OpenPairing, again: bool) -> Result<Pairing, CoreError> {
+    begin_offer(ep, identity, storage, parse_qr(qr)?, app, relays, open, again).await
 }
 
-pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, relays: Vec<String>, open: OpenPairing) -> Result<Pairing, CoreError> {
+pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, relays: Vec<String>, open: OpenPairing, again: bool) -> Result<Pairing, CoreError> {
     if !(offer.expires_at > now_ms()) {
         return Err(CoreError::refused("the pairing has expired"));
     }
@@ -367,21 +367,21 @@ pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, st
     let device_pub = identity.device.public();
     let own_side = PairSide { key: &device_pub, record: &own_canonical, pair_key: &pair_key.public(), group_key: &group_key.public(), group: None };
     let joiner_part = sas::joiner_transcript(&offer.id, &offer.host_key, &own_side, &commit);
-    let hello = Cbor::Array(vec![
-        Cbor::text("hello"),
-        Cbor::map(vec![
-            ("v", Cbor::Uint(1)),
-            ("pairingId", Cbor::text(&offer.id)),
-            ("device", device_map(&own)),
-            ("pairKey", Cbor::bytes(pair_key.public())),
-            ("groupKey", Cbor::bytes(group_key.public())),
-            ("group", Cbor::Null),
-            ("account", Cbor::Null),
-            ("answerKeyProof", Cbor::text(identity.answer_key_proof())),
-            ("commit", Cbor::bytes(commit)),
-            ("proof", Cbor::bytes(sas::pair_proof(&offer.secret, PAIR_PROOF_JOINER, &joiner_part))),
-        ]),
+    // `again`: it is asked to go on with the key it knows; it refuses one that is out.
+    let mut says = if again { vec![("again", Cbor::Bool(true))] } else { vec![] };
+    says.extend(vec![
+        ("v", Cbor::Uint(1)),
+        ("pairingId", Cbor::text(&offer.id)),
+        ("device", device_map(&own)),
+        ("pairKey", Cbor::bytes(pair_key.public())),
+        ("groupKey", Cbor::bytes(group_key.public())),
+        ("group", Cbor::Null),
+        ("account", Cbor::Null),
+        ("answerKeyProof", Cbor::text(identity.answer_key_proof())),
+        ("commit", Cbor::bytes(commit)),
+        ("proof", Cbor::bytes(sas::pair_proof(&offer.secret, PAIR_PROOF_JOINER, &joiner_part))),
     ]);
+    let hello = Cbor::Array(vec![Cbor::text("hello"), Cbor::map(says)]);
     // The computer's door turns a connection away when it shows no pairing: a refusal, not a lost network.
     let turned_away = |e: CoreError| match e {
         CoreError::Timeout { .. } => e,

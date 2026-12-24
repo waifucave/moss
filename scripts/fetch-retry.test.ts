@@ -55,8 +55,16 @@ describe("a download tried again", () => {
     expect(s.waits).toEqual([30_000, 30_000]);
   });
 
-  test("a 404, a 500 or another error is returned or thrown at once: a retry hides no real fault", async () => {
-    for (const status of [404, 500]) {
+  test("a server that is unwell for a moment (500, 502, 503, 504), then the file", async () => {
+    for (const status of [500, 502, 503, 504]) {
+      const s = stand([answer(status), answer(200)]);
+      expect((await fetchWithRetry("https://example.test/a", {}, s.o)).status).toBe(200);
+      expect(s.waits).toEqual([2000]);
+    }
+  });
+
+  test("a 404, another clear no or another error is returned or thrown at once: a retry hides no real fault", async () => {
+    for (const status of [400, 403, 404, 410]) {
       const s = stand([answer(status)]);
       expect((await fetchWithRetry("https://example.test/a", {}, s.o)).status).toBe(status);
       expect(s.waits).toEqual([]);

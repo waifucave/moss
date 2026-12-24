@@ -370,6 +370,8 @@ val PICTURES = listOf(
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("files-kept", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha")),
+    moss("library", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), press = "library"),
+    moss("library-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f, press = "library"),
     moss("files-kept-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.keptFiles, openID = "alpha"), fontScale = 2f),
     moss("settings-hosts-joined", FakeLaunch.of(Screen.settings, scenario = Scenario.joinedHosts), press = "This phone"),
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
@@ -603,6 +605,12 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
+                }
+                "library" -> {
+                    compose.onNodeWithContentDescription("Files").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("All files").fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithText("All files").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Trip plan.pdf", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 }
                 "side-chats" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()

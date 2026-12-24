@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dir, "../../../..");
 
 /** Starts Laptop with its control on `port`, and pairs it by the code `begin` shows; `confirm` is the first one's person at the words. */
-export async function startLaptop(o: { port: number; begin(): Promise<{ pairingId: string; qr: string }>; confirm(pairingId: string): Promise<unknown>; log(line: string): void }): Promise<{ stop(): Promise<void> }> {
+export async function startLaptop(o: { port: number; begin(): Promise<{ pairingId: string; qr: string }>; confirm(pairingId: string): Promise<unknown>; log(line: string): void }): Promise<{ stop(): Promise<void>; ask(cmd: Record<string, unknown>): Promise<unknown> }> {
   const child = Bun.spawn([process.execPath, "--preload", join(repo, "packages/core/test/preload.ts"), join(import.meta.dir, "engine.ts"), "--name", "Laptop", "--control-port", String(o.port), "--bind", "127.0.0.1:0"],
     { cwd: repo, env: process.env, stdin: "ignore", stdout: "inherit", stderr: "inherit" });
   const ask = (cmd: Record<string, unknown>) => new Promise<unknown>((yes, no) => {
@@ -32,5 +32,5 @@ export async function startLaptop(o: { port: number; begin(): Promise<{ pairingI
   await o.confirm(begun.pairingId);
   await ask({ cmd: "waitDevices", count: 2 });
   o.log("Laptop is paired");
-  return { stop: async () => { child.kill("SIGTERM"); await child.exited; } };
+  return { ask, stop: async () => { child.kill("SIGTERM"); await child.exited; } };
 }

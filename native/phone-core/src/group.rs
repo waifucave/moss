@@ -49,6 +49,56 @@ pub struct SamePhone {
     pub sig: String,
 }
 
+/// What the key a phone had with an environment signs when the phone is paired anew with it: to that environment alone, the new key's device takes the
+/// old one's place.
+pub fn replaces_phone_bytes(environment: &str, new: &str, old: &str) -> Vec<u8> {
+    use crate::cbor::{encode, Cbor};
+    encode(&Cbor::Array(vec![Cbor::text("moss/replaces-phone/1"), Cbor::text(environment), Cbor::text(new), Cbor::text(old)]))
+}
+
+/// The words of this phone's earlier keys for the environments that haven't taken them yet, by environment.
+pub const REPLACES: &str = "replaces";
+const MAX_REPLACES: usize = 8;
+
+fn replaces(storage: &Arc<dyn SecretStorage>) -> Result<BTreeMap<String, Vec<SamePhone>>, CoreError> {
+    let Some(raw) = storage.load(REPLACES.into())? else { return Ok(BTreeMap::new()) };
+    let v: Value = serde_json::from_slice(&raw).map_err(|_| CoreError::storage("the earlier keys' item isn't JSON"))?;
+    let one = |s: &Value| Some(SamePhone { public_key: s["publicKey"].as_str()?.into(), sig: s["sig"].as_str()?.into() });
+    Ok(v.as_object().into_iter().flatten().map(|(id, l)| (id.clone(), l.as_array().into_iter().flatten().filter_map(one).collect())).collect())
+}
+fn save_replaces(storage: &Arc<dyn SecretStorage>, all: &BTreeMap<String, Vec<SamePhone>>) -> Result<(), CoreError> {
+    if all.is_empty() {
+        return Ok(storage.delete(REPLACES.into())?);
+    }
+    let v: BTreeMap<&String, Vec<Value>> = all.iter().map(|(id, l)| (id, l.iter().map(|s| json!({ "publicKey": s.public_key, "sig": s.sig })).collect())).collect();
+    Ok(storage.save(REPLACES.into(), serde_json::to_vec(&v).expect("JSON"))?)
+}
+/// Kept until the environment has taken it.
+pub fn keep_replaced(storage: &Arc<dyn SecretStorage>, id: &str, said: SamePhone) -> Result<(), CoreError> {
+    let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = replaces(storage)?;
+    let mine = all.entry(id.into()).or_default();
+    if !mine.contains(&said) && mine.len() < MAX_REPLACES {
+        mine.push(said);
+    }
+    save_replaces(storage, &all)
+}
+pub fn replaced(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<Vec<SamePhone>, CoreError> {
+    let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(replaces(storage)?.remove(id).unwrap_or_default())
+}
+/// The environment has it, or won't take it; none: the environment itself was forgotten.
+pub fn drop_replaced(storage: &Arc<dyn SecretStorage>, id: &str, said: Option<&SamePhone>) -> Result<(), CoreError> {
+    let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = replaces(storage)?;
+    let Some(mine) = all.get_mut(id) else { return Ok(()) };
+    mine.retain(|s| said.is_some_and(|x| x != s));
+    if mine.is_empty() {
+        all.remove(id);
+    }
+    save_replaces(storage, &all)
+}
+
 #[derive(Default)]
 struct Kept {
     set: GroupSet,

@@ -3,7 +3,8 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, ItemKind, ReplyFile};
+use moss_phone_core::engine::{self, Caller, ItemKind, ReplyFile};
+use moss_phone_core::CoreError;
 use serde_json::{json, Value};
 
 fn fixture(name: &str) -> Value {
@@ -115,4 +116,56 @@ fn what_the_person_attached_comes_with_their_message() {
     let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file };
     // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
     assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None), as_is(3, "plan.txt", false, None)]);
+}
+
+#[test]
+fn a_piece_of_a_file_is_taken_only_where_it_belongs() {
+    use moss_phone_core::link::file_piece;
+    let of = |r: Value, at: u64| file_piece(&r, at).map(|p| (p.size, p.bytes, p.next)).ok();
+    assert_eq!(of(json!({ "size": 5, "dataBase64": "QUJD" }), 0), Some((5, b"ABC".to_vec(), Some(3))));
+    assert_eq!(of(json!({ "size": 5, "dataBase64": "REU=" }), 3), Some((5, b"DE".to_vec(), None)));
+    assert_eq!(of(json!({ "size": 0, "dataBase64": "" }), 0), Some((0, vec![], None)), "an empty file");
+    // More than the file has, nothing while there is more, no size, not base64.
+    for (r, at) in [(json!({ "size": 5, "dataBase64": "QUJD" }), 3), (json!({ "size": 5, "dataBase64": "" }), 3), (json!({ "dataBase64": "QUJD" }), 0), (json!({ "size": 5, "dataBase64": "?" }), 0)] {
+        assert_eq!(of(r, at), None);
+    }
+    let e = file_piece(&json!({ "name": "a", "why": "Laptop can't be reached now, and that file is there. Try again when it is back." }), 0).unwrap_err();
+    assert!(e.to_string().contains("Try again when it is back."), "{e}");
+}
+
+/// An environment that answers one method, and what it was asked.
+struct Answers(&'static str, std::sync::Mutex<Vec<Value>>, Value);
+impl Caller for Answers {
+    async fn call_json(&self, method: &'static str, params: Value) -> Result<Value, CoreError> {
+        assert_eq!(method, self.0);
+        self.1.lock().unwrap().push(params);
+        Ok(self.2.clone())
+    }
+}
+
+#[tokio::test]
+async fn the_librarys_list_space_and_deleting() {
+    let id = |c: &str| format!("file_{}", c.repeat(32));
+    let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": true, "items": [
+        { "id": "k.1", "name": "plan.pdf", "kind": "document", "at": 5, "size": 12, "computer": "Studio", "title": "Trip", "kept": { "files": [id("a"), "b"], "attached": true, "bot": "Alpha" } },
+        { "id": "o.s1.made.png", "name": "made.png", "kind": "picture", "at": 4, "computer": "Laptop", "off": true, "session": "s1", "title": "Fix the login" },
+        { "id": "p.1", "name": " ", "kind": "file", "at": 3, "computer": "Studio" },
+    ] }));
+    let page = engine::library_list(&c, " plan ", Some("9 k.0")).await.unwrap();
+    assert_eq!(c.1.lock().unwrap().as_slice(), [json!({ "limit": 60, "query": "plan", "cursor": "9 k.0" })]);
+    let items: Vec<_> = page.items.into_iter().map(|i| (i.name, i.on, i.off, i.of, i.attached, i.kept)).collect();
+    assert_eq!(items, [
+        ("plan.pdf".into(), "Studio".into(), false, Some("Alpha".into()), true, vec![id("a")]),
+        ("made.png".into(), "Laptop".into(), true, Some("Fix the login".to_string()), false, vec![]),
+    ]);
+    assert_eq!((page.next.as_deref(), page.asking), (Some("5 k.1"), true));
+
+    let c = Answers("library.space", Default::default(), json!({ "on": "Studio", "bytes": 1.5e9, "files": 3, "waiting": [{ "computer": "Laptop", "files": 2, "bytes": 5 }] }));
+    let s = engine::library_space(&c).await.unwrap();
+    assert_eq!((s.on.as_str(), s.bytes, s.waiting), ("Studio", 1_500_000_000, 2));
+
+    let c = Answers("library.remove", Default::default(), json!({ "ok": true }));
+    engine::library_remove(&c, vec![id("a"), "b".into()]).await.unwrap();
+    assert_eq!(c.1.lock().unwrap().as_slice(), [json!({ "files": [id("a")] })]);
+    assert!(engine::library_remove(&c, vec!["b".into()]).await.is_err());
 }

@@ -15,12 +15,14 @@ public final class ScreenDisplaysModel {
 
     public private(set) var state: State = .loading
     @ObservationIgnored private let client: EngineClient
+    /// Another environment than the one this phone is connected to, by its name.
+    @ObservationIgnored let on: String?
 
-    public init(client: EngineClient) { self.client = client }
+    public init(client: EngineClient, on: String? = nil) { self.client = client; self.on = on }
 
     public func load() async {
         do {
-            let list = try await client.computerDisplays()
+            let list = try await client.computerDisplays(on: on)
             if list.displays.isEmpty {
                 state = .empty(list.reason.map { "Your environment can't share its screen: \($0)" } ?? Self.noDisplayWords)
             } else {
@@ -40,7 +42,7 @@ public final class ScreenDisplaysModel {
     public var displays: [ComputerDisplay] { if case .loaded(let all) = state { all } else { [] } }
 
     /// The live view of one display.
-    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client) }
+    public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client, on: on) }
 
     public static let noDisplayWords = "Your environment has no screen to share right now."
     public static let notOfferedWords = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment."
@@ -104,8 +106,11 @@ public final class ScreenWatchModel {
     /// The clock double clicks are measured on (tests set it).
     @ObservationIgnored var now: () -> Double = { ProcessInfo.processInfo.systemUptime }
 
-    public init(display: ComputerDisplay, client: EngineClient) {
-        self.display = display; self.client = client
+    /// Another environment than the one this phone is connected to, by its name.
+    @ObservationIgnored let on: String?
+
+    public init(display: ComputerDisplay, client: EngineClient, on: String? = nil) {
+        self.display = display; self.client = client; self.on = on
         pointer = ScreenPointer(display: display.size)
     }
 
@@ -273,7 +278,7 @@ public final class ScreenWatchModel {
 
     private func run(_ g: Int) async {
         let w: ScreenWatching
-        do { w = try await client.watchScreen(display: display.id) } catch {
+        do { w = try await client.watchScreen(display: display.id, on: on) } catch {
             if g == generation {
                 state = .failed(Self.failureWords(error))
                 task = nil
