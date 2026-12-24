@@ -37,6 +37,7 @@ export const IconChart = iconComponent("chart", 18, "cl-sidebar-icon");
 export const IconLanguage = iconComponent("globe", 18, "cl-sidebar-icon");
 export const IconDevices = iconComponent("devices", 18, "cl-sidebar-icon");
 export const IconKey = iconComponent("key", 18, "cl-sidebar-icon");
+export const IconPhone = iconComponent("phone", 18, "cl-sidebar-icon");
 export const IconHelp = iconComponent("help", 18, "cl-sidebar-icon");
 export const IconFeedback = iconComponent("chat", 18, "cl-sidebar-icon");
 export const IconGrid = iconComponent("grid", 18, "cl-sidebar-icon");

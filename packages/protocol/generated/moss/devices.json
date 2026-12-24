@@ -3440,9 +3440,6 @@
               "session.made",
               "session.delete",
               "projects.begin",
-              "projects.get",
-              "projects.states",
-              "projects.finish",
               "session.offer",
               "session.cards",
               "list.changed"
@@ -3565,6 +3562,15 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 256
+                }
+              },
+              "linked": {
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
                 }
               }
             },
@@ -3741,6 +3747,10 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
+                          },
+                          "linked": {
+                            "type": "boolean",
+                            "const": true
                           }
                         },
                         "required": [

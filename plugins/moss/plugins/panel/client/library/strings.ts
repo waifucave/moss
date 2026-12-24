@@ -20,6 +20,7 @@ export const L = {
   list: "List",
   files: "Files",
   none: "What your agents make shows here.",
+  noneMade: "What this session makes shows here.",
   noMatch: "Nothing matches.",
   loading: "Loading",
   more: "Show more",

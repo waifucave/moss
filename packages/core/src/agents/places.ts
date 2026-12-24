@@ -332,8 +332,6 @@ export interface AnyPlaceOptions {
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
   kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
-  /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
-  projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -420,13 +418,6 @@ export class AnyPlace {
         if (this.o.picture === undefined) throw new ContractError("refused", "This environment isn't ready to take a picture yet. Try again in a moment.");
         const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
         return { path: this.o.picture(p) };
-      }
-      case "projects.get":
-      case "projects.states":
-      case "projects.finish": {
-        const projects = this.o.projects?.();
-        if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return projects.answer(call, params);
       }
       case "projects.begin":
       case "session.begin":

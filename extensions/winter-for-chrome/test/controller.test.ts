@@ -45,15 +45,15 @@ async function open(sessionId = "s_1", title = "Fix the build", url = "https://e
 const agents = async (ctl = c) => ((await ctl.handle("tabs.list", {})) as { tabs: { tabKey: string; agent: boolean; sessionId?: string }[] }).tabs.filter((t) => t.agent).map((t) => [t.tabKey, t.sessionId]);
 
 describe("tabs.create", () => {
-  test("opens in the background, in the session's \"Winter · <title>\" group, in the window the user used last", async () => {
+  test("opens in the background, in the session's \"Agent · <title>\" group, in the window the user used last", async () => {
     const before = chrome.activeTabs();
     const tab = await open();
     expect(tab).toMatchObject({ agent: true, sessionId: "s_1", active: false });
     const created = chrome.tabs_.get(Number(tab.tabKey))!;
     expect(created.windowId).toBe(1);
     expect(created.groupId).toBeGreaterThan(0);
-    expect(chrome.groups_.get(created.groupId)?.title).toBe("Winter · Fix the build");
-    expect(chrome.calls.find((x) => x.api === "tabGroups.update")?.args[1]).toEqual({ title: "Winter · Fix the build", color: "blue" });
+    expect(chrome.groups_.get(created.groupId)?.title).toBe("Agent · Fix the build");
+    expect(chrome.calls.find((x) => x.api === "tabGroups.update")?.args[1]).toEqual({ title: "Agent · Fix the build", color: "blue" });
     expect(chrome.activeTabs()).toEqual(before);
     expect(chrome.viewMovingCalls()).toEqual([]);
   });
@@ -272,8 +272,8 @@ describe("Phase 3: tab facts, keep({ group }), mute, the session's group, window
     const tabs = (await c.handle("tabs.list", {}) as { tabs: Array<Record<string, unknown>> }).tabs;
     expect(tabs[0]).toMatchObject({ tabKey: "100", lastAccessed: 1_760_000_000_123, windowId: 1 });
     expect(tabs[0]!.group).toBeUndefined();
-    expect(tabs.find((t) => t.tabKey === mine.tabKey)).toMatchObject({ group: "Winter · Fix the build", windowId: 1 });
-    expect(mine).toMatchObject({ group: "Winter · Fix the build" });
+    expect(tabs.find((t) => t.tabKey === mine.tabKey)).toMatchObject({ group: "Agent · Fix the build", windowId: 1 });
+    expect(mine).toMatchObject({ group: "Agent · Fix the build" });
   });
 
   test("keep({ group }) hands the tab over into a user group of that name — joined if it exists in the window, never a Winter group", async () => {
@@ -288,9 +288,9 @@ describe("Phase 3: tab facts, keep({ group }), mute, the session's group, window
     expect(chrome.tabs_.get(Number(b.tabKey))!.groupId).toBe(ga);
     // A Winter group named like the request is never joined.
     const d = await open("s_2", "Research notes");
-    expect(chrome.groups_.get(chrome.tabs_.get(Number(d.tabKey))!.groupId)?.title).toBe("Winter · Research notes");
+    expect(chrome.groups_.get(chrome.tabs_.get(Number(d.tabKey))!.groupId)?.title).toBe("Agent · Research notes");
     const e = await open("s_2", "Research notes");
-    await c.handle("tabs.keep", { tabKey: e.tabKey, group: "Winter · Research notes" });
+    await c.handle("tabs.keep", { tabKey: e.tabKey, group: "Agent · Research notes" });
     expect(chrome.tabs_.get(Number(e.tabKey))!.groupId).not.toBe(chrome.tabs_.get(Number(d.tabKey))!.groupId);
     expect(await code(c.handle("tabs.keep", { tabKey: d.tabKey, group: "   " }))).toBe("not_allowed");
     expect(chrome.viewMovingCalls()).toEqual([]);
@@ -308,12 +308,12 @@ describe("Phase 3: tab facts, keep({ group }), mute, the session's group, window
     expect(chrome.viewMovingCalls()).toEqual([]);
   });
 
-  test("group.update: the session's own group — title kept \"Winter · …\", a color, folded only while the user isn't in it", async () => {
+  test("group.update: the session's own group — title kept \"Agent · …\", a color, folded only while the user isn't in it", async () => {
     expect(await code(c.handle("group.update", { sessionId: "s_1", title: "x" }))).toBe("not_allowed"); // no group yet
     const mine = await open();
     const gid = chrome.tabs_.get(Number(mine.tabKey))!.groupId;
     await c.handle("group.update", { sessionId: "s_1", title: "Flights", color: "green", collapsed: true });
-    expect(chrome.groups_.get(gid)).toMatchObject({ title: "Winter · Flights", color: "green", collapsed: true });
+    expect(chrome.groups_.get(gid)).toMatchObject({ title: "Agent · Flights", color: "green", collapsed: true });
     // The record follows the new title (a restart keeps it).
     const again = await make({ launch: null });
     expect(await agents(again)).toEqual([[mine.tabKey, "s_1"]]);

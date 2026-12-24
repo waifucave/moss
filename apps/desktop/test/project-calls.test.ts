@@ -16,6 +16,15 @@ function page(answers: Record<string, (p: any) => unknown> = {}, o: { part?: str
 }
 const ID = "agent_projectone";
 
+test("the person's words to all sessions and a session's move go on as they are, right after a press; what the engine refuses comes back as words", async () => {
+  const p = page({ "projects.tell": () => ({ told: 2, missed: [] }), "projects.moveSession": () => { throw new RpcCallError(-32600, "Laptop can't be reached now.", { code: "computer_offline", about: "environment" }); } });
+  expect(await p.call("projects.tell", { id: ID, text: "Use metres.", clientMessageId: "all-1", more: 1 })).toEqual({ told: 2, missed: [] });
+  expect(p.of("projects.tell")).toEqual([{ id: ID, text: "Use metres.", clientMessageId: "all-1" }]);
+  await expect(p.call("projects.tell", { id: ID, text: " ", clientMessageId: "all-2" })).rejects.toThrow("that isn't a message");
+  expect(await p.call("projects.moveSession", { session: ID, project: null })).toEqual({ refused: { about: "environment", why: "Laptop can't be reached now." } });
+  expect(p.of("projects.moveSession")).toEqual([{ session: ID, project: null }]);
+});
+
 test("a project is made in a picked folder of the environment named, with further folders of any, and its tab is shown", async () => {
   const p = page({ "projects.create": () => ({ project: ID }) });
   expect(await p.call("projects.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), folders: [p.folder("home/Studio/art")], backend: "moss-code", name: " Shop ", icon: "rocket", colour: "green", goal: "Sell chairs" })).toEqual({ project: ID });
