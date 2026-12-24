@@ -49,6 +49,15 @@ describe("project", () => {
     expect(failed.items.find((i): i is ToolItem => i.kind === "tool")?.call.status).toBe("failed");
   });
 
+  test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {
+    const said = (events: CoreEvent[]) => project(events).items.filter((i): i is BotItem => i.kind === "bot").map((i) => [i.text, i.streaming === true]);
+    const opened = [ev("turn_started"), ev("reply_bubble", { first: true, text: "Year one. The shop" }), ev("assistant_delta", { delta: " opened" })];
+    expect(said(opened)).toEqual([["Year one. The shop opened", true]]);
+    expect(said([...opened, ev("reply_bubble", { first: true, text: "Year one." })])).toEqual([["Year one. The shop opened", true]]);
+    expect(said([...opened, ev("reply_bubble", { first: true, text: "Year one. The shop opened in May" })])).toEqual([["Year one. The shop opened in May", true]]);
+    expect(said([...opened, ev("assistant_message", { text: "Year one. The shop opened in May." })])).toEqual([["Year one. The shop opened in May.", false]]);
+  });
+
   test("a turn: the user's message, streamed text, a tool call with its diff, and the answer", () => {
     const p = project([
       ev("user_message", { text: "Fix the dates", device: "dev_studio" }),

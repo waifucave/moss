@@ -335,6 +335,39 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("a code session opened while it writes: the answer from its first word, then what comes next; nothing once it is written", async () => {
+    const { b, call } = await setup();
+    const d = new FakeSessionDriver({ canFold: false });
+    b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, d);
+    await call(M.sessionSend, { id: "s_code", message: { text: "the history", clientMessageId: "h" } });
+    await flush();
+    const attach = async (caller: typeof theUser) => {
+      const got: WireEvent[] = [];
+      await call(M.sessionAttach, { id: "s_code" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
+      return got;
+    };
+    const words = (got: WireEvent[]) => got.filter((e) => e.type === "reply_bubble" || e.type === "assistant_delta").map((e) => [e.type, e.text ?? e.delta]);
+    const say = (delta: string, threadId = "main") => d.emit({ type: "assistant_delta", threadId, delta });
+    const early = await attach(theUser);
+    say("Year one. The shop ");
+    say("A helper's own words.", "call_1");
+    say("opened");
+    await flush();
+    const late = await attach(theUser), page = await attach(aPlugin as typeof theUser);
+    say(" in May.");
+    await flush();
+    expect(words(early).filter(([type]) => type === "reply_bubble")).toEqual([]);
+    for (const got of [late, page]) expect(words(got)).toEqual([["reply_bubble", "Year one. The shop opened"], ["assistant_delta", " in May."]]);
+    d.emit({ type: "assistant_message", threadId: "main", text: "Year one. The shop opened in May." });
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    say("Year two");
+    d.end({});
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    await b.shutdown();
+  });
+
   test("the bubbles of an answer the person stopped stay in the conversation", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });

@@ -1967,8 +1967,8 @@ export const SESSIONS_EVENTS = {
     doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
   }),
   replyBubble: defineEvent({
-    type: "reply_bubble", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
+    type: "reply_bubble", owner: "D", roles: ["app", "layer", "remote", "web"], capability: "conversation.read", scope: "session", schema: ReplyBubbleEvent, transient: true,
     fixture: { type: "reply_bubble", seq: 23, sessionId: "s_alpha", ts: 1781270011000, first: true, text: "Egg fried rice. It takes ten minutes and one pan.\n\n" },
-    doc: "The next whole bubbles of the answer a bot is writing.",
+    doc: "The next whole bubbles of the answer a bot is writing; for a code session, the answer so far, told once to whoever starts to follow in the middle of it.",
   }),
 } as const;

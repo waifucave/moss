@@ -286,6 +286,21 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         turn = { running: true, phase: "working" };
         break;
       }
+      // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what
+      // is there already (a bot's own bubbles come beside its words, and a second view of the same session is told again).
+      case "reply_bubble": {
+        const text = str(e.text) ?? "";
+        if (e.first !== true || text.trim() === "") break;
+        const open = streaming ? byId.get(streaming) : undefined;
+        if (open && open.kind === "bot") { if (text.length > open.text.length) open.text = text; takeThread(open); }
+        else {
+          const item = add<BotItem>({ id: `s${++streams}`, kind: "bot", at, text, streaming: true });
+          takeThread(item);
+          streaming = item.id;
+        }
+        turn = { running: true, phase: "working" };
+        break;
+      }
       case "assistant_message": {
         const text = str(e.text) ?? "";
         const files = readReplyFiles(e.files, seq);

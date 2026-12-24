@@ -561,6 +561,8 @@ interface Hosted {
   followers: number;
   /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
   reply?: ReplyBubbles;
+  /** The words of the answer a code session is writing now, all of them; none once the answer is in the log or its turn ended. */
+  written?: string;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
   /** Inputs waiting for a turn of their own, in the order they will run. */
@@ -2292,6 +2294,9 @@ export class DurableSessionHost implements SessionHost {
     return () => { if (on) { on = false; s.followers--; } };
   }
 
+  /** The answer a code session is writing now, from its first word; empty when it writes none. */
+  writtenSoFar(id: string): string { return this.#sessions.get(id)?.written ?? ""; }
+
   /** The whole bubbles of the answer a bot is writing now; empty when there are none. */
   replySoFar(id: string): string {
     const s = this.#sessions.get(id);
@@ -3776,6 +3781,7 @@ export class DurableSessionHost implements SessionHost {
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });
     delete s.running;
+    delete s.written;
     // A release's or an engine stop's late acks may still take what went back out of line.
     s.lastEnded = running.acks && s.releasing ? running : undefined;
     if (!s.stopping && !isEnded(s.view.status)) this.#titleFromFirst(s);
@@ -4407,8 +4413,13 @@ export class DurableSessionHost implements SessionHost {
       this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
       return;
     }
-    // A bot's own words, not a helper's of its.
-    if (s.reply !== undefined && (event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id)) {
+    // The session's own words, not a helper's of its.
+    const own = event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id;
+    if (s.reply === undefined && own) {
+      if (event.type === "assistant_delta" && typeof event.delta === "string") s.written = (s.written ?? "") + event.delta;
+      else if (event.type === "assistant_message") delete s.written;
+    }
+    if (s.reply !== undefined && own) {
       if (event.type === "tool_result") running.times?.toolDone();
       if (event.type === "assistant_message" && typeof event.text === "string") {
         running.times?.answered();
