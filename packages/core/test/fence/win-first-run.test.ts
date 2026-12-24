@@ -215,7 +215,7 @@ describe("the service behind the button", () => {
       expect(s.svc.state().last?.say).toBe(answer === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed);
     }
   });
-  test("bots' commands are held from the press of a Repair to its end, however it ends; the first setup holds none", async () => {
+  test("without a gate, bots' commands are held from the press of a Repair to its end, however it ends; the first setup holds none", async () => {
     const ready = { copy: true, markerText: marker(true) };
     const run = async (code: number | "throws", o: Parameters<typeof service>[1], before?: () => Promise<"done" | "running" | "refused">) => {
       const s = service(code, o, undefined, before);
@@ -235,6 +235,48 @@ describe("the service behind the button", () => {
     expect(await run(0, ready, async () => "refused")).toEqual(bothWays);
     expect(await run(0, ready, async () => { throw new Error("x"); })).toEqual(bothWays);
     expect(await run(0, {})).toEqual({ during: [], holds: [], say: FIRST_RUN_SAY.working });
+  });
+  test("while Windows' prompt stands unanswered no command is held; a yes holds them, the grants are let go, then the step hears go", async () => {
+    const s = service(0, { copy: true, markerText: marker(true) }, undefined, async () => { events.push("grants let go"); return "done"; });
+    const events: string[] = [];
+    let here = false;
+    s.deps.gate = () => ({ token: "abc", here: () => here, answer: (go) => { events.push(go ? "go" : "no"); }, end: () => { events.push("gate gone"); } });
+    s.deps.holdCommands = () => { events.push("held"); return { release: () => { events.push("let go"); } }; };
+    s.svc.start();
+    await Bun.sleep(150);
+    expect(events).toEqual([]);
+    expect(s.svc.state()).toMatchObject({ working: true, say: FIRST_RUN_SAY.workingAgain });
+    expect(s.plans[0]!.slice(-2)).toEqual(["--wait", "abc"]);
+    here = true;
+    await Bun.sleep(250);
+    expect(events).toEqual(["held", "grants let go", "go"]);
+    s.release(); await Bun.sleep(20);
+    expect(events).toEqual(["held", "grants let go", "go", "let go", "gate gone"]);
+    expect(s.svc.state()).toMatchObject({ kind: "ready", working: false });
+  });
+  test("a No at the prompt never held a command; a command that goes on running after the yes ends the step, and the person is told which", async () => {
+    const ready = { copy: true, markerText: marker(true) };
+    const no = service(ELEVATION_DECLINED, ready);
+    const events: string[] = [];
+    no.deps.gate = () => ({ token: "a", here: () => false, answer: () => { events.push("answered"); }, end: () => { events.push("gate gone"); } });
+    no.deps.holdCommands = () => { events.push("held"); return { release: () => undefined }; };
+    no.svc.start(); no.release(); await Bun.sleep(250);
+    expect(events).toEqual(["gate gone"]);
+    expect(no.svc.state().working).toBe(false);
+    const busy = service(1, ready, undefined, async () => "running");
+    const said: string[] = [];
+    busy.deps.gate = () => ({ token: "b", here: () => true, answer: (go) => { said.push(go ? "go" : "no"); busy.release(); }, end: () => undefined });
+    busy.deps.holdCommands = () => ({ release: () => { said.push("let go"); } });
+    busy.svc.start(); await Bun.sleep(50);
+    expect(said).toEqual(["no", "let go"]);
+    expect(busy.svc.state()).toMatchObject({ working: false, last: { result: "failed", say: FIRST_RUN_SAY.busy } });
+  });
+  test("a bot's command that runs on at the press: Windows asks nothing, and the person is told in one sentence", async () => {
+    const s = service(0, { copy: true, markerText: marker(true) });
+    s.deps.commandsEnd = async () => false;
+    s.svc.start(); await Bun.sleep(5);
+    expect(s.plans).toHaveLength(0);
+    expect(s.svc.state().last?.say).toBe(FIRST_RUN_SAY.busy);
   });
   test("another system: nothing to show, nothing to start", () => {
     const s = service(0, { platform: "linux" });
@@ -281,6 +323,17 @@ describe("the elevated step", () => {
     const f = fixture("c"); const b = base(f, { elevated: async () => false });
     expect(await runFirstRun(["--owner", SID], b.deps)).toBe(2);
     expect(existsSync(f.dest)).toBe(false);
+  });
+  test("a step told to wait changes nothing until the app says go; without a go it ends", async () => {
+    const f = fixture("wait"); const asked: string[] = [];
+    const none = base(f, { waitForGo: async (owner, token) => { asked.push(`${owner} ${token}`); return false; } });
+    expect(await runFirstRun(["--owner", SID, "--force", "--wait", "abc"], none.deps)).toBe(1);
+    expect(asked).toEqual([`${SID} abc`]);
+    expect(none.ran).toHaveLength(0);
+    expect(existsSync(join(f.pf, "MOSS Sandbox"))).toBe(false);
+    const go = base(f, { waitForGo: async () => true });
+    expect(await runFirstRun(["--owner", SID, "--force", "--wait", "abc"], go.deps)).toBe(0);
+    expect(go.ran).toHaveLength(1);
   });
   test("a launcher that isn't the pinned one: exit 3, nothing written", async () => {
     const f = fixture("d"); writeFileSync(join(f.install, "srt-win.exe"), "other"); const b = base(f);
