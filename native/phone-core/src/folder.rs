@@ -309,8 +309,10 @@ mod tests {
             serde_json::from_slice(&self.1.answer(&serde_json::to_vec(&json!({ "id": 7, "method": method, "params": params })).unwrap()).unwrap()).unwrap()
         }
         fn put(&self, path: &str, text: &str, replace: bool) -> Value {
-            self.ask("files.upload", json!({ "upload": "u1", "offset": 0, "data": STANDARD.encode(text) }));
-            self.ask("files.commit", json!({ "upload": "u1", "path": path, "size": text.len(), "replace": replace }))
+            // An upload is named by what it carries, as the engine names it.
+            let upload = format!("u-{text}");
+            self.ask("files.upload", json!({ "upload": upload, "offset": 0, "data": STANDARD.encode(text) }));
+            self.ask("files.commit", json!({ "upload": upload, "path": path, "size": text.len(), "replace": replace }))
         }
         fn code(&self, method: &str, params: Value) -> String {
             self.ask(method, params)["error"]["code"].as_str().unwrap_or("ok").into()
