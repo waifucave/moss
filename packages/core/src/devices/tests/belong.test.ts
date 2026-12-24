@@ -182,6 +182,18 @@ describe("who is out", () => {
     expect(readGroup({ ...set, same: [signSame(x, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }])] }, a.id).phones).toEqual([]);
   });
 
+  test("a phone renamed over and over leaves room for the others' statements", async () => {
+    const [a, b, c, p] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
+    const set = all(paired(a, "A", b, "B"), paired(b, "B", c, "C"));
+    for (let rev = 0; rev < 1100; rev++) set.ins.push(signIn(a, 0, rec(p, `Phone ${rev}`, "phone"), 0, rev));
+    set.outs.push(removal(c, p, set));
+    const was = reads(set, a);
+    expect(was).toEqual(["B", "C"]);
+    tidy(set, a.id);
+    expect(set.ins).toHaveLength(1024);
+    expect(members(set, a)).toEqual(was);
+  });
+
   test("the row goes with both keys, also when the removal of one is heard after the two were said to be one; a key paired again is back alone", async () => {
     const [a, b, p, q] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
     const set = all(paired(a, "A", b, "B"), { ins: [signIn(a, 0, rec(p, "Phone", "phone"), 0), signIn(b, 0, rec(q, "Phone", "phone"), 0)], outs: [] });
