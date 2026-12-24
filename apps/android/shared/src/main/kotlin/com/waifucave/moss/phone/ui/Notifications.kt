@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.NoticeWords
-import com.waifucave.moss.phone.model.Sealed
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.NoticesModel
