@@ -75,6 +75,8 @@ public final class ConversationModel {
     public private(set) var isInterrupting = false
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
+    /// The other environment that tab is on.
+    @ObservationIgnored private var browserOn: String?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
     private static let unreachable = "Can't reach your environment."
     var initialLoadFailed: Bool { held.isEmpty && errorText == Self.unreachable }
@@ -722,7 +724,16 @@ public final class ConversationModel {
     /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
     /// is still watchable). Nothing to show, and no button, when it doesn't.
     public func refreshBrowser() async {
-        guard !gone, let tabs = try? await client.watchableTabs() else { browserTab = nil; return }
+        guard !gone else { browserTab = nil; return }
+        // What another environment runs has its pages there: they come through the one this phone is connected to.
+        let place = switch source { case .bot(let b): b.computer; case .session(let s): s.computer }
+        var on: String?
+        if let place, !place.isEmpty, let here = await client.hosts().first(where: \.isActive)?.name, here.lowercased() != place.lowercased() { on = place }
+        var listed = try? await client.watchableTabs(on: on)
+        // (That one's MOSS, or this one's, is older: the session's page is shown if it is here after all.)
+        if listed == nil, on != nil { on = nil; listed = try? await client.watchableTabs(on: nil) }
+        guard let tabs = listed else { browserTab = nil; return }
+        browserOn = on
         let mine = tabs.first { t in
             switch (source, t.owner) {
             case (.bot(let b), .bot(let id)): return id == b.id
@@ -734,7 +745,7 @@ public final class ConversationModel {
     }
 
     /// The watching of the conversation's tab, for the Browser screen.
-    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client) } }
+    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client, on: browserOn) } }
 
     /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from

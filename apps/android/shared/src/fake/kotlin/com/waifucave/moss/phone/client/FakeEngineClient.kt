@@ -1314,14 +1314,23 @@ class FakeEngineClient(
     var watchableCalls = 0
         private set
 
-    override suspend fun watchableTabs(): List<ViewableTab> {
+    /** The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in [olderPlaces] can't be shown from here. */
+    val placesAsked = mutableListOf<String>()
+    var olderPlaces = emptySet<String>()
+    private fun reaches(on: String?) {
+        placesAsked.add(on.orEmpty())
+        if (on != null && on in olderPlaces) throw ScreenRefused("$on can't be shown from here. If it is one of your environments, update MOSS on it.")
+    }
+    override suspend fun watchableTabs(on: String?): List<ViewableTab> {
+        reaches(on)
         watchableCalls += 1
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
         return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
-    override suspend fun watchTab(id: String): TabWatching {
+    override suspend fun watchTab(id: String, on: String?): TabWatching {
+        reaches(on)
         maybeFail()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
@@ -1334,19 +1343,21 @@ class FakeEngineClient(
         private set
     /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
     var pictureScript: List<TabPiece>? = null
-    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
+    override suspend fun watchTabPictures(id: String, on: String?): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id, on) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
     val screens = FakeScreens()
 
-    override suspend fun computerDisplays(): ComputerDisplays {
+    override suspend fun computerDisplays(on: String?): ComputerDisplays {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
-    override suspend fun watchScreen(display: Long): ScreenWatching {
+    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
@@ -1355,7 +1366,7 @@ class FakeEngineClient(
     /** How often a screen was asked for as pictures alone. */
     var pictureScreens = 0
         private set
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
+    override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display, on) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 

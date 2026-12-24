@@ -778,9 +778,20 @@ class ConversationModel(
 
     // Browser
 
+    /** The other environment that tab is on. */
+    private var browserOn: String? = null
+
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
     suspend fun refreshBrowser() {
-        val tabs = try { client.watchableTabs() } catch (e: CancellationException) { throw e } catch (e: Exception) { browserTab = null; return }
+        // What another environment runs has its pages there: they come through the one this phone is connected to.
+        val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
+        var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
+        suspend fun list(): List<ViewableTab>? = try { client.watchableTabs(on) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        var tabs = list()
+        // (That one's MOSS, or this one's, is older: the page is shown if it is here after all.)
+        if (tabs == null && on != null) { on = null; tabs = list() }
+        if (tabs == null) { browserTab = null; return }
+        browserOn = on
         val mine = tabs.firstOrNull { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
@@ -791,7 +802,7 @@ class ConversationModel(
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */
-    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client) }
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn) }
 
     // Composer
 

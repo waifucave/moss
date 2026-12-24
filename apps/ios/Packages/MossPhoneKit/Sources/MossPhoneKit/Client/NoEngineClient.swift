@@ -37,8 +37,8 @@ public final class NoEngineClient: EngineClient, @unchecked Sendable {
     public func pendingQuestion(session: String) async throws -> AskQuestion? { nil }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws { throw NoEngine() }
     public func skipQuestion(session: String, question: AskQuestion) async throws { throw NoEngine() }
-    public func watchableTabs() async throws -> [ViewableTab] { throw NoEngine() }
-    public func watchTab(id: String) async throws -> TabWatching { throw NoEngine() }
+    public func watchableTabs(on: String?) async throws -> [ViewableTab] { throw NoEngine() }
+    public func watchTab(id: String, on: String?) async throws -> TabWatching { throw NoEngine() }
     public func connectionState() async -> ConnectionState { .unreachable(since: nil) }
     public func unpair() async {}
     public func events() async -> AsyncStream<EngineEvent> { AsyncStream { _ in } }

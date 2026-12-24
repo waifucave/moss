@@ -152,24 +152,25 @@ interface EngineClient {
     suspend fun skipQuestion(session: String, question: AskQuestion)
 
     /**
-     * The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws when the
-     * computer's engine doesn't offer it (no Browser button then).
+     * The tabs on an environment the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws when its
+     * engine doesn't offer it (no Browser button then). [on], here and below: another environment than the one this phone is connected to, by
+     * its name; it is shown through that one, and never another one's in its place ([com.waifucave.moss.phone.model.ScreenRefused] says why it can't be).
      */
-    suspend fun watchableTabs(): List<ViewableTab>
+    suspend fun watchableTabs(on: String? = null): List<ViewableTab>
     /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
-    suspend fun watchTab(id: String): TabWatching
+    suspend fun watchTab(id: String, on: String? = null): TabWatching
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
-    suspend fun watchTabPictures(id: String): TabWatching = watchTab(id)
+    suspend fun watchTabPictures(id: String, on: String? = null): TabWatching = watchTab(id, on)
 
     /**
      * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
      * Throws [ScreenNotOffered] when the computer's engine doesn't offer it. A client that doesn't watch screens yet offers none.
      */
-    suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
+    suspend fun computerDisplays(on: String? = null): ComputerDisplays = throw ScreenNotOffered()
     /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
-    suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+    suspend fun watchScreen(display: Long, on: String? = null): ScreenWatching = throw ScreenNotOffered()
     /** The same as whole pictures, never video: for a phone with no decoder for the video. */
-    suspend fun watchScreenPictures(display: Long): ScreenWatching = watchScreen(display)
+    suspend fun watchScreenPictures(display: Long, on: String? = null): ScreenWatching = watchScreen(display, on)
 
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()

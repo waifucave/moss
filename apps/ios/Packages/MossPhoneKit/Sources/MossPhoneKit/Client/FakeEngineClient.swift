@@ -1224,14 +1224,24 @@ public actor FakeEngineClient: EngineClient {
 
     /// How many times the tabs were listed.
     public private(set) var watchableCalls = 0
-    public func watchableTabs() async throws -> [ViewableTab] {
+    /// The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in `olderPlaces` can't be shown from here.
+    public private(set) var placesAsked: [String] = []
+    public var olderPlaces: Set<String> = []
+    public func setOlderPlaces(_ names: Set<String>) { olderPlaces = names }
+    private func reaches(_ on: String?) throws {
+        placesAsked.append(on ?? "")
+        if let on, olderPlaces.contains(on) { throw ScreenRefused(words: "\(on) can't be shown from here. If it is one of your environments, update MOSS on it.") }
+    }
+    public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         watchableCalls += 1
+        try reaches(on)
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
-    public func watchTab(id: String) async throws -> TabWatching {
+    public func watchTab(id: String, on: String?) async throws -> TabWatching {
+        try reaches(on)
         try await maybeFail()
         guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
@@ -1259,13 +1269,15 @@ public actor FakeEngineClient: EngineClient {
     /// The screen watches started, in order: tests read what each was sent and acknowledged.
     public private(set) var screenWatches: [FakeScreenWatch] = []
 
-    public func computerDisplays() async throws -> ComputerDisplays {
+    public func computerDisplays(on: String?) async throws -> ComputerDisplays {
+        try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
-    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
+        try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal { throw ScreenRefused(words: words) }

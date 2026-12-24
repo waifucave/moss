@@ -605,19 +605,19 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
-    func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
-        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchable(on: String?) async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable(on: on).map(Records.tab) } }
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
+        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
-    func screenDisplays() async throws -> ComputerDisplays {
+    func screenDisplays(on: String?) async throws -> ComputerDisplays {
         try await mapped {
-            let r = try await c.screenDisplays()
+            let r = try await c.screenDisplays(on: on)
             let os = r.os.flatMap(ComputerOs.init(rawValue:))
             return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
         }
     }
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching {
-        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
+        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
 
     func state() -> MossEngineClient.LinkState {

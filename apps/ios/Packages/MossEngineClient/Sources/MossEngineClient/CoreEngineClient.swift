@@ -1715,22 +1715,23 @@ public actor CoreEngineClient: EngineClient {
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
 
-    public func watchableTabs() async throws -> [ViewableTab] {
-        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    public func watchableTabs(on: String?) async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
     }
-    public func watchTab(id: String) async throws -> TabWatching {
-        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    public func watchTab(id: String, on: String?) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
-    public func computerDisplays() async throws -> ComputerDisplays {
-        try await screenMapped { try await link().screenDisplays() }
+    public func computerDisplays(on: String?) async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays(on: on) }
     }
-    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
-        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil, on: on) }
     }
     /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
     private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
+        catch LinkError.refused(let words) { throw ScreenRefused(words: words) }
         // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
         // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
         catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }

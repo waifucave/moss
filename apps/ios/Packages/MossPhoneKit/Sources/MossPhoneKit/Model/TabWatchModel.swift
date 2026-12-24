@@ -47,8 +47,11 @@ public final class TabWatchModel {
     /// Which start a run belongs to: a run of an earlier start (stopped, then started again) changes nothing.
     @ObservationIgnored private var generation = 0
 
-    public init(tab: ViewableTab, client: EngineClient) {
-        self.tab = tab; self.client = client
+    /// Another environment than the one this phone is connected to, by its name.
+    @ObservationIgnored let on: String?
+
+    public init(tab: ViewableTab, client: EngineClient, on: String? = nil) {
+        self.tab = tab; self.client = client; self.on = on
         if tab.width > 0, tab.height > 0 { size = CGSize(width: tab.width, height: tab.height) }
     }
 
@@ -197,7 +200,7 @@ public final class TabWatchModel {
 
     private func run(_ g: Int) async {
         let w: TabWatching
-        do { w = try await client.watchTab(id: tab.id) } catch {
+        do { w = try await client.watchTab(id: tab.id, on: on) } catch {
             if g == generation { state = .failed("This tab can't be watched right now."); task = nil }
             return
         }
