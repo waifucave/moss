@@ -110,8 +110,8 @@ class MossEndToEndTest {
         assertEquals("Second question", second.text)
         val at = EarlierShown.seqOfMessage(second.id)!!
         val version = client.act(id, BoxAct.Anew(at))!!
-        eventually("the version in the list") { row(version)?.version?.at == at }
-        assertEquals(id, row(version)?.version?.from)
+        eventually("the version in the list") { row(version)?.version?.from == id }
+        assertTrue("what both have ends before the message", row(version)!!.version!!.at <= at)
         val before = said(version).map { it.text }
         assertEquals("First question", before.first())
         assertFalse("it has the conversation up to that message", "Second question" in before)

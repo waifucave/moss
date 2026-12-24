@@ -55,6 +55,7 @@ const { decode, encode } = await import(join(core, "src/links/codec"));
 const { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
 
 const { startLaptop } = await import(join(repo, "apps/ios/EngineTests/harness/laptop"));
+const { chatAgent } = await import(join(repo, "apps/ios/EngineTests/harness/chat-agent"));
 
 const args = process.argv.slice(2);
 const opt = (name: string) => {
@@ -154,7 +155,7 @@ async function connectApp(): Promise<App> {
   return conn;
 }
 
-const fakeAgent = (id = "fake-agent") => new FakeAgentBackend({ id, clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new SystemClock(), script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 async function boot(): Promise<void> {
   daemon = await startDaemon({
@@ -172,7 +173,7 @@ async function boot(): Promise<void> {
         composerModels: async () => ({ models: [] }) },
       // A scripted agent backend for the sessions `/agentcoding` starts (the engine's own agent manager runs them, so a session has
       // its own approval level and `session.setLevel` is the real door); the bots and `/coding` keep the echo driver.
-      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ fakeAgent("moss-code")] },
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ chatAgent({ home, clock: new SystemClock() })] },
     },
   });
   await daemon.mossParts.ready;

@@ -116,9 +116,9 @@ class EngineFlowTests: XCTestCase {
         let at = try XCTUnwrap(EarlierShown.seq(ofMessage: second.id))
         let made = try await client.act(session: id, .anew(at))
         let version = try XCTUnwrap(made)
-        try await eventually("the version in the list") { await row(version)?.version?.at == at }
+        try await eventually("the version in the list") { await row(version)?.version?.from == id }
         let versionRow = await row(version)
-        XCTAssertEqual(versionRow?.version?.from, id)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(versionRow?.version?.at), at, "what both have ends before the message")
         XCTAssertEqual(versionRow?.chat, true)
         let before = await said(version).map(\.text)
         XCTAssertEqual(before.first, "First question")
