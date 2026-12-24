@@ -1817,6 +1817,19 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
+                "under": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "transcript": {
                   "type": "string",
                   "enum": [
@@ -2749,6 +2762,19 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 40
+              },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "transcript": {
                 "type": "string",
@@ -7383,7 +7409,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, put it under another one or back at the top level, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7459,6 +7485,28 @@
                 },
                 "required": [
                   "label"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "under": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "under"
                 ],
                 "additionalProperties": false
               },
@@ -12560,6 +12608,19 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 40
+              },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "transcript": {
                 "type": "string",
