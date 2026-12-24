@@ -603,7 +603,7 @@ describe("a session moved", () => {
       await idle(w, id, 2, w.there.host);
       await following(w, id);
       const act = (method: string, params: Record<string, unknown>) => w.place.ask("Laptop", "session.act", { method, params }).then(() => "done", (e: Error) => e.message);
-      expect(await act("session.stop", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
+      expect(await act("session.send", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
       expect(await act("session.interrupt", { id: "agent_nobody" })).toBe("That session isn't here.");
       // Studio keeps none of it now: asked by Laptop, it does nothing.
       expect(await w.there.place.ask("Studio", "session.act", { method: "session.interrupt", params: { id } }).then(() => "done", (e: Error) => e.message)).toBe("That session isn't here.");
@@ -1395,6 +1395,15 @@ describe("every coding session on every environment", () => {
     await unplug(w);
     expect((await w.press("session.diff", { id })) as object).toMatchObject({ files: [], notice: "Laptop can't be reached now, so its changes can't be shown." });
     expect(await w.press("session.switchBranch", { id, branch: "main" })).toBe("Laptop can't be reached now, and this session is there. Try again when it is back.");
+  });
+
+  for (const from of ["app", "phone"] as const) test(`one ended from the other one's ${from} ends where it is, and both say so`, async () => {
+    const w = world({ b: [[{ say: "Begun." }]] });
+    await link(w);
+    const id = await laptops(w);
+    await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
+    expect(await w.press("session.stop", { id }, from)).toEqual({ ok: true });
+    await waitFor(() => w.host.get(id)?.status === "stopped" && w.there.host.get(id)?.status === "stopped", "both say it ended");
   });
 
   test("words said in a session that is only listed here are found by asking where it is; that one away, the answer names it", async () => {
