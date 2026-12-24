@@ -33,6 +33,8 @@ export interface BotKeyPresenceOptions {
   /** Where a failed boot read of the plugins' sign-ins is said (the error's name only, never its text). */
   log?(line: string): void;
   now?(): number;
+  /** The keys or the sign-ins were read again because one changed. */
+  changed?(): void;
 }
 
 /** `hasKeyFor`, with `refresh()`: reads the stored keys and the plugins' sign-ins again now (a sign-in, a sign-out, a
@@ -77,6 +79,7 @@ export async function botKeyPresence(secrets: SecretStore, home: string, opts: B
     refresh: async () => {
       if (reading !== undefined) await reading;
       await read();
+      opts.changed?.();
     },
   });
 }

@@ -229,6 +229,8 @@ export interface BotSide {
   deleteKept(id: string): Promise<{ ok: true }>;
   /** Lets go of this environment's copies of sessions another one keeps (`PutAway`). */
   letGoOfCopies(ids: readonly string[]): Promise<void>;
+  /** A key or a sign-in changed (own-work.ts: a bot still to begin asks for its model again). */
+  modelsChanged(): void;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -689,6 +691,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }),
       };
     },
+    modelsChanged: () => ownWork?.modelsChanged(),
     start: async () => {
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });

@@ -6083,6 +6083,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           pluginSignedIn: async () => (await pluginAuth?.signedInProviders()) ?? new Set<string>(),
           keyless: () => pluginAuth?.keylessProviders() ?? new Set<string>(),
           log: (line) => console.error(line),
+          changed: () => daemonParts?.bots?.modelsChanged(),
         });
         offBotKeysWatch?.();
         // `registry` is the plugin registry (`daemonBots`' argument: `startPlugins`' `opened.registry`): a plugin

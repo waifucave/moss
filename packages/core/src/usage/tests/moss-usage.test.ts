@@ -2,6 +2,7 @@
 // session, side threads included, counted once even across a restart, and read back through `usage.rows` and
 // `usage.summary`.
 import { afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ERR, USAGE_METHODS, UsageRow } from "@waifucave/moss-protocol";
@@ -248,4 +249,19 @@ describe("MOSS's usage", () => {
     ledger.close();
     await b.host.close();
   });
+});
+
+test("a ledger from before the bots' own work is counted on: its rows stay, new ones may say that a bot did it by itself", () => {
+  const path = mossUsageDbPath(tempDir());
+  const row = (n: number, kind?: "own") => ({ dedupe: `r${n}`, source: "moss" as const, at: n, bot: "nova", inputTokens: 10, outputTokens: 1, ...(kind === undefined ? {} : { kind }) });
+  const before = new UsageLedger({ path, computer: "Studio" });
+  before.add([row(1)]);
+  before.close();
+  const old = new Database(path);
+  old.exec("ALTER TABLE rows DROP COLUMN kind");
+  old.close();
+  const now = new UsageLedger({ path, computer: "Studio" });
+  now.add([row(2, "own")]);
+  expect(now.rows({ since: 0 }).rows.map((r) => r.kind)).toEqual([undefined, "own"]);
+  now.close();
 });

@@ -41,7 +41,11 @@ const AFTER_AWAY_MS = { least: 20 * MIN, more: 40 * MIN } as const;
 /** So long another bot waits at most for what came of a look. */
 const DOING_MS = HOUR;
 /** A look stands on the bot's page this long; the session of one that found nothing goes with its line (the owner's coordinator, 2026-12-24). */
-const LOOKS_KEPT_MS = 30 * DAY, LOOKS_MOST = 300, OWED_EVERY_MS = 15_000, AGAIN_MS = 10 * MIN, TRIES = 3;
+const LOOKS_KEPT_MS = 30 * DAY, LOOKS_MOST = 300, AGAIN_MS = 10 * MIN, TRIES = 3;
+/** How one that is still to begin asks for a model: closely at first and after a key or sign-in changed, then seldom (the engine is to be idle). */
+const OWED_EVERY_MS = 15_000, OWED_CLOSELY = 20;
+/** A card or question that has waited this long keeps no look away. */
+const WAITS_MS = 6 * HOUR;
 /** The hours looks fall in while too little was written to tell the person's own. */
 const USUAL_HOURS = [8, 22] as const;
 /** How new a bot is that begins as its conversation opens: an old one that was never written to doesn't start talking after an update. */
@@ -135,6 +139,8 @@ export class OwnWork {
   #started = false;
   /** Each bot as it was last taken: whether its switch was on. */
   readonly #known = new Map<string, boolean>();
+  /** How often one that is to begin has asked for a model since a key last changed. */
+  readonly #asked = new Map<string, number>();
 
   constructor(d: OwnWorkDeps) {
     this.#d = d;
@@ -169,7 +175,12 @@ export class OwnWork {
   }
   /** One that is still to begin does once a model can be reached. */
   #keepOwed(id: string): void {
-    if (this.#started && this.#owes(id)) this.#d.times.keepTime(`begin:${id}`, { next: (now) => (this.#owes(id) ? now + (this.#of(id).owed ? AGAIN_MS : OWED_EVERY_MS) : undefined), due: async () => { if (this.#d.mayRun() && await this.#d.canReach(id) && this.#owes(id) && ownWorkOn(this.#record(id))) await this.#begin(id); } });
+    if (this.#started && this.#owes(id)) this.#d.times.keepTime(`begin:${id}`, { next: (now) => (this.#owes(id) ? now + (this.#of(id).owed || (this.#asked.get(id) ?? 0) >= OWED_CLOSELY ? AGAIN_MS : OWED_EVERY_MS) : undefined), due: async () => { this.#asked.set(id, (this.#asked.get(id) ?? 0) + 1); if (this.#d.mayRun() && await this.#d.canReach(id) && this.#owes(id) && ownWorkOn(this.#record(id))) await this.#begin(id); } });
+  }
+  /** A key or a sign-in changed: whoever is still to begin asks again now. */
+  modelsChanged(): void {
+    this.#asked.clear();
+    for (const id of Object.keys(this.#state.bots)) this.#keepOwed(id);
   }
   gone(id: string): void {
     if (this.#letGo?.bot === id) this.#letGo.end();
@@ -246,6 +257,7 @@ export class OwnWork {
   }
   #greet(id: string): void {
     const main = this.#main(id), greeting = this.#record(id)?.greeting;
+    if (main !== undefined && this.#d.host.history(main).some((r) => r.type === "driver" && r.event["greeting"] === true)) return;
     if (main !== undefined && greeting !== undefined) this.#d.host.recordCore(main, { type: "assistant_message", threadId: main, text: greeting, greeting: true });
   }
 
@@ -329,7 +341,7 @@ export class OwnWork {
     const recent = host.history(main, { afterSeq: Math.max(-1, host.length(main) - 2_000) });
     const wrote = recent.findLast(isPerson);
     // Not while it works, while something of its waits for the person, while they write with it, or while another bot looks: a little later.
-    if (this.#busy !== undefined || host.turnOrigin(main) !== undefined || bots.waitsForPerson(id) || wrote !== undefined && now - seconds(wrote) < WRITING_MS) {
+    if (this.#busy !== undefined || host.turnOrigin(main) !== undefined || (now - (recent.at(-1)?.ts ?? 0) < WAITS_MS && bots.waitsForPerson(id)) || wrote !== undefined && now - seconds(wrote) < WRITING_MS) {
       this.#set(id, now + LATER_MS.least + this.#random() * LATER_MS.more);
       return;
     }
@@ -356,7 +368,7 @@ export class OwnWork {
       this.#busy = undefined;
       it.endedAt = clock.now();
       this.#save();
-      }
+    }
   }
 
   /** The look itself, on the light model: what it found to do, or nothing. */
@@ -370,7 +382,7 @@ export class OwnWork {
         it.session = session;
         const stop = (): void => { if (stopped) return; stopped = true; void host.stop(session, "the look reached its limit").catch(() => {}); };
         let calls = 0;
-        off = host.subscribe(session, (r) => { 
+        off = host.subscribe(session, (r) => {
           if (r.type !== "driver" || r.event.type !== "tool_call") return;
           if (!LOOKING.has(String(r.event["name"]))) it.stays = true;
           if (++calls > LOOK_LIMIT.calls) stop();

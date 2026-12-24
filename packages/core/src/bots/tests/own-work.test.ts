@@ -127,6 +127,21 @@ describe("a bot's beginning", () => {
     await w.b.shutdown();
   });
 
+  test("one that can't begin yet hardly asks after a few minutes, and at once again when a key was added", async () => {
+    let keys = false, asked = 0;
+    const w = await world({ keys: () => { asked++; return keys; } });
+    const { id } = await w.make();
+    for (let i = 0; i < 40; i++) await w.wait(15_000);
+    asked = 0;
+    for (let i = 0; i < 120; i++) await w.wait(MIN);
+    expect(asked).toBeLessThan(40);
+    keys = true;
+    w.b.side.modelsChanged();
+    await w.wait(20_000);
+    expect(w.inputs(id)).toHaveLength(1);
+    await w.b.shutdown();
+  });
+
   test("only on the environment that runs the bots", async () => {
     const elsewhere = { ...soleComputer("Studio"), runsHere: () => false };
     const w = await world({ main: elsewhere as never });
@@ -267,6 +282,19 @@ describe("a bot's looks", () => {
     const before = w.sides(other).length;
     await w.wait(9 * HOUR);
     expect(w.sides(other).length).toBe(before);
+    await w.b.shutdown();
+  });
+
+  test("a question of its nobody answered keeps looks away for some hours, not for good", async () => {
+    const w = await world();
+    const id = await w.begun();
+    await w.tells(id, "hello");
+    w.main(id).emit({ type: "question_asked", threadId: `b_${id}`, callId: "q1", questions: [{ question: "Which one?", header: "Pick", options: [{ label: "A" }, { label: "B" }] }] });
+    await w.answers(id, "Which one?");
+    expect(w.b.host.openQuestions(`b_${id}`)).toHaveLength(1);
+    await w.wait(5.5 * HOUR);
+    expect(w.sides(id)).toEqual([]);
+    await w.look(id);
     await w.b.shutdown();
   });
 
