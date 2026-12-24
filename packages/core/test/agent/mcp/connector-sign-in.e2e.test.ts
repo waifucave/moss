@@ -3,6 +3,7 @@
 // ends, MOSS's own bot runs into it (the runtime's scripted model makes the call the message names), hears it in words, and the
 // session has the card whose yes opens the page again. The connector and its sign-in service are made up and run on this computer;
 // dummy values, and no browser: the test follows the page itself.
+import { createMemoryMcpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,6 +65,7 @@ async function until<T>(what: string, fn: () => T | undefined | false | Promise<
 
 describeWithEmbeddedRuntime("a connector added by its address, on the engine", () => {
   let service: FixtureAs, front: ReturnType<typeof Bun.serve>, daemon: RunningDaemon, app: Awaited<ReturnType<typeof windowOf>>;
+  let restart: () => Promise<void>;
   let root = "", session = "", id = "", goodbyes = 0;
   const path = process.env.PATH;
   const swap = (s: string, a: string, b: string) => s.replaceAll(a, b).replaceAll(encodeURIComponent(a), encodeURIComponent(b));
@@ -87,9 +89,11 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     root = realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-e2e-")));
     const home = join(root, "Studio"), net = new MemoryNetwork();
     const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+    // (The person's sign-ins, as the Keychain keeps them over a start.)
+    const signIns = createMemoryMcpOAuthStore();
     const start = async () => {
       const d = await startDaemon({
-        home, secrets: new FileSecretStore(join(root, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+        home, secrets: new FileSecretStore(join(root, "secrets.json")), mcpOAuthStore: signIns, contractSecrets, agentProvider: null, appPeer: "none",
         links: { wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "macos" } },
         parts: { userHome: join(root, "Studio-user") },
       });
@@ -99,8 +103,12 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     await (await start()).stop();
     const record = join(home, "bots", "alpha", "bot.json");
     writeFileSync(record, JSON.stringify({ ...(JSON.parse(readFileSync(record, "utf8")) as object), model: "winter-test/calls" }));
-    daemon = await start();
-    app = await windowOf(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
+    const up = async () => {
+      daemon = await start();
+      app = await windowOf(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
+    };
+    restart = async () => { app.close(); await daemon.stop(); await up(); };
+    await up();
     session = await until("MOSS's own bot", async () => ((await app.request("bot.records").catch(() => ({ bots: [] }))) as { bots: { mainSession: string }[] }).bots[0]?.mainSession);
   }, 120_000);
   afterAll(async () => { app?.close(); await daemon?.stop(); front?.stop(true); service?.close(); process.env.PATH = path; rmSync(root, { recursive: true, force: true }); });
@@ -172,6 +180,25 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     expect(await say("Suggest", { id: "linear" })).toContain("The user said no to this one in this session");
     expect((await cards()).filter((c) => c.kind === "plugin-ok")).toEqual([]);
   }, 120_000);
+
+  test("the no, and a proposal that waits, outlast an engine that starts again; once that one is answered the bot may propose the next", async () => {
+    await say("Suggest", { id: "notion" });
+    await restart();
+    await until("the bot again", async () => ((await app.request("bot.records").catch(() => ({ bots: [] }))) as { bots: { mainSession: string }[] }).bots[0]?.mainSession === session);
+    const last = async (id: string) => { const was = (await say("Glossary", { load: "Suggest" })).length; return (await say("Suggest", { id })).slice(was); };
+    expect(await last("linear")).toContain("The user said no to this one in this session");
+    expect(await last("sentry")).toContain("One proposal of this session waits");
+    const has = async (plugin: string) => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === plugin);
+    const open = async () => (await cards()).find((c) => c.kind === "plugin-ok");
+    // (Its card is raised again by the person, on the Plugins page.)
+    if ((await open()) === undefined) await app.request("plugin.setEnabled", { id: "mcp-notion", enabled: true });
+    await press(await until("its card", open), "deny");
+    await until("it gone again", async () => !(await has("mcp-notion")));
+    expect(await last("notion")).toContain("The user said no to this one in this session");
+    expect(await last("sentry")).toContain("The user is asked on a card whether to add it");
+    await press(await until("the next one's card", open), "deny");
+    await until("that gone too", async () => !(await has("mcp-sentry")));
+  }, 180_000);
 
   test("once connected it shows its server's own icon: in the list, among the session's connectors, and as a file the app reads", async () => {
     const listed = async () => ((await app.request("plugin.list")) as { plugins: { id: string; icon?: string }[] }).plugins.find((p) => p.id === id)?.icon;

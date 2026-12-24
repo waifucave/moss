@@ -219,6 +219,11 @@ export interface EarlierLog {
   delivered?: number;
 }
 
+/** A proposal of `Suggest`: what a no is kept by, and the plugin that waits for the person's OK. */
+export interface Suggestion { key: string; plugin: string }
+/** The most refused proposals a session keeps, and the longest. */
+const REFUSED_MAX = 200, REFUSED_CHARS = 2_000;
+
 export interface SessionMeta {
   meta: 1;
   project?: SessionView["project"];
@@ -248,6 +253,10 @@ export interface SessionMeta {
   workBranches?: string[];
   /** The pull requests its agent made with its own commands, by their address, the latest last (work/feed.ts). */
   linkedPrs?: string[];
+  /** The connectors and plugins `Suggest` proposed in it and the person said no to (registry/suggest.ts), the latest last: not proposed in it again. */
+  refusedSuggestions?: string[];
+  /** Its proposal the person hasn't answered: the plugin waits on this environment, so it doesn't go along in a move. */
+  suggestion?: Suggestion;
   /** When the person last cleared its finished tasks (`session.clearTasks`): what ended before isn't listed. */
   tasksClearedAt?: number;
   /** `SessionView.sideOf`: the coding session this side chat stands beside. */
@@ -313,7 +322,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "refusedSuggestions", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -1058,6 +1067,9 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
   if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
+  const short = (t: unknown): boolean => typeof t === "string" && t.length > 0 && t.length <= REFUSED_CHARS;
+  if (meta.refusedSuggestions !== undefined && !(Array.isArray(meta.refusedSuggestions) && meta.refusedSuggestions.length <= REFUSED_MAX && meta.refusedSuggestions.every(short))) delete meta.refusedSuggestions;
+  if (meta.suggestion !== undefined && !(short(meta.suggestion?.key) && short(meta.suggestion?.plugin))) delete meta.suggestion;
   if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
     const visited = attachedVisitedList(meta.attachedVisited);
@@ -1659,6 +1671,32 @@ export class DurableSessionHost implements SessionHost {
     const { linkedPrs: _were, ...meta } = s.meta;
     this.#keepMeta(s, { ...meta, ...(urls.length === 0 ? {} : { linkedPrs: [...urls] }) });
     this.#emitView(s);
+  }
+
+  refusedSuggestions(id: string): readonly string[] {
+    return this.#sessions.get(id)?.meta.refusedSuggestions ?? [];
+  }
+
+  refuseSuggestion(id: string, key: string): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined || key.length > REFUSED_CHARS) return;
+    this.#keepMeta(s, { ...s.meta, refusedSuggestions: [...(s.meta.refusedSuggestions ?? []).filter((k) => k !== key), key].slice(-REFUSED_MAX) });
+  }
+
+  suggestion(id: string): Suggestion | undefined {
+    return this.#sessions.get(id)?.meta.suggestion;
+  }
+
+  setSuggestion(id: string, suggestion: Suggestion | undefined): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    const { suggestion: _was, ...meta } = s.meta;
+    this.#keepMeta(s, { ...meta, ...(suggestion === undefined ? {} : { suggestion }) });
+  }
+
+  /** The sessions whose proposal this plugin is. */
+  suggestedBy(plugin: string): string[] {
+    return [...this.#sessions.values()].flatMap((s) => (s.meta.suggestion?.plugin === plugin ? [s.meta.id] : []));
   }
 
   tasksClearedAt(id: string): number {
@@ -2922,7 +2960,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: NonNullable<SessionView["chat"]>["version"] } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, suggestion: _g, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {

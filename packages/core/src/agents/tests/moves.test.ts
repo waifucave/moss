@@ -534,6 +534,18 @@ describe("a session moved", () => {
       await both(1);
     });
 
+    test("a connector the person said no to in a session isn't proposed in it there either; a proposal that waits stays where its card is", async () => {
+      const w = world();
+      const id = await session(w);
+      w.host.refuseSuggestion(id, "https://mcp.linear.app/mcp");
+      w.host.setSuggestion(id, { key: "https://mcp.notion.com/mcp", plugin: "mcp-notion" });
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      expect([w.there.host.refusedSuggestions(id), w.there.host.suggestion(id)]).toEqual([["https://mcp.linear.app/mcp"], undefined]);
+    });
+
     test("what goes with a session is all there as it arrives, before anything is told: its label, its pins and how far it was seen among it", async () => {
       expect(Object.keys(Handed.shape.meta.shape).sort()).toEqual([...HANDED_META].sort());
       const w = world();

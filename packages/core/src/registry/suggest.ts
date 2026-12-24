@@ -3,10 +3,12 @@
 // words and never downloaded. Anyone can publish in that registry, so each of its finds says who is behind it and that MOSS hasn't checked it.
 //
 // Proposing is all it does: the plugin lands found and asks for the person's OK on its own card, as any install does. One proposal waits at a
-// time in a session, and what the person refused isn't proposed there again.
+// time in a session, and what the person refused isn't proposed there again: both are kept with the session, so an engine that starts anew knows them,
+// and a refusal goes along when the session moves.
 import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { PluginRecord, RegistryChange } from "../contracts/plugin-registry";
+import type { Suggestion } from "../sessions/durable-host";
 import { addedAs, connectorAt, connectorList } from "./connector-list";
 import type { IndexFetch } from "./indexes/client";
 
@@ -30,6 +32,14 @@ export interface SuggestDeps {
   watch(fn: (change: RegistryChange) => void): Unsubscribe;
   /** It was proposed in this session: should its server ask for a sign-in after the yes, that session shows it. */
   addedFrom(session: string, pluginId: string): void;
+  /** What a session keeps of its proposals (`DurableSessionHost`). */
+  sessions: {
+    refusedSuggestions(id: string): readonly string[];
+    refuseSuggestion(id: string, key: string): void;
+    suggestion(id: string): Suggestion | undefined;
+    setSuggestion(id: string, suggestion: Suggestion | undefined): void;
+    suggestedBy(plugin: string): string[];
+  };
   log?(line: string): void;
 }
 
@@ -73,9 +83,8 @@ export function addableOf(answer: unknown): Listed[] {
 export class Suggestions {
   /** What each session was shown, by the id it may propose. */
   readonly #shown = new Map<string, Map<string, Find>>();
-  /** The proposal that waits for the person, by session. */
-  readonly #open = new Map<string, { key: string; plugin?: string }>();
-  readonly #refused = new Map<string, Set<string>>();
+  /** The sessions whose proposal is being added right now. */
+  readonly #adding = new Set<string>();
   readonly #o: SuggestDeps;
   readonly #stop: Unsubscribe;
 
@@ -136,8 +145,12 @@ export class Suggestions {
     const known = connectorList([]).find((c) => c.id === id);
     const find: Find | undefined = this.#shown.get(session)?.get(id) ?? (known === undefined ? undefined : { source: { from: "wrap", kind: "mcp-url", value: known.address }, key: known.address, name: known.name });
     if (find === undefined) return { text: `There is no ${JSON.stringify(id.slice(0, 120))} among what Suggest found in this session. Look for it with \`words\` first.`, isError: true };
-    if (this.#refused.get(session)?.has(find.key) === true) return { text: "The user said no to this one in this session. Don't propose it again here.", isError: true };
-    if (this.#open.has(session)) return { text: "One proposal of this session waits for the user's answer already. Go on without it, and propose no other until then.", isError: true };
+    const { sessions } = this.#o;
+    const waits = sessions.suggestion(session);
+    // (One that was answered where nobody listened, as the engine started.)
+    if (waits !== undefined) this.#answered(waits.plugin, this.#state(waits.plugin));
+    if (sessions.refusedSuggestions(session).includes(find.key)) return { text: "The user said no to this one in this session. Don't propose it again here.", isError: true };
+    if (this.#adding.has(session) || sessions.suggestion(session) !== undefined) return { text: "One proposal of this session waits for the user's answer already. Go on without it, and propose no other until then.", isError: true };
     const plugins = this.#o.plugins();
     const there = find.source.from === "wrap" ? plugins.find((p) => p.id === addedAs(plugins, find.key)) : plugins.find((p) => p.id === (find.source as { id: string }).id);
     if (there !== undefined) {
@@ -146,34 +159,33 @@ export class Suggestions {
         : there.state === "off" ? `${there.id} is added already, but switched off: the user can switch it on on the Plugins page.`
         : `${there.id} is added already: find its tools with Glossary.`, isError: false };
     }
-    const mine: { key: string; plugin?: string } = { key: find.key };
-    this.#open.set(session, mine);
+    this.#adding.add(session);
     try {
       const made = await this.#o.install(session, find.source);
-      mine.plugin = made.id;
+      sessions.setSuggestion(session, { key: find.key, plugin: made.id });
       this.#o.addedFrom(session, made.id);
       // The answer can be there before this line.
-      const now = this.#o.plugins().find((p) => p.id === made.id)?.state;
-      if (now !== "found") this.#answered(made.id, now);
+      this.#answered(made.id, this.#state(made.id));
       return { text: "The user is asked on a card whether to add it. Nothing is added or connected before their yes, and you aren't told their answer here: go on without it, and say in a sentence what it would help with. After a yes its tools are found with Glossary; a service that wants an account asks the user to sign in by itself.", isError: false };
     } catch (err) {
-      this.#open.delete(session);
       return { text: `It couldn't be proposed: ${err instanceof ContractError ? err.message : "adding it failed"}.`, isError: true };
+    } finally {
+      this.#adding.delete(session);
     }
   }
+
+  #state(plugin: string): PluginState | undefined { return this.#o.plugins().find((p) => p.id === plugin)?.state; }
 
   /** The person answered, or it is gone. A refused proposal is taken away again: nothing of it was there before. */
   #answered(plugin: string, state: PluginState | undefined): void {
     if (state === "found") return;
-    for (const [session, o] of this.#open) {
-      if (o.plugin !== plugin) continue;
-      this.#open.delete(session);
-      if (state !== "refused") return;
-      const no = this.#refused.get(session) ?? new Set<string>();
-      no.add(o.key);
-      this.#refused.set(session, no);
+    const { sessions } = this.#o;
+    for (const session of sessions.suggestedBy(plugin)) {
+      const { key } = sessions.suggestion(session)!;
+      sessions.setSuggestion(session, undefined);
+      if (state !== "refused") continue;
+      sessions.refuseSuggestion(session, key);
       void this.#o.remove(plugin).catch((err: unknown) => this.#o.log?.(`suggest: ${plugin} wasn't taken away after the no: ${err instanceof Error ? err.message : String(err)}`));
-      return;
     }
   }
 }

@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { InstallSource, PluginState } from "@waifucave/moss-protocol";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
+import type { Suggestion } from "../../sessions/durable-host";
 import { addableOf, publisherOf, Suggestions, wordsOf, type SuggestDeps } from "../suggest";
 
 const listed = (name: string, url: string | undefined, more: { server?: object; status?: string; remote?: object } = {}) => ({
@@ -9,12 +10,23 @@ const listed = (name: string, url: string | undefined, more: { server?: object; 
   _meta: { "io.modelcontextprotocol.registry/official": { status: more.status ?? "active" } },
 });
 
+/** What the sessions keep, as the host has it. */
+function sessions(): SuggestDeps["sessions"] {
+  const no = new Map<string, string[]>(), waits = new Map<string, Suggestion>();
+  return {
+    refusedSuggestions: (id) => no.get(id) ?? [], refuseSuggestion: (id, key) => { no.set(id, [...(no.get(id) ?? []), key]); },
+    suggestion: (id) => waits.get(id), setSuggestion: (id, s) => { if (s === undefined) waits.delete(id); else waits.set(id, s); },
+    suggestedBy: (plugin) => [...waits].flatMap(([id, s]) => (s.plugin === plugin ? [id] : [])),
+  };
+}
+
 function world(o: { answer?: () => unknown; indexed?: SuggestDeps["indexed"] } = {}) {
   const records = new Map<string, { id: string; state: PluginState; manifest: unknown }>();
   const asked: string[] = [], installed: [string, InstallSource][] = [], from: [string, string][] = [];
   const listeners = new Set<(c: RegistryChange) => void>();
   const tell = (c: RegistryChange) => { for (const l of [...listeners]) l(c); };
-  const s = new Suggestions({
+  const deps: SuggestDeps = {
+    sessions: sessions(),
     plugins: () => [...records.values()] as unknown as PluginRecord[],
     indexed: o.indexed ?? (() => []),
     fetch: async (url) => { asked.push(url); return new TextEncoder().encode(JSON.stringify(o.answer?.() ?? { servers: [] })); },
@@ -27,9 +39,10 @@ function world(o: { answer?: () => unknown; indexed?: SuggestDeps["indexed"] } =
     remove: async (id) => { records.delete(id); tell({ type: "removed", id }); },
     watch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     addedFrom: (session, id) => { from.push([session, id]); },
-  });
+  };
+  const s = new Suggestions(deps);
   const answer = (id: string, state: PluginState) => { records.get(id)!.state = state; tell({ type: "plugin", id, state }); };
-  return { s, asked, installed, from, records, answer };
+  return { s, asked, installed, from, records, answer, /** The engine starts anew: what it held in memory is gone. */ again: () => { s.close(); return new Suggestions(deps); } };
 }
 
 describe("finding", () => {
@@ -106,6 +119,25 @@ describe("proposing", () => {
     expect((await w.s.run("s2", { id: "linear" })).isError).toBe(false);
   });
 
+  test("after an engine that starts anew the no still holds, and one that waited is answered like before: then the session may propose the next", async () => {
+    const w = world();
+    await w.s.run("s1", { id: "linear" });
+    w.answer("mcp-1", "refused");
+    await w.s.run("s1", { id: "notion" });
+    const two = w.again();
+    expect((await two.run("s1", { id: "linear" })).text).toContain("said no to this one in this session");
+    expect((await two.run("s1", { id: "sentry" })).text).toContain("One proposal of this session waits");
+    w.answer("mcp-2", "refused");
+    await Bun.sleep(0);
+    expect([...w.records.keys()]).toEqual([]);
+    expect((await two.run("s1", { id: "notion" })).text).toContain("said no to this one in this session");
+    expect((await two.run("s1", { id: "sentry" })).isError).toBe(false);
+    // Answered while no engine listened.
+    two.close();
+    w.records.get("mcp-3")!.state = "running";
+    expect((await w.again().run("s1", { id: "atlassian" })).isError).toBe(false);
+  });
+
   test("only what was found in this session, or stands on MOSS's list, can be proposed; what is there already isn't added twice", async () => {
     const w = world({ answer: () => ({ servers: [listed("com.shop/orders", "https://orders.example.com/mcp")] }) });
     expect((await w.s.run("s1", { id: "registry:com.shop/orders" })).isError).toBe(true);
@@ -119,7 +151,7 @@ describe("proposing", () => {
   });
 
   test("an install that fails leaves nothing waiting", async () => {
-    const bad = new Suggestions({ plugins: () => [], indexed: () => [], fetch: async () => new Uint8Array(), install: async () => { throw new Error("no"); }, remove: async () => {}, watch: () => () => {}, addedFrom: () => {} });
+    const bad = new Suggestions({ sessions: sessions(), plugins: () => [], indexed: () => [], fetch: async () => new Uint8Array(), install: async () => { throw new Error("no"); }, remove: async () => {}, watch: () => () => {}, addedFrom: () => {} });
     expect((await bad.run("s1", { id: "linear" })).text).toBe("It couldn't be proposed: adding it failed.");
     expect((await bad.run("s1", { id: "linear" })).text).toBe("It couldn't be proposed: adding it failed.");
   });
