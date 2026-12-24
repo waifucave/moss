@@ -105,12 +105,15 @@ export const LOAD_RETRY_MS: readonly number[] = [300, 900, 2700];
  *  - A read that finishes after `deps` changed again is still used while nothing is held yet: the models list takes about
  *    a second on a busy core, and the session's status changes in that second, so throwing the first answer away doubled
  *    the wait (and kept doing so for as long as the status kept changing). Once a value is held, only the newest read counts.
- *  - A read that fails is tried again (LOAD_RETRY_MS), not swallowed into a picker that stays empty. */
-function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[], /** The box has nothing in its place until it is read. */ inSight = false): T | undefined {
-  const [value, setValue] = useState<T | undefined>(undefined);
+ *  - A read that fails is tried again (LOAD_RETRY_MS), not swallowed into a picker that stays empty.
+ *  - `of`: the session it is read for. Another one's is never shown in its place: nothing is held until its own is read. */
+function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[], /** The box has nothing in its place until it is read. */ inSight = false, of?: string): T | undefined {
+  const [value, setValue] = useState<{ of: string | undefined; is: T } | undefined>(undefined);
   const [first, setFirst] = useState<"asked" | "over" | undefined>(undefined);
   useDrawing(inSight && first === "asked");
-  const held = useRef(false);
+  const held = useRef<{ of: string | undefined } | undefined>(undefined);
+  const now = useRef(of);
+  now.current = of;
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -120,9 +123,9 @@ function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[]
       read?.then(
         (v) => {
           setFirst("over");
-          if (!live && held.current) return;
-          held.current = true;
-          setValue(v);
+          if (of !== now.current || (!live && held.current !== undefined && held.current.of === of)) return;
+          held.current = { of };
+          setValue({ of, is: v });
         },
         () => {
           setFirst("over");
@@ -138,7 +141,7 @@ function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[]
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
-  return value;
+  return value !== undefined && value.of === of ? value.is : undefined;
 }
 
 /** A faster mode's base model and the provider's word for it (`models.list`'s `variantOf`), read defensively. */
@@ -531,7 +534,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What its agent takes and which messages wait: read again as a turn begins and ends, as a message starts or stops waiting, and with the menu.
   const [asked, setAsked] = useState(0);
   const again = useCallback(() => setAsked((n) => n + 1), []);
-  const offers = useLoad<Offers>(() => (host && kind === "coding" ? core?.call("session.offers", { id: props.session }) as Promise<Offers> | undefined : undefined), [core, props.session, kind, session?.status, (session as { queued?: number } | undefined)?.queued, asked]);
+  const offers = useLoad<Offers>(() => (host && kind === "coding" ? core?.call("session.offers", { id: props.session }) as Promise<Offers> | undefined : undefined), [core, props.session, kind, session?.status, (session as { queued?: number } | undefined)?.queued, asked], false, props.session);
   // The agent's own name, for what waits for it and what is its own.
   const backends = useLoad(() => (kind === "coding" ? core?.call("agent.backends", {}) : undefined), [core, kind]);
   const agentName = session?.backend === undefined || session.backend === "moss-code" ? undefined : backends?.backends?.find((b: { id: string }) => b.id === session.backend)?.name;
@@ -750,10 +753,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // opened. While the conversation is made short it is looked at again until that is done.
   const [filling, setFilling] = useState(0);
   const [looked, setLooked] = useState(0);
-  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked], true);
+  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked], true, props.session);
   const full = context && "used" in context ? context : undefined;
-  const [pressed, setPressed] = useState<"now" | "waits" | undefined>(undefined);
-  const compacting = full?.compacting ?? pressed;
+  const [pressed, setPressed] = useState<{ of: string; how: "now" | "waits" } | undefined>(undefined);
+  const compacting = full?.compacting ?? (pressed?.of === props.session ? pressed.how : undefined);
   useEffect(() => {
     if (compacting === undefined) return;
     const t = setInterval(() => setLooked((n) => n + 1), COMPACTING_MS);
@@ -777,9 +780,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What the engine says after it holds.
   useEffect(() => { setChosen(undefined); }, [offers]);
   const compactHere = (): void => {
-    setPressed(running ? "waits" : "now");
+    const of = props.session;
+    setPressed({ of, how: running ? "waits" : "now" });
     setSlashResult(undefined);
-    core?.call("session.compact", { id: props.session }).catch((err: unknown) => said("compact", refusalText(err), true)).finally(() => { setPressed(undefined); setLooked((n) => n + 1); });
+    core?.call("session.compact", { id: props.session }).catch((err: unknown) => said("compact", refusalText(err), true)).finally(() => { setPressed((p) => (p?.of === of ? undefined : p)); setLooked((n) => n + 1); });
   };
   const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
