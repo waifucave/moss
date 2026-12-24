@@ -78,6 +78,8 @@ export class KeptFiles {
   }
 
   isMain(): boolean { return same(this.o.main(), this.o.self()); }
+  /** The environment a file that was found lies on. */
+  on(w: Extract<Where, { file: Kept }>): string { return "on" in w ? w.on : this.o.self(); }
   /** The other environment these files are kept on; undefined: this one, or none is known. */
   keeper(): string | undefined { return this.isMain() ? undefined : this.o.main(); }
   watch(fn: () => void): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }

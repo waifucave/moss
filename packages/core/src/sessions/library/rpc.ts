@@ -60,7 +60,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       const files = await Promise.all(ids.map(async (id): Promise<KeptFileState> => {
         const w = await deps.kept?.where(id);
         if (w === undefined || "none" in w) return { id, state: "none" };
-        if ("file" in w) return { id, state: "ready", name: w.file.name, size: w.file.size };
+        if ("file" in w) return { id, state: "ready", on: deps.kept!.on(w), name: w.file.name, size: w.file.size };
         return "gone" in w ? { id, state: "deleted" } : { id, state: "away", on: w.away };
       }));
       return { files };

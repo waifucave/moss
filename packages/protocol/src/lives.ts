@@ -81,7 +81,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
   // (While the main environment is away, what is known here answers, and says that it is.)
-  [{ of: "library", elseHere: true }, "library.files library.space"],
+  [{ of: "library", elseHere: true }, "library.files"],
+  [{ of: "library", elseHere: true, paired: "look at the library" }, "library.space"],
   [{ of: "library", writes: true }, "library.remove"],
   // (How a move stands is asked of the environment that moves it, which keeps the session no longer once it is done.)
   [{ of: "session", key: "id", paired: "move a session", left: true }, "session.move session.moveGo session.moveStop"],
