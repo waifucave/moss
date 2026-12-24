@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
 import { MarkdownText, StreamingMarkdown } from "../Markdown";
@@ -6,6 +6,7 @@ import { openUIFence } from "../openui/Block";
 import { ReplyPictures } from "../openui/block-context";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
+import { ReplyLines } from "../ShellLine";
 import { Ago } from "../Running";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
 import { canBranch, Pin, SendOn } from "./beside";
@@ -26,6 +27,9 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
   // A fenced `openui-lang` block draws as live interface; a press in it is the person's next message (the view's).
   const press = useVisualPress();
   const { onBranch, onPin, onSideChat, onSendOn } = ctx.actions;
+  // The commands in it that the person can run, and those they ran.
+  const { onRunLine } = ctx.actions;
+  const lines = useMemo(() => (onRunLine === undefined || item.seq === undefined ? undefined : { seq: item.seq, ran: ctx.ran, actions: ctx.actions }), [onRunLine === undefined, item.seq, ctx.ran, ctx.actions]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article
       className="cl-conv-bot"
@@ -36,11 +40,13 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
       title={formatTime(item.at, ctx.format)}
     >
       <ReplyPictures.Provider value={item.files ?? []}>
+      <ReplyLines.Provider value={lines}>
       <div className="cl-conv-md" data-empty={item.text.length === 0 || undefined}>
         {streaming
           ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
           : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
+      </ReplyLines.Provider>
       </ReplyPictures.Provider>
       {!streaming && item.files !== undefined && <ReplyFiles files={item.files} ctx={ctx} />}
       {item.interrupted && <div className="cl-conv-bot__interrupted">{S.interrupted}</div>}

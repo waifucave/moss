@@ -10,12 +10,14 @@
 // Tab for the shell, so F6 leaves it (Shift+F6 goes back the other way), and it says so (WCAG 2.1.2): read out always, and shown, with a thin ring,
 // to a person who came to it with the keyboard. After a press the cursor says where the keys go.
 // It belongs to a code session: it runs in that session's folder, on the computer that holds it.
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { IconClose, IconPlus } from "./icons";
 import { currentPlatform, keyToData } from "./keys";
 import { S } from "./strings";
 import type { TerminalPanelProps, TerminalTabsProps } from "./types";
 
+/** How long an ask to type here stands: its terminal may have to open first. */
+const TYPE_ASK_MS = 5_000;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Moves the focus to the next (or previous) focusable thing in the document after `from`. */
@@ -52,7 +54,7 @@ export function TerminalTabs({ tabs, active, onSelect, onNew, onClose }: Termina
   );
 }
 
-export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent, platform = currentPlatform() }: TerminalPanelProps) {
+export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent, typeAsk, platform = currentPlatform() }: TerminalPanelProps) {
   const screen = useRef<HTMLPreElement>(null);
   const hintId = useId();
   // How the person came here. (The browser draws its ring at the first key after a press too.)
@@ -64,6 +66,12 @@ export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent,
     const el = screen.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [chunks]);
+  useEffect(() => {
+    // (Drawn again later, it leaves the cursor where the person has it.)
+    if (typeAsk === undefined || Date.now() - typeAsk > TYPE_ASK_MS) return;
+    pressed.current = true;
+    screen.current?.focus();
+  }, [typeAsk]);
   return (
     <div className="cl-term">
       <pre

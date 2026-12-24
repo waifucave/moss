@@ -22,6 +22,8 @@ export interface TerminalEntryProps {
   single?: { control: { current: { close(): void } | null } };
   /** The terminal the session's agent opened that this view shows, by the name the agent gave it. */
   agentTab?: { id: string; title: string };
+  /** When the person came to type in it (ms): the cursor goes there. */
+  typeAsk?: number;
 }
 
 /** The terminal's size on open; the view resizes it once it is laid out. */
@@ -153,6 +155,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
         tabs={tabs}
         active={active}
         chunks={chunks}
+        {...(props.typeAsk === undefined ? {} : { typeAsk: props.typeAsk })}
         onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)}
       />
     </>

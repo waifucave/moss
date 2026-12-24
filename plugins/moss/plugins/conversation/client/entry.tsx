@@ -22,6 +22,7 @@ import { useLeftNote } from "./card-notes";
 import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { followTerminal } from "@waifucave/moss-plugin-sdk/terminal-screen";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
 import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
@@ -39,7 +40,7 @@ import type { MemberLive, MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
 import type { Fresh } from "./fresh";
-import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
+import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, RanLine, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
   waitingStatus?: boolean;
@@ -68,7 +69,7 @@ export interface ConversationEntryProps {
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** The terminals the agent opened that are still there, and what brings one to the front. */
   terminals?: readonly string[];
-  onOpenTerminal?: (tab: string) => void;
+  onOpenTerminal?: (tab: string, type?: true) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
@@ -178,7 +179,10 @@ export function sendOnRefusal(err: unknown): string {
   return said !== "" ? said : "It wasn't sent. Press again.";
 }
 
-/** Why an answer wasn't pinned: the engine's own sentence. */
+/** The commands of replies the person ran, whose terminals are there. */
+const ranOf = (s: Pick<SessionView, "terminals">): RanLine[] => (s.terminals ?? []).flatMap(({ id, running, line, code }) => (line === undefined ? [] : [{ id, running, line, ...(code === undefined ? {} : { code }) }]));
+
+/** Why an answer wasn't pinned, or a command not run: the engine's own sentence. */
 function pinRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
   const at = text.indexOf(ENGINE_SAID);
@@ -239,6 +243,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
+      setRan({ session: props.session, lines: ranOf(v) });
     }, () => undefined);
     return () => {
       live = false;
@@ -391,6 +396,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   // The answers the person pinned here (`session.pins`), read again when the session's view says they changed, in whichever window or environment. A
   // side chat has none, and an engine that doesn't know the call leaves the pins out.
+  const follow = useMemo(() => (api.terminal?.join === undefined ? undefined : (tab: string, on: (raw: string) => void) => followTerminal(api.terminal!, props.session, tab, on)), [api, props.session]);
   const [pins, setPins] = useState<{ session: string; seqs: ReadonlySet<number> } | undefined>(undefined);
   const pinnable = core !== undefined && !archived && props.sendOnTo === undefined && kindOf?.session === props.session && kindOf.kind === "coding";
   useEffect(() => {
@@ -449,6 +455,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
   const [seen, setSeen] = useState<{ session: string; upTo: number | undefined } | undefined>(undefined);
+  /** The commands of its replies the person ran, each in a terminal beside it. */
+  const [ran, setRan] = useState<{ session: string; lines: readonly RanLine[] } | undefined>(undefined);
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
   const isChat = chosen?.session === props.session && chosen.chat === true;
@@ -461,6 +469,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
       setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setSeen({ session: me.id, upTo: me.seen });
+      setRan((was) => { const lines = ranOf(me); return was?.session === me.id && JSON.stringify(was.lines) === JSON.stringify(lines) ? was : { session: me.id, lines }; });
     });
   }, [core, archived, props.session]);
   const frame = useRef<HTMLDivElement>(null);
@@ -663,6 +672,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
         {...(props.onOpenTerminal !== undefined ? { terminals: props.terminals ?? [], onOpenTerminal: props.onOpenTerminal } : {})}
+        // A command of a reply runs in a terminal beside the session, so only where there is one.
+        {...(props.onOpenTerminal === undefined || archived || !core || follow === undefined || shownKind !== "coding" || isChat || props.sendOnTo !== undefined ? {} : {
+          ...(ran?.session === props.session ? { ran: ran.lines } : {}),
+          followTerminal: follow,
+          onRunLine: (at: { seq: number; at: number }, line: string) => core.call("terminal.runLine", { session: props.session, ...at, line }).catch((err: unknown) => { throw new Error(pinRefusal(err)); }),
+        })}
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
           : { onReplyFile: openReplyFile })}
