@@ -7,13 +7,14 @@ import { SettingsCards } from "../client/SettingsCards";
 
 interface Said { subject: NonNullable<CardMeta["subject"]>; title: string; what?: string; source?: string; detail?: string; yes: string; no: string }
 
-/** One card, waiting. */
-function OwnCard({ said }: { said: Said }) {
+/** One card, waiting. `id` is its own in the whole gallery: the stories share one page, and a card of another story with the same id would lend this
+ *  one its subject, so the rows saying which device or plugin it is about would be missing. */
+function OwnCard({ id, said }: { id: string; said: Said }) {
   const runtime = useMemo(() => runtimeWith({
     spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}),
-    approvals: fakeApprovals([card("card_story", { subject: said.subject })]), titledCards: ["card_story"],
+    approvals: fakeApprovals([card(id, { subject: said.subject })]), titledCards: [id],
     sealedText: (_id: string, element: string) => (element === "button:approve" ? said.yes : element === "button:deny" ? said.no : said[element.slice("field:".length) as "title" | "what" | "source" | "detail"]),
-  } as never), [said]);
+  } as never), [id, said]);
   return <TestLayer runtime={runtime}><SettingsCards /></TestLayer>;
 }
 
@@ -26,7 +27,7 @@ const CARDS = {
 } as const satisfies Record<string, Said>;
 
 export function OwnCardPicture({ of }: { of: keyof typeof CARDS }) {
-  return <OwnCard said={CARDS[of]} />;
+  return <OwnCard id={`card_story_${of}`} said={CARDS[of]} />;
 }
 
 /** A device's add card for one device name (its words and rows are the engine's own). */
@@ -35,5 +36,5 @@ export function PairCardFrame({ name }: { name: string }) {
     subject: "device-add", title: "Add this device?", what: "Check that these four words are the same on the other device's screen: apple river lantern cobalt",
     detail: `The name it gives itself: ${name}\nWhat it says it is: phone\nIt would join: Studio`, yes: "Add", no: "Don't add",
   }), [name]);
-  return <OwnCard said={said} />;
+  return <OwnCard id={`card_story_add_${name.length}`} said={said} />;
 }
