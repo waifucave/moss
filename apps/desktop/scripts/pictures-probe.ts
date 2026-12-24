@@ -1360,10 +1360,10 @@ export async function run(ctx: Ctx): Promise<void> {
       await islandWith("06", `island-${name}`, card.id);
       await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
-    await pictured("suggest-card", await cardFor((c) => c.pluginId === "mcp-linear", 120_000));
+    await pictured("suggest-card", await cardFor((c) => c.kind === "plugin-ok", 120_000));
     for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
-      const made = await rpc.request<{ id: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value } }, 60_000);
-      await pictured(name, await cardFor((c) => c.pluginId === made.id, 30_000));
+      const made = await rpc.request<{ card?: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value } }, 60_000);
+      await pictured(name, await cardFor((c) => c.id === made.card, 30_000));
     }
   });
 

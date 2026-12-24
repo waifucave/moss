@@ -24,14 +24,14 @@ async function cardOf(source: object, wish?: Wish) {
     const r = (await underWish(wish, () => m["plugin.install"]!({ source }, APP))) as { id: string; card: string };
     const card = broker.cards().find((c) => c.id === r.card)!;
     const got = (await m["plugin.get"]!({ id: r.id }, APP)) as { plugin: { provenance: object } };
-    return { fields: card.fields, provenance: got.plugin.provenance, all: JSON.stringify(card.fields) };
+    return { named: card.pluginId, fields: card.fields, provenance: got.plugin.provenance, all: JSON.stringify(card.fields) };
   } finally { opened.close(); }
 }
 const items = (f: unknown) => (f as { items: string[] }).items;
 const url = (value: string) => ({ from: "wrap", kind: "mcp-url", value });
 
 test("a connector an agent proposed: the question, who wants it and why, whose it is, what a yes means and its address; never that the person added it", async () => {
-  const { fields, provenance, all } = await cardOf(url("https://mcp.linear.app/mcp"), { by: "The session Fix the login", why: "To read the issue\nyou named" });
+  const { named, fields, provenance, all } = await cardOf(url("https://mcp.linear.app/mcp"), { by: "The session Fix the login", why: "To read the issue\nyou named" });
   expect(fields.title).toEqual({ type: "text", text: "Connect Linear?" });
   expect(fields.reason).toEqual({ type: "rows", rows: [{ label: "Wanted by", value: "The session Fix the login", name: true }, { label: "What for", value: "To read the issue you named", name: true }] });
   expect(items(fields.what)).toEqual([
@@ -44,6 +44,8 @@ test("a connector an agent proposed: the question, who wants it and why, whose i
     "mcp-linear is data only: files, no code.", "It adds: mcpServers.", "Its components reach only mcp.linear.app.",
     "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder.",
   ]);
+  // It is an address, no plugin with files: the card names none, so the apps show no inner name and offer no Review.
+  expect(named).toBeUndefined();
   expect(all).not.toContain("You added it");
   expect(provenance).toMatchObject({ by: "user-app", wanted: { by: "The session Fix the login", why: "To read the issue you named" } });
 });
@@ -78,8 +80,9 @@ test("any other plugin: its name on a line, what it does in plain words, what it
   writeFileSync(join(src, "moss.json"), JSON.stringify({ manifest: 1, id: "tarot", name: "Tarot", engines: { moss: "^1.0.0" }, contributes: { skills: ["skills/cards"], hooks: [{ id: "h", on: ["turn.start"], command: "bin/hook" }] } }));
   mkdirSync(join(src, "bin"));
   writeFileSync(join(src, "bin", "hook"), "#!/bin/sh\n", { mode: 0o755 });
-  const { fields } = await cardOf({ from: "folder", path: src }, { by: "The bot Cook", asked: true });
+  const { named, fields } = await cardOf({ from: "folder", path: src }, { by: "The bot Cook", asked: true });
   expect(fields.title).toEqual({ type: "text", text: "Add this plugin?" });
+  expect(named).toBe("tarot");
   const what = items(fields.what), detail = items(fields.detail);
   expect(what.slice(0, 2)).toEqual(["Its name: Tarot", "It runs code on your environments."]);
   expect(what.some((l) => /^It adds .*skills/.test(l) && l.includes("steps of its own"))).toBe(true);

@@ -87,8 +87,9 @@ export function brokerOkCards(broker: OkCardBroker, describe: (id: string) => Ok
           cardId = id;
           resolve(id);
         };
+        // A connector alone is no plugin to the person: its card names none, so the apps show no inner name and offer no Review of its files.
         broker.request({
-          kind: "plugin-ok", origin: "user", computers: [], effect: "other", pluginId: req.id, fields, ...(words === undefined ? {} : { words }),
+          kind: "plugin-ok", origin: "user", computers: [], effect: "other", ...(text.words?.service === true ? {} : { pluginId: req.id }), fields, ...(words === undefined ? {} : { words }),
           ...(req.children.length > 0 ? { children: req.children } : {}),
         }, { onCard: shown, ...(opts?.signal !== undefined ? { signal: opts.signal } : {}) }).then((d) => {
           if (d.by !== "card") {

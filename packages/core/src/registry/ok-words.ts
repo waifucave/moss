@@ -21,6 +21,8 @@ export interface OkWords {
   reason?: SealedValue;
   /** The technical lines said plainly above, word for word. */
   detail: string[];
+  /** It is a connector alone: an address MOSS wrote down, with no files anyone could read. */
+  service?: true;
 }
 
 /** What a plugin adds, as a person would call it. A point another plugin declares goes by its own name. */
@@ -81,6 +83,6 @@ export function okWords(o: { id: string; name: string; report: ManifestReport; p
     what: known !== undefined
       ? [`${known.name}'s own service. ${known.about}${known.limit === undefined ? "" : ` ${known.limit}`}`, yes, where, ...rest]
       : [`Its address: ${service.host}`, ...(wanted?.about ?? ["MOSS doesn't know this service or who runs it."]), yes, where, ...rest],
-    ...all, detail,
+    ...all, detail, service: true,
   };
 }
