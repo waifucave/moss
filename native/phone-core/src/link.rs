@@ -1740,6 +1740,10 @@ impl Connection {
     pub async fn mark_read(&self, bot: String, at: i64) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::mark_read(&*i, &bot, at))
     }
+    /// `session.read`, up to the event `up_to`: the person has seen the coding session that far.
+    pub async fn session_seen(&self, session: String, up_to: i64) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::session_seen(&*i, &session, up_to))
+    }
     pub async fn sessions(&self) -> Result<Vec<crate::engine::SessionRow>, CoreError> {
         typed!(self, |i| crate::engine::sessions(&*i))
     }

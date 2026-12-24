@@ -277,6 +277,12 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var failure: String?
     /// A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions.
     public var sideOf: String?
+    /// The last of its events the person has seen, on any device: what came after it is new. `nil`: never opened, or an older environment.
+    public var seen: Int64?
+    /// A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats.
+    public var chat: Bool { get { chatMark == true } set { chatMark = newValue ? true : nil } }
+    /// Absent on every other session, so a row that says nothing of chats is read as before.
+    private var chatMark: Bool?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -287,18 +293,23 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil, seen: Int64? = nil, chat: Bool = false) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf; self.seen = seen; self.chat = chat
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
-    /// The project the desktop's sidebar groups it under: its root folder's own name.
+    /// What it is called while it has no title.
+    var untitled: String { chat ? "New chat" : "Untitled" }
+    /// What stands beside its environment: its folder, or that it is a chat.
+    var place: String { chat ? "Chat" : project }
+
+    /// The project the desktop's sidebar groups it under: its root folder's own name. A chat has none.
     public var project: String {
-        guard let root, let last = root.split(separator: "/").last else { return "" }
+        guard !chat, let root, let last = root.split(separator: "/").last else { return "" }
         return String(last)
     }
 }

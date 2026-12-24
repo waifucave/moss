@@ -497,7 +497,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
@@ -581,7 +581,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
   "agent.recent": { needs: ["sessions.start"], gesture: false },
-  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
+  ...Object.fromEntries(["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"].map((m) => [m, { needs: ["plugins.read"], gesture: false }])),
   ...Object.fromEntries(["plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut", "plugin.dev.add", "plugin.dev.remove", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "plugin.dev.renew", "notify.setMuted", "plugin.setEnabled"].map((m) => [m, { needs: ["plugins.manage"], gesture: true }])),
 };
 /** One active message action, as the part's own spot resolves it. */
@@ -648,6 +648,7 @@ const WORST: Record<string, Worst> = {
   "session.taskOutput": "read", // what one background command printed
   "session.servers": "read", // which web servers the session has, by address and program
   "session.switchBranch": "user's permission press", // git's own switch in the session's folder, which loses nothing: refused where it can't carry the changes, and while an agent works there
+  "session.connectorSignIn": "user's permission press", // starts a connector's sign-in in the person's own browser: their own press on Sign in; the part never sees the address
   "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
@@ -675,6 +676,7 @@ const WORST: Record<string, Worst> = {
   "plugin.ui": "read",
   "plugin.index.list": "read",
   "plugin.index.search": "read",
+  "plugin.connector.list": "read",
   "models.list": "read",
   "plugin.setEnabled": "sealed card", // turning a found plugin on raises its OK card; turning an OK'd plugin back on (or off) is a gesture (accepted)
   "plugin.logs": "read", // its own file only, key-looking runs cut to "…"
@@ -1039,7 +1041,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
@@ -1197,6 +1199,41 @@ describe("the account's sign-in and sign-out", () => {
   });
 });
 
+describe("a plugin's sign-in that goes on in the browser", () => {
+  const go = (answer: unknown, over: Partial<Parameters<typeof route>[0]> = {}) => {
+    const opened: string[] = [];
+    let presses = 1;
+    const { r } = route({
+      tree: { windowId: 1, pluginId: "moss/plugin-index" }, method: "plugin.auth.signIn", params: { id: "notes", index: 0 }, gesture: true,
+      request: async () => answer, openLink: (u) => { opened.push(u); }, ...over,
+    });
+    r.takeGesture = () => presses-- > 0;
+    return { run: routeCall(r).then((v) => v, (e: Error) => e.message), opened };
+  };
+
+  test("one press does it all: the engine is asked, the app opens its page, and the part hears the state without the address", async () => {
+    const c = go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize?x=1" });
+    expect(await c.run).toEqual({ state: "refreshing" });
+    expect(c.opened).toEqual(["https://notes.example/authorize?x=1"]);
+    const local = go({ state: "refreshing", authorizeUrl: "http://127.0.0.1:4100/authorize" });
+    expect(await local.run).toEqual({ state: "refreshing" });
+    expect(local.opened).toHaveLength(1);
+  });
+
+  test("a sign-in with no page is answered as it is", async () => {
+    const c = go({ state: "signed-in" });
+    expect([await c.run, c.opened]).toEqual([{ state: "signed-in" }, []]);
+  });
+
+  test("a page that isn't opened is said: an address that isn't secure, or an app that opens none", async () => {
+    for (const url of ["http://notes.example/authorize", "javascript:alert(1)", "not an address"]) {
+      const c = go({ state: "refreshing", authorizeUrl: url });
+      expect([await c.run, c.opened]).toEqual(["The sign-in page wasn't opened, because its address isn't a secure web address.", []]);
+    }
+    expect(await go({ state: "refreshing", authorizeUrl: "https://notes.example/authorize" }, { openLink: undefined }).run).toBe("This app can't open a sign-in page in your browser.");
+  });
+});
+
 describe("a part's own sign-ins", () => {
   const ask = (id: unknown, method = "plugin.auth.list") => {
     const sent: unknown[] = [];
@@ -1262,6 +1299,9 @@ describe("the Plugins page's calls as main sends them", () => {
     const pasted = page("plugin.install", { source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }, { tokens });
     await routeCall(pasted.r);
     expect(pasted.sent).toEqual([{ source: { from: "wrap", kind: "mcp-config", value: "{\"mcpServers\":{}}" } }]);
+    const listed = page("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true, more: 1 }, { tokens });
+    await routeCall(listed.r);
+    expect(listed.sent).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.notes.example/mcp" }, connect: true }]);
     const npm = page("plugin.install", { source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }, { tokens });
     await routeCall(npm.r);
     expect(npm.sent).toEqual([{ source: { from: "npm", name: "moss-tarot", version: "1.0.0" } }]);

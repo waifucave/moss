@@ -3,7 +3,8 @@
 //
 // A folder is read when something says it may have changed, never on a clock: once after the start (the lately used ones),
 // after the tool calls of a turn (spaced by how long a reading takes), at a turn's end, when git writes `HEAD` or its index
-// there (the person switched or committed in a terminal), and when the person opens the session's overview.
+// there (the person switched or committed in a terminal), and when the person opens the session's overview. What a person looks
+// to the row for, a turn's end and another commit or branch in `HEAD`, doesn't wait out the spacing of the tool calls.
 //
 // Which pull requests are a session's: those of the branches its folder was on as its turns ended (kept with the session),
 // or of the branch the folder is on now while it has none. One that was over before the session began is an older branch's
@@ -44,6 +45,8 @@ interface Folder {
   read: boolean;
   reading?: Promise<void>;
   timer?: ReturnType<typeof setTimeout>;
+  /** When `timer` is up. */
+  due: number;
   again: boolean;
   ended: Set<string>;
   lastAt: number;
@@ -161,7 +164,7 @@ export class WorkFeed {
 
   #folder(dir: string): Folder {
     let f = this.#folders.get(dir);
-    if (f === undefined) this.#folders.set(dir, (f = { read: false, again: false, ended: new Set(), lastAt: 0, lastMs: 0 }));
+    if (f === undefined) this.#folders.set(dir, (f = { read: false, due: 0, again: false, ended: new Set(), lastAt: 0, lastMs: 0 }));
     return f;
   }
 
@@ -176,7 +179,7 @@ export class WorkFeed {
       const f = this.#folder(dir);
       f.again = true;
       f.ended.add(v.id);
-      this.#soon(dir);
+      this.#soon(dir, true);
     } else if (!this.#folders.has(dir)) this.#soon(dir);
     // A session new to a folder that was read already says what the folder does.
     else if (!this.#sent.has(v.id)) {
@@ -199,16 +202,23 @@ export class WorkFeed {
     }
   }
 
-  #soon(dir: string): void {
+  /** Reads the folder again, spaced: what comes many times a turn takes a tenth of the time at most. `waited`: a person waits to see this
+   *  one, so it comes before a reading set for later, and only as long after the last one as that took (a rebase moves `HEAD` in a row). */
+  #soon(dir: string, waited = false): void {
     if (this.#closed) return;
     const f = this.#folder(dir);
-    if (f.timer !== undefined) return;
-    const gap = Math.max(this.o.gapMs ?? GAP_MIN_MS, f.lastMs * 10);
-    const settle = this.o.settleMs ?? SETTLE_MS;
+    const now = Date.now();
+    const gap = waited ? f.lastMs : Math.max(this.o.gapMs ?? GAP_MIN_MS, f.lastMs * 10);
+    const due = Math.max(now + (this.o.settleMs ?? SETTLE_MS), f.lastAt === 0 ? 0 : f.lastAt + gap);
+    if (f.timer !== undefined) {
+      if (due >= f.due) return;
+      clearTimeout(f.timer);
+    }
+    f.due = due;
     f.timer = setTimeout(() => {
       f.timer = undefined;
       void (f.reading ?? Promise.resolve()).then(() => this.#read(dir, f));
-    }, Math.max(settle, f.lastAt === 0 ? settle : f.lastAt + gap - Date.now()));
+    }, due - now);
     (f.timer as { unref?: () => void }).unref?.();
   }
 
@@ -272,7 +282,7 @@ export class WorkFeed {
     if ([...this.#folders.values()].filter((x) => x.watcher !== undefined).length >= FOLDERS_MAX) return;
     try {
       f.watcher = watchFiles(gitDir, { persistent: false }, (_e, name) => {
-        if (name === null || name === "HEAD" || name === "index") this.#soon(dir);
+        if (name === null || name === "HEAD" || name === "index") this.#soon(dir, name === "HEAD");
       });
       f.watcher.on("error", () => { f.watcher?.close(); f.watcher = undefined; });
     } catch { /* read at the other moments all the same */ }

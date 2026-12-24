@@ -1,6 +1,7 @@
 // MOSS Code's window has two sides, switched at the sidebar's top: chats (`SessionView.chat`) and coding. What the window shows says which
 // one it is on; a page that belongs to neither (Settings, the plugins, an app) leaves it where it was.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { chatOf } from "@waifucave/moss-plugin-sdk/chat-versions";
 import type { ShellRoute } from "./Shell";
 
 export type Side = "chat" | "code";
@@ -15,6 +16,14 @@ export function sideOf(route: ShellRoute | undefined, session: Pick<SessionView,
   if (route?.route === "new") return route.params.chat !== undefined ? "chat" : "code";
   if (route?.route === "start") return "code";
   return route?.route === "agent" && session !== undefined ? (session.chat !== undefined ? "chat" : "code") : undefined;
+}
+
+/** The strip's tabs with the session shown: a chat has one, whichever of its versions that shows. */
+export function withTab(tabs: readonly string[], shown: string, sessions: readonly SessionView[] | undefined): readonly string[] {
+  if (tabs.includes(shown)) return tabs;
+  const at = sessions?.find((s) => s.id === shown);
+  const same = at?.chat === undefined ? undefined : tabs.find((id) => { const s = sessions!.find((x) => x.id === id); return s?.chat !== undefined && chatOf(s) === chatOf(at); });
+  return same === undefined ? [...tabs, shown] : tabs.map((id) => (id === same ? shown : id));
 }
 
 /** Where the switch leads: the last place on that side while it is still there, else where the side begins. */

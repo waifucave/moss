@@ -61,11 +61,9 @@ describe("a macro import is refused, never run (the plugin builder)", () => {
  * the contents of strings, templates (their `${…}` code kept) and regex literals blanked (their delimiters kept).
  */
 export function lex(text: string): { code: string; bare: string } {
-  const code = text.split("");
-  const bare = text.split("");
-  const blank = (from: number, to: number, both: boolean): void => {
-    for (let k = from; k < to; k++) if (text[k] !== "\n") { bare[k] = " "; if (both) code[k] = " "; }
-  };
+  // What is blanked, in order: from, to, and whether in `code` too.
+  const cuts: Array<readonly [from: number, to: number, both: boolean]> = [];
+  const blank = (from: number, to: number, both: boolean): void => { if (to > from) cuts.push([from, Math.min(to, text.length), both]); };
   let i = 0;
   let prev = "";
   const regexBefore = new Set(["", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";", "+", "-", "*", "%", "<", ">", "~", "^"]);
@@ -85,8 +83,15 @@ export function lex(text: string): { code: string; bare: string } {
     if (text[i] === "$") { templates.push(depth); i += 2; prev = "{"; } else { i++; prev = "x"; }
   };
   while (i < text.length) {
+    // Most of a file is names, spaces and plain signs: they only say what stood last.
+    const kind = KIND[text.charCodeAt(i)] ?? (/\s/.test(text[i]!) ? SPACE : SIGN);
+    if (kind !== MARK) {
+      if (kind !== SPACE) prev = kind === NAME ? "x" : text[i]!;
+      i++;
+      continue;
+    }
     const c = text[i]!;
-    if (c === "/" && text[i + 1] === "/") { const s = i; while (i < text.length && text[i] !== "\n") i++; blank(s, i, true); continue; }
+    if (c === "/" && text[i + 1] === "/") { const s = i; const e = text.indexOf("\n", i); i = e < 0 ? text.length : e; blank(s, i, true); continue; }
     if (c === "/" && text[i + 1] === "*") { const s = i; const e = text.indexOf("*/", i + 2); i = e < 0 ? text.length : e + 2; blank(s, i, true); continue; }
     if (c === '"' || c === "'") { string(c); prev = "x"; continue; }
     if (c === "`") { i++; template(); continue; }
@@ -112,11 +117,25 @@ export function lex(text: string): { code: string; bare: string } {
       if (templates.length > 0 && templates.at(-1) === depth) { templates.pop(); i++; template(); continue; }
       depth--;
     }
-    if (!/\s/.test(c)) prev = /[\w$)\].]/.test(c) ? "x" : c;
+    prev = c;
     i++;
   }
-  return { code: code.join(""), bare: bare.join("") };
+  const without = (all: boolean): string => {
+    const out: string[] = [];
+    let at = 0;
+    for (const [from, to, both] of cuts) {
+      if (!all && !both) continue;
+      out.push(text.slice(at, from), text.slice(from, to).replace(/[^\n]/g, " "));
+      at = to;
+    }
+    out.push(text.slice(at));
+    return out.join("");
+  };
+  return { code: without(false), bare: without(true) };
 }
+/** What a character of ASCII is to the lexer: a space, part of a name (or the end of an expression), a mark it looks closer at, or another sign. */
+const SPACE = 1, NAME = 2, MARK = 3, SIGN = 0;
+const KIND = Array.from({ length: 128 }, (_, n) => { const c = String.fromCharCode(n); return /\s/.test(c) ? SPACE : /[\w$)\].]/.test(c) ? NAME : /["'`/+\-{}]/.test(c) ? MARK : SIGN; });
 
 /** The text between the `(` at `open` and its matching `)` (in already-lexed `bare`). */
 function argsAt(bare: string, open: number): string {
@@ -162,9 +181,17 @@ function tracked(patterns: string[]): string[] {
   if (r.status !== 0) throw new Error(`git ls-files failed: ${r.stderr}`);
   return r.stdout.split("\0").filter((f) => f !== "" && !f.includes("node_modules/"));
 }
+/** Words without which a file holds nothing a pin below looks for: each finding names one, as it stands in the file (the lexer only blanks). */
+const NEEDED = ["Bun", "Transpiler", `"build"`, "'build'", `"macro"`, "'macro'"];
+/** The tracked sources that could hold a finding: git looks through them all, and only these are read and lexed. */
+function candidates(): string[] {
+  const r = spawnSync("git", ["grep", "-lzaF", "--no-color", "--full-name", ...NEEDED.flatMap((w) => ["-e", w]), "--", ...SOURCES], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0) throw new Error(`git grep failed: ${r.stderr}`);
+  return r.stdout.split("\0").filter((f) => f !== "" && !f.includes("node_modules/"));
+}
 const lexed = (() => {
   let cache: Array<{ file: string; code: string; bare: string }> | undefined;
-  return () => (cache ??= tracked(SOURCES).map((file) => ({ file, ...lex(readFileSync(join(REPO, file), "utf8")) })));
+  return () => (cache ??= candidates().map((file) => ({ file, ...lex(readFileSync(join(REPO, file), "utf8")) })));
 })();
 
 const LAST_MACROS_OFF = /^\.\.\.\s*\(?\s*\{\s*macros\s*:\s*false\s*\}\s*(?:as\s+object\s*)?\)?$/;
@@ -289,7 +316,13 @@ function argvProblems(file: string, code: string, bare: string): { calls: number
 }
 
 describe("the pins catch what they pin", () => {
-  const check = (src: string) => { const { code, bare } = lex(src); return [...buildProblems("f", code, bare).problems, ...transpilerProblems("f", code, bare).problems, ...argvProblems("f", code, bare).problems]; };
+  const check = (src: string) => {
+    const { code, bare } = lex(src);
+    const found = [...buildProblems("f", code, bare).problems, ...transpilerProblems("f", code, bare).problems, ...argvProblems("f", code, bare).problems];
+    // A file with such a line is among those looked at (`candidates`).
+    if (found.length > 0) expect([src, NEEDED.some((w) => src.includes(w))]).toEqual([src, true]);
+    return found;
+  };
   test("aliases, a missing or misplaced switch, a switch only in a comment or a nested object", () => {
     expect(check("await Bun.build({ a: 1, ...{ macros: false } });")).toEqual([]);
     expect(check("await Bun.build({ ...{ macros: false }, ...config });")).toEqual(["f: Bun.build(…)'s last entry isn't `...{ macros: false }`"]);

@@ -18,7 +18,7 @@ import { chatTools, MOSS_CODE_ID, MOSS_CODE_QUIRKS, MossCodeBackend, type MossCo
 import { SessionMoves } from "../moves";
 import { agentMethods } from "../rpc";
 import { mayTellPerson } from "../../notify/core-updates";
-import { Besides } from "../beside";
+import { besideCall, Besides } from "../beside";
 import { forkSaved } from "../saved-fork";
 import { deleteSession } from "../../deletion/session-rpc";
 import { SentFiles } from "../sent-files";
@@ -195,7 +195,7 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await say(w, id, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
     const besides = new Besides({
       host, manager: w.manager, self: () => "Studio", backend: () => ({ quirks: MOSS_CODE_QUIRKS, inProcess: true }), fork: (from, at) => forkSaved(w.mossHome, from, at, join(w.mossHome, "sdk", "projects")),
-      folder: (r) => w.manager.startRoot(r), chatFolder: (root, as, aside) => w.manager.chatBeside(root, as, aside), worktree: { make: async () => { throw new Error("no worktree"); }, drop: async () => {} },
+      folder: (r) => w.manager.startRoot(r), chatFolder: (root, as, how) => w.manager.chatBeside(root, as, how), worktree: { make: async () => { throw new Error("no worktree"); }, drop: async () => {} },
     });
     const side = (await besides.sideChat(id)).id;
     const files = new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => "Studio" });
@@ -211,6 +211,70 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect([back(api).includes("a plan"), back(api).includes("outside this chat's folder"), existsSync(join(copy, "more.md")), existsSync(join(folder, "more.md"))]).toEqual([true, true, true, false]);
     await deleteSession({ home: w.mossHome, host, openCard: (() => { throw new Error("not asked"); }) as never }, id);
     expect([existsSync(folder), existsSync(chatFolderOf(w.mossHome, side)), existsSync(join(copy, "plan.md"))]).toEqual([false, false, true]);
+  }, 60_000);
+
+  test("a message written anew makes another version of the same chat: what came before is known, what came after stays with the first, and name, pin, archive and deletion are for both", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url, { namedHost: true });
+    const host = w.host as unknown as DurableSessionHost;
+    const { id, folder } = await start(w, "a word: quince");
+    await say(w, id, "and a second one");
+    await say(w, id, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
+    host.organize(id, { title: "Words" });
+    const besides = new Besides({
+      host, manager: w.manager, self: () => "Studio", backend: () => ({ quirks: MOSS_CODE_QUIRKS, inProcess: true }), fork: (from, at) => forkSaved(w.mossHome, from, at, join(w.mossHome, "sdk", "projects")),
+      folder: (r) => w.manager.startRoot(r), chatFolder: (root, as, how) => w.manager.chatBeside(root, as, how), worktree: { make: async () => { throw new Error("no worktree"); }, drop: async () => {} },
+    });
+    const mine = (of: string) => host.history(of).filter((r) => r.type === "input").map((r) => r.seq);
+    const version = async (of: string, n: number) => (await besideCall(besides, "session.branch", { id: of, place: "folder", instead: mine(of)[n] })).id;
+
+    // The second message: the first exchange is known, and the folder is as it is now, which is said.
+    const b = await version(id, 1);
+    const at = host.get(b)!.chat!.version!.at;
+    expect(host.get(b)).toMatchObject({ title: "Words", chat: { version: { root: id, from: id, files: true } } });
+    expect([at > mine(id)[0]!, at <= mine(id)[1]!, existsSync(join(chatFolderOf(w.mossHome, b), "plan.md"))]).toEqual([true, true, true]);
+    await say(w, b, "another second one");
+    const heard = JSON.stringify(api.asked.at(-1)!.messages);
+    expect([heard.includes("quince"), heard.includes("and a second one"), heard.includes("writes their message anew"), heard.includes("another second one")]).toEqual([true, false, true, true]);
+    expect([mine(id).length, mine(b).length]).toEqual([3, 2]);
+
+    // The same message once more, from the new version: beside the others, not under it. The first message: from the start, with nothing known.
+    const c = await version(b, 1);
+    expect(host.get(c)!.chat!.version).toMatchObject({ root: id, from: id, at });
+    const d = await version(b, 0);
+    expect(host.get(d)!.chat!.version).toMatchObject({ root: id, from: id, at: 0 });
+    await say(w, d, "a word: medlar");
+    expect(JSON.stringify(api.asked.at(-1)!.messages)).not.toContain("quince");
+
+    // One of a version's own is that version's.
+    await say(w, b, "a third one");
+    expect(host.get(await version(b, 2))!.chat!.version).toMatchObject({ root: id, from: b });
+    // Going on from an answer is a chat of its own.
+    const apart = (await besides.branch(b, { place: "folder" })).id;
+    expect(host.get(apart)!.chat).toEqual({});
+
+    host.organize(c, { title: "Fruit" });
+    host.organize(b, { pinned: true });
+    host.organize(d, { archived: true });
+    expect([id, b, c, d].map((x) => { const v = host.get(x)!; return [v.title, v.pinned, v.archived]; })).toEqual(Array.from({ length: 4 }, () => ["Fruit", true, true]));
+    expect(host.get(apart)!.archived).toBeUndefined();
+    await deleteSession({ home: w.mossHome, host, openCard: (() => { throw new Error("not asked"); }) as never }, c);
+    expect([id, b, c, d].map((x) => [host.get(x), existsSync(chatFolderOf(w.mossHome, x))])).toEqual(Array.from({ length: 4 }, () => [undefined, false]));
+    expect([host.get(apart)?.id, existsSync(chatFolderOf(w.mossHome, apart))]).toEqual([apart, true]);
+  }, 90_000);
+
+  test("a message is written anew only in a chat that rests, and only the first one after an answer", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url, { namedHost: true });
+    const { id } = await start(w, "hello");
+    const besides = (status: string) => new Besides({
+      host: { get: (x: string) => ({ ...w.host.get(x)!, status }), keptHere: () => true, handing: () => undefined, length: (x: string) => w.host.history(x).length, history: (x: string, o: object) => w.host.history(x, o) } as never, manager: w.manager, self: () => "Studio", backend: () => ({ quirks: MOSS_CODE_QUIRKS, inProcess: true }),
+      fork: async () => "", folder: async (r) => r, worktree: { make: async () => { throw new Error("no worktree"); }, drop: async () => {} },
+    });
+    const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
+    const seq = w.host.history(id).find((r) => r.type === "input")!.seq;
+    expect(await why(besides("running").version(id, seq))).toBe("Write the message anew once the chat has finished its answer.");
+    expect(await why(besides("idle").version(id, seq + 1))).toBe("That message isn't in this chat.");
   }, 60_000);
 
   test("at read-only it changes nothing", async () => {

@@ -8,7 +8,7 @@ import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { SessionTask, type SessionView, type SessionWork, type SessionWorkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
@@ -378,7 +378,7 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
     history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
     tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
   };
-  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+  return { host, work, branches, stopped, tasks, record: (record: SessionRecord) => { for (const fn of taps) fn({ record, view: views.find((v) => v.id === record.sessionId)! }); }, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
 
@@ -403,6 +403,24 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a tool call's change waits for the next reading's time; a turn's end and a switch made in a terminal don't", async () => {
+    const { dir } = clone();
+    const h = hostOf([view()]);
+    const feed = new WorkFeed({ host: h.host, pulls: new PullRequests({ gh: ghStandIn().gh, changed: () => {} }), folderOf: () => dir, firstLookMs: 0, gapMs: 60_000, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.changes === 1);
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.record(driver(1, { type: "tool_result" }));
+    await Bun.sleep(100);
+    expect(h.work.get("s_code")!.changes).toBe(1);
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
     feed.close();
   });
 
@@ -533,6 +551,18 @@ describe("the calls", () => {
     expect([ended, s.h.stopped]).toEqual([["cmd1"], ["s_child"]]);
     await s.call("session.clearTasks");
     expect((await s.call("session.tasks")).tasks.map((t: any) => t.id)).toEqual(["s_child"]);
+  });
+
+  test("a connector's work goes on when the agent's process ends, and an older window reads it as an ordinary command", async () => {
+    const s = service({ views: [view()] });
+    s.h.tasks.started("s_code", "connector-1", { kind: "command", connector: true, title: "Video studio", startedAt: 5, note: () => "1 of 3", stop: () => {} });
+    s.h.tasks.started("s_code", "cmd1", { kind: "command", title: "Build" });
+    expect(s.h.tasks.gone("s_code")).toEqual(["connector-1"]);
+    const all = await s.call("session.tasks");
+    expect(all.tasks.map((t: any) => [t.id, t.state])).toEqual([["connector-1", "running"], ["cmd1", "done"]]);
+    expect(all.tasks[0]).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true, connector: true, note: "1 of 3" });
+    const older = SessionTask.omit({ connector: true, note: true });
+    expect(older.parse(all.tasks[0])).toEqual({ id: "connector-1", kind: "command", title: "Video studio", state: "running", startedAt: 5, failed: 0, canStop: true });
   });
 
   test("what a command printed so far is read from its file, its end when it is long", async () => {

@@ -261,6 +261,8 @@ export class FakeCdpTransport implements CdpTransport {
   inputDelay?: (method: string, params: Record<string, unknown>) => number;
   /** Any command's answer delayed (ms), by method and CDP session. */
   commandDelay?: (method: string, session?: string) => number;
+  /** How long a file's next bytes take to come (at once without it). */
+  arriving?: (bytes: number) => Promise<void>;
   /** Called with every command the fake accepts, before it is answered. */
   onSend?: (method: string, params: Record<string, unknown>, session?: string) => void;
   /** A navigation's commit comes this long after it STARTED (`Page.frameStartedLoading` at once, as a browser says). */
@@ -818,8 +820,10 @@ export class FakeCdpTransport implements CdpTransport {
       case "IO.read": {
         const st = t.streams.get(String(params.handle));
         if (st === undefined || st.session !== (session ?? "") || params.offset !== undefined || typeof params.size !== "number" || params.size < 1 || params.size > CDP_IO_READ_MAX) throw new TransportError("not_allowed", "IO.read: only our own stream, no offset, at most 1 MiB");
-        const chunk = st.data.subarray(st.off, st.off + Math.min(Number(params.size ?? CDP_IO_READ_MAX), 64 * 1024));
+        const chunk = st.data.subarray(st.off, st.off + Number(params.size));
         st.off += chunk.length;
+        // As Chromium does (devtools_stream_pipe.cc): a lone read is answered once all it asked for is there, or the file has ended.
+        await this.arriving?.(chunk.length);
         return r({ data: chunk.toString("base64"), base64Encoded: true, eof: st.off >= st.data.length });
       }
       case "IO.close": t.streams.delete(String(params.handle)); return r({});

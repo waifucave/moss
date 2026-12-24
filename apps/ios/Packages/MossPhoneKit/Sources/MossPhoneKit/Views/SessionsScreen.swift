@@ -8,7 +8,7 @@ struct SessionListRow: View {
 
     var body: some View {
         let state: SessionBadge = waiting ? .needsYou : session.badge
-        let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? "Untitled")
+        let title = session.isProjectLead && grouped ? "Main agent" : (session.title ?? session.untitled)
         HStack(spacing: 8) {
             Text(title).font(.body).fadesWhenLong(alwaysFade: true)
             Spacer(minLength: 0)

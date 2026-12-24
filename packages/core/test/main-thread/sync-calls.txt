@@ -439,6 +439,8 @@ browser/headless/winpipe.ts | ffi CreateProcessW | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateJobObject | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateProcess | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi WriteFile | 1 | NOT YET JUDGED (LS)
+browser/own-browser.ts | existsSync | 2 | kept sync: what was kept of the connection, once at start, and one folder a browser when the person opens Settings or presses Connect
+browser/own-browser.ts | readFileSync | 1 | kept sync: what was kept of the connection (three short values), once at start
 build-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | closeSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -1387,6 +1389,12 @@ plugin-host/api/storage.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/storage.ts | renameSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/api/storage.ts | writeFileSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
+plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start
+plugin-host/connector-icons.ts | renameSync | 1 | kept sync: one picture put in its place, once a week a connector at most
+plugin-host/connector-icons.ts | rmSync | 2 | kept sync: one picture of its own, when another takes its place or its connector is removed
+plugin-host/connector-icons.ts | statSync | 1 | kept sync: the age of each picture kept, once at start
+plugin-host/connector-icons.ts | writeFileSync | 1 | kept sync: one picture of at most 256 KB, once a week a connector at most
 plugin-host/daemon-host.ts | appendFileSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | mkdirSync | 3 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)
 plugin-host/daemon-host.ts | realpathSync | 1 | TO FIX (LS): may run in a listener of the plugin registry's put (whole file marked, not yet traced call by call)

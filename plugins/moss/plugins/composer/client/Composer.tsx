@@ -27,6 +27,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { MenuPlace } from "./MenuPlace";
 import { ChoiceMenu, type MenuItem, type MenuSection, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
@@ -503,6 +504,8 @@ export function Composer(props: ComposerProps) {
   const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: LEVEL_WORDS[level!.follows!]?.short ?? levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const adding = slash?.folders;
+  const openers = { add: addButton, model: modelPill, level: levelPill, attached: attachedPill, folder: folderPill, environment: environmentPill, branch: branchPill, context: contextPill };
+  const menuSide = adding || menu === "add" || menu === "attached" || menu === "folder" || menu === "environment" || menu === "branch" || (menu === "level" && controlsInside) ? "start" : "end";
   const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
   const openMenu =
     cardPending ? null : adding ? (
@@ -694,7 +697,7 @@ export function Composer(props: ComposerProps) {
         }
       }}
     >
-      {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
+      {openMenu && <MenuPlace key={adding ? "adding" : menu} opener={() => (adding ? folderPill : openers[menu as keyof typeof openers])?.current ?? (openOption && optionPills.current.get(openOption.id)) ?? null} side={menuSide} {...(menu === "add" && !adding ? { gap: 7 } : {})}>{openMenu}</MenuPlace>}
       {slashMenu.node}
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}

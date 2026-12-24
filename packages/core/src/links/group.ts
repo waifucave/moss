@@ -206,7 +206,7 @@ export class GroupKeeper {
     const answer = await this.#ask({
       kind: "change", origin: "user", computers: [], effect: "other", change: "device-revoke", computersOnly: {}, ...(aboutDevice === undefined ? {} : { aboutDevice }),
       fields: {
-        title: { type: "text", text: "Remove this device from your devices' group?" },
+        title: { type: "text", text: "Remove this device?" },
         what: { type: "text", text: "The device named below let the ones listed under it in during the last 7 days. They leave with it, unless you check them to keep them. Check only the ones you recognise." },
         detail: nameRows([{ label: "The device to remove", value: name }]),
       },
@@ -493,7 +493,7 @@ export class GroupKeeper {
     const { ok } = await this.#ask({
       kind: "change", origin: "user", computers: [], effect: "other", change: "device-revoke", computersOnly: {}, ...(target === undefined ? {} : { aboutDevice: target }),
       fields: {
-        title: { type: "text", text: "Remove this device from your devices?" },
+        title: { type: "text", text: "Remove this device?" },
         what: { type: "text", text: "Another of your devices asks to revoke the device named below." },
         detail: nameRows([{ label: "The device to remove", value: name }, { label: "Asked by", value: asker }, ...keptNames.map((n) => ({ label: "Kept", value: n }))]),
       },
