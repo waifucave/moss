@@ -73,6 +73,10 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
         return try await mapped { try await core.joinPhonePairing(computerId: id, app: app == .moss ? .moss : .code, shared: storage).link }
     }
     var deviceName: String { core.identity().name }
+    var deviceID: String { core.identity().deviceId }
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone {
+        do { let s = try core.samePhone(computerId: computerId, first: first); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
+    }
     func pairedComputers() throws -> [LinkComputer] {
         do { return try core.pairedComputers().map(\.link) } catch { throw linkError(error) }
     }
@@ -489,6 +493,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func sessionConnections() async throws -> [SessionConnection] {
         let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
         return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
+    }
+    func readEnvironments() async throws -> LinkGroup {
+        try await mapped { let g = try await c.readEnvironments(); return LinkGroup(environments: g.environments.map(\.link), selfOut: g.selfOut) }
+    }
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool {
+        try await mapped { try await c.saySamePhone(other: SamePhone(publicKey: other.publicKey, sig: other.sig)) }
     }
     func environmentStates() async throws -> [CodeEnvironment] {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }

@@ -396,6 +396,7 @@ for AP in light dark; do
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP moss $MOSS settings-tab-devices-largest -screen settings -settingsTab devices -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
   shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
@@ -409,6 +410,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP moss $MOSS host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP moss $MOSS host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
+  # Every environment by one pairing: the phone's page leaves them together.
+  shoot $AP moss $MOSS settings-joined -screen settings -scenario joinedHosts -settingsTab phone
   shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b idle-ink asleep-ink done-ink; do
@@ -488,6 +493,8 @@ for AP in light dark; do
   shoot $AP code $CODE host-keys -screen settings -scenario quiet -settingsTab 'keys'
   shoot $AP code $CODE host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
   shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP code $CODE host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP code $CODE host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply

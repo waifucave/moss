@@ -339,7 +339,10 @@ public struct PairedHost: Identifiable, Hashable, Sendable {
     public var isActive: Bool
     /// Whether the phone can reach it now, when the client knows (nil: not known; no mark is drawn).
     public var reachable: Bool?
-    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil) {
+    /// One of the person's environments this phone has by one pairing with any of them: it leaves them all, never one.
+    public var joined: Bool
+    public init(id: String, name: String, deviceName: String, lastSeen: Int64? = nil, isActive: Bool = false, reachable: Bool? = nil, joined: Bool = false) {
+        self.joined = joined
         self.id = id; self.name = name; self.deviceName = deviceName; self.lastSeen = lastSeen; self.isActive = isActive; self.reachable = reachable
     }
 }
@@ -396,6 +399,8 @@ public struct PhoneRoutine: Identifiable, Decodable, Sendable {
 
 /// What the engine tells a phone as it happens (the `receives` list of the remote allowlist, boiled down to what screens use).
 public enum EngineEvent: Hashable, Sendable {
+    /// The environments this phone has changed: one came in or went, or has another name.
+    case hostsChanged
     case activity(PhoneActivity)
     case answerFinished
     case botChanged(Bot)

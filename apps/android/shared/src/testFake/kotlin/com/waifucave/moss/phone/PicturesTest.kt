@@ -89,12 +89,15 @@ val PICTURES = listOf(
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
     host("opensky", "tab-opensky"),
     host("privacy", "tab-privacy"),
+    host("devices", "tab-devices"),
+    host("devices-largest", "tab-devices").copy(fontScale = 2f),
     host("keys", "tab-keys"),
     host("add-provider", "tab-keys", "add-provider"),
     host("provider-key", "tab-keys", "add-provider", "provider-moss/model-mistral#0"),
     host("secret-new", "tab-keys", "add-secret"),
     host("secret", "tab-keys", "secret-calendar"),
     host("devices", "tab-devices"),
+    host("device-main", "tab-devices", "device-studio0000000001"), host("device-phone", "tab-devices", "device-phone00000000003"),
     host("device", "tab-devices", "device-laptop0000000002"),
     host("voice", "tab-plugin:moss/voice"),
     host("plugins", "tab-plugins", code = true),
@@ -364,6 +367,7 @@ val PICTURES = listOf(
     Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
+    moss("settings-hosts-joined", FakeLaunch.of(Screen.settings, scenario = Scenario.joinedHosts), press = "This phone"),
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->

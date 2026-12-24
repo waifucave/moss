@@ -18,7 +18,10 @@ final class HostsRailModel {
         await load()
         for await event in events {
             if Task.isCancelled { break }
-            if case .connection = event { await load() }
+            switch event {
+            case .connection, .hostsChanged: await load()
+            default: break
+            }
         }
     }
 

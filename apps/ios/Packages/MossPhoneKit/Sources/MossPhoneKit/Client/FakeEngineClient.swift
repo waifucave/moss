@@ -126,6 +126,8 @@ public actor FakeEngineClient: EngineClient {
         case multiHost
         /// As `multiHost`, and a third host, Laptop, that can't be reached now (the host rail's three hosts).
         case threeHosts
+        /// As `multiHost`, the two by one pairing with either: the person's devices are one group.
+        case joinedHosts
     }
 
     private struct HostRecord {
@@ -521,7 +523,7 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             conversations["c1"] = SampleData.thinkingConversation()
             statusLines["c1"] = "Working"
-        case .multiHost, .threeHosts:
+        case .multiHost, .threeHosts, .joinedHosts:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             noticeList = SampleData.notices
         }
@@ -530,7 +532,7 @@ public actor FakeEngineClient: EngineClient {
             activeHostID = p.id
             hostOrder = [p.id]
             hostRecords[p.id] = snapshotActive(id: p.id, paired: p)
-            if scenario == .multiHost || scenario == .threeHosts {
+            if scenario == .multiHost || scenario == .threeHosts || scenario == .joinedHosts {
                 let ws = Self.makeSecondHostRecord(lastSeen: SampleData.now - 120_000)
                 hostOrder.append(ws.id)
                 hostRecords[ws.id] = ws
@@ -1716,7 +1718,7 @@ public actor FakeEngineClient: EngineClient {
         return hostOrder.compactMap { id in
             guard let rec = hostRecords[id] else { return nil }
             let reachable: Bool = { if case .unreachable = rec.connection { return false } else { return true } }()
-            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID, reachable: reachable)
+            return PairedHost(id: rec.id, name: rec.paired.name, deviceName: rec.paired.deviceName, lastSeen: rec.paired.lastSeen, isActive: rec.id == activeHostID, reachable: reachable, joined: scenario == .joinedHosts)
         }
     }
 
@@ -1753,7 +1755,9 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var unpairCount = 0
     public func unpair() async {
         unpairCount += 1
-        if let activeHostID {
+        if scenario == .joinedHosts {
+            for id in hostOrder.sorted(by: { a, b in a != activeHostID && b == activeHostID }) { _ = await removeHost(id: id) }
+        } else if let activeHostID {
             _ = await removeHost(id: activeHostID)
         } else {
             clearActiveFields()

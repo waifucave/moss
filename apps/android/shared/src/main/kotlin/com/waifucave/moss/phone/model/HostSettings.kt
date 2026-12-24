@@ -49,10 +49,23 @@ data class HostToolGroup(val plugin: String, val name: String, val server: Strin
     val offers get() = tools.isNotEmpty() && tools.all { it.availability != null }
 }
 
-/** One of the person's devices (`device.list`). `isSelf`: the environment this phone is linked to, which can't remove itself. */
+/** One of the person's devices (`device.list`). `isSelf`: the environment this phone is linked to, which can't remove itself. `isCaller`: this phone's own
+ *  row, whichever of its apps asks; only an environment that keeps the person's devices as one group says it. */
 data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.Environment, val apps: List<PhoneApp> = emptyList(), val isSelf: Boolean = false,
-                      val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null) {
+                      val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null, val isCaller: Boolean = false) {
     enum class Kind { Environment, Phone, Browser }
+    /** What a device's own page offers. */
+    enum class Offer { Leave, TransferMain, MakeMain, Remove }
+
+    /** In one group: this phone leaves, the main environment hands that on, any other device is removed; the environment that is asked can't remove itself.
+     *  An environment from before the group makes another one the main one from that one's page. */
+    fun offers(devices: List<HostDevice>): List<Offer> = when {
+        devices.none { it.isCaller } -> listOfNotNull(Offer.MakeMain.takeIf { kind == Kind.Environment && !isMain }, Offer.Remove.takeIf { !isSelf })
+        isCaller -> listOf(Offer.Leave)
+        isMain -> listOf(Offer.TransferMain)
+        isSelf -> emptyList()
+        else -> listOf(Offer.Remove)
+    }
 }
 
 /** A secret saved for the bots: named, never shown (`secret.saved`). */
@@ -177,12 +190,14 @@ object HostCalls {
             HostDevice(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null),
                 when (r.text("kind")) { "phone" -> HostDevice.Kind.Phone; "browser" -> HostDevice.Kind.Browser; else -> HostDevice.Kind.Environment },
                 apps.mapNotNull { a -> PhoneApp.entries.firstOrNull { it.name == a } }, r.optBoolean("isThis"), r.optBoolean("isMain"),
-                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"))
+                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"))
         }
     }
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))
     fun makeMain(id: String) = change("main.set", of("device" to id))
     fun removeDevice(id: String) = change("device.revoke", of("id" to id))
+    /** This phone leaves the person's devices, on every environment. */
+    fun leaveDevices() = change("device.leave", of())
 
     /** A bot's instructions exactly as they are: the person edits this text, and what they save replaces it. */
     fun instructions(bot: String) = HostRequest("bot.instructions.get", of("id" to bot)) { o, _ -> o.getString("text") }

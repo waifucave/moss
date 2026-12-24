@@ -163,6 +163,18 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard let a = answers[method] else { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
         return (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] ?? [:]
     }
+    /// The person's environments as it tells them; none: an older MOSS, which has no such list. `heard`: told as the core takes them in.
+    var group: LinkGroup?
+    var heard: (LinkGroup) -> Void = { _ in }
+    func readEnvironments() async throws -> LinkGroup {
+        guard let group else { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+        heard(group)
+        return group
+    }
+    /// The phone's other keys it was told of, and whether it knows them yet.
+    var said: [LinkSamePhone] = []
+    var knowsKeys = true
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { lock.withLock { said.append(other) }; return knowsKeys }
     var attachSince: [UInt64?] = []
     func attach(session: String, since: UInt64?) async throws -> UInt64 {
         lock.withLock { attachSince.append(since) }
@@ -335,6 +347,8 @@ final class FakeCore: CoreLink, @unchecked Sendable {
         self.nextPairingComputer = nextPairingComputer
     }
     var deviceName: String { "iPhone" }
+    var deviceID = "phone"
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone { LinkSamePhone(publicKey: deviceID, sig: "\(computerId) \(first)") }
     func pairedComputers() throws -> [LinkComputer] { computers }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         if let refuses { throw refuses }
@@ -346,9 +360,11 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     }
     /// Connections opened, each after `opensIn`.
     var connects = 0
+    var connectedTo: [String] = []
     var opensIn: Duration = .zero
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         connects += 1
+        connectedTo.append(computerId)
         if opensIn > .zero { try? await Task.sleep(for: opensIn) }
         return conn
     }
@@ -1208,6 +1224,116 @@ final class ClientTests: XCTestCase {
         }
     }
     private static let code = "moss:1:ABCDEFGHIJKLMNOPQRSTUVWX"
+
+    // MARK: The person's environments, one group
+
+    private static func env(_ id: String, _ name: String, _ at: Int64 = 1) -> LinkComputer { LinkComputer(id: id, name: name, app: .moss, pairedAt: at) }
+    /// A phone paired with Studio, whose core takes in what the environment on the link tells.
+    private func grouped(_ all: [LinkComputer]) async throws -> (CoreEngineClient, FakeCore, Shelf) {
+        let shelf = Shelf()
+        let core = FakeCore(FakeConnection(), computers: [Self.env("c_studio", "Studio")])
+        core.conn.group = LinkGroup(environments: all)
+        core.conn.heard = { [weak core] g in core?.computers = g.environments }
+        shelf.cores[""] = core
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        _ = await c.pairedComputer
+        core.conn.push(.up)
+        try await eventually { await c.hosts().count == all.count }
+        return (c, core, shelf)
+    }
+    private func eventually(_ holds: () async -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+        for _ in 0..<200 {
+            if await holds() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("it never came to that", file: file, line: line)
+    }
+
+    func testPairedWithOneThePhoneHasThemAll() async throws {
+        let (c, core, shelf) = try await grouped([Self.env("c_studio", "Studio"), Self.env("c_laptop", "Laptop")])
+        var hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio", "Laptop"])
+        XCTAssertEqual(hosts.map(\.isActive), [true, false])
+        XCTAssertEqual(hosts.map(\.joined), [true, true])
+        // The other is reached with the same keys, and nothing was paired for it.
+        _ = try await c.selectHost(id: hosts[1].id)
+        XCTAssertEqual(core.connectedTo.last, "c_laptop")
+        XCTAssertEqual(shelf.wiped, [])
+        // The next start has them from its own list.
+        let next = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        hosts = await next.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio", "Laptop"])
+        XCTAssertEqual(hosts.map(\.isActive), [false, true])
+    }
+
+    func testAnOlderMossLeavesTheListAsItIs() async throws {
+        let shelf = Shelf()
+        let core = FakeCore(FakeConnection(), computers: [Self.env("c_studio", "Studio")])
+        shelf.cores[""] = core
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        _ = await c.pairedComputer
+        core.conn.push(.up)
+        try await Task.sleep(for: .milliseconds(100))
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio"])
+        XCTAssertEqual(hosts.map(\.joined), [false])
+    }
+
+    func testOneThatIsRemovedAnywhereGoesHereAndTheOthersStay() async throws {
+        let (c, core, shelf) = try await grouped([Self.env("c_studio", "Studio"), Self.env("c_laptop", "Laptop"), Self.env("c_server", "Server")])
+        core.conn.group = LinkGroup(environments: [Self.env("c_studio", "Studio"), Self.env("c_server", "The server")])
+        core.conn.push(.notification(method: "device_removed", paramsJSON: #"{"id":"c_laptop"}"#))
+        try await eventually { await c.hosts().map(\.name) == ["Studio", "The server"] }
+        XCTAssertEqual(shelf.wiped, [])
+        // The one on the screen: the phone goes on with another.
+        core.conn.group = LinkGroup(environments: [Self.env("c_server", "The server")])
+        core.conn.push(.notification(method: "core.event", paramsJSON: #"{"type":"device_removed","id":"c_studio"}"#))
+        try await eventually { await c.hosts().map(\.name) == ["The server"] }
+        let now = await c.pairedComputer
+        XCTAssertEqual(now?.name, "The server")
+        XCTAssertEqual(core.connectedTo.last, "c_server")
+        XCTAssertEqual(shelf.wiped, [])
+    }
+
+    func testAPhoneThatIsOutOrLeavesHasNoneOfThem() async throws {
+        let (c, core, shelf) = try await grouped([Self.env("c_studio", "Studio"), Self.env("c_laptop", "Laptop")])
+        core.conn.group = LinkGroup(environments: core.computers, selfOut: true)
+        core.conn.push(.notification(method: "device_removed", paramsJSON: #"{"id":"phone"}"#))
+        try await eventually { await c.hosts().isEmpty }
+        XCTAssertNil(shelf.index)
+
+        let (d, _, other) = try await grouped([Self.env("c_studio", "Studio"), Self.env("c_laptop", "Laptop")])
+        await d.unpair()
+        let left = await d.hosts()
+        XCTAssertEqual(left, [])
+        XCTAssertNil(other.index)
+    }
+
+    func testEnvironmentsPairedOneByOneHearThatBothKeysAreThisPhone() async throws {
+        let shelf = Shelf()
+        let studio = FakeCore(FakeConnection(), computers: [Self.env("c_studio", "Studio")])
+        let laptop = FakeCore(FakeConnection(), computers: [Self.env("c_laptop", "Laptop", 2)])
+        laptop.deviceID = "phone-two"
+        studio.conn.group = LinkGroup(environments: [Self.env("c_studio", "Studio"), Self.env("c_laptop", "Laptop")])
+        studio.conn.knowsKeys = false
+        shelf.cores[""] = studio; shelf.cores["host:b:"] = laptop
+        shelf.index = Data(#"{"slots":[{"id":"default","prefix":"","name":"Studio","deviceName":"iPhone","environmentID":"c_studio"},{"id":"b","prefix":"host:b:","name":"Laptop","deviceName":"iPhone","environmentID":"c_laptop"}],"activeId":"default"}"#.utf8)
+        let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
+        _ = await c.pairedComputer
+        studio.conn.push(.up)
+        try await eventually { studio.conn.said.count == 1 }
+        XCTAssertEqual(studio.conn.said, [LinkSamePhone(publicKey: "phone-two", sig: "c_studio phone")])
+        // It didn't know that key yet: said again when the devices change, and then no more.
+        studio.conn.knowsKeys = true
+        studio.conn.push(.notification(method: "device_changed", paramsJSON: "{}"))
+        try await eventually { studio.conn.said.count == 2 }
+        studio.conn.push(.notification(method: "device_changed", paramsJSON: "{}"))
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(studio.conn.said.count, 2)
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio", "Laptop"], "one it has already isn't added twice")
+        XCTAssertEqual(laptop.shutdowns, 2)
+    }
 
     func testEveryoneWhoAsksWhileTheLinkOpensSharesOneConnection() async throws {
         let (c, core) = client(FakeConnection())
