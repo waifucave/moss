@@ -65,6 +65,9 @@ export interface ConversationEntryProps {
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
+  /** The terminals the agent opened that are still there, and what brings one to the front. */
+  terminals?: readonly string[];
+  onOpenTerminal?: (tab: string) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
@@ -181,7 +184,7 @@ function pinRefusal(err: unknown): string {
   return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
 }
 
-interface NamedFile { exists?: boolean; size?: number; why?: string }
+interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
@@ -433,19 +436,6 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     });
     return () => { live = false; stop?.(); };
   }, [conv, core, archived, props.session]);
-  // The project's own sessions, when this conversation leads one.
-  const leads = props.leads === true;
-  const [members, setMembers] = useState<Readonly<Record<string, MemberLive>>>({});
-  useEffect(() => {
-    setMembers({});
-    if (!core || archived || !leads) return;
-    let live = true;
-    const mine = (s: SessionView | undefined): s is SessionView => s?.kind === "coding" && s.project?.id === props.session && s.id !== props.session;
-    const of = (s: SessionView): MemberLive => ({ ...(s.title ? { title: s.title } : {}), state: (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0 ? "needs" : s.status === "prompting" || s.status === "starting" ? "working" : "still" });
-    const stop = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (mine(s)) setMembers((m) => ({ ...m, [s.id]: of(s) })); });
-    void Promise.resolve(conv?.list?.()).then((list) => { if (live && Array.isArray(list)) setMembers((m) => ({ ...Object.fromEntries(list.filter(mine).map((s) => [s.id, of(s)])), ...m })); }, () => undefined);
-    return () => { live = false; stop?.(); };
-  }, [conv, core, archived, leads, props.session]);
   const background = useMemo(() => ({
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
@@ -505,6 +495,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // The sessions it leads or began: a project's own, when this conversation leads one, and those its agent started or proposed.
+  const leads = props.leads === true;
+  const began = useMemo(() => (items as ConversationItem[]).flatMap((i) => (i.kind === "tool" ? i.call.started?.session ?? [] : i.kind === "proposal" ? i.session ?? [] : [])).join(" "), [items]);
+  const [members, setMembers] = useState<Readonly<Record<string, MemberLive>>>({});
+  useEffect(() => setMembers({}), [props.session]);
+  useEffect(() => {
+    if (!core || archived || (!leads && began === "")) return;
+    let live = true;
+    const own = new Set(began.split(" "));
+    const mine = (s: SessionView | undefined): s is SessionView => s?.kind === "coding" && s.id !== props.session && (own.has(s.id) || (leads && s.project?.id === props.session));
+    const of = (s: SessionView): MemberLive => ({ ...(s.title ? { title: s.title } : {}), state: (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0 ? "needs" : s.status === "prompting" || s.status === "starting" ? "working" : "still" });
+    const stop = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (mine(s)) setMembers((m) => ({ ...m, [s.id]: of(s) })); });
+    void Promise.resolve(conv?.list?.()).then((list) => { if (live && Array.isArray(list)) setMembers((m) => ({ ...Object.fromEntries(list.filter(mine).map((s) => [s.id, of(s)])), ...m })); }, () => undefined);
+    return () => { live = false; stop?.(); };
+  }, [conv, core, archived, leads, began, props.session]);
   // The connectors' own pictures, for their steps: asked once the session has a step of one, and again when the connectors changed.
   const usesConnector = !archived && code && items.some((i) => i.kind === "tool" && isConnectorTool(i.call.name));
   const [connectors, setConnectors] = useState<{ session: string; pictures: Readonly<Record<string, string>> } | undefined>(undefined);
@@ -607,7 +612,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
-        {...(leads ? { members } : {})}
+        {...(leads || began !== "" ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
@@ -624,6 +629,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
         {...(archived || !core || shownKind !== "coding" ? {} : { onSkipQuestion: (callId: string) => core.call("session.skipQuestion", { id: props.session, callId }) })}
+        {...(archived || !core || shownKind !== "coding" ? {} : { onAnswerProposal: (proposal: string, start: boolean) => core.call("session.answerProposal", { id: props.session, proposal, start }) })}
         {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
@@ -649,6 +655,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         show={show}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
+        {...(props.onOpenTerminal !== undefined ? { terminals: props.terminals ?? [], onOpenTerminal: props.onOpenTerminal } : {})}
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
           : { onReplyFile: openReplyFile })}

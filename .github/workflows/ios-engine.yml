@@ -141,7 +141,12 @@ jobs:
         run: |
           row() { xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -only-testing:"MOSSEngineTests/InstalledAgainTests/$1" -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0; }
           row testAPhoneIsPaired again1
-          xcrun simctl uninstall "$SIM" com.waifucave.moss.ios
+          # (The simulator's own service may break off between two runs: wait for it, and ask it again. The rows themselves run once.)
+          for i in 1 2 3; do
+            xcrun simctl bootstatus "$SIM" -b
+            xcrun simctl uninstall "$SIM" com.waifucave.moss.ios && break
+            sleep 10
+          done
           ! xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios > /dev/null 2>&1
           row testInstalledAgainItIsTheSameDevice again2
       - name: Runner load (MOSS Code hosted test)

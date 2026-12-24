@@ -3,7 +3,7 @@
 // code a client branches on. The server (lane C's endpoint, the link's peer side) applies the allow lists, the
 // capabilities and `userOnly` before a handler runs; handlers check the caller again where they change something.
 // Owner: lane B, for every lane that serves methods.
-import { MOSS_ERR, ERR, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { MOSS_ERR, ERR, type Caller, type Level, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
 
@@ -43,6 +43,13 @@ export interface MethodContext {
   stream?: { send(event: unknown): void; follows: Map<string, Unsubscribe> };
   /** The person made the call on another of their environments (its device), which carried it here (links/one-door.ts); `phone`: from a phone there. */
   from?: { device: string; phone?: true };
+  /** The engine makes the person's start for a session whose agent asked for it (`Sessions`): that session, and the level it never works above. */
+  by?: { session: string; atMost: Level };
+  /** An agent chose what it starts with and its name, so it isn't what the person started last. Neither is ever taken from a connection here. */
+  named?: { title?: string };
+  /** The start's own id, from the environment it was pressed at (`Lives.once`): asked again under it, also after this engine started again, it is the
+   *  same session. */
+  once?: string;
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;

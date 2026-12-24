@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../../src/contracts/approval-broker";
 import type { Unsubscribe } from "../../src/contracts/common";
+import type { ComputerPeersOptions } from "../../src/computers/peers";
 import type { DeviceChange, DeviceRecord, DeviceRegistry } from "../../src/contracts/device-registry";
 import { FakeDeviceRegistry } from "../../src/contracts/fakes/device-registry";
 import type { Fence, FenceContext, FenceOp } from "../../src/contracts/fence";
@@ -119,6 +120,8 @@ export interface ClusterOptions {
   deviceIds?: Record<string, string>;
   /** The calling computer's side of R1: shows the user another computer's card and signs their answer. */
   askUser?: (name: string) => AnswerAsker | undefined;
+  /** The one door from here to another (`KeptThere.carry`). */
+  carry?: ComputerPeersOptions["carry"];
   reviewer?: (name: string) => PeerReviewer | undefined;
   /** A computer's own executor in place of the plain shell (step 3b's tests: the folder a peer's command gets). */
   executor?: (name: string, home: string) => ToolExecutor | undefined;
@@ -187,7 +190,7 @@ export class Cluster {
       bots: () => bots,
       devices,
       ...(answers ? { answers } : {}),
-      ...(askUser ? { askUser } : {}),
+      ...(askUser ? { askUser } : {}), ...(opts.carry ? { carry: opts.carry } : {}),
       ...(reviewer ? { reviewer } : {}),
       ...(terminals ? { terminals } : {}),
       ...(mcp ? { mcp } : {}),

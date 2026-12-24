@@ -22,6 +22,7 @@
 //   wrote; one that would be beyond EXCHANGE_DEPTH_LIMIT is refused in the bridge's words. So two bots answering each
 //   other, a ring of bots, a bot and its agent, and a bot and a session the user started all stop at the limit unless the
 //   person writes to one of them, which puts that session back to 0 (the 20-a-minute limit stays beside it).
+import { messageWithFiles } from "./file-forms";
 import { reachRefusal, type SessionKind, type SessionView, type WroteFirst } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
@@ -86,7 +87,7 @@ export interface AgentRows {
 }
 
 export interface BotToolsDeps {
-  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom" | "runsElsewhere">>;
+  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom" | "runsElsewhere" | "fileChecks">>;
   bots: Pick<BotService, "list" | "has" | "mainSession" | "deliverTo">;
   /** Lane K's agent rows; without them, the agents are the host's own agent sessions. */
   agents?: AgentRows;
@@ -215,7 +216,8 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
       },
       run: async (input) => {
         const to = str(input, "to")?.trim();
-        const message = str(input, "message");
+        const written = str(input, "message");
+        const message = written === undefined ? undefined : await messageWithFiles(written, host.fileChecks?.(sessionId));
         if (!to) return fail("SendMessage needs `to`: a bot's id or name, or a session id.");
         if (message === undefined || message.trim() === "") return fail("SendMessage needs a message.");
         if (message.length > SEND_MESSAGE_MAX_CHARS) return fail(`The message is ${message.length} characters; SendMessage takes at most ${SEND_MESSAGE_MAX_CHARS}.`);

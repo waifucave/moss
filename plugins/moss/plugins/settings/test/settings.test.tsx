@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
+import { filesOf } from "../client/copying";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
@@ -316,6 +317,54 @@ describe("the settings window", () => {
     expect(screen.getAllByText("One phone")).toHaveLength(1);
     expect(screen.getByText(/MOSS · MOSS Code/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
+  });
+
+  test("devices: files that lie on one environment only, or are damaged there, are said on its row", () => {
+    const space = { on: "Studio", files: 4, waiting: [{ computer: "laptop", files: 3, damaged: 1 }, { computer: "Server", files: 0, damaged: 2 }] };
+    const studio = { id: "d1", name: "Studio", kind: "computer" as const, main: true, here: true }, laptop = { id: "d2", name: "Laptop", kind: "computer" as const, online: true }, server = { id: "d3", name: "Server", kind: "computer" as const, online: true };
+    setup({ section: "devices", values: { ...VALUES, devices: [studio, laptop, server].map((d) => ({ ...d, ...filesOf(space, d.name) })) } });
+    expect(screen.getByText(/3 sent files are still being copied to Studio · 1 sent file is damaged and can't be opened/)).toBeTruthy();
+    expect(screen.getByText(/ · 2 sent files are damaged and can't be opened/)).toBeTruthy();
+    expect([filesOf(space, "studio"), filesOf({ ...space, away: true }, "Studio"), filesOf(space, "iPhone"), filesOf(undefined, "Studio")]).toEqual([{ only: 4 }, { only: "off" }, {}, {}]);
+  });
+
+  test("devices: before the main role is handed on, the main one leaves, or one is removed, the files that would be out of reach are said; with none, nothing is asked", () => {
+    const studio = { id: "b", name: "Studio", kind: "computer" as const, online: true, main: true }, laptop = { id: "a", name: "Laptop", kind: "computer" as const, online: true }, phone = { id: "p", name: "iPhone", kind: "phone" as const };
+    const on = { onMakeMain: mock((_: string) => undefined), onLeave: mock(() => undefined), onRemoveDevice: mock((_: string) => undefined) };
+    const h = setup({ section: "devices", ...on, values: { ...VALUES, devices: [{ ...laptop, here: true }, { ...studio, only: 4 }, phone] } });
+    const shown = (devices: SettingsModalProps["values"]["devices"]) => h.rerender(<SettingsModal {...h.props} values={{ ...VALUES, devices }} />);
+    const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    press("Transfer main");
+    expect(screen.getByText(/4 sent files that lie only on Studio are copied there: leave Studio on until then/)).toBeTruthy();
+    press("Cancel");
+    shown([{ ...laptop, here: true }, { ...studio, online: false, only: "off" }, phone]);
+    press("Transfer main");
+    expect(screen.getByText(/Studio is off: sent files that lie only there can't be opened until it's back/)).toBeTruthy();
+    press("Cancel");
+    // The main one leaves: said first, then on to the card.
+    shown([{ ...studio, here: true, only: 1 }, phone]);
+    press("Leave your devices");
+    expect(screen.getByText(/1 sent file lies only here/)).toBeTruthy();
+    expect(on.onLeave).not.toHaveBeenCalled();
+    press("Leave your devices");
+    expect(on.onLeave).toHaveBeenCalledTimes(1);
+    // One with files still waiting is removed; Cancel leaves it.
+    shown([{ ...studio, here: true, only: 1 }, { ...laptop, copying: { files: 3, to: "Studio" } }, phone]);
+    press("Remove Laptop");
+    expect(screen.getByText(/3 sent files on Laptop aren't copied to Studio yet/)).toBeTruthy();
+    press("Cancel");
+    expect(on.onRemoveDevice).not.toHaveBeenCalled();
+    press("Remove Laptop"); press("Remove Laptop");
+    expect(on.onRemoveDevice.mock.calls).toEqual([["a"]]);
+    // One that is off can't be asked what it holds.
+    shown([{ ...studio, here: true, only: 1 }, { ...laptop, online: false }, phone]);
+    press("Remove Laptop");
+    expect(screen.getByText(/Laptop is off. Sent files it hasn't copied to Studio yet/)).toBeTruthy();
+    press("Cancel");
+    // Nothing at stake: straight to the card.
+    shown([{ ...studio, here: true, only: 0 }, laptop, phone]);
+    press("Remove Laptop"); press("Remove iPhone");
+    expect(on.onRemoveDevice.mock.calls).toEqual([["a"], ["a"], ["p"]]);
   });
 
   test("devices: two phones of one name each say when they were paired; another one doesn't", () => {

@@ -16,12 +16,18 @@ export interface PanelTab {
   page?: string;
   /** The side chat a `side-chat` tab shows; none: the page to begin one. */
   chat?: string;
+  /** A terminal the session's agent opened (`SessionView.terminals`), by its id; none: one of the person's own. */
+  terminal?: string;
   /** Opaque request id for the file waiting in the plugin host. */
   documentId?: string;
   /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
   ask?: true;
   /** The address a new browser tab opens at once, by the person's press on it elsewhere in the window: until it has its page. */
   address?: string;
+  /** The session's agent put it there behind the tab in front, and it hasn't been in front since: it wears a small sign. */
+  news?: true;
+  /** What its agent wants shown in it (a file's place) once the person has it in front: until then it shows what it showed. */
+  wants?: string;
 }
 
 export interface PanelTabs {
@@ -58,9 +64,10 @@ const insertIndex = (s: PanelTabs): number => {
 const settled = (s: PanelTabs): PanelTabs => { const { anchor: _a, ...rest } = s; return rest; };
 /** The panel hidden: its full-area state ends with it. */
 const hidden = (s: PanelTabs): PanelTabs => { const { full: _f, ...rest } = s; return { ...rest, shown: false }; };
-/** Notes the tab in front as the last of its kind in front. */
-const noted = (s: PanelTabs): PanelTabs => {
-  const t = s.tabs.find((x) => x.id === s.front);
+/** Notes the tab in front as the last of its kind in front; in front, it is no news any more. */
+const noted = (was: PanelTabs): PanelTabs => {
+  const t = was.tabs.find((x) => x.id === was.front);
+  const s = t?.news === undefined ? was : { ...was, tabs: was.tabs.map((x) => { if (x !== t) return x; const { news: _n, ...rest } = x; return rest; }) };
   return t === undefined || s.last?.[t.kind] === t.id ? s : { ...s, last: { ...(s.last ?? {}), [t.kind]: t.id } };
 };
 
@@ -117,6 +124,35 @@ export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelT
   const tab: PanelTab = { id, kind, ...(o.documentId ? { documentId: o.documentId } : {}), ...(o.page !== undefined ? { page: o.page } : {}), ...(o.address !== undefined && kind === "browser" ? { address: o.address } : o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
   const next = insertAt(settled(s), tab, insertIndex(s));
   return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
+}
+
+/** What the session's agent wants shown. `page`: the browser's page that shows `address` already. `terminal`: one it opened, by its id. `content`: what the
+ *  tab's own view is to show there (a file, one changed file). */
+export interface AgentShow { kind: string; page?: string; address?: string; terminal?: string; content?: string }
+
+/** The one rule for whatever an agent shows: its tab stands beside the tab the person looks at, right of it, and wears a small sign until it has been in
+ *  front; the tab in front stays, with what it shows. To the front (`toFront`) only where nothing is there, or where they open the panel to see it. What
+ *  it is to show there waits on the tab (`wants`) until it is in front. `made`: a tab was made for it. */
+export function agentShows(s: PanelTabs, w: AgentShow, toFront: boolean): { tabs: PanelTabs; tab: string; made: boolean } {
+  const held = s.tabs.find((t) => (w.terminal !== undefined ? t.terminal === w.terminal : w.kind === "browser" ? w.page !== undefined && t.page === w.page : t.kind === w.kind));
+  const many = isMulti(w.kind);
+  const id = held?.id ?? (many ? `${w.kind}:${s.seq + 1}` : w.kind);
+  const put = held !== undefined ? s : { ...insertAt(s, { id, kind: w.kind, ...(w.address === undefined ? {} : { address: w.address }), ...(w.terminal === undefined ? {} : { terminal: w.terminal }) }, insertIndex(s)), seq: many ? s.seq + 1 : s.seq };
+  // In front already and nothing new to show in it: they see it.
+  const seen = id === s.front && w.content === undefined;
+  const told = { ...put, tabs: put.tabs.map((t) => (t.id !== id ? t : { ...t, ...(w.content === undefined ? {} : { wants: w.content }), ...(seen ? {} : { news: true as const }) })) };
+  return { tabs: toFront ? front(told, id) : told, tab: id, made: held === undefined };
+}
+
+/** Its agent took back what it showed in a tab that was there before: the sign and what waited go, the tab stays. */
+export function takenBack(s: PanelTabs, id: string): PanelTabs {
+  return { ...s, tabs: s.tabs.map((t) => { if (t.id !== id) return t; const { wants: _w, news: _n, ...rest } = t; return rest; }) };
+}
+
+/** The view took what its agent wanted shown in it. */
+export function taken(s: PanelTabs, id: string): PanelTabs {
+  if (!s.tabs.some((t) => t.id === id && t.wants !== undefined)) return s;
+  return { ...s, tabs: s.tabs.map((t) => { if (t.id !== id) return t; const { wants: _w, ...rest } = t; return rest; }) };
 }
 
 /** What a side chat's tab shows from now on: a chat, or (none) the page to begin one. */
@@ -230,6 +266,18 @@ export function adoptPages(s: PanelTabs, pages: readonly string[]): PanelTabs {
   return { ...s, tabs: [...s.tabs, ...added], seq };
 }
 
+/** The row's tabs of the terminals the session's agent has open now (`open`, their ids): a new one joins at the end, behind the tabs there, with the
+ *  front and the panel's visibility as they were; one that is gone goes. The person's own terminals stay. */
+export function agentTerminals(s: PanelTabs, open: readonly string[]): PanelTabs {
+  const gone = s.tabs.filter((t) => t.terminal !== undefined && !open.includes(t.terminal));
+  const left = gone.reduce((acc, t) => closeTab(acc, t.id), s);
+  const fresh = open.filter((id) => !left.tabs.some((t) => t.terminal === id));
+  if (fresh.length === 0) return left;
+  let seq = left.seq;
+  const added = fresh.map((terminal): PanelTab => ({ id: `terminal:${++seq}`, kind: "terminal", terminal }));
+  return { ...left, tabs: [...left.tabs, ...added], seq };
+}
+
 /** The tabs whose page the browser no longer holds go (`held` is the browser's list of this session's pages, once it has
  *  answered). A tab with no page yet stays. */
 export function dropPages(s: PanelTabs, held: readonly string[]): PanelTabs {
@@ -261,13 +309,13 @@ export function sanitize(raw: unknown, live = false): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page, documentId, address, ask, chat } = t as Record<string, unknown>;
+    const { id, kind, page, documentId, address, ask, chat, terminal, news, wants } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
     // Every render and every tab change reads the kept model through this
     // path, including the first render before the editor connects.
     const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
-    tabs.push({ id, kind, ...request, ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
+    tabs.push({ id, kind, ...request, ...(news === true ? { news: true as const } : {}), ...(typeof wants === "string" && wants !== "" && wants.length <= 4096 ? { wants } : {}), ...(kind === "terminal" && typeof terminal === "string" && /^[\w.:-]{1,128}$/.test(terminal) ? { terminal } : {}), ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

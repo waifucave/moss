@@ -1268,6 +1268,42 @@ button.cl-conv-working__beside:hover {
   padding: 4px 10px;
 }
 
+/* A session the agent proposes: a question's own ground and width, its name, the task as it would be said, and where. */
+.cl-conv-proposal__title {
+  margin: 0;
+  padding: 0 10px 4px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__task {
+  position: relative;
+  padding: 0 10px;
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-conv-proposal__task .cl-conv-cut__fade {
+  background: linear-gradient(to bottom, transparent, var(--moss-composer-background));
+}
+
+.cl-conv-proposal__task p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__where {
+  /* (The foot stands 2 further out than the text over it.) */
+  padding-inline-start: 2px;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-proposal__aside {
+  margin: 0;
+  padding-inline: var(--cl-text-inset);
+  color: var(--moss-color-text-muted);
+}
+
 /* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top, 48 high as in the reference. The
    stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {

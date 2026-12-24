@@ -17,6 +17,7 @@
 //   same scope (`partsServe`), for the backends that read their own folders (Claude Code's session
 //   plugin, claude-code/placement.ts); `Glossary` on the bridge serves them to every agent. Command hooks are never
 //   given: an outside agent can't run one under its plugin's fence.
+import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources, type ResourceDoor } from "../runtime-sdk/turn-loop/mcp-resources";
 import { createHash } from "node:crypto";
 import { skillItem } from "@waifucave/moss-plugin-sdk";
@@ -63,6 +64,12 @@ export type AgentToolVerdict = { allowed: true; input: Record<string, unknown> }
 export type AgentToolJudge = (session: AgentSessionFacts, ctx: BridgeCallContext, call: AgentToolJudged) => Promise<AgentToolVerdict>;
 /** What a judge is asked: the call, and where it came from when it isn't the model's. */
 export interface AgentToolJudged {
+  /** A command for a terminal tab in the person's own shell, outside the sandbox (`Terminal`): a coding session of theirs alone. */
+  outsideTab?: { cwd: string };
+  /** The call starts a session of the person's (`Sessions`): what its card says of it. */
+  startsSession?: StartsSession;
+  removesWorktrees?: readonly string[];
+  makesRoutine?: MakesRoutine;
   served: string; input: Record<string, unknown>; callId: string;
   /** A plugin's `tool.before` hook said ask (its words): the check is told, as the runtime tells it for a bot's call. */
   ask?: string;
@@ -165,7 +172,8 @@ export function agentCheckContext(s: AgentSessionFacts, level: BridgeCallContext
 export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool) | undefined): AgentToolJudge {
   return async (session, call, c) => {
     if (check === undefined) return { allowed: false, message: `${c.served} was refused: this environment has no approvals to judge it.` };
-    const base = agentCheckContext(session, call.level);
+    if (c.outsideTab !== undefined && (session.kind !== "coding" || session.bot !== undefined)) return { allowed: false, message: "The terminal was refused: only a coding session of the person's opens one in their own shell." };
+    const base = { ...agentCheckContext(session, call.level), ...(c.outsideTab === undefined ? {} : { outsideTab: c.outsideTab }), ...(c.startsSession === undefined ? {} : { startsSession: c.startsSession }), ...(c.removesWorktrees === undefined ? {} : { removesWorktrees: c.removesWorktrees }), ...(c.makesRoutine === undefined ? {} : { makesRoutine: c.makesRoutine }) };
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
       signal: c.signal ?? call.signal ?? new AbortController().signal, toolUseID: c.callId,
@@ -666,7 +674,8 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
 export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "environments" | "settled" | "stillStarting" | "loads">) {
-  return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
+  /** `own`: the bridge's own tools that wait to be loaded. */
+  return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts, own: readonly BridgeToolDef[] = []): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
     const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
       (id) => d.registry.get(id) !== undefined && servesSession({ registry: d.registry }, session, id));
@@ -676,7 +685,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     // Only the tools this session's bridge can name: a plugin's `loads` and its tool lines never name one it can't call.
     const onBridge = servers.map((sv) => ({ ...sv, tools: sv.tools.filter((t) => names.toBridge(`mcp__${sv.server}__${t.name}`) !== undefined) }));
     const items = glossaryIndex({
-      tools: () => [...listing.values()].map((t) => ({ name: t.name, ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema })),
+      tools: () => [...own.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })), ...[...listing.values()].map((t) => ({ name: t.name, ...(t.tool.description === undefined ? {} : { description: t.tool.description }), inputSchema: t.tool.inputSchema }))],
       registry: d.registry,
       serves: (pluginId, entryScope) => servesSession({ registry: d.registry }, session, pluginId, entryScope),
       servers: () => onBridge,
@@ -698,7 +707,8 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       if (l.item === undefined) return { name: l.name, found: false };
       const i = l.item;
       if (i.kind === "tool") {
-        const t = listing.get(i.name);
+        const mine = own.find((x) => x.name === i.name);
+        const t = mine === undefined ? listing.get(i.name) : { tool: mine };
         const text = t === undefined ? i.description : `${t.tool.description ?? t.tool.name}\nInput schema: ${JSON.stringify(t.tool.inputSchema)}`;
         return { ...shown(i), text: text.length > SKILL_BODY_MAX_CHARS ? `${text.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : text };
       }
@@ -708,7 +718,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
       return { ...shown(i), text: i.kind === "skill" ? `<skill name="${i.name}">\n${capped.trim()}\n</skill>` : capped };
     });
     // A tool item names its bridge name already; a plugin's `loads` are the engine's names, which the bridge names again.
-    const load = asked.toolNames.map((n) => names.toBridge(n) ?? (names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
+    const load = asked.toolNames.map((n) => own.some((t) => t.name === n) ? n : names.toBridge(n) ?? (names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
     d.loads?.loaded(session.id, load.flatMap((n) => { const full = names.toEngine(n); return full === undefined ? [] : [full]; }));
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
@@ -747,6 +757,6 @@ export function lateAgentPlugins(deps: () => AgentPluginReachDeps | undefined, w
         await judge(op);
       };
     },
-    glossary: async (id, q, s) => { const d = deps(); return d === undefined ? { results: [], loaded: [] } : agentGlossary(d)(id, q, s); },
+    glossary: async (id, q, s, own) => { const d = deps(); return d === undefined ? { results: [], loaded: [] } : agentGlossary(d)(id, q, s, own); },
   };
 }

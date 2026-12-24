@@ -3,16 +3,21 @@
 // files refuse, and the session's own fence policy refuses its bot's places. `refusal` here is the same judge
 // the Read tool answers to, on this computer's files; a file on another computer is judged there when a door
 // uses it. Nothing here reads a file: the stat off the link is the tree's own asynchronous one.
-import { resolve as resolvePath } from "node:path";
+import { open } from "node:fs/promises";
+import { basename, isAbsolute, resolve as resolvePath } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { readDeniedByRuntime } from "../agent/stage-image";
 import type { Fence } from "../contracts/fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import type { CoreTree } from "../tree/tree";
+import { treeToLocal } from "./reply-file-door";
 import type { ReplyFilesDeps } from "./reply-files";
+import type { KeptFiles } from "./kept-files";
 
 export interface ReplyFilesWiring {
-  tree: Pick<CoreTree, "resolve" | "toTreePath" | "toDiskPath" | "stat">;
+  tree: Pick<CoreTree, "resolve" | "toTreePath" | "toDiskPath" | "stat" | "readPart">;
+  /** The library's kept files; none: what is sent is only its path. */
+  kept?(): KeptFiles | undefined;
   fence: Pick<Fence, "forCaller">;
   mossHome: string;
   userHome: string;
@@ -48,8 +53,34 @@ export function replyRefusal(w: ReplyFilesWiring, caller: Caller, bot: string | 
   });
 }
 
+/** A piece of a file on another environment, as it is read for the library: judged there at each one, as the session's own Read is. */
+const PIECE = 3 * 1024 * 1024;
+
 export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: string): ReplyFilesDeps {
+  const kept = w.kept?.();
+  const who = { ...(caller.kind === "session" ? { session: caller.sessionId } : {}), ...(bot === undefined ? {} : { bot }) };
   return {
+    ...(kept === undefined ? {} : {
+      keep: (at, f) => kept.take({ name: f.name, by: "session", ...who, from: "real" in at ? { path: at.real } : {
+        size: f.size,
+        fill: async (part) => {
+          const h = await open(part, "wx", 0o600);
+          try {
+            for (let n = 0; n < f.size; ) {
+              const d = await w.tree.readPart(at.tree, { as: caller, encoding: "base64", offset: n, length: Math.min(PIECE, f.size - n) });
+              const bytes = d.encoding === "base64" ? Buffer.from(d.data, "base64") : Buffer.from(d.text, "utf8");
+              if (bytes.length === 0) throw new Error("it got shorter while it was read");
+              await h.write(bytes, 0, bytes.length, n);
+              n += bytes.length;
+            }
+          } finally { await h.close(); }
+        },
+      } }, 1_200),
+      attach: (path) => {
+        const at = /^(home|disk|bots)\//.test(path) ? treeToLocal({ computer: w.self, userHome: w.userHome, mossHome: w.mossHome }, path) : isAbsolute(path) ? path : undefined;
+        return at === undefined ? undefined : kept.takeBehind({ from: { path: at, refused: (real) => replyRefusal(w, caller, bot, real) }, name: basename(at), by: "person", ...who });
+      },
+    }),
     locateTree(tree) {
       try {
         const at = w.tree.resolve(tree, caller);

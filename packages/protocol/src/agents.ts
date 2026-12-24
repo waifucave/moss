@@ -16,7 +16,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
-import { CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
+import { CodeRoutineBy, CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
 
 /** Facts Settings marks on a backend (S5 edit 4, edit 6; §9.3 "Settings marks it"). */
 export const BackendMark = z.enum([
@@ -233,6 +233,9 @@ export type CodeAgentLine = z.infer<typeof CodeAgentLine>;
  *  (`notifications/tools/list_changed`). A notification, not a request: nothing answers it. */
 export const BRIDGE_TOOLS_CHANGED_NOTIFICATION = "bridge.toolsChanged";
 
+/** It was started on another environment and can't be opened from here yet: a sentence with its name and where it is. Nothing is to be pressed again. */
+const StartNote = utf16(1_000, 1);
+
 export const AGENTS_METHODS = {
   agentBackends: defineMethod({
     name: "agent.backends", owner: "K", roles: ["app", "cli", "remote"],
@@ -280,18 +283,18 @@ export const AGENTS_METHODS = {
       definition: utf16(128).optional(),
       prompt: utf16(1_000_000).optional(),
     }),
-    result: z.object({ session: SessionId }),
-    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to, in any folder of that computer's home the desktop's own start accepts, never in a worktree, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
+    result: z.object({ session: SessionId, note: StartNote.optional() }),
+    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on any of the person's environments, in any folder of its home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
   }),
   agentFolders: defineMethod({
-    name: "agent.folders", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "agent.folders", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
-    params: z.object({ computer: ComputerName, root: TreePath.optional() }),
+    params: z.object({ computer: ComputerName, root: TreePath.optional(), /** The folders the person started in last at the environment that asks, which says them. */ recent: z.array(TreePath).max(RECENT_FOLDERS_MAX).optional() }),
     result: StartFolders,
     doc: "The folders inside a folder of an environment's home (`root` absent: the home itself), for choosing where a session starts, with the folder's repository and its branches when it is in one. Hidden folders are left out.",
   }),
   agentRepositories: defineMethod({
-    name: "agent.repositories", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "agent.repositories", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, refresh: z.boolean().optional() }),
     result: z.object({
@@ -303,20 +306,20 @@ export const AGENTS_METHODS = {
     doc: "The person's GitHub repositories, the lately pushed first, asked with their own GitHub CLI on that environment and kept for a few minutes. MOSS stores no key.",
   }),
   agentClone: defineMethod({
-    name: "agent.clone", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "agent.clone", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ computer: ComputerName, repo: GithubRepo }),
     result: z.object({ clone: utf16(64, 1) }),
     doc: "Begins to clone a GitHub repository into that environment's `MOSS` folder with the person's own sign-in there, and answers at once; `agent.cloneStatus` says how it goes. A clone that is there already is done at once. It appears whole or not at all.",
   }),
   agentCloneStatus: defineMethod({
-    name: "agent.cloneStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "agent.cloneStatus", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: CloneState,
     doc: "How a clone stands: its step and how far it is, or its folder, or why it failed. Kept for an hour after it ended.",
   }),
   agentCloneStop: defineMethod({
-    name: "agent.cloneStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "agent.cloneStop", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: Ok,
     doc: "Stops a clone on its way; nothing of it is left.",
@@ -328,95 +331,95 @@ export const AGENTS_METHODS = {
     doc: "From the app or a paired phone with an answer key, finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
   }),
   projectList: defineMethod({
-    name: "projects.list", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.list", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ projects: z.array(ProjectView).max(4_096) }),
     doc: "The person's coding projects on every environment, finished ones too. An environment that is away is said so, and its projects come without how they stand.",
   }),
   projectGet: defineMethod({
-    name: "projects.get", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.get", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ id: SessionId }), result: ProjectOpened,
     doc: "One project with its sessions, as the environment its main agent runs on says; that one away, as it is known here.",
   }),
   projectCreate: defineMethod({
-    name: "projects.create", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.create", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: ProjectDetails.extend({
       name: ProjectName, icon: SessionIcon.optional(),
       backend: utf16(128, 1), computer: ComputerName, root: TreePath, model: utf16(200).optional(), effort: utf16(32).optional(),
     }).strict(),
-    result: z.object({ project: SessionId }),
+    result: z.object({ project: SessionId, note: StartNote.optional() }),
     doc: "Starts a project on any of the person's environments: its main agent in `root` there, with what the person says about it. It works on there with this one off.",
   }),
   projectEdit: defineMethod({
-    name: "projects.edit", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.edit", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, patch: ProjectPatch }), result: Ok,
     doc: "Changes what is said about a project, from any environment, also while its own is away. Its main agent hears the goal, folders and instructions at its next start.",
   }),
   projectOpenSession: defineMethod({
-    name: "projects.openSession", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.openSession", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ project: SessionId, session: SessionId }), result: Ok,
     doc: "Makes a project's session readable here: one another environment keeps gets its copy here, which follows from then on. Refused in a sentence while that one is away.",
   }),
   projectTell: defineMethod({
-    name: "projects.tell", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.tell", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, text: utf16(SESSION_MESSAGE_MAX_CHARS, 1), clientMessageId: utf16(64, 1) }), result: ProjectToldAll,
     doc: "The person's words as their own message to every session of a project that isn't archived, wherever each runs. One whose environment is off is named and nothing waits for it; the main agent is told in a line. Refused in a sentence while the project's own environment is away.",
   }),
   projectMoveSession: defineMethod({
-    name: "projects.moveSession", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.moveSession", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ session: SessionId, project: SessionId.nullable() }), result: Ok,
     doc: "Puts a coding session of the person's own into a project, or with `null` takes it out, on the environment that keeps it. Its folder, level, model and conversation stay; the main agent is told what it is about in a line.",
   }),
   codeRoutineList: defineMethod({
-    name: "coderoutines.list", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.list", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096), away: z.array(ComputerName).max(64).optional() }),
     doc: "The person's coding routines on every environment. One that is away is said so, with its routines as it last told them.",
   }),
   codeRoutineGet: defineMethod({
-    name: "coderoutines.get", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.get", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: CodeRoutineOpened,
     doc: "One coding routine with its instructions and its latest runs, from the environment that runs it. Refused in a sentence while that one is away.",
   }),
   codeRoutineCreate: defineMethod({
-    name: "coderoutines.create", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.create", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.routine,
-    params: CodeRoutineDetails.extend({ computer: ComputerName }).strict(), result: z.object({ routine: CodeRoutineView }),
-    doc: "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level.",
+    params: CodeRoutineDetails.extend({ computer: ComputerName, by: CodeRoutineBy.optional() }).strict(), result: z.object({ routine: CodeRoutineView }),
+    doc: "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level, and never above the one `by` names.",
   }),
   codeRoutineEdit: defineMethod({
-    name: "coderoutines.edit", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.edit", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.routine,
     params: z.object({ computer: ComputerName, id: CodeRoutineId, patch: CodeRoutinePatch }), result: z.object({ routine: CodeRoutineView }),
     doc: "Changes, pauses or resumes a coding routine; a run that is going on stays as it was started.",
   }),
   codeRoutineDelete: defineMethod({
-    name: "coderoutines.delete", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.delete", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.routine,
     params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: Ok,
     doc: "Removes a coding routine. The sessions of its runs stay, and a run that is going on ends by itself.",
   }),
   codeRoutineRunNow: defineMethod({
-    name: "coderoutines.runNow", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.runNow", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.routine,
     params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: z.object({ session: SessionId }),
     doc: "Runs a coding routine now, its schedule unchanged. Refused while its last run is still going.",
   }),
   codeRoutineStop: defineMethod({
-    name: "coderoutines.stop", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.stop", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.routine,
     params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: Ok,
     doc: "Stops the run of a coding routine that is going on; what it waited for the person with goes too. The next one comes at its time.",
   }),
   codeRoutineOpenRun: defineMethod({
-    name: "coderoutines.openRun", owner: "K", roles: ["app"], userOnly: true,
+    name: "coderoutines.openRun", owner: "K", roles: ["app", "remote"], userOnly: true,
     chat: "reads",
     params: z.object({ computer: ComputerName, session: SessionId }), result: Ok,
     doc: "Makes the session of a routine's run readable here: one another environment keeps gets its copy here, which follows from then on.",

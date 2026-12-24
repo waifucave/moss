@@ -6,7 +6,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
@@ -711,6 +711,37 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const escape = seen!.hooks!.PreToolUse![2]!;
     const said = await escape.hooks[0]!({ tool_name: "Bash", tool_input: { command: "whoami", dangerouslyDisableSandbox: true } } as never, undefined, { signal: new AbortController().signal });
     expect(JSON.stringify(said)).toContain('"permissionDecision":"deny"');
+  });
+
+  test("what else runs for a coding session (a terminal tab its agent opened) gets the sandbox and the folders its own Bash gets", async () => {
+    let seen: Options | undefined, shell: (() => NonNullable<Options["sandbox"]>) | undefined;
+    const fakeQuery = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
+      seen = args.options;
+      async function* run() {
+        yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
+        for await (const _ of args.prompt) yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } };
+      }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    }) as unknown as MossCodeDeps["query"];
+    const w = make(spawn, { durableHost: true, query: fakeQuery, sandboxReady: () => true, windowsShell: (o) => { shell = o.sandbox; return []; }, memoryFolder: (home) => join(home, "projects", "a-key", "memory") });
+    mkdirSync(join(w.userHome, "beside"), { recursive: true });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    const turns = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => turns() === 1, "first turn");
+    // Compared as the runtime is handed them: the settings, and the folders that are write roots of their own.
+    const same = () => {
+      const bash = { settings: process.platform === "win32" ? shell!() : seen!.sandbox, roots: [seen!.cwd, ...(seen!.additionalDirectories ?? [])] };
+      const tab = { settings: w.manager.execSandboxOf(sessionId), roots: w.manager.execRootsOf(sessionId) };
+      expect(JSON.stringify(tab)).toBe(JSON.stringify(bash));
+      return tab;
+    };
+    const first = same();
+    if (process.platform !== "win32") expect(first.settings!.filesystem!.allowWrite!.some((p) => p.endsWith(join("a-key", "memory")))).toBe(true);
+    // A folder added to it is there for both from the next turn.
+    await w.manager.setFolder(sessionId, "home/Studio/beside", true);
+    await w.host.sendUser(sessionId, { text: "again", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => turns() === 2, "second turn");
+    expect(same().roots.map((p) => basename(p!))).toEqual(["project1", "beside"]);
   });
 
   test("on Windows a read-only command of its fenced Bash or PowerShell runs with no ACP request, only while the fence is set up; a writing one and a hostile one ask (lane WS9)", async () => {

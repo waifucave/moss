@@ -555,9 +555,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // plain text it sends like any other.
   const [noCommands, setNoCommands] = useState(false);
   const said = (name: string, text: string, refused = false): void => setSlashResult({ name, text, refused });
-  const does = (name: string, call: () => Promise<unknown> | undefined, done?: string): void => {
+  const does = (name: string, call: () => Promise<unknown> | undefined, done?: string | ((answer: unknown) => string | undefined)): void => {
     setSlashResult(undefined);
-    call()?.then(() => { if (done !== undefined) said(name, done); }, (err: unknown) => said(name, refusalText(err), true));
+    call()?.then((answer) => { const words = typeof done === "function" ? done(answer) : done; if (words !== undefined) said(name, words); }, (err: unknown) => said(name, refusalText(err), true));
   };
   const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
   const itsCompact = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
@@ -641,7 +641,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     }) }] : []),
     // The page is about MOSS's own agent; another has a memory of its own, and its own command for it.
     ...(props.onOpenMemory !== undefined && session?.backend === "moss-code" ? [{ id: "memory", name: "memory", about: COMMAND_WORDS.memory, words: ["instructions", "notes"], run: () => props.onOpenMemory!() }] : []),
-    { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session })) },
+    { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session }), (r) => (r as { note?: string } | undefined)?.note) },
     { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });
       const text = lastAnswer(page?.events ?? []);

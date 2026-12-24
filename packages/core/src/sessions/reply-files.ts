@@ -166,6 +166,11 @@ export interface ReplyFilesDeps {
    *  (an unreadable picture, a platform with no way to shrink it): the entry then draws as a card. Defaults to
    *  `makePreview`. Only ever called for a local picture that passed the checks. */
   preview?(realPath: string): Promise<string | undefined>;
+  /** The library's copy of a file that passed the checks, as it is now (`kept-files/`): its id, or why it isn't taken. `real`: here;
+   *  `tree`: on another environment, read there as this session reads it. */
+  keep?(at: { real: string } | { tree: string }, f: { name: string; size: number }): Promise<{ id: string } | { why: "large" | "full" | "missing" }>;
+  /** The same for a file or picture the person attached, by the path in their message: its id at once, or none. */
+  attach?(path: string): string | undefined;
   /** The most a file may be and still be sent over the link. */
   sendMax?: number;
   /** How long the whole check may take. */
@@ -326,7 +331,7 @@ export interface ReplyCheck {
 }
 
 export type Checked =
-  | { entry: ReplyFile }
+  | { entry: ReplyFile; /** It is shown, but the library couldn't take it. */ notKept?: "large" | "full" }
   /** No entry: the reason the door answers with (a tool line, or silence for the scan). */
   | { drop: string };
 
@@ -364,14 +369,20 @@ async function checkOne(n: number, c: ReplyCheck, deps: ReplyFilesDeps, wantPrev
     if (st === "offline") return { entry: { ...base, state: "unchecked", reason: REASONS.offline, ...common } };
     // 3. Size.
     const sendMax = deps.sendMax ?? REPLY_FILE_SEND_MAX;
-    if (st.size > sendMax) return { entry: { ...base, state: "too_large", size: st.size, reason: REASONS.tooLarge, ...common } };
+    const keeping = deps.keep?.(real !== undefined ? { real } : { tree: tree! }, { name: base.name, size: st.size }).catch(() => undefined);
+    const kept = async (entry: ReplyFile): Promise<Checked> => {
+      const k = await keeping;
+      if (k === undefined || ("why" in k && k.why === "missing")) return { entry };
+      return "id" in k ? { entry: { ...entry, file: k.id } } : { entry, notKept: k.why as "large" | "full" };
+    };
+    if (st.size > sendMax) return await kept({ ...base, state: "too_large", size: st.size, reason: REASONS.tooLarge, ...common });
     const entry: ReplyFile = { ...base, state: "ok", size: st.size, ...common };
     // 4. A preview for a picture drawn inline, here on this computer only (its bytes are read, never the original's).
     if (kind === "picture" && wantPreview && real !== undefined) {
       const preview = await (deps.preview ?? makePreview)(real).catch(() => undefined);
       if (preview !== undefined && preview !== "") entry.preview = preview;
     }
-    return { entry };
+    return await kept(entry);
   } catch {
     // A check that fails says nothing more than that it didn't finish.
     return { entry: { ...base, state: "unchecked", reason: REASONS.unchecked } };
@@ -434,6 +445,8 @@ export interface SentFileOutcome {
   entry?: ReplyFile;
   /** Why it didn't go, in one plain line fragment (no entry). */
   refused?: string;
+  /** It went, but the library couldn't take it. */
+  notKept?: "large" | "full";
 }
 
 /** The entries for one `send_file` call, with an outcome per given path (in order). `display` left out draws by
@@ -451,7 +464,7 @@ export async function sendFileEntries(
     if ("entry" in d) {
       const entry = { ...d.entry, n: entries.length + 1 };
       entries.push(entry);
-      return { given: g.given, entry };
+      return { given: g.given, entry, ...(d.notKept === undefined ? {} : { notKept: d.notKept }) };
     }
     return { given: g.given, refused: d.drop };
   });

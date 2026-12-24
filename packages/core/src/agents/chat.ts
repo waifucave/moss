@@ -33,14 +33,15 @@ import { filePathsOf } from "./file-tool-fence";
 import { reallyInside, windowsPathRefused } from "./memory";
 
 /** Makes a new chat's folder and answers its real path: a folder of this start's own, in the home the folder tree names. */
-export async function makeChatFolder(o: { mossHome: string; userHome: string }, session: string): Promise<string> {
+/** `again`: a start that is asked for again; the engine may have ended with the folder made and no session in it yet. */
+export async function makeChatFolder(o: { mossHome: string; userHome: string }, session: string, again = false): Promise<string> {
   const folder = chatFolderOf(o.mossHome, session);
   const root = dirname(folder);
   if (outsideTestRoot(root)) throw new ContractError("refused", "A test may not make a chat's folder outside its own temp folder.");
   await mkdir(root, { recursive: true, mode: 0o700 });
   const inHome = relative(await realpath(o.userHome), await realpath(root));
   if (inHome === "" || inHome.startsWith("..") || isAbsolute(inHome) || (await lstat(root)).isSymbolicLink()) throw new ContractError("refused", "This environment has no place for a chat's folder.");
-  await mkdir(folder, { mode: 0o700 });
+  await mkdir(folder, { mode: 0o700 }).catch(async (err: NodeJS.ErrnoException) => { if (!again || err.code !== "EEXIST" || !(await lstat(folder)).isDirectory()) throw err; });
   return realpath(folder);
 }
 

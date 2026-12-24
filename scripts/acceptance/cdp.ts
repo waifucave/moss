@@ -17,7 +17,11 @@ export interface WsLike {
   addEventListener(type: "message", fn: (m: { data: unknown }) => void): void;
 }
 
-type Pending = { method: string; resolve(v: any): void; reject(e: Error): void };
+type Pending = { method: string; session?: string; resolve(v: any): void; reject(e: Error): void };
+
+/** What a command to a document that is gone comes to: Chrome's own words when it was gone before the command, ours when it went while the
+ *  command was on its way. */
+export const FRAME_GONE = /the frame is gone|Session with given id not found/;
 
 /** In-page source of `clippedAway(el, x, y)`: whether the point lies outside the visible box of the page or of any ancestor that clips
  *  (overflow auto, scroll, hidden or clip), as a press there would land on something else or on nothing. */
@@ -110,7 +114,7 @@ export class Cdp {
   private sendNow<T = any>(method: string, params: object, session: string | undefined): Promise<T> {
     const id = ++this.seq;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { method, resolve, reject });
+      this.pending.set(id, { method, ...(session !== undefined ? { session } : {}), resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
       setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, this.answerMs);
     });
@@ -130,6 +134,8 @@ export class Cdp {
       const info = m.params.targetInfo as { url: string; type: string; targetId?: string };
       this.frames.set(sid, { session: sid, url: info.url, type: info.type, ...(info.targetId !== undefined ? { targetId: info.targetId } : {}), ...(typeof m.sessionId === "string" ? { parent: m.sessionId } : {}) });
       void this.arm(sid);
+    } else if (m.method === "Target.detachedFromTarget") {
+      this.gone(m.params.sessionId as string);
     } else if (m.method === "Target.targetInfoChanged") {
       // A target attached before its page loaded (a surface window: the island, the pill) was named by its first
       // address, about:blank: its own address once it has one (the island press found no island target without it).
@@ -146,6 +152,17 @@ export class Cdp {
       this.console.push({ session: s, url: this.frames.get(s)?.url ?? "", level: `log.${e.level}`, text: `${e.text} ${e.url ?? ""}` });
     }
     for (const w of this.waiters.splice(0)) w();
+  }
+
+  /** A document went away (its frame was taken out, its window closed). Chrome answers no command that was on its way to it, nor to one inside it:
+   *  they end here at once. Left to wait, one look that met a window loading again used up the whole time of the step that would have looked
+   *  again (run 51567630630, window-3's microphone row: the look 60 s, the row 60 s, and the window long since there). */
+  private gone(sid: string): void {
+    const within = (session: string | undefined): boolean => {
+      for (let cur = session, n = 0; cur !== undefined && n < 16; cur = this.frames.get(cur)?.parent, n++) if (cur === sid) return true;
+      return false;
+    };
+    for (const [id, p] of [...this.pending]) if (within(p.session)) { this.pending.delete(id); p.reject(new Error(`${p.method}: the frame is gone`)); }
   }
 
   private async arm(sid: string): Promise<void> {

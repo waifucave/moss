@@ -171,6 +171,8 @@ export interface FakeEngine {
   setTalk(bot: string, events: Record<string, unknown>[]): void;
   /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
   coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
+  /** What `session.replyFileOpen` answers for a reply's file, by its number: there, until it is set. */
+  files: Map<number, Record<string, unknown>>;
   /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
@@ -245,6 +247,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
   const coding: { sessions: readonly unknown[]; backends: readonly unknown[] } = { sessions: [], backends: [] };
+  const files = new Map<number, Record<string, unknown>>();
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
@@ -640,6 +643,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         say(bot, { type: "user_message", text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
       }
+      case "session.replyFileOpen":
+        return { name: "file", exists: true, ...files.get(Number(params.n)) };
       case "session.interrupt":
         return { ok: true };
       case "session.attach": {
@@ -947,7 +952,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, files, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),

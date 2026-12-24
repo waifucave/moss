@@ -11,7 +11,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
-import type { Cdp } from "./cdp";
+import { FRAME_GONE, type Cdp } from "./cdp";
 import { PLUGINS_VIEW, pluginMenu, pluginsView, type PluginsView } from "./plugins-page";
 import { closeOwnPanel, openOwnPanel, type AimTrace } from "./example-steps";
 import { wrongLanding } from "./press-landing";
@@ -3121,14 +3121,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await escape();
       await until("the window loaded anew once Settings was closed", 20_000, async () => (ctx.appLog().slice(before).includes("loads again to frame a layer") && (await inTree<boolean>(cdp, "(window.__accStays !== true && !!document.querySelector('.cl-window')) || undefined")) !== undefined ? true : undefined), () => dumpFrames(cdp));
       // The code session's tab, where the composer's action parts are drawn.
-      const at = await until("the code session in the sidebar", 20_000, async () => {
+      // The window loads anew once for each plugin the app hears of after Settings closed, the second time perhaps under this press: it is then made
+      // in the window that came.
+      await until("the code session pressed in the sidebar", 20_000, async () => {
         for (const d of await treeDocs(cdp)) {
           const c = await cdp.centerOf(d.session, SESSION_ROWS).catch(() => undefined);
-          if (c !== undefined) return { session: d.session, c };
+          if (c === undefined) continue;
+          return cdp.click(d.session, c.x, c.y).then(() => true, (err: unknown) => { if (FRAME_GONE.test(String(err))) return undefined; throw err; });
         }
         return undefined;
       }, () => dumpFrames(cdp));
-      await cdp.click(at.session, at.c.x, at.c.y);
       await sleep(600);
       for (const [id, kind] of [[MIC_IDS.holder, "composer"], [MIC_IDS.holder, "background"]] as const) {
         const a = await finished(id, kind, "answered");

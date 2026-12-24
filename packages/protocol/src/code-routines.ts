@@ -1,9 +1,10 @@
 // MOSS protocol area: the person's own coding routines (MOSS Code's Routines page). One is a file on the environment whose folder it works
-// in, which runs it: an agent, a folder, a schedule and instructions. Only the person makes, changes or removes one. Each run is a coding
+// in, which runs it: an agent, a folder, a schedule and instructions. The person makes, changes and removes them; an agent of one of their coding sessions makes
+// or changes one by its session's level (`CodeRoutineBy`), and removes none. Each run is a coding
 // session (`SessionView.startedBy` names the routine and no bot). A bot's routines are another kind (`RoutineView`, sessions.ts).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { ComputerName, SessionId, Timestamp, TreePath } from "./common";
+import { ComputerName, Level, SessionId, Timestamp, TreePath } from "./common";
 import { RoutineRunView } from "./sessions";
 
 export const CODE_ROUTINE_INSTRUCTIONS_MAX = 32_000;
@@ -19,9 +20,17 @@ export const CodeRoutineDetails = z.object({
 });
 export type CodeRoutineDetails = z.infer<typeof CodeRoutineDetails>;
 
+/** A coding session's agent makes or changes it: whose, and the level that session works at, which no run of it goes above. */
+export const CodeRoutineBy = z.strictObject({ session: SessionId, atMost: Level });
+export type CodeRoutineBy = z.infer<typeof CodeRoutineBy>;
+
 export const CodeRoutineView = CodeRoutineDetails.omit({ instructions: true }).extend({
   id: CodeRoutineId, computer: ComputerName,
   state: z.enum(["active", "paused"]),
+  /** Its runs never work above this level, whatever its environment's is; absent: at that one's. */
+  level: Level.optional(),
+  /** The coding session whose agent made it; absent: the person did. */
+  madeBy: z.object({ session: SessionId, title: utf16(300).optional() }).optional(),
   nextRunAt: Timestamp.optional(),
   /** Its last run that ended, or that didn't come to be. */
   last: RoutineRunView.optional(),
@@ -40,5 +49,5 @@ export const CodeRoutineOpened = z.object({ routine: CodeRoutineView, instructio
 export type CodeRoutineOpened = z.infer<typeof CodeRoutineOpened>;
 
 /** An edit: a field given is set, `null` takes it out. */
-export const CodeRoutinePatch = CodeRoutineDetails.partial().extend({ model: utf16(200, 1).nullable().optional(), effort: utf16(32, 1).nullable().optional(), paused: z.boolean().optional() }).strict();
+export const CodeRoutinePatch = CodeRoutineDetails.partial().extend({ model: utf16(200, 1).nullable().optional(), effort: utf16(32, 1).nullable().optional(), paused: z.boolean().optional(), by: CodeRoutineBy.optional() }).strict();
 export type CodeRoutinePatch = z.infer<typeof CodeRoutinePatch>;

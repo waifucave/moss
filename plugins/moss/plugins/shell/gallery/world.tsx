@@ -264,13 +264,16 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
           break;
         }
         push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
-        if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
+        if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.opened ? { display: { kind: "terminal", label: "Opened a terminal", value: c.opened.title } } : {}), ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
         if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
         break;
       }
       case "approval":
         push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", ...(it.access ? { access: it.access } : {}), computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
+        break;
+      case "proposal":
+        push("session_proposal", it.at, { proposal: it.proposal, state: it.state, title: it.title, task: it.task, ...(it.root === undefined ? {} : { root: it.root }), ...(it.worktree ? { worktree: true } : {}), ...(it.session === undefined ? {} : { session: it.session }) });
         break;
       case "question":
         push("question_asked", it.at, { callId: it.callId, questions: it.questions });
@@ -316,6 +319,8 @@ export interface WorldOptions {
   cards?: CardMeta[];
   /** What each of these sessions waits for, instead of its usual. */
   waiting?: Record<string, SessionView["waiting"]>;
+  /** What each of these sessions' views says besides its usual (its agent's terminals, what it shows). */
+  sessionExtras?: Record<string, Partial<SessionView>>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -474,7 +479,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] })).map((s) => ({ ...s, ...options.sessionExtras?.[s.id] }));
 
   const answers: Handlers = {
     "coderoutines.list": () => ({ routines: options.routines ?? [] }),
@@ -625,8 +630,15 @@ export function world(options: WorldOptions = {}): UiRuntime {
                 terminals.set(id, 0);
                 return later({ terminalId: id });
               },
+              // A tab the session's agent opened, whose program asks the person something.
+              join: () => later({ data: [
+                "$ bunx wrangler login", "Resolving dependencies", "Resolved, downloaded and extracted [34]", "Saved lockfile", "",
+                "\u001b[1mSign in to deploy the shop\u001b[0m", "The shop is put online under your own account. Nothing is uploaded", "before you are signed in, and you can sign out at any time.", "",
+                "  1  In the browser", "  2  With a token", "", "Which one? ",
+              ].join("\r\n") }),
               input: () => later(undefined),
               onData: (_id: string, fn: (data: string) => void) => {
+                if (_id.startsWith("tab_")) return () => undefined;
                 // The PTY's first output: the feed the terminal's own stories show.
                 void later(undefined).then(() => fn(FEED.map((c) => c.text).join("")));
                 return () => undefined;

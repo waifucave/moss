@@ -13,6 +13,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeDeviceRegistry, makeFakePhone, toBase64, type FakePhone } from "../../src/contracts/fakes/device-registry";
 import { brokerAsker, noSignerWords, saidNoWords, unsignedYesWords } from "../../src/computers/ask-user";
 import { callCardRenderer } from "../../src/computers/call-cards";
+import { computerMethods } from "../../src/computers/rpc";
 import { nodeParts } from "../../src/computers/node-parts";
 import type { NeedsAnswer } from "../../src/tree/judge";
 import { Cluster } from "../tree/cluster-support";
@@ -190,6 +191,28 @@ describe("through two computers: Studio's bot writes on Laptop1, which asks; the
     expect((await run("second")).isError).toBe(true);
     expect(w.shown).toHaveLength(2);
     expect(ran).toHaveLength(1);
+  }, 30_000);
+
+  for (const way of ["by the one door", "its MOSS older"] as const) test(`Laptop1's level changed from Studio, ${way}: lowered at once, raised with the answer to its own card, and a no leaves it`, async () => {
+    const w = await world("real");
+    cluster = new Cluster();
+    const opts = { answers: () => ({ devices: w.registry, ledger: new MemoryAnswerLedger(), render }), askUser: (name: string) => (name === "Studio" ? brokerAsker({ broker: w.broker }) : undefined) };
+    let carried = 0;
+    const studio = await cluster.add("Studio", { ...opts, ...(way === "by the one door" ? { carry: async (_computer: string, method: string, params: Record<string, unknown>) => {
+      carried++;
+      return computerMethods({ registry: laptop.node.registry, fromThere: (raw, from) => laptop.node.peers.levelAsked(raw, from) })[method]!(params, { caller: { kind: "user", client: "app" }, from: { device: studio.device } });
+    } } : {}) });
+    const laptop = await cluster.add("Laptop1", opts), level = () => laptop.node.registry.self().level;
+    await laptop.node.registry.setLevel("Laptop1", "ask", { via: "terminal" });
+    await cluster.join();
+    const set = (l: "read-only" | "ask" | "automatic", terminal = false) => computerMethods({ registry: studio.node.registry })["computer.setLevel"]!({ name: "Laptop1", level: l }, { caller: { kind: "user", client: terminal ? "cli" : "app" } });
+    await set("read-only");
+    expect([level(), w.shown.length]).toEqual(["read-only", 0]);
+    await set("ask", true);
+    expect([level(), w.shown.map((c) => c.binds?.method)]).toEqual(["ask", ["computer.setLevel"]]);
+    w.set("deny");
+    await expect(set("automatic", true)).rejects.toThrow();
+    expect([level(), carried > 0]).toEqual(["ask", way === "by the one door"]);
   }, 30_000);
 
   test("the phone approves on Studio's broker and the file is written on Laptop1; a deny leaves nothing", async () => {

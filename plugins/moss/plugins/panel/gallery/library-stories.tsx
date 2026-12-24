@@ -16,10 +16,18 @@ const NEWS = [["Documents", "docx"], ["Slides", "pptx"], ["Sheets", "xlsx"], ["D
 const OWN: LibraryItem = { id: "p.Studio/Planting budget.xlsx", name: "Planting budget.xlsx", kind: "sheet", at: NOW - 60_000 * 4, size: 9_800, computer: "Studio", own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Planting budget.xlsx" } };
 const Budget = <Sheet title="Planting budget"><p>Seeds 24.00 · Compost 31.50 · Stakes 12.80</p></Sheet>;
 
+const SPACE = { bytes: 1_240_000_000, on: "Studio" };
+const keptId = (n: number) => `file_${String(n).repeat(32)}`;
+const KEPT: LibraryItem[] = [
+  ...FILES.filter((i) => i.off !== true).slice(0, 4).map((i, n): LibraryItem => ({ ...i, computer: "Studio", kept: { files: [keptId(n)] } })),
+  { id: `k.${keptId(7)}`, name: "balcony.jpg", kind: "picture", at: NOW - 60_000 * 90, size: 2_300_000, computer: "Studio", kept: { files: [keptId(7)], attached: true } },
+  { id: `k.${keptId(8)}`, name: "last-years-notes.md", kind: "document", at: NOW - 60_000 * 60 * 30, size: 14_200, computer: "Studio", kept: { files: [keptId(8)] } },
+];
+
 const nothing = () => undefined;
 const shownOf = (i: LibraryItem): LibraryShown => (i.kind === "picture" ? { url: pictureUrl, mediaType: "image/jpeg" } : textOf(i.name) !== undefined ? { text: textOf(i.name)! } : i.kind === "page" ? { text: SOURCE } : {});
 
-function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, loading = false, viewer, source = false, naming, leaving = false, menuOpen }: { menuOpen?: NonNullable<LibraryProps["menuOpen"]>; naming?: string; leaving?: boolean; viewer?: ReactNode; source?: boolean; items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
+function Demo({ space, deleting = false, items = FILES, look = "grid", filter = "all", query = "", pick, loading = false, viewer, source = false, naming, leaving = false, menuOpen }: { space?: LibraryProps["space"]; deleting?: boolean; menuOpen?: NonNullable<LibraryProps["menuOpen"]>; naming?: string; leaving?: boolean; viewer?: ReactNode; source?: boolean; items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
   const [is, setLook] = useState(look);
   const [from, setFrom] = useState<LibraryFrom>("all");
   const [sort, setSort] = useState<LibrarySort>("newest");
@@ -27,11 +35,13 @@ function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, 
   const [words, setWords] = useState(query);
   const [asSource, setAsSource] = useState(source);
   const [at, setAt] = useState(items.find((i) => i.name === pick));
-  return <div className="story-library"><Library news={NEWS} {...(menuOpen === undefined ? {} : { menuOpen })} onPlugins={nothing} from={from} onFrom={setFrom} sort={sort} onSort={setSort} onNew={nothing} onStart={nothing} {...(at?.own === undefined ? {} : { editing: { onName: nothing, ...(naming === undefined ? {} : { name: naming }) } })} {...(leaving ? { leaving: { onStay: nothing, onLeave: nothing, onSave: nothing } } : {})} {...(viewer === undefined || at?.name !== pick || asSource ? {} : { viewer })} {...(at?.kind === "page" ? { source: { on: asSource, onChange: setAsSource } } : {})} items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
+  return <div className="story-library"><Library news={NEWS} {...(menuOpen === undefined ? {} : { menuOpen })} onPlugins={nothing} {...(space === undefined ? {} : { space, onAskDelete: nothing })} {...(deleting ? { deleting: { onKeep: nothing, onDelete: nothing } } : {})} from={from} onFrom={setFrom} sort={sort} onSort={setSort} onNew={nothing} onStart={nothing} {...(at?.own === undefined ? {} : { editing: { onName: nothing, ...(naming === undefined ? {} : { name: naming }) } })} {...(leaving ? { leaving: { onStay: nothing, onLeave: nothing, onSave: nothing } } : {})} {...(viewer === undefined || at?.name !== pick || asSource ? {} : { viewer })} {...(at?.kind === "page" ? { source: { on: asSource, onChange: setAsSource } } : {})} items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
 }
 
 export const libraryStories: Story[] = [
   { id: "panel/library-grid", title: "The library", notes: "What every session made, newest first: a small preview, its name, the session and when. One on an environment that is off says so.", width: 1180, height: 820, render: () => <Demo /> },
+  { id: "panel/library-space", title: "What the kept files take", notes: "One quiet line under the last file. One the person sent and one whose conversation is deleted are listed too.", width: 1180, height: 640, render: () => <Demo look="list" space={SPACE} items={KEPT} /> },
+  { id: "panel/library-delete", title: "A kept file before it is deleted", width: 1180, height: 640, render: () => <Demo look="list" space={SPACE} items={KEPT} pick={KEPT[0]!.name} deleting /> },
   { id: "panel/library-list", title: "The library as a list", width: 1180, height: 560, render: () => <Demo look="list" /> },
   { id: "panel/library-picked", title: "A document picked", notes: "It shows beside the list, with the way to its session first, then the ways to open it.", width: 1180, height: 720, render: () => <Demo pick="garden-plan.md" /> },
   { id: "panel/library-picked-picture", title: "A picture picked", width: 1180, height: 720, render: () => <Demo pick="beds-from-above.png" /> },

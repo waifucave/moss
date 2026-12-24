@@ -57,6 +57,7 @@ import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
+import type { HeldSteps } from "../platform/rename-retry";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
@@ -71,7 +72,7 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
 
 /** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
+  return { deleteRuntimeTranscript: (id: string, held?: HeldSteps) => removeSavedSession(home, id, held) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -169,6 +170,8 @@ export interface BotSideOptions {
   homeReads?: SessionsMethodsDeps["homeReads"];
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
+  /** The library's kept files (`sessions/kept-files/`). */
+  keptFiles?: SessionsMethodsDeps["keptFiles"];
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
   /** What the person says about their projects, the one store the daemon also gives its sync. */
@@ -620,6 +623,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         userHome: o.userHome ?? homedir(),
         ...(o.homeReads ? { homeReads: o.homeReads } : {}),
         ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
+        ...(o.keptFiles === undefined ? {} : { keptFiles: o.keptFiles }),
         onClose: (stop) => void closers.push(stop),
       });
       return {

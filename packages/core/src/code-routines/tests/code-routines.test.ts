@@ -210,7 +210,7 @@ test("what can't be a routine is refused in a sentence, and nothing is made", as
   expect((await a.call("list")).routines).toHaveLength(1);
 });
 
-test("only the person makes one, and a file with a level or another trigger isn't loaded", async () => {
+test("no bot and no plugin makes one; a file with another trigger isn't loaded, and one's level never lifts a run above its environment's", async () => {
   const { a } = await world();
   for (const caller of [{ kind: "bot", bot: "alpha", session: "s_alpha" }, { kind: "plugin", pluginId: "x" }]) expect(await refusal(a.call("create", here, caller))).not.toBe("nothing");
   const dir = join(a.w.mossHome, "settings", "code-routines", "code");
@@ -220,7 +220,37 @@ test("only the person makes one, and a file with a level or another trigger isn'
   writeFileSync(join(dir, "two.md"), file("r_hook00001", "triggers:\n  - webhook: true"));
   writeFileSync(join(dir, "three.md"), file("r_good00001", 'triggers:\n  - schedule: "every 1h"'));
   await a.again();
-  expect((await a.call("list")).routines.map((r: CodeRoutineView) => r.id)).toEqual(["r_good00001"]);
+  expect((await a.call("list")).routines.map((r: CodeRoutineView) => r.id).sort()).toEqual(["r_good00001", "r_level0001"]);
+  const { session } = await a.call("runNow", { computer: "Studio", id: "r_level0001" });
+  expect(a.host.get(session)!.level).toBe("ask");
+});
+
+test("one a session's agent made says so and never works above that session's level, also once its environment's was raised; the person's own works at that one's", async () => {
+  const { a, b } = await world();
+  a.w.changeLevel("ask-risky");
+  const mine = (await a.call("create", { ...here, name: "Mine" })).routine;
+  const { routine } = await b.call("create", { ...here, by: { session: "code_1", atMost: "ask" } });
+  expect(routine).toMatchObject({ level: "ask", madeBy: { session: "code_1" } });
+  expect([mine.level, mine.madeBy]).toEqual([undefined, undefined]);
+  const runs = async (id: string) => { const { session } = await a.call("runNow", { computer: "Studio", id }); return a.host.get(session)!.level; };
+  a.w.changeLevel("automatic");
+  await a.again();
+  expect([await runs(routine.id), await runs(mine.id)]).toEqual(["ask", "automatic"]);
+  a.w.changeLevel("read-only");
+  await ended(a, routine.id, 1);
+  expect(await runs(routine.id)).toBe("read-only");
+});
+
+test("a change of an agent's to what one does holds it to that session's level, never to a higher one than it had; its time, its name and a pause don't", async () => {
+  const { a } = await world();
+  const { routine } = await a.call("create", here), at = { computer: "Studio", id: routine.id };
+  const change = async (patch: object, atMost?: string) => (await a.call("edit", { ...at, patch: { ...patch, ...(atMost === undefined ? {} : { by: { session: "code_1", atMost } }) } })).routine.level;
+  expect(await change({ schedule: "every 2h", name: "Shop", paused: true }, "ask")).toBeUndefined();
+  expect(await change({ instructions: "Only the prices." })).toBeUndefined();
+  expect(await change({ instructions: "Only the pictures.", paused: false }, "ask-risky")).toBe("ask-risky");
+  expect(await change({ model: "fast" }, "automatic")).toBe("ask-risky");
+  expect(await change({ root: "home/Studio/project1" }, "ask")).toBe("ask");
+  expect((await only(a)).madeBy).toBeUndefined();
 });
 
 test("another environment's routine is made, run and read from here; that one off, it is listed as it was and can't be changed", async () => {

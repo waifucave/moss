@@ -486,17 +486,31 @@ button.cl-tab--start[data-selected] {
 }
 
 /* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
-   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it (only the open one ever shows a cross). */
+   begins, and none is cut at the row's end. The name has the cross's room too: when the pointer or the keyboard is on the tab, the cross comes over
+   the name's end at its usual place, and the name fades out before it. The cross takes no width of its own (its margin gives it back), so neither
+   the tab nor its name moves. A faded name is a layer of its own, so the cross says it is above: a press there is the cross's. */
 .cl-tabs__scroll[data-tight] > .cl-tab {
   min-width: 88px;
 }
 
-.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__close {
-  display: none;
+.cl-tabs__scroll[data-tight] > .cl-tab .cl-tab__close {
+  z-index: 1;
+  margin-left: -24px;
 }
 
-.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__main {
+.cl-tabs__scroll[data-tight] > .cl-tab:not(:hover, :focus-within) .cl-tab__close {
+  visibility: hidden;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab .cl-tab__main {
   padding-right: 6px;
+}
+
+.cl-tabs__scroll[data-tight] > .cl-tab:hover .cl-tab__main > .cl-tab__title,
+.cl-tabs__scroll[data-tight] > .cl-tab:has(:focus-visible) .cl-tab__main > .cl-tab__title,
+.cl-tabs__scroll[data-tight] > .cl-tab[data-selected]:focus-within .cl-tab__main > .cl-tab__title {
+  -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px - var(--cl-fade) / 2), transparent calc(100% - 18px));
+  mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 18px - var(--cl-fade) / 2), transparent calc(100% - 18px));
 }
 
 /* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab
@@ -679,8 +693,16 @@ button.cl-tab--start[data-selected] {
   box-shadow: none;
 }
 
-.cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close {
+/* At rest the tab in front alone shows its cross. Another tab's comes while the pointer or the keyboard is on it (a tab's floating copy is
+   only there under the pointer); a finger rests on nothing, so on touch the tab in front keeps the only one. */
+.cl-window .cl-tab:not([data-selected], [data-active], .cl-tab-float, :hover, :has(:focus-visible)) .cl-tab__close {
   visibility: hidden;
+}
+
+@media (hover: none) {
+  .cl-window .cl-tab:not([data-selected], [data-active], .cl-tab-float, :has(:focus-visible)) .cl-tab__close {
+    visibility: hidden;
+  }
 }
 
 .cl-window .cl-tab__close {
@@ -1236,6 +1258,30 @@ button.cl-tab--start[data-selected] {
   background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
+}
+
+/* The sign on the panel's button: its agent put something there the person hasn't seen. */
+.cl-panel-toggle[data-news] {
+  position: relative;
+}
+
+.cl-panel-toggle__news {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-text);
+}
+
+/* The same sign on a tab it put beside the one in front. */
+.cl-panel-tabs__news {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-text);
 }
 
 .cl-panel-toggle:hover {

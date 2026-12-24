@@ -2,6 +2,9 @@
 // back, the session on another computer, a system with no build, the lease and the 15-minute stop, with a fake `outside`
 // and a fake clock. No server starts and nothing is fetched: the server is the release's own file (`staged:`).
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EditorHost, type EditorHostApi, type EditorWorld } from "../host/index";
 import type { IdleClock } from "../host/idle";
 import type { OpenAnswer } from "../shared/protocol";
@@ -70,7 +73,10 @@ describe("a panel opens", () => {
 
   test("on Windows the data folder is a Windows path and the server's data folder is joined to it with backslashes", async () => {
     const t = setup({ platform: "win32", arch: "x64", data: "C:\\Users\\me\\.moss\\plugin-data\\vscode" });
-    await t.host.open({ lease: "p", computer: "Mac", root: "home/Mac/proj" });
+    // (The editor makes a folder in it. Elsewhere than on Windows that path is a name in the folder the test runs in: not in the plugin's own.)
+    const was = process.cwd(), away = mkdtempSync(join(tmpdir(), "moss-editor-"));
+    process.chdir(away);
+    try { await t.host.open({ lease: "p", computer: "Mac", root: "home/Mac/proj" }); } finally { process.chdir(was); rmSync(away, { recursive: true, force: true }); }
     const args = t.served[0]!.args;
     expect(args[args.indexOf("--server-data-dir") + 1]).toBe("C:\\Users\\me\\.moss\\plugin-data\\vscode\\server");
   });

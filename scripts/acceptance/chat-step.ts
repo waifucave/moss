@@ -1,5 +1,6 @@
 // A chat in MOSS Code, in a real window (spec §9.4 "A chat"): started from the switch at the top of the sidebar, with a folder of its own its
-// commands run in without a card; a message of it written anew, its two versions, and both gone with one delete.
+// commands run in without a card; a message of it written anew, its two versions, and both gone with one delete. On Windows a chat has no
+// commands (spec §9.4): the page says so, the agent is offered none, and it writes the chat's file with its file tool.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { picture } from "./code-voice-step";
@@ -11,6 +12,8 @@ export const CHAT_STEP = "a chat in MOSS Code: started with the switch at the to
 interface Listed { id: string; status?: string; chat?: { version?: { root: string } } }
 
 const START_BOX = ".cv-start__field";
+const COMMANDS = process.platform !== "win32";
+const NO_COMMANDS = "Chats can't run commands on Windows yet. A session in a folder can.";
 const MADE = "eggs and flour";
 const FIRST = "ACCEPTANCE-TAG-PLAINBREAD", ANEW = "ACCEPTANCE-TAG-SWEETBREAD";
 
@@ -49,6 +52,8 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     const had = new Set((await chats()).map((s) => s.id));
     await press("the switch to the chats", ".cl-sidebar__switch-option[aria-label^=Chats]");
     const box = await until("the box that starts a chat", 30_000, async () => (await seen(`document.querySelector('${START_BOX}') !== null && document.querySelector('.cv-start__under')?.innerText.includes('Folder') ? 'yes' : ''`))[0]?.doc);
+    const told = (await seen("[...document.querySelectorAll('.cv-start__line')].map((e) => e.innerText).join(' ')")).map((x) => x.says).join(" ");
+    if (told.includes(NO_COMMANDS) === COMMANDS) fail(`the page where a chat starts ${COMMANDS ? "says that chats run no commands, and here they do" : `doesn't say that chats run no commands here: ${JSON.stringify(told)}`}`);
     await picture(ctx, "chat-start");
     await press("the box", START_BOX);
     await cdp.send("Input.insertText", { text: `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: `printf '${MADE}' > list.txt && cat list.txt`, description: "Write the list" })}` }, box);
@@ -58,26 +63,37 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     const one = made.id;
     first = one;
     const list = join(folder(one), "list.txt");
-    await until("the file its command wrote, in the chat's own folder", 90_000, () => (existsSync(list) && readFileSync(list, "utf8") === MADE ? true : undefined), async () => {
+    if (!COMMANDS) {
+      await shows("ACCEPTANCE-NO-CALL-TOOL Bash");
+      await until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === one)?.status === "idle" ? true : undefined));
+      if (existsSync(list)) fail("a chat with no commands ran one");
+      await rpc.request("session.send", { id: one, message: { text: `ACCEPTANCE-CALL Write ${JSON.stringify({ file_path: list, content: MADE })}`, clientMessageId: crypto.randomUUID() } });
+    }
+    await until(`the file its ${COMMANDS ? "command" : "file tool"} wrote, in the chat's own folder`, 90_000, () => (existsSync(list) && readFileSync(list, "utf8") === MADE ? true : undefined), async () => {
       const cards = (await rpc.request<{ cards: { kind: string; session?: string }[] }>("card.list", {})).cards.filter((c) => c.session === first);
       return `${cards.length} card(s) of the chat wait; the conversation says: ${(await talk()).slice(-400)}`;
     });
-    done.push("a chat started with the switch wrote a file with a command, in its own folder and with no card");
+    if ((await rpc.request<{ cards: { session?: string }[] }>("card.list", {})).cards.some((c) => c.session === one)) fail("the chat asked with a card for a file in its own folder");
+    done.push(COMMANDS ? "a chat started with the switch wrote a file with a command, in its own folder and with no card"
+      : "the page said that chats run no commands here; a chat started with the switch was offered none, and wrote a file with its file tool, in its own folder and with no card");
 
     const rest = (id: string) => until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === id)?.status === "idle" ? true : undefined));
     await rest(one);
     // A command goes on after its turn; when it ends, the agent's answer comes with nobody writing.
-    await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 5", run_in_background: true, description: "Wait a little" })}`, clientMessageId: crypto.randomUUID() } });
     const AFTER = "Background work finished";
-    await until("the answer that comes by itself, under its line", 90_000, async () => ((await talk()).split(AFTER)[1]?.includes("ACCEPTANCE-REPLY-OK") ? true : undefined), async () => (await talk()).slice(-600));
-    await picture(ctx, "chat-by-itself");
-    await rest(one);
-    done.push("a command that ended after its turn brought the agent's answer by itself");
+    if (COMMANDS) {
+      await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 5", run_in_background: true, description: "Wait a little" })}`, clientMessageId: crypto.randomUUID() } });
+      await until("the answer that comes by itself, under its line", 90_000, async () => ((await talk()).split(AFTER)[1]?.includes("ACCEPTANCE-REPLY-OK") ? true : undefined), async () => (await talk()).slice(-600));
+      await picture(ctx, "chat-by-itself");
+      await rest(one);
+      done.push("a command that ended after its turn brought the agent's answer by itself");
+    }
     // An agent it sends off works in the background: the next message is answered meanwhile, and what the agent did is told by itself. (Its order is spelled
     // so that the pretend model doesn't take it for the session's own.)
     // (And long, so the line of the command before is far out of view by the end, whatever this environment is called.)
-    const order = `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 12 && printf plan > plan.txt", description: `Write the plan down${", and every step of it".repeat(30)}` })}`;
-    const sent = JSON.stringify({ description: "Write the plan", prompt: order, subagent_type: "general-purpose" }).replace("ACCEPTANCE-CALL", "ACCEPTANCE\\u002dCALL");
+    // (With no commands it is at work with a long answer instead.)
+    const order = !COMMANDS ? "ACCEPTANCE-STREAM-4" : `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 12 && printf plan > plan.txt", description: `Write the plan down${", and every step of it".repeat(30)}` })}`;
+    const sent = JSON.stringify({ description: "Write the plan", prompt: order, subagent_type: "general-purpose" }).replace(/ACCEPTANCE-(CALL|STREAM)/, "ACCEPTANCE\\u002d$1");
     await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Agent ${sent}`, clientMessageId: crypto.randomUUID() } });
     await shows("Started an agent");
     await rest(one);
@@ -85,13 +101,14 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     await rest(one);
     await picture(ctx, "chat-agent-away");
-    if (existsSync(join(folder(one), "plan.txt"))) fail("the agent was done before the next message was answered, so this showed nothing");
-    await until("the file the agent wrote", 90_000, () => (existsSync(join(folder(one), "plan.txt")) ? true : undefined));
+    const before = COMMANDS ? 1 : 0;
     const spoken = async () => (await seen(ROWS_JS)).map((x) => (JSON.parse(x.says) as string[]).join("\n"));
-    await until("what the agent did, told by itself", 60_000, async () => ((await spoken()).some((t) => toldOnce(t, AFTER, 1, `ACCEPTANCE-REPLY-OK ${FIRST}`)) ? true : undefined), async () => (await spoken()).map((t) => t.slice(-600)).join(" | "));
+    if (COMMANDS ? existsSync(join(folder(one), "plan.txt")) : (await spoken()).some((t) => t.includes(AFTER))) fail("the agent was done before the next message was answered, so this showed nothing");
+    if (COMMANDS) await until("the file the agent wrote", 90_000, () => (existsSync(join(folder(one), "plan.txt")) ? true : undefined));
+    await until("what the agent did, told by itself", 90_000, async () => ((await spoken()).some((t) => toldOnce(t, AFTER, before, `ACCEPTANCE-REPLY-OK ${FIRST}`)) ? true : undefined), async () => (await spoken()).map((t) => t.slice(-600)).join(" | "));
     const laidOut = (await talk()).split(AFTER).length - 1;
     await rest(one);
-    done.push(`an agent worked in the background while the next message was answered, wrote its file in the chat's folder, and its end was told by itself, once (${laidOut} of the 2 lines "${AFTER}" near enough to the view to be laid out)`);
+    done.push(`an agent worked in the background while the next message was answered${COMMANDS ? ", wrote its file in the chat's folder" : ""}, and its end was told by itself, once (${laidOut} of the ${before + 1} line(s) "${AFTER}" near enough to the view to be laid out)`);
     // (Every message of the person's has an Edit: the last one's, scrolled to as a person does.)
     const { doc, x, y } = await until("Edit, under the last message", 30_000, async () => {
       for (const d of await treeDocs(cdp)) {
@@ -129,7 +146,8 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
-    if (first !== undefined) await rpc.request("session.delete", { id: first, confirm: true }).catch(() => undefined);
+    // (Its card too: one left open lies over the window in the rows after.)
+    if (first !== undefined) await rpc.request<{ card?: string }>("session.delete", { id: first, confirm: true }).then((d) => (d.card === undefined ? undefined : ctx.approveCard(d.card))).catch(() => undefined);
     await press("the switch back to code", ".cl-sidebar__switch-option[aria-label^=Code]").catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }

@@ -48,6 +48,7 @@
 //                       minutes, or until the daemon drops the request (the reopen steps quit the app mid-turn)
 //   ACCEPTANCE-STREAM → a reply of about 300 words streamed two words at a time, 40 ms apart (about 6 s), ending
 //                       `ACCEPTANCE-STREAM-DONE`: what a long reply costs the window while it streams
+//   ACCEPTANCE-STREAM-<n> → the same, n times as long, ending in plain words (an agent at work for a while, with no command)
 //   ACCEPTANCE-FAIL-<id> → a turn that fails: a 400 `invalid_request_error` (nothing the runtime retries), until the run
 //                       calls `heal(<id>)`; then the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-<id>` (Try again's step)
 //   ACCEPTANCE-COUNTED (anywhere in the conversation, beside another directive or alone) → the answer's `usage` is the request's own size, a token
@@ -428,7 +429,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const titleText = record.lastUserText.startsWith("USER MESSAGE:") ? o.titleFor?.(record.lastUserText) : undefined;
       if (said.includes("ACCEPTANCE-STREAM") && result === undefined && titleText === undefined) {
         record.answered = "stream";
-        return streamTurn(req.signal, id, model, record.stream, counted(raw, body));
+        return streamTurn(req.signal, id, model, record.stream, counted(raw, body), Number(/ACCEPTANCE-STREAM-(\d{1,2})\b/.exec(said)?.[1] ?? 1));
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
@@ -762,11 +763,14 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
   return { url: `http://127.0.0.1:${server.port}`, requests, heal: (id: string) => void healed.add(id), close: () => server.stop(true) };
 }
 
-/** A long reply streamed slowly (ACCEPTANCE-STREAM): about 300 words in paragraphs, two words a delta, 40 ms apart. */
+/** A long reply streamed slowly (ACCEPTANCE-STREAM): about 300 words in paragraphs, two words a delta, 40 ms apart; `times` over, it ends in words
+ *  that are no directive, since who hears of it is a pretend model too. */
 const STREAM_WORDS = Array.from({ length: 300 }, (_, i) => (i > 0 && i % 60 === 0 ? `\n\nword${i}` : `word${i}`));
-function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number): Response {
+function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number, times = 1): Response {
   const usage = { input_tokens: tokens, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
-  const whole = `${STREAM_WORDS.join(" ")} ACCEPTANCE-STREAM-DONE`;
+  const words = Array.from({ length: times }, () => STREAM_WORDS).flat();
+  const last = times === 1 ? "ACCEPTANCE-STREAM-DONE" : "and that is all of it";
+  const whole = `${words.join(" ")} ${last}`;
   if (!stream) return Response.json({ id, type: "message", role: "assistant", model, content: [{ type: "text", text: whole }], stop_reason: "end_turn", stop_sequence: null, usage });
   const enc = new TextEncoder();
   const ev = (event: string, data: unknown): Uint8Array => enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -774,12 +778,12 @@ function streamTurn(signal: AbortSignal, id: string, model: string, stream: bool
     async start(c) {
       c.enqueue(ev("message_start", { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage } }));
       c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
-      for (let i = 0; i < STREAM_WORDS.length; i += 2) {
+      for (let i = 0; i < words.length; i += 2) {
         if (signal.aborted) { try { c.close(); } catch { /* gone */ } return; }
-        c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: `${STREAM_WORDS.slice(i, i + 2).join(" ")} ` } }));
+        c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: `${words.slice(i, i + 2).join(" ")} ` } }));
         await Bun.sleep(40);
       }
-      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-STREAM-DONE" } }));
+      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: last } }));
       c.enqueue(ev("content_block_stop", { type: "content_block_stop", index: 0 }));
       c.enqueue(ev("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 300 } }));
       c.enqueue(ev("message_stop", { type: "message_stop" }));

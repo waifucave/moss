@@ -23,7 +23,8 @@ export type ProjectChange = Partial<{ [K in keyof ProjectSaid]: ProjectSaid[K] |
 
 export interface ProjectSource {
   get(id: string): Promise<ProjectOpened>;
-  create(p: ProjectRequest): Promise<string>;
+  /** `note`: it was started on another environment and can't be opened from here yet, in a sentence. */
+  create(p: ProjectRequest): Promise<{ project: string; note?: string }>;
   edit(id: string, patch: ProjectChange): Promise<void>;
   /** Makes one of its sessions readable here. */
   open(project: string, session: string): Promise<void>;
@@ -38,7 +39,7 @@ export function projectSource(call: (method: string, params: unknown) => Promise
   const given = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "")) as T;
   return {
     get: (id) => asked("projects.get", { id }),
-    create: async ({ agent, folder, folders, ...said }) => (await asked<{ project: string }>("projects.create", { ...given(said), backend: agent, root: folder.token, ...(folders.length > 0 ? { folders } : {}) })).project,
+    create: ({ agent, folder, folders, ...said }) => asked<{ project: string; note?: string }>("projects.create", { ...given(said), backend: agent, root: folder.token, ...(folders.length > 0 ? { folders } : {}) }),
     edit: async (id, patch) => { await asked("projects.edit", { id, patch }); },
     open: async (project, session) => { await asked("projects.openSession", { project, session }); },
   };

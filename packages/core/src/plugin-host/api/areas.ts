@@ -597,6 +597,10 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       for (const o of held) handle(o);
       return { terminalId };
     },
+    // A tab an agent opened is joined on the bundled panel's own connection (`terminal.join`), whose keys the app's main process hands over.
+    "terminal.join": async () => {
+      throw new ContractError("refused", "only MOSS Code's own terminal panel shows a tab an agent opened");
+    },
     // F5: no plugin call writes to a terminal. What reaches one is only the user's own key press or paste, which the app's
     // main process saw come to the frame and hands over itself (`terminal.write` on the plugin's connection, a call the
     // general door never passes: layer-links.ts `MAIN_ONLY`). This member is the component SDK's name for that path; a
