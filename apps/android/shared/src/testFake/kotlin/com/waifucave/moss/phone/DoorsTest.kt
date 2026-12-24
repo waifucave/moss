@@ -65,7 +65,7 @@ class OtherAppsFiles : ContentProvider() {
     override fun getType(uri: Uri) = if (uri.lastPathSegment!!.endsWith(".png")) "image/png" else "application/octet-stream"
     override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) =
         MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-            addRow(arrayOf(uri.lastPathSegment, if (uri.pathSegments.first() == "sized") bytes(uri).size else null))
+            addRow(arrayOf<Any?>(uri.lastPathSegment, if (uri.pathSegments.first() == "sized") bytes(uri).size else null))
         }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (uri.pathSegments.first() == "gone") throw java.io.FileNotFoundException()
