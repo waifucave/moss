@@ -8,7 +8,7 @@ import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor"
 import { EditPlace, type EditProps } from "../../../vendor/craft/edit";
 import { FileView, onlyLooks, shortWhy, type ViewProps } from "../../../vendor/craft/view";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
-import { QuietBar } from "./quiet-bar";
+import { QuietBar, stepNames } from "./quiet-bar";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
@@ -26,7 +26,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   const ctl = useMemo(() => {
     const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
     return new PanelController({
-      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const } : {}), editor: ed,
+      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
       // The editor's own title row, File tab and ribbon never show: the strip names the file, and the bar's More has the rest.
       ...(find !== undefined ? { bundle: find, beforeStart: async () => ed.setChrome?.("none") } : {}),
     });
@@ -122,7 +122,10 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: OfficeApp; vi
     open: () => ctl.open(),
     save: () => ctl.save(),
     saveAs: () => ctl.saveAs(),
+    rename: (name: string) => ctl.rename(name),
     history: (action: "undo" | "redo") => editor.call("execute", [`edit.${action}`, {}]).catch(() => undefined),
+    steps: async () => stepNames(await editor.call("execute", ["edit.undoHistory", {}])),
+    undoSteps: (count: number) => editor.call("execute", ["edit.undoTo", { count }]).catch(() => undefined),
     about: () => setAbout((v) => !v),
   };
   return (

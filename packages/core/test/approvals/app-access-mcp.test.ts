@@ -2,7 +2,7 @@
 // (`opensky/access`): who is told that this side answers, whose question is answered, and that `js` runs without a card of its
 // own only where the server confirmed that it asks app by app.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
@@ -14,6 +14,7 @@ import { Listeners } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../src/contracts/plugin-registry";
+import { KeptListings } from "../../src/runtime-sdk/turn-loop/kept-listings";
 import { PluginMcp, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { attachedPhoneName, AttachmentBook } from "../../src/tree/computer-tools";
 
@@ -58,11 +59,11 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
 
-async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user" } = { confirms: true }) {
+async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user"; /** The home its last answers are kept in, over starts. */ home?: string } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
   const plugin = o.source === "user" ? "acme/opensky" : "moss/opensky";
-  const entry = { point: "mcpServers", pluginId: plugin, ref: "mcpServers/opensky", entryId: "opensky", value: { type: "stdio", name: "opensky", command: "x", tools: { "*": "preload" } }, state: "active" } as unknown as Contribution;
+  const entry = { point: "mcpServers", pluginId: plugin, ref: "mcpServers/opensky", entryId: "opensky", value: { type: "stdio", name: "opensky", command: o.home === undefined ? "x" : "${plugin}/bin/opensky", tools: { "*": "preload" } }, state: "active" } as unknown as Contribution;
   const registry = {
     entries: (point: string) => (point === "mcpServers" ? [entry] : []),
     get: (id: string) => ({ id, source: o.source ?? "bundled", folder, enabled: true, state: "running", treeHash: "t", okHash: "t" }) as unknown as PluginRecord,
@@ -73,7 +74,9 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
   const noticed: unknown[] = [];
+  const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
+    ...(o.home === undefined ? {} : { kept: async () => kept }),
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
       meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said),
@@ -129,6 +132,40 @@ describe("the question over MCP", () => {
     const w = await world({ confirms: true, source: "user" });
     expect(w.sky.hellos).toEqual([{}]);
     expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
+  });
+});
+
+describe("resting, listed by what it last said", () => {
+  const keptHome = async (first: { confirms: boolean; modules?: boolean }): Promise<string> => {
+    const home = mkdtempSync(join(tmpdir(), "moss-sky-kept-"));
+    temps.push(home);
+    const w = await world({ ...first, home });
+    for (let i = 0; i < 200 && !existsSync(join(home, "run", "plugins", "kept-listings.json")); i++) await Bun.sleep(10);
+    w.mcp.close();
+    return home;
+  };
+
+  test("the first call of its tool needs no card of its own: that it asks app by app is known without starting it", async () => {
+    for (const modules of [true, false]) {
+      const w = await world({ confirms: true, modules, home: await keptHome({ confirms: true, modules }) });
+      expect([w.mcp.asksPerApp(w.server, "js"), w.sky.hellos]).toEqual([{ modules }, []]);
+      expect(await w.js("s_alpha")).toBe("told cancel");
+      expect(w.broker.cards().map((c) => c.access)).toEqual(["app"]);
+      expect([w.mcp.asksPerApp(w.server, "js"), w.sky.hellos.length]).toEqual([{ modules }, 1]);
+      w.mcp.close();
+    }
+  });
+
+  test("one that never said so has its calls asked about, resting or not; one that says otherwise once it runs does nothing", async () => {
+    const plain = await world({ confirms: false, home: await keptHome({ confirms: false }) });
+    expect([plain.mcp.asksPerApp(plain.server, "js"), plain.sky.hellos]).toEqual([undefined, []]);
+    plain.mcp.close();
+    for (const now of [{ confirms: false }, { confirms: true, modules: true }]) {
+      const w = await world({ ...now, home: await keptHome({ confirms: true, modules: false }) });
+      await expect(w.js("s_alpha")).rejects.toThrow("Nothing was done. Call it again: the call itself is asked about now.");
+      expect([w.broker.cards(), w.mcp.asksPerApp(w.server, "js")]).toEqual([[], now.confirms ? { modules: true } : undefined]);
+      w.mcp.close();
+    }
   });
 });
 

@@ -14,6 +14,7 @@ import { SavedAnswerRefused, saveAnswerInProject } from "../agent/saved-answers"
 import { localScopeKeyFor } from "../runtime-sdk/run-home-input";
 import { homeFenceFor } from "../runtime-sdk/home-fence";
 import { homeFenceTarget } from "../runtime-sdk/control-plane";
+import { gitProgram } from "../platform/git-program";
 
 export const MOSS_INSTRUCTIONS_FILE = "MOSS.md";
 export const MOSS_PROJECT_DIR = ".moss";
@@ -58,7 +59,7 @@ export interface ProjectMigrationPlan {
 
 function isGitWorkTree(dir: string): boolean {
   try {
-    const out = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    const out = execFileSync(gitProgram(), ["rev-parse", "--is-inside-work-tree"], { cwd: dir, stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
     return out === "true";
   } catch {
     return false;
@@ -67,7 +68,7 @@ function isGitWorkTree(dir: string): boolean {
 
 function isGitTracked(dir: string, relPath: string): boolean {
   try {
-    execFileSync("git", ["ls-files", "--error-unmatch", "--", relPath], { cwd: dir, stdio: ["ignore", "ignore", "ignore"] });
+    execFileSync(gitProgram(), ["ls-files", "--error-unmatch", "--", relPath], { cwd: dir, stdio: ["ignore", "ignore", "ignore"] });
     return true;
   } catch {
     return false;
@@ -198,7 +199,7 @@ export function runProjectMigration(plan: ProjectMigrationPlan): { skippedRules:
       continue;
     }
     if (step.kind === "mcp") mkdirSync(join(plan.dir, MOSS_PROJECT_DIR), { recursive: true });
-    if (step.method === "git-mv") execFileSync("git", ["mv", step.from, step.to], { cwd: plan.dir });
+    if (step.method === "git-mv") execFileSync(gitProgram(), ["mv", step.from, step.to], { cwd: plan.dir });
     else renameSync(step.from, step.to);
   }
   const mossSettingsPath = join(plan.dir, MOSS_PROJECT_DIR, "settings.json");

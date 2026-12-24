@@ -180,6 +180,8 @@ export interface SpotView {
   conflict: boolean;
   /** The spot isn't declared by the part asking, so what would fill it waits (§5.5). */
   undeclared?: boolean;
+  /** Something of it is from a layer this document can't frame, so the document is loaded again: what shows here stays as it is until the new one stands there. */
+  loadsAnew?: true;
 }
 
 /** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */
@@ -228,6 +230,8 @@ export type LayerMessage =
   /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in
    *  time, and takes the place all the same. */
   | { type: "child-drawn"; child: string; late?: true }
+  /** This document is loaded again in another: it stays on the screen until that one has drawn, and only the field the person types in goes on. */
+  | { type: "leaving" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
    *  nothing is asked before it closes. */

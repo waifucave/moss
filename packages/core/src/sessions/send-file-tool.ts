@@ -20,7 +20,7 @@ export interface SendFileToolDeps {
   /** The checks, made for this session (`reply-files.ts`). */
   checks: ReplyFilesDeps;
   /** Records the entries that went, at the call's place; false when they could not be recorded. */
-  record(entries: readonly ReplyFile[], caption?: string): boolean;
+  record(entries: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
 }
 
 const SHOW_HINT = "Use send_file for anything the person would want to see or keep — a picture you made, a report, a built file — as soon as it is ready. Not for scratch or working files: do not send those. Send a file again only when it changed.";
@@ -37,7 +37,7 @@ export async function showFiles(d: SendFileToolDeps, givens: readonly string[], 
   }
   const none: Awaited<ReturnType<typeof sendFileEntries>> = { entries: [], outcomes: [] };
   const { entries, outcomes } = resolved.length === 0 ? none : await sendFileEntries(resolved, display, d.checks);
-  if (entries.length > 0 && !d.record(entries, caption)) return { shown: [], notShown: [], unrecorded: entries.map((e) => e.name) };
+  if (entries.length > 0 && !(await d.record(entries, caption))) return { shown: [], notShown: [], unrecorded: entries.map((e) => e.name) };
   const shown: string[] = [];
   const notShown: string[] = [];
   const ids = new Map<string, string>(), notKept: string[] = [];

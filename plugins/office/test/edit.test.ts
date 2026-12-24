@@ -34,6 +34,13 @@ test("no place: nothing is saved, and the next save asks again; an editor with o
   expect([(await drawing.save("Logo.svg")).grants![0]!.token, drawing.asked]).toEqual(["home/S/MOSS/Library/Logo.svg", []]);
 });
 
+test("a file renamed in its editor: the page is told where it lies, and saves go there", async () => {
+  const told: string[][] = [];
+  const s = setup({ path: "home/S/MOSS/Library/Logo.svg", extension: "svg", onRenamed: (id, path) => void told.push([id, path]) }, true);
+  s.place.renamed("home/S/MOSS/Library/Mark.svg");
+  expect([told, (await s.save("Mark.svg")).grants![0]!.token]).toEqual([[["d", "home/S/MOSS/Library/Mark.svg"]], "home/S/MOSS/Library/Mark.svg"]);
+});
+
 test("a bot's call never goes to the person's own file; an open that names its document does", async () => {
   const frames = new Frames();
   const sent: unknown[] = [];

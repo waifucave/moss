@@ -58,8 +58,8 @@ export const MEDIA = {
 export const APPS: readonly OfficeApp[] = [
   {
     id: "wordcraft", panel: "documents", title: "Documents", editor: "WordCraft", kind: "a word processor",
-    source: "github.com/waifucave/moss-craft", version: "0.21.0", size: 44477221,
-    glue: "wordcraft-web-b69d800f438563c7.js", wasm: "wordcraft-web-b69d800f438563c7_bg.wasm",
+    source: "github.com/waifucave/moss-craft", version: "0.21.0", size: 44532285,
+    glue: "wordcraft-web-97e3451f7e62d19d.js", wasm: "wordcraft-web-97e3451f7e62d19d_bg.wasm",
     native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
     copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
     mediaTypes: [MEDIA.docx, MEDIA.doc, MEDIA.odt], untitled: "Document",
@@ -75,8 +75,8 @@ export const APPS: readonly OfficeApp[] = [
   },
   {
     id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
-    source: "github.com/waifucave/moss-craft", version: "0.20.0", size: 19216626,
-    glue: "deckcraft-web-a271c8e41edd2ddf.js", wasm: "deckcraft-web-a271c8e41edd2ddf_bg.wasm",
+    source: "github.com/waifucave/moss-craft", version: "0.20.0", size: 19235800,
+    glue: "deckcraft-web-ca3dfc8c81fa3481.js", wasm: "deckcraft-web-ca3dfc8c81fa3481_bg.wasm",
     native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
     copies: ["pptx"],
     mediaTypes: [MEDIA.pptx, MEDIA.ppt], untitled: "Presentation",

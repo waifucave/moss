@@ -40,6 +40,8 @@ export interface BesidesOptions {
   host: {
     get(id: string): SessionView | undefined;
     length(id: string): number;
+    /** Once the drive holds the session's log (`DurableSessionHost.settled`). */
+    settled?(id: string): Promise<boolean>;
     history(id: string, o?: { afterSeq?: number; limit?: number }): readonly SessionRecord[];
     keptHere(id: string): boolean;
     handing(id: string): unknown;
@@ -74,13 +76,15 @@ export class Besides {
   constructor(private readonly o: BesidesOptions) {}
 
   /** What a call made here before (`startedId`): asked again after its answer was lost, it is that. */
-  #madeBefore(once: string | undefined): Beside | undefined {
+  async #madeBefore(once: string | undefined): Promise<Beside | undefined> {
     const as = once === undefined ? undefined : startedId(once), view = as === undefined ? undefined : this.o.host.get(as);
-    return view === undefined ? undefined : { id: as!, view, meta: this.o.host.handedMeta(as!) };
+    if (view === undefined) return undefined;
+    await this.o.host.settled?.(as!);
+    return { id: as!, view, meta: this.o.host.handedMeta(as!) };
   }
 
   async sideChat(id: string, once?: string): Promise<Beside> {
-    const made = this.#madeBefore(once);
+    const made = await this.#madeBefore(once);
     if (made !== undefined) return made;
     const { view, agent, can } = this.#of(id);
     if (can.sideChats !== true) throw refuse(`${agent.name} can't hold a side chat.`);
@@ -88,7 +92,7 @@ export class Besides {
   }
 
   async branch(id: string, o: { seq?: number; place: "folder" | "worktree" }, once?: string): Promise<Beside> {
-    const made = this.#madeBefore(once);
+    const made = await this.#madeBefore(once);
     if (made !== undefined) return made;
     const { view, agent, can } = this.#of(id);
     if (can.branches === undefined) throw refuse(`${agent.name} can't copy a conversation, so a new session can't go on from this one.`);
@@ -116,7 +120,7 @@ export class Besides {
 
   /** The chat from before the person's message at `seq` on: what they write in its place goes to the new version. */
   async version(id: string, seq: number, once?: string): Promise<Beside> {
-    const made = this.#madeBefore(once);
+    const made = await this.#madeBefore(once);
     if (made !== undefined) return made;
     const { view, agent, can } = this.#of(id);
     if (view.chat === undefined || can.branches !== "answer") throw refuse("Only a message in a chat can be written anew.");
@@ -154,6 +158,7 @@ export class Besides {
       throw err;
     }
     manager.reopen(as);
+    await host.settled?.(as);
     return { id: as, view: host.get(as)!, meta: host.handedMeta(as) };
   }
 

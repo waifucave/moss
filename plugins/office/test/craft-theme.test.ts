@@ -48,6 +48,13 @@ describe("MOSS's tokens as a Craft theme", () => {
     expect(theme.light).toEqual({ "accent.solid": "#191919", "accent.soft": "#1919191F", "line.focus": "#191919" });
   });
 
+  test("a notice lies on the same card as the bar of tools, in either appearance", () => {
+    for (const [tokens, side, card] of [[LIGHT, "light", "surface.panel"], [DARK, "dark", "surface.chrome"]] as const) {
+      const pins = editorTheme(tokens).theme[side];
+      expect([pins["surface.inverse"], pins["text.on_inverse"]]).toEqual([pins[card], pins["text.normal"]]);
+    }
+  });
+
   test("a translucent surface is sent opaque; a value that isn't a colour is left out", () => {
     const { theme } = editorTheme({ ...LIGHT, "color.surface": "#FFFFFF80", "state.hover.background": "rgb(1, 2, 3)", "color.hover": "rgb(1, 2, 3)" });
     expect(theme.light["surface.panel"]).toBe("#FFFFFF");

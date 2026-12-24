@@ -45,7 +45,7 @@ private enum class StartSheet { Place, Model, Environment, Level, Confirm }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, client: EngineClient, open: () -> Unit, start: () -> Unit, openUnsent: () -> Unit,
-                      pending: Boolean, starting: Boolean, newProject: () -> Unit) {
+                      pending: Boolean, starting: Boolean, newProject: () -> Unit, noted: () -> Unit = {}) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
@@ -73,7 +73,9 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(bottom = LocalTabSpace.current)
             .dismissOnDown { focusManager.clearFocus() }, horizontalAlignment = Alignment.CenterHorizontally) {
             model.errorText?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-error")) }
-            if (pending && !starting) {
+            model.note?.let { Text(it, style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp).testTag("start-note")) }
+            if (model.note != null && sessions.sessions.none { it.id == model.made }) TextButton(onClick = noted) { Text("OK") }
+            else if (pending && !starting) {
                 TextButton(onClick = start) { Text(if (model.chat) "Open created chat" else "Open created session") }
                 if (model.errorText != null) TextButton(onClick = openUnsent) { Text("Open without sending") }
             } else if (ready) StartPills(model, choosesPlace) { show(it) }

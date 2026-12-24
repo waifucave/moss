@@ -12,8 +12,10 @@ import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { APPS, appById, appForFile, appForMediaType, baseName, extOf } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
+import { renameFile } from "../shared/rename";
 import { Frames } from "./frames";
 import { Photo } from "./photo";
+import { PageReader, programIn } from "./read";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serveMcp } from "./mcp";
@@ -26,6 +28,8 @@ let accepting: ChannelAcceptHandle | undefined;
 let frames: Frames | undefined;
 /** The Photo library's backup in the plugin's data folder, and photos waiting for its panel. */
 let store = new BackupStore(undefined);
+/** The folder of the plugin's own that macOS keeps its prepared reader in (read.ts). */
+let own: string | undefined;
 const waiting: { name: string; path: string; bytes: Uint8Array }[] = [];
 
 const filesOf = (a: HostPluginApi | undefined): FileCalls => {
@@ -36,9 +40,13 @@ const filesOf = (a: HostPluginApi | undefined): FileCalls => {
 
 /** A panel's own requests over its channel: a write of a document it saved (to the file it came from, or a file the
  *  person picked with Save as…). Made as the plugin, from the person's own Save. */
-export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store): void {
+export function servePanel(channel: Channel, files: () => FileCalls, library: () => BackupStore = () => store, reader = new PageReader(programIn(own))): void {
+  // Only the PDF panel has pages to read, and only what it shows; its closing ends what is being read for it.
+  const reads = channel.meta?.app === "pdfcraft";
+  if (reads) channel.onClose(() => reader.close());
   channel.on(async (msg, bytes, reply) => {
     const m = msg as ToHost;
+    if (m?.op === "read-stop") return void (reads && reader.stop(m.id));
     if (reply === undefined) return;
     if (typeof m?.op === "string" && (m.op.startsWith("backup-") || m.op === "notice")) {
       try {
@@ -48,6 +56,30 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
         await (reply.fail?.(e instanceof Error ? e.message : String(e)) ?? reply({ error: String(e) }));
       }
       return;
+    }
+    if (reads && m?.op === "read-about") {
+      try {
+        await reply({ reads: (await reader.about()) ?? null });
+      } catch (e) {
+        await reply.fail(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
+    if (reads && m?.op === "read-page") {
+      try {
+        await reply({ lines: await reader.page(m.id, bytes, m.language) });
+      } catch (e) {
+        await reply.fail(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
+    if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
+      try {
+        await renameFile(files(), m.from, m.to);
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+      return void (await reply({ ok: true }));
     }
     if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
@@ -59,7 +91,8 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
 
 export function start(a: HostPluginApi): void {
   api = a;
-  store = new BackupStore(a.storage?.dataFolder);
+  own = a.storage?.dataFolder;
+  store = new BackupStore(own);
   frames = new Frames({ send: (event, data) => a.ui.send(event, data), onReady: (f) => void drainWaiting(f) });
   const held = frames;
   accepting = acceptChannels(a, CHANNEL, (channel, meta) => {

@@ -50,8 +50,10 @@ describe("ingest: a session's records copied from the environment running it", (
     const records = studio.history("b_alpha");
     expect(laptop.head("b_alpha")).toBe(0);
     laptop.ingest(view, records.slice(0, 2), { from: "studio-device", late: false });
+    await flush();
     expect(laptop.head("b_alpha")).toBe(2);
     laptop.ingest(view, records.slice(2), { from: "studio-device", late: false });
+    await flush();
     expect(laptop.head("b_alpha")).toBe(records.length);
     expect(bare(laptop.history("b_alpha"))).toEqual(records);
     expect(laptop.history("b_alpha").every((r) => (r as { copiedFrom?: string }).copiedFrom === "studio-device")).toBe(true);
@@ -64,6 +66,7 @@ describe("ingest: a session's records copied from the environment running it", (
     await studio.sendUser("b_alpha", { text: "again", device: "studio", sentAt: 2, clientMessageId: "m2" });
     const more = studio.history("b_alpha", { afterSeq: records.length - 1 });
     laptop.ingest(view, more, { from: "studio-device", late: true });
+    await flush();
     expect(laptop.history("b_alpha", { afterSeq: records.length - 1 }).every((r) => (r as { late?: boolean }).late === true)).toBe(true);
   });
 
@@ -71,9 +74,12 @@ describe("ingest: a session's records copied from the environment running it", (
     const { studio, laptop, view } = await pair();
     const records = studio.history("b_alpha");
     laptop.ingest(view, records.slice(0, 3), { from: "studio-device", late: false });
+    await flush();
     // Repeated, and overlapping: only what is new is taken.
     laptop.ingest(view, records.slice(0, 3), { from: "studio-device", late: false });
+    await flush();
     laptop.ingest(view, records.slice(1, 4), { from: "studio-device", late: false });
+    await flush();
     expect(bare(laptop.history("b_alpha"))).toEqual(records.slice(0, 4));
     // A gap: nothing taken.
     const gap = await Promise.resolve().then(() => laptop.ingest(view, records.slice(5), { from: "studio-device", late: false })).catch((e: unknown) => e);
@@ -96,6 +102,7 @@ describe("ingest: a session's records copied from the environment running it", (
     const records = studio.history("b_alpha");
     expect(records.some((r) => r.type === "driver" && r.event.type === "session_grant")).toBe(true);
     laptop.ingest(view, records, { from: "studio-device", late: false });
+    await flush();
     const copied = laptop.history("b_alpha").filter((r) => r.type === "driver");
     expect(copied.some((r) => r.type === "driver" && r.event.type === "session_grant")).toBe(false);
     expect(copied.some((r) => r.type === "driver" && r.event.type === "session_grant_copied")).toBe(true);
@@ -128,6 +135,7 @@ describe("ingest: a session's records copied from the environment running it", (
     expect(records.some((r) => r.type === "turn_started")).toBe(true);
     // The opening both wrote alike is the same record, skipped; the rest goes on. Nothing runs here.
     laptop.ingest(view, records, { from: "studio-device", late: false });
+    await flush();
     laptop.resume();
     await flush();
     expect(laptop.head("b_alpha")).toBe(records.length);
@@ -155,9 +163,11 @@ describe("ingest: a session's records copied from the environment running it", (
     await studio.sendUser("b_alpha", { text: "from the studio", device: "studio", sentAt: 1, clientMessageId: "m1" });
     const records = studio.history("b_alpha");
     laptop.ingest(view, records.slice(0, 1), { from: "studio-device", late: false });
+    await flush();
     // Another computer's record at seq 1 (the laptop wrote that place itself), then the studio's own batch over it.
     const theirs = { ...records[1]!, ts: records[1]!.ts + 1 };
     laptop.ingest(view, [theirs], { from: "studio-device", late: false });
+    await flush();
     const head = laptop.head("b_alpha");
     const fork = await Promise.resolve().then(() => laptop.ingest(view, records, { from: "studio-device", late: false })).catch((e: unknown) => e);
     expect(isContractError(fork, "conflict")).toBe(true);
@@ -165,6 +175,7 @@ describe("ingest: a session's records copied from the environment running it", (
     expect(bare(laptop.history("b_alpha"))[1]).toEqual(theirs);
     // A repeat that differs only by its late mark is the same record.
     laptop.ingest(view, [theirs], { from: "studio-device", late: true });
+    await flush();
     expect(laptop.head("b_alpha")).toBe(head);
   });
 
@@ -185,9 +196,11 @@ describe("ingest: a session's records copied from the environment running it", (
     const clock = new FakeClock();
     const other = new DurableSessionHost({ home: tempHome(), clock, computer: "Laptop", runsHere: () => false });
     other.ingest({ ...view, computer: "Laptop" }, records, { from: "studio-device", late: false });
+    await flush();
     expect(other.head("b_alpha")).toBe(records.length);
     // Once known, a session's kind and bot come from this computer, never from the sender.
     laptop.ingest(view, records.slice(0, 1), { from: "studio-device", late: false });
+    await flush();
     const side = { ...view, id: "t_000000000001", kind: "side-thread" as const, parent: "b_alpha" };
     expect(isContractError(await Promise.resolve().then(() => laptop.ingest({ ...side, id: "b_alpha" }, records, { from: "studio-device", late: false })).catch((e: unknown) => e), "invalid")).toBe(true);
   });
@@ -205,6 +218,7 @@ describe("ingest: a session's records copied from the environment running it", (
     const laptopHome = tempHome();
     const laptop = new DurableSessionHost({ home: laptopHome, clock, computer: "Laptop" });
     laptop.ingest(view, studio.history("b_alpha"), { from: "studio-device", late: false });
+    await flush();
     const ledgerOf = (home: string, host: DurableSessionHost) => {
       const ledger = new UsageLedger({ path: mossUsageDbPath(home), computer: "x" });
       new MossUsageCounter({ ledger, host }).start();
@@ -221,6 +235,7 @@ describe("ingest: a session's records copied from the environment running it", (
     laptop.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Laptop" }, new FakeSessionDriver({ canFold: true }));
     // The laptop ran the bot and recorded a grant with its card.
     const granted = laptop.recordCore("b_alpha", { type: "session_grant", key: USER_BROWSER_PARTITION_GRANT, cardId: "card_1" });
+    await flush();
     const held = laptop.history("b_alpha");
     laptopRuns = false;
     // The runner's copy of that log (lane H's guard renamed the grant, said where it came from, and dropped the card),
@@ -229,6 +244,7 @@ describe("ingest: a session's records copied from the environment running it", (
     const copy = held.map((r) => (r.seq === granted.seq ? asCopied(r, { key: USER_BROWSER_PARTITION_GRANT, from: "Laptop" }) : r));
     const view = { ...laptop.get("b_alpha")!, computer: "Studio" };
     laptop.ingest(view, copy, { from: "studio-device", late: false });
+    await flush();
     expect(laptop.head("b_alpha")).toBe(held.length);
     expect(laptop.history("b_alpha")[granted.seq]).toEqual(granted);
     // Another key, or another place, is another record: a fork.

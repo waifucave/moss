@@ -90,7 +90,7 @@ test("Finish project stops just the idle lead, preserving ordinary sessions and 
     expect(w.host.get(session)?.project).toBeUndefined();
     expect(w.host.get(sessionId)?.project).toBeUndefined();
     await w.host.sendUser(sessionId, { device: "studio", clientMessageId: "direct", sentAt: w.clock.now(), text: "Check again" });
-    await waitFor(() => w.host.get(sessionId)?.status === "idle", "the independent turn");
+    await waitFor(() => w.host.history(sessionId).some((r) => r.type === "turn_ended" && r.end.text === "All checked."), "the independent turn");
     expect(w.host.history(sessionId).some((r) => r.type === "turn_ended" && r.end.text === "All checked.")).toBe(true);
     expect(w.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification")).toHaveLength(1);
   } finally { await w.close(); }
