@@ -190,7 +190,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.longNameSessions + SampleData.manySessions(60) }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.chatVersions.suffix(1) + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
