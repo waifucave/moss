@@ -61,7 +61,7 @@ import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
 import { installOwnIcons } from "./own-icons";
 import { installPluginAssetRewrite } from "./plugin-assets";
-import { screenStories, startStories } from "./screens";
+import { readmeStory, screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
 import { voiceStories } from "./voice-stories";
@@ -167,7 +167,7 @@ function Gallery() {
   // During capture the size sheets have their own page. The thousands of tiny paths should not be
   // laid out again as the full windows scroll. The gallery a person opens still shows everything.
   const capture = params.get("capture");
-  const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
+  const groups = only === readmeStory.id ? [{ title: "The README's picture", stories: [readmeStory] }] : GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
     if (only) return s.id === only;
     if (part !== undefined) return part.has(s.id);
     if (capture && s.id.startsWith("icons/") !== (capture === "icons")) return false;
