@@ -722,7 +722,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         Box {
             RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
-                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
+                if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
