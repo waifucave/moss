@@ -19,6 +19,7 @@ import { HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../node";
+import { ONE_GROUP_LINK } from "../one-group";
 
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -239,6 +240,20 @@ for (const service of [false, true]) {
       await pair(b, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
       expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))!))).toEqual([true, true, true]);
+    }, 40_000);
+
+    test("what a member says before this computer has signed for it is taken in once it has", async () => {
+      const { net, hs, ds: [a, b] } = await start("Studio", "Laptop");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await pair(b, phone);
+      await allList([a, b], ["Studio", "Laptop", "Phone"]);
+      // As in the moment of a pairing, before its own word about Laptop is written down.
+      a.links.registry.setBelong({ ...a.links.registry.belong(), ins: [] });
+      const { ins, outs } = b.links.registry.belong();
+      await (await b.links.transport.connect(idOf(a))).request(ONE_GROUP_LINK.tell, { ins: ins.filter((i) => i.key !== a.links.key.publicKeyBase64), outs, where: {} });
+      await a.links.oneGroup!.paired(idOf(b));
+      expect(listOf(a)).toEqual(["Laptop", "Phone"]);
     }, 40_000);
 
     test("a device that leaves while no other is on is alone at once; the others list it until they reach it, or remove it by hand", async () => {
