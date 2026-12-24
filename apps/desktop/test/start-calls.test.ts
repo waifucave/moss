@@ -176,3 +176,13 @@ describe("a start", () => {
     await expect(other.call("agent.start", { backend: "codex", computer: "Laptop", root: "x" })).rejects.toThrow("not computer");
   });
 });
+
+test("the library's own folder is a start folder like any other; without one it is said", async () => {
+  let root: string | undefined = "home/Studio/MOSS/Library";
+  const p = page({ "library.own": () => ({ folder: "MOSS/Library", ...(root === undefined ? {} : { root }) }), "agent.folders": (x: { root: string }) => ({ root: x.root, name: "Library", parent: "home/Studio/MOSS", folders: [], more: false }) });
+  const got = await p.call("agent.folders", { computer: "Studio", library: true });
+  expect([got.folder.name, JSON.stringify(got).includes("home/"), p.of("agent.folders")]).toEqual(["Library", false, [{ computer: "Studio", root: "home/Studio/MOSS/Library" }]]);
+  expect((await p.call("agent.folders", { computer: "Laptop", library: true })).refused.why).toBe("That folder isn't on Laptop.");
+  root = undefined;
+  expect((await p.call("agent.folders", { computer: "Studio", library: true })).refused.why).toBe("The library has no folder here yet.");
+});

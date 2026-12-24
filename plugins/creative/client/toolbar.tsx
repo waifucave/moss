@@ -69,9 +69,9 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
     state={state}
     menu={[
       [
-        { id: "open", label: "Open…", run: () => ctl.open(), data: command("open") },
+        ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => ctl.open(), data: command("open") }]),
         ...(app.inPlace.length > 0 ? [{ id: "save", label: "Save", run: () => ctl.save(), keys: shortcut("S"), data: command("save", { "data-creative-save": "" }) }] : []),
-        { id: "copy", label: "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
+        { id: "copy", label: view.aside === true && app.inPlace.length === 0 ? "Save" : "Save as…", run: () => ctl.saveAs(), data: command("copy", { "data-creative-save-as": "" }) },
         ...(app.exports.length > 0 ? [{ id: "export", label: "Export…", run: () => ctl.saveAs(undefined, "export"), data: command("export", { "data-creative-export": "" }) }] : []),
       ],
       words.file.map(([id, label]) => ({ id, label, run: () => ask(`run:${id}`) })),

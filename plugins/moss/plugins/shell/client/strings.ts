@@ -67,6 +67,7 @@ export const S = {
   openInApp: "Open in its app",
   showInFolder: "Show in its folder",
   goToSession: "Go to its session",
+  goToChat: "Go to its chat",
   /** What the window can do (`WindowAction`): each with its sentence. */
   newSessionAbout: "Start a session with a coding agent.",
   openPanel: (name: string) => `Open the ${name.toLowerCase()}`,

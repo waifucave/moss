@@ -364,6 +364,10 @@ export interface ShellTrailView { readonly n: number; readonly kind?: string; re
  *  either is above 0, and closes the window itself only when both are 0. */
 export interface ShellTabCounts { readonly panel: number; readonly sessions: number }
 
+/** The name of the error a call fails with while the engine's side is still starting (the engine's code `not_yet`). Electron hands a page an
+ *  error's name and message and nothing else of it, so the name is what carries the code. */
+export const NOT_YET_ERROR = "NotYetError";
+
 export interface LayerBridge {
   /** The mount token this document was loaded with, from its URL. */
   readonly token: string | undefined;
@@ -433,7 +437,8 @@ export interface LayerBridge {
   /** The window's shell only (the part the core mounted in `app.root`): a session in a window of its own (`SessionWindowAsk`).
    *  Main takes it only from that part of that window, and decides each ask itself (a drop by where the pointer let go). */
   sessionWindow?(mount: string, ask: SessionWindowAsk): void;
-  /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). */
+  /** A plugin-API call to the core, on this part's own plugin's connection (the daemon checks it as that plugin). One the engine can't take
+   *  yet (its side is still starting; nothing ran) fails as `NOT_YET_ERROR`. */
   api(mount: string, method: string, params?: unknown): Promise<unknown>;
   /** A key press or paste in a terminal's own element (`TerminalApi.input`): the core writes only what it derives
    *  from the input it saw come to the window (a key press's bytes; a paste through the paste door). */

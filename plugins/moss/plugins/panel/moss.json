@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Panel",
-  "description": "The column beside the conversation: a coding session's (its agents, where it runs, context, connectors, outputs and changes) with its background tasks in a panel of their own, and a bot's slim one (its agents and tasks, context and outputs).",
+  "description": "The column beside the conversation: a coding session's (its agents, where it runs, context, connectors, outputs and changes) with its background tasks in a panel of their own, and a bot's slim one (its agents and tasks, context and outputs). And the library: a page with what all the coding sessions made.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -14,7 +14,8 @@
   "capabilities": [
     "sessions.read",
     "computers.read",
-    "sessions.work"
+    "sessions.work",
+    "files"
   ],
   "contributes": {
     "ui": [
@@ -39,6 +40,53 @@
         "component": "SessionTasks",
         "when": {
           "session": "coding"
+        }
+      },
+      {
+        "spot": "main",
+        "key": "library",
+        "component": "LibraryEntry",
+        "declares": {
+          "file.view": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "extension": {
+                  "type": "string"
+                },
+                "piece": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "file.edit": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "extension": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "place": {
+                  "type": "object"
+                }
+              }
+            }
+          }
         }
       }
     ]

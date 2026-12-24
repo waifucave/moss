@@ -33,7 +33,7 @@ export interface CanvasStartProps {
   clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
-  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string };
+  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string; /** The new session page: a file of the person's library it is about. */ library?: string };
   /** The person's name, for a chat's greeting. */
   personName?: string;
   navigate?: (route: ShellRoute) => void;
@@ -175,6 +175,9 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const { compose } = props;
   const draft = compose === undefined ? kept : compose.words;
   const setDraft = compose === undefined ? setKept : (words: string) => { compose.onWords(words); if (empty.current) setKept(words); };
+  // A session about a file of the library: its name stands in the box, before what was written there.
+  const about = props.params?.library;
+  useEffect(() => { if (about !== undefined) setKept((was) => (was.includes(about) ? was : `"${about}" ${was}`)); }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
   const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
@@ -184,7 +187,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
       initialChat={props.params?.chat !== undefined} {...(props.personName !== undefined ? { personName: props.personName } : {})}
-      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(about !== undefined ? { library: true } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {

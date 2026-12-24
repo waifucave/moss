@@ -16,6 +16,7 @@ import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPag
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
@@ -27,7 +28,7 @@ import type { UiPlugin } from "./model";
 import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
 import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
-import { mayPlaceAppView } from "./app-page";
+import { madePageOf, mayPlaceAppView } from "./app-page";
 import { parsePressRef, type PressRef } from "../press-bound";
 import { ENGINE_SAID } from "./engine-send";
 
@@ -800,12 +801,13 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const session = str(a.session, 64);
-    const callId = str(a.callId, 128);
+    // A library file's id is longer than a tool call's (`madePageOf`).
+    const callId = str(a.callId, 128) ?? (typeof a.callId === "string" && madePageOf(a.callId) !== undefined ? str(a.callId, 730) : undefined);
     if (mount === undefined || session === undefined || callId === undefined) throw new LayerError("bad request");
     runtime.partOf(s.frame, mount);
     // Only a part that draws a conversation (one its OK let read sessions or bots' conversations) may place a page: any other
     // part that learns a (session, call) can't open one, and so can't replace the real page's bridge under it.
-    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount))) {
+    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount), callId)) {
       log(`layers: ${runtime.partOf(s.frame, mount)} may not place an app view (it needs a conversation or session read capability)`);
       return { state: "hidden" };
     }
@@ -920,7 +922,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       },
       log,
       refuse: (why) => new LayerError(why),
-    });
+    }).catch((err: unknown) => { throw forPage(err); });
   });
   // A file dropped on a plugin's page (the preload read the real paths of a trusted drop): tokens like a pick's, for a plugin
   // that holds `files`, sent back to that frame's page as `files-dropped`.
