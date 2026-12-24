@@ -246,6 +246,11 @@ internal fun AdvancedChoice(title: String, names: List<String>, index: Int, sele
     }
 }
 
+/** Rows of a sheet as one block. */
+@Composable
+internal fun SheetGroup(content: @Composable ColumnScope.() -> Unit) =
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(MossTheme.colors.softButton), content = content)
+
 @Composable
 internal fun SheetSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     val c = MossTheme.colors

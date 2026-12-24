@@ -193,7 +193,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
                 StartError.folderRefused -> if (chat) "Update MOSS on your environment to begin a chat from here." else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $place."
             }
-        } catch (e: StartRefused) { errorText = e.words
+        } catch (e: EnvironmentRefused) { errorText = e.words
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
                 else if (environment != null) "Can't reach $place. Nothing was started." else "Can't reach your environment. Nothing was started."

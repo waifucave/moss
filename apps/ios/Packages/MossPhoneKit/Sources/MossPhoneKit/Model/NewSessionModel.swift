@@ -198,7 +198,7 @@ public final class NewSessionModel {
             errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(place)."
-        } catch let refused as StartRefused {
+        } catch let refused as EnvironmentRefused {
             errorText = refused.words
         } catch {
             errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment."

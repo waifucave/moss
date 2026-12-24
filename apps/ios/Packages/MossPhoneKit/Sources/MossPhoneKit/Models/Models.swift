@@ -568,8 +568,8 @@ public struct StartRequest: Hashable, Sendable {
     }
 }
 
-/// Another environment said why nothing was started on it, in words for the person.
-public struct StartRefused: Error, Equatable, Sendable {
+/// An environment said why it didn't do it, in words for the person.
+public struct EnvironmentRefused: Error, Equatable, Sendable {
     public var words: String
     public init(words: String) { self.words = words }
 }

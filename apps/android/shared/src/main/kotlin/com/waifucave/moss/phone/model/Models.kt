@@ -590,8 +590,8 @@ enum class StartError {
     notInstalled,
 }
 class StartException(val error: StartError) : Exception(error.name)
-/** Another environment said why nothing was started on it, in words for the person. */
-class StartRefused(val words: String) : Exception(words)
+/** An environment said why it didn't do it, in words for the person. */
+class EnvironmentRefused(val words: String) : Exception(words)
 
 // Composer
 

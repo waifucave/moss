@@ -818,8 +818,48 @@ class FakeEngineClient(
         return SessionFilePage(data = bytes, size = bytes.size.toLong(), modified = 1L)
     }
 
+    // Moving a session
+
+    private val moves = mutableMapOf<String, MoveStand>()
+    val moved = mutableListOf<MoveAct>()
+    /** The stand a test puts there itself. */
+    fun setMove(stand: MoveStand, session: String) { moves[session] = stand }
+    override suspend fun moveStand(session: String): MoveStand? {
+        maybeFail()
+        val was = moves[session] ?: return null
+        val now = when (was.state) {
+            MoveStand.State.packing -> SampleChats.moveReady(was.computer, sessionList.firstOrNull { it.id == session }?.chat == true)
+            MoveStand.State.moving -> MoveStand(MoveStand.State.done, was.computer).also {
+                val i = sessionList.indexOfFirst { it.id == session }
+                if (i >= 0) { sessionList[i] = sessionList[i].copy(computer = was.computer); emit(EngineEvent.SessionChanged(sessionList[i])) }
+            }
+            else -> was
+        }
+        moves[session] = now
+        return now
+    }
+    override suspend fun move(session: String, act: MoveAct): String? {
+        maybeFail()
+        startRefusal?.let { throw EnvironmentRefused(it) }
+        moved.add(act)
+        when (act) {
+            is MoveAct.Begin -> moves[session] = MoveStand(MoveStand.State.packing, act.to, asking = act.asks)
+            is MoveAct.Go -> moves[session] = MoveStand(MoveStand.State.moving, moves.getValue(session).computer, step = "copying", percent = 40)
+            MoveAct.Stop -> moves[session] = MoveStand(MoveStand.State.stopped, moves.getValue(session).computer)
+            MoveAct.Copy -> {
+                val made = sessionList.first { it.id == session }.copy(id = "copy${++nextSeq}", computer = SampleData.computerName)
+                sessionList.add(made)
+                conversations[made.id] = conversations[session].orEmpty().toMutableList()
+                emit(EngineEvent.SessionChanged(made))
+                return made.id
+            }
+        }
+        return null
+    }
+
     override suspend fun codeDirectory(): CodeDirectory {
         maybeFail()
+        if (scenario == Scenario.chatVersions) return CodeDirectory(listOf(CodeEnvironment("Laptop", "online"), CodeEnvironment(SampleData.computerName, "online"), CodeEnvironment("Workstation", "offline")), linksAvailable = true)
         val environments = sessionList.map { it.computer }.distinct().map { CodeEnvironment(it, if (it == SampleData.computerName) "online" else "offline") }
         if (scenario == Scenario.projects) return CodeDirectory(environments, linksAvailable = true)
         return CodeDirectory(environments, mapOf(
@@ -1221,7 +1261,7 @@ class FakeEngineClient(
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
-        startRefusal?.let { throw StartRefused(it) }
+        startRefusal?.let { throw EnvironmentRefused(it) }
         val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
         if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)

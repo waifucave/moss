@@ -1631,7 +1631,7 @@ export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).
 
 /** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
  *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
-export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
+export const AgentEnvironmentRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
 /** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
  *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
@@ -1760,7 +1760,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageDeliveryEvent, AgentEnvironmentRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1862,8 +1862,8 @@ export const SESSIONS_EVENTS = {
     fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
     doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
   }),
-  agentStartRefused: defineEvent({
-    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
+  agentEnvironmentRefused: defineEvent({
+    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentEnvironmentRefusedEvent,
     fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
     doc: "A bot's agent start that MOSS refused before anything started, and why.",
   }),

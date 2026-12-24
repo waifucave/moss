@@ -844,7 +844,7 @@ public struct MossCodeRoot: View {
                 case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break
                 }
-            }))
+            }, client: client))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.

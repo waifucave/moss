@@ -741,6 +741,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    var moving by remember(session.id) { mutableStateOf(false) }
+    if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     if (sessions != null) key(session.id) {
         SessionActionPanel(session, sessions, action, onArchived) { action = null }
@@ -767,6 +769,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                         onClick = { menu = false; action = if (session.pinned) CodeAction.Unpin else CodeAction.Pin })
                     DropdownMenuItem({ Text("Rename") }, leadingIcon = { Icon(MossIcon.Pencil.vector, null) }, onClick = { menu = false; action = CodeAction.Rename })
                 }
+                if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text("Move") }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
+                    onClick = { menu = false; moving = true })
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)

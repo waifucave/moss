@@ -881,7 +881,53 @@ public actor FakeEngineClient: EngineClient {
         if scenario == .codeLayout {
             return [CodeEnvironment(name: paired.name, state: "online"), CodeEnvironment(name: "Notebook", state: "online")]
         }
+        if scenario == .chatVersions { return [CodeEnvironment(name: "Laptop", state: "online"), CodeEnvironment(name: paired.name, state: "online"), CodeEnvironment(name: "Workstation", state: "offline")] }
         return [CodeEnvironment(name: paired.name, state: connection == .connected ? "online" : "offline")]
+    }
+
+    // MARK: Moving a session
+
+    private var moves: [String: MoveStand] = [:]
+    public private(set) var moved: [MoveAct] = []
+    /// The stand a test puts there itself.
+    func setMove(_ stand: MoveStand?, session: String) { moves[session] = stand }
+    public func moveStand(session: String) async throws -> MoveStand? {
+        try await maybeFail()
+        guard var now = moves[session] else { return nil }
+        switch now.state {
+        case .packing: now = SampleData.moveReady(to: now.computer, chat: sessionList.first { $0.id == session }?.chat == true)
+        case .moving:
+            now = MoveStand(.done, now.computer)
+            if let i = sessionList.firstIndex(where: { $0.id == session }) { sessionList[i].computer = now.computer; emit(.sessionChanged(sessionList[i])) }
+        default: break
+        }
+        defer { moves[session] = now }
+        return moves[session]
+    }
+    public func move(session: String, _ act: MoveAct) async throws -> String? {
+        try await maybeFail()
+        if let refusal { throw EnvironmentRefused(words: refusal) }
+        moved.append(act)
+        switch act {
+        case .begin(let to, let asks):
+            var now = MoveStand(.packing, to)
+            now.asking = asks
+            moves[session] = now
+        case .go:
+            var now = MoveStand(.moving, moves[session]?.computer ?? "")
+            now.step = "copying"; now.percent = 40
+            moves[session] = now
+        case .stop: moves[session] = MoveStand(.stopped, moves[session]?.computer ?? "")
+        case .copy:
+            guard var row = sessionList.first(where: { $0.id == session }) else { throw Failure("no such session") }
+            nextSeq += 1
+            row.id = "copy\(nextSeq)"; row.computer = paired?.name ?? row.computer
+            sessionList.append(row)
+            conversations[row.id] = conversations[session]
+            emit(.sessionChanged(row))
+            return row.id
+        }
+        return nil
     }
 
     public func changes(session: String) async throws -> SessionChanges {
@@ -1344,7 +1390,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var started: [StartRequest] = []
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
-        if let refusal { throw StartRefused(words: refusal) }
+        if let refusal { throw EnvironmentRefused(words: refusal) }
         let root = request.chat ? "home/chats/c\(101 + started.count)-7f3a" : request.root.trimmingCharacters(in: .whitespaces)
         if request.chat ? !request.root.isEmpty || request.backend != AgentLook.mossCode : root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)

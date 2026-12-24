@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.KeepCount
 import com.waifucave.moss.phone.model.Bot
+import com.waifucave.moss.phone.model.BoxPanel
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.model.PairedComputer

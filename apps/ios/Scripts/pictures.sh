@@ -78,6 +78,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
       chats-choose) test=testChatChoice ;;
+      chats-move) test=testMove ;;
+      chats-move-ready) test=testMove ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -299,6 +301,10 @@ for AP in light dark; do
   shoot $AP code $CODE chats-level -screen session -open chat1 -scenario chats -controls permission
   shoot $AP code $CODE chats-menu
   shoot $AP code $CODE chats-choose
+  if [ "$LABEL" = after ] || grep -q 'func testMove(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE chats-move
+    shoot $AP code $CODE chats-move-ready
+  fi
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
   shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions
   shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions

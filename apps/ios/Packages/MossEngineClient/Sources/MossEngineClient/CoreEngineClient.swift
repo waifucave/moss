@@ -1344,6 +1344,30 @@ public actor CoreEngineClient: EngineClient {
 
     public func stop(session: String) async throws { try await link().stop(session: session) }
 
+    // MARK: Moving a session to another environment
+
+    private func moveCall(_ method: String, _ params: [String: Any]) async throws -> Data {
+        let c = try await link()
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do { return Data(try await c.hostCall(method: method, params: body).utf8) }
+        catch let e as LinkError where e.isNotOffered { throw EnvironmentRefused(words: "Update MOSS on your environment to move it from here.") }
+        catch LinkError.rpc(_, let words, _) where !words.isEmpty { throw EnvironmentRefused(words: words) }
+    }
+    public func moveStand(session: String) async throws -> MoveStand? {
+        try JSONDecoder().decode(MoveStand?.self, from: try await moveCall("session.moveStatus", ["id": session]))
+    }
+    @discardableResult
+    public func move(session: String, _ act: MoveAct) async throws -> String? {
+        struct Made: Decodable { let id: String }
+        switch act {
+        case .begin(let to, let asks): _ = try await moveCall("session.move", ["id": session, "computer": to].merging(asks ? [:] : ["ask": false]) { $1 })
+        case .go(let take): _ = try await moveCall("session.moveGo", ["id": session, "take": take])
+        case .stop: _ = try await moveCall("session.moveStop", ["id": session])
+        case .copy: return try JSONDecoder().decode(Made.self, from: try await moveCall("session.moveCopy", ["id": session])).id
+        }
+        return nil
+    }
+
     // MARK: Cards
 
     /// The pending cards, each as the core issued it on this connection: a card `card.list` names that the shelf
@@ -1449,7 +1473,7 @@ public actor CoreEngineClient: EngineClient {
         do { return try await c.startSession(r) } catch LinkError.rpc(let code, let words, let data) {
             if words.localizedCaseInsensitiveContains("not installed") { throw StartError.notInstalled }
             // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
-            if let here = computer?.name, r.computer != here, !words.isEmpty { throw StartRefused(words: words) }
+            if let here = computer?.name, r.computer != here, !words.isEmpty { throw EnvironmentRefused(words: words) }
             if code == -32602 { throw StartError.folderRefused }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         } catch LinkError.timeout {

@@ -127,6 +127,10 @@ val PICTURES = listOf(
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
     code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
     code("chats-versions-list", FakeLaunch.of(Screen.search, Scenario.chatVersions)),
+    Picture("code-chats-move", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move"),
+    Picture("code-chats-move-ready", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move-ready"),
+    Picture("code-chats-move-session", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "c1").still(), press = "move-session"),
+    Picture("code-chats-move-off", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat2").still(), press = "move-off"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
@@ -597,6 +601,17 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "show-patch") compose.onNodeWithText("notes.md").performClick()
+                }
+                "move", "move-ready", "move-session", "move-off" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Move").performClick()
+                    val first = if (it == "move-off") hasText("Go on with a copy") else hasTestTag("move-to-Laptop")
+                    compose.waitUntil(10_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+                    if (it == "move-ready" || it == "move-session") {
+                        compose.onNodeWithTag("move-to-Laptop").performClick()
+                        if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+                    }
                 }
                 "show-options" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()

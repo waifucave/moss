@@ -22,6 +22,8 @@ struct SessionControls {
     var cards: CardsModel?
     /// A panel a typed command opens.
     var opens: (ConversationModel.BoxPanel) -> Void = { _ in }
+    /// Moves the session to another environment.
+    var client: EngineClient?
 }
 
 extension EnvironmentValues {

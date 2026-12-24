@@ -12,8 +12,20 @@ extension SampleData {
     static let chatVersions: [SessionRow] = {
         var anew = chat("chat1b", nil, 20)
         anew.version = ChatVersion(root: "chat1", from: "chat1", at: 6, files: true)
-        return chats + [anew]
+        var away = chat("chat2", nil, 400)
+        away.computer = "Workstation"
+        return [chats[0], away, anew]
     }()
+    static func moveReady(to computer: String, chat: Bool) -> MoveStand {
+        var s = MoveStand(.ready, computer)
+        s.agent = chat ? "unasked" : "answered"; s.place = "home/\(computer)/" + (chat ? "chats/chat1-7f3a" : "website"); s.worktree = false
+        s.size = chat ? 1_240_000 : 340_000_000; s.free = 212_000_000_000
+        s.things = chat ? [] : [
+            .init(id: "home/Studio/Downloads/brand", name: "brand", kind: "folder", size: 48_000_000, by: "agent", why: "The pictures the pages use", where: "Downloads", ticked: true),
+            .init(id: "home/Studio/Desktop/notes.md", name: "notes.md", kind: "file", size: 12_000, by: "read", why: nil, where: "Desktop", ticked: false),
+        ]
+        return s
+    }
     static let chatMore: [ChatMessage] = chatMessages + [
         ChatMessage(id: "chat1#7", role: .user, text: "And by car?", at: ago(50)),
         ChatMessage(id: "chat1#10", role: .agent, text: "About 590 euros: 130 for fuel and parking, 390 for the room and 70 for buses.", at: ago(45)),

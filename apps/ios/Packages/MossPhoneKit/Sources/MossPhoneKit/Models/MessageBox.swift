@@ -38,18 +38,22 @@ public struct MessageBox: Equatable, Sendable {
     public var waiting: [Waiting]
     /// How much of the context's window is used (0 to 1); `nil` when the agent reports none.
     public var used: Double?
-    public init(joins: Bool = false, compacts: Bool = false, sideChats: Bool = false, commands: [Command] = [], waiting: [Waiting] = [], used: Double? = nil) {
+    /// The folders it works in beside its own; `nil`: it can't be given any.
+    public var folders: [String]?
+    public init(joins: Bool = false, compacts: Bool = false, sideChats: Bool = false, commands: [Command] = [], waiting: [Waiting] = [], used: Double? = nil, folders: [String]? = nil) {
+        self.folders = folders
         self.joins = joins; self.compacts = compacts; self.sideChats = sideChats; self.commands = commands; self.waiting = waiting; self.used = used
     }
 }
 
 extension MessageBox: Decodable {
-    private enum Key: String, CodingKey { case joins, compacts, sideChats, commands, waiting }
+    private enum Key: String, CodingKey { case joins, compacts, sideChats, commands, waiting, folders }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         self.init(joins: try c.decode(Bool.self, forKey: .joins), compacts: try c.decode(Bool.self, forKey: .compacts),
                   sideChats: try c.decodeIfPresent(Bool.self, forKey: .sideChats) ?? false,
-                  commands: try c.decode([Command].self, forKey: .commands), waiting: try c.decode([Waiting].self, forKey: .waiting))
+                  commands: try c.decode([Command].self, forKey: .commands), waiting: try c.decode([Waiting].self, forKey: .waiting),
+                  folders: try c.decodeIfPresent([String].self, forKey: .folders))
     }
 }
 

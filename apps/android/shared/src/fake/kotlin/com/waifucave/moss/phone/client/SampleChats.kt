@@ -11,7 +11,12 @@ object SampleChats {
         ChatMessage("chat1#4", MessageRole.agent, "About 640 euros: 180 for the train, 390 for a simple room and 70 for local buses.", ago(60)),
     )
     /** The first chat, with a second message, and a version of it from that message, written anew. */
-    val versions: List<SessionRow> get() = sessions.take(2) + chat("chat1b", null, 20).copy(version = ChatVersion("chat1", "chat1", 6, files = true)) + sessions.drop(2)
+    val versions: List<SessionRow> get() = listOf(sessions[0], sessions[1].copy(computer = "Workstation")) + chat("chat1b", null, 20).copy(version = ChatVersion("chat1", "chat1", 6, files = true)) + sessions.drop(2)
+    fun moveReady(computer: String, chat: Boolean) = MoveStand(MoveStand.State.ready, computer, agent = if (chat) "unasked" else "answered",
+        place = "home/$computer/" + if (chat) "chats/chat1-7f3a" else "website", size = if (chat) 1_240_000 else 340_000_000, free = 212_000_000_000,
+        things = if (chat) emptyList() else listOf(
+            MoveStand.Thing("home/Studio/Downloads/brand", "brand", "folder", 48_000_000, "agent", "The pictures the pages use", "Downloads", true),
+            MoveStand.Thing("home/Studio/Desktop/notes.md", "notes.md", "file", 12_000, "read", null, "Desktop", false)))
     val more: List<ChatMessage> get() = messages + listOf(
         ChatMessage("chat1#7", MessageRole.user, "And by car?", ago(50)),
         ChatMessage("chat1#10", MessageRole.agent, "About 590 euros: 130 for fuel and parking, 390 for the room and 70 for buses.", ago(45)),

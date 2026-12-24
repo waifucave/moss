@@ -48,6 +48,10 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    /// How a session's move stands; `nil` when none was begun.
+    func moveStand(session: String) async throws -> MoveStand?
+    /// A refusal comes as `EnvironmentRefused`, in the environment's words. `.copy` gives the new session's id.
+    @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
@@ -249,6 +253,8 @@ public extension EngineClient {
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func moveStand(session: String) async throws -> MoveStand? { nil }
+    func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }

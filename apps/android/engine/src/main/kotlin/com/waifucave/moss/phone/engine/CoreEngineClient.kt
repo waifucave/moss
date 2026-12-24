@@ -1148,6 +1148,12 @@ class CoreEngineClient(
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
+    private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
+        if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw EnvironmentRefused("Update MOSS on your environment to move it from here.")
+        throw if (e.words.isBlank()) e else EnvironmentRefused(e.words)
+    }
+    override suspend fun moveStand(session: String): MoveStand? = io { moving { calls.moveStand(session) } }
+    override suspend fun move(session: String, act: MoveAct): String? = io { moving { calls.move(session, act) } }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
         io {
@@ -1301,7 +1307,7 @@ class CoreEngineClient(
         throw when {
             "not installed" in w || "isn't installed" in w -> StartException(StartError.notInstalled)
             // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
-            treeName != null && request.computer != treeName && w.isNotBlank() -> StartRefused(e.computersWords)
+            treeName != null && request.computer != treeName && w.isNotBlank() -> EnvironmentRefused(e.computersWords)
             "install" in w -> StartException(StartError.notInstalled)
             // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
             request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e

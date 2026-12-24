@@ -17,6 +17,8 @@ data class MessageBox(
     val waiting: List<Waiting> = emptyList(),
     /** How much of the context's window is used (0 to 1); `null` when the agent reports none. */
     val used: Double? = null,
+    /** The folders it works in beside its own; `null`: it can't be given any. */
+    val folders: List<String>? = null,
 ) {
     data class Command(val name: String, val description: String = "", val hint: String? = null, val skill: Boolean = false)
     /** `seq`: the place it was first shown at. */
