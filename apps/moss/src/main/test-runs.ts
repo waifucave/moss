@@ -322,8 +322,8 @@ const README_CHAT = (wanted: string): string => `(async () => {
   row.style.cssText = "position:fixed;z-index:99999;left:15px;top:15px;display:flex;gap:10px;pointer-events:none";
   for (const c of ["#ff5f57", "#febc2e", "#28c840"]) { const b = document.createElement("span"); b.style.cssText = "width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .18);background:" + c; row.append(b); }
   document.getElementById(row.id)?.remove();
-  document.body.append(row);
-  await new Promise((r) => setTimeout(r, 1200));
+  // Twice: a window that has just opened may keep the frame from before.
+  for (let i = 0; i < 2; i++) { row.remove(); document.body.append(row); await new Promise((r) => setTimeout(r, 800)); }
 })()`;
 /** The README's approval: Juniper's card drawn in her conversation, its sealed frame there. */
 const README_APPROVAL = `(async () => {
@@ -766,8 +766,8 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
-  { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT("9:35") },
   { name: "readme-chat-routines", go: { bot: "moss", panel: true, side: "routines", strip: false }, run: README_CHAT("Watch train prices") },
+  { name: "readme-chat", go: { bot: "moss", panel: false, strip: false }, run: README_CHAT("9:35") },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },

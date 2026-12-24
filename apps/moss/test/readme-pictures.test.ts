@@ -7,7 +7,7 @@ mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
 const { README_LEAK, SCENES, partOf, sceneFile, scenesFor } = await import("../src/main/test-runs");
 import { BOTS, cardsAt, MODELS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, README_QUESTION, readmeCardsAt } from "./fake-engine/fixtures";
 
-const README_SCENES = ["readme-chat", "readme-chat-routines", "readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
+const README_SCENES = ["readme-chat-routines", "readme-chat", "readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
 
 describe("the README's scenes", () => {
   test("a run with no prefix leaves them out; the readme- prefix draws exactly them", () => {

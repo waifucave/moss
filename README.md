@@ -14,7 +14,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/readme/moss-dark.webp">
-    <img alt="MOSS on a Mac. On the left, the bots. In the middle, the bot MOSS compares three trains in a table and sends back the trip plan as a file. On the right, what it does by itself: a morning summary, watching train prices, sorting receipts." src="assets/readme/moss-light.webp" width="100%">
+    <img alt="MOSS on a Mac. On the left, your bots. The first one, called MOSS, plans a weekend with you: it compares three trains in a table and sends back the trip plan as a file." src="assets/readme/moss-light.webp" width="100%">
   </picture>
 </p>
 
