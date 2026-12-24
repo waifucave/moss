@@ -225,8 +225,6 @@ describe("beside a session another environment keeps", () => {
     // Which one the branch goes on from is known on both; the side chat goes on from none.
     for (const h of [w.host, w.there.host]) expect([h.get(branch)!.branchOf, h.get(side)!.branchOf]).toEqual([id, undefined]);
     // The first question, from the window here: it goes over the link to the session just made there.
-    // (Its panel reads it as it opens, and it follows from then on.)
-    await w.press("session.history", { id: side, limit: 50 });
     expect(await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "q1" } })).toEqual({ seq: expect.any(Number) });
     await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
     expect(w.host.history(side).some((r) => r.type === "driver" && r.event["text"] === "All here.")).toBe(true);
@@ -1366,8 +1364,6 @@ describe("every coding session on every environment", () => {
     const { id: side } = await w.call("session.sideChat", { id });
     expect([w.there.host.keptHere(side), w.host.keptHere(side), w.host.get(side)?.sideOf, w.host.get(side)?.computer]).toEqual([true, false, id, "Laptop"]);
     await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "m1" } });
-    // (Its panel reads it as it opens.)
-    await w.press("session.history", { id: side, limit: 50 });
     await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
     expect(w.host.length(side)).toBe(w.there.host.length(side));
   });
