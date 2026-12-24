@@ -4443,8 +4443,10 @@ export class DurableSessionHost implements SessionHost {
     // The session's own words, not a helper's of its.
     const own = event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id;
     if (s.reply === undefined && own) {
-      if (event.type === "assistant_delta" && typeof event.delta === "string") s.written = (s.written ?? "") + event.delta;
-      else if (event.type === "assistant_message") delete s.written;
+      // (A coding agent's reply comes in recorded pieces, `agent_text` with the reply's id, and its end; a page of history leaves the pieces out.)
+      const piece = event.type === "assistant_delta" ? event["delta"] : event.type === "agent_text" && typeof event["reply"] === "string" && event["reply"] !== "" ? event["text"] : undefined;
+      if (typeof piece === "string") s.written = (s.written ?? "") + piece;
+      else if (event.type === "assistant_message" || event.type === "agent_text" || event.type === "agent_text_end") delete s.written;
     }
     if (s.reply !== undefined && own) {
       if (event.type === "tool_result") running.times?.toolDone();

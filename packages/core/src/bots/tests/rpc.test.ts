@@ -366,7 +366,19 @@ describe("the sessions area's methods", () => {
     d.emit({ type: "assistant_message", threadId: "main", text: "Year one. The shop opened in May." });
     await flush();
     expect(words(await attach(theUser))).toEqual([]);
-    say("Year two");
+    // As MOSS's own coding agent says it: in recorded pieces, then its end with the whole.
+    const piece = (text: string) => d.emit({ type: "agent_text", text, reply: "r1" });
+    piece("Year two. The ");
+    piece("second shop");
+    await flush();
+    const inPieces = await attach(aPlugin as typeof theUser);
+    piece(" too.");
+    await flush();
+    expect(words(inPieces)).toEqual([["reply_bubble", "Year two. The second shop"], ["assistant_delta", " too."]]);
+    d.emit({ type: "agent_text_end", reply: "r1", text: "Year two. The second shop too." });
+    await flush();
+    expect(words(await attach(theUser))).toEqual([]);
+    say("Year three");
     d.end({});
     await flush();
     expect(words(await attach(theUser))).toEqual([]);

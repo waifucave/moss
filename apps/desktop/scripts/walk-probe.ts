@@ -113,10 +113,9 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name.length === 1 ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, modifiers, ...(text !== undefined ? { text } : {}) }, s);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name.length === 1 ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, modifiers }, s);
   };
-  let presses = 0;
-  /** Enter as the person's own key: pressed by the app's window itself (a key sent through DevTools never reaches the main process, which
-   *  sends only what a person's own press asked for). */
-  const enter = async () => { await tree(); seam("MOSS_TEST_KEY_FILE", J({ n: Date.now() + ++presses, key: "Enter", modifiers: [] })); await sleep(330); };
+  const enter = () => key("Enter", 13, 0, "\r");
+  /** What sends something goes by the mouse here: the app sends only after a press its own window saw, and a key sent through DevTools isn't one. */
+  const send = () => press(".cl-composer__send, .cv-start__send");
   const escape = () => key("Escape", 27);
   /** Types as a person does, a letter at a time. */
   const type = async (text: string, pace = 12) => { const s = await tree(); for (const c of text) { await cdp.send("Input.dispatchKeyEvent", { type: "char", text: c, key: c }, s); if (pace > 0) await sleep(pace); } };
@@ -270,7 +269,7 @@ export async function run(ctx: Ctx): Promise<void> {
   /** Pictures as a person's clipboard gives them, from pictures of this walk. */
   const paste = async (files: { name: string; type: string; data: Buffer }[], sel = ".cl-composer__field") => page(`(() => { const d = new DataTransfer(); ${J(files.map((f) => ({ name: f.name, type: f.type, data: f.data.toString("base64") })))}.forEach((f) => d.items.add(new File([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], f.name, { type: f.type }))); const e = document.querySelector(${J(sel)}); e.focus(); e.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
   /** The words written, then sent with Enter. */
-  const ask = async (text: string, pace = 8) => { await press(".cl-composer__field"); await type(text, pace); await enter(); };
+  const ask = async (text: string, pace = 8) => { await press(".cl-composer__field"); await type(text, pace); await send(); };
   /** Says yes to the card there is, when one comes within `ms`. */
   const allow = async (ms = 20_000): Promise<boolean> => {
     const end = Date.now() + ms;
@@ -330,7 +329,7 @@ export async function run(ctx: Ctx): Promise<void> {
       say(`the folder's menu: ${pick}`);
       await step("The folder chosen", async () => { for (const t of ["Choose a folder", "Open a folder", "Other folder", "folder…"]) if (await has(".cv-start__menu [role^=menuitem], .cv-start__menu button", t)) return press(".cv-start__menu [role^=menuitem], .cv-start__menu button", t); throw new Error("no row that chooses a folder"); });
       await step("The first message written", async () => { await press(".cv-start__field"); await type("The cart shows the wrong total when I buy three of the same", 14); });
-      await step("Sent", enter, { moves: true, film: 14, settle: 700 });
+      await step("Sent", send, { moves: true, film: 14, settle: 700 });
       await step("The edit allowed", async () => { if (!(await allow(40_000))) throw new Error("no card asked for the edit"); }, { film: 5, settle: 500, quiet: true });
       await idle();
       await step("The first turn over", async () => undefined, { quiet: true, settle: 1200 });
@@ -351,8 +350,8 @@ export async function run(ctx: Ctx): Promise<void> {
       if (await has(".cl-conv__jump")) await step("Down again", () => press(".cl-conv__jump"), { settle: 1200 });
       else finding("A reading up", "no way down was offered while reading up");
       await step("Written while it works", async () => { await press(".cl-composer__field"); await type("And look at the footer too", 40); }, { settle: 300 });
-      await step("Sent while it works", enter, { film: 3, settle: 700 });
-      await step("A second one waits", async () => { await type("Only the first six pages, please", 20); await enter(); }, { film: 2, settle: 700 });
+      await step("Sent while it works", send, { film: 3, settle: 700 });
+      await step("A second one waits", async () => { await type("Only the first six pages, please", 20); await send(); }, { film: 2, settle: 700 });
       say(`waiting rows: ${await page<string>("[...document.querySelectorAll('[class*=cl-composer__wait]')].map((e) => e.className + ': ' + e.innerText.replace(/\\n/g, ' ')).slice(0, 8).join(' | ')")}`);
       if (await has(".cl-composer__waits-do", "Edit")) await step("The waiting message taken to edit", () => press(".cl-composer__waits-do", "Edit"), { settle: 700 });
       await step("Stopped", async () => { if (await has(".cl-composer__stop")) await press(".cl-composer__stop"); else await escape(); }, { film: 4, settle: 800 });
@@ -460,7 +459,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("One that doesn't exist", () => type("zz", 60), { settle: 600 });
       await step("Closed with Escape", escape, { settle: 400 });
       await page("(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.select(); return true; })()"); await key("Backspace", 8);
-      await step("/context", async () => { await type("/context", 30); await sleep(300); await enter(); }, { film: 3, settle: 700 });
+      await step("/context", async () => { await type("/context", 30); await sleep(300); await press(".cl-slash__row"); }, { film: 3, settle: 700 });
       await escape();
       await page("(() => { const f = document.querySelector('.cl-composer__field'); if (!f) return true; f.focus(); f.select(); return true; })()"); await key("Backspace", 8);
     });
@@ -469,7 +468,7 @@ export async function run(ctx: Ctx): Promise<void> {
       const shots = readdirSync(OUT).filter((f) => f.endsWith("-2.jpg")).slice(0, 2).map((f, i) => ({ name: `page-${i + 1}.jpg`, type: "image/jpeg", data: readFileSync(join(OUT, f)) }));
       await step("Two pictures and a file pasted", () => paste([...shots, { name: "orders.csv", type: "text/csv", data: Buffer.from("order,total\n1,29.97\n2,12.00\n") }]), { settle: 1500, quiet: true });
       await step("Words with them", () => type("What is on these pictures", 15));
-      await step("Sent with pictures", enter, { film: 4, settle: 700 });
+      await step("Sent with pictures", send, { film: 4, settle: 700 });
       await idle();
       if (await has(".cl-conv-user__thumb")) await step("A sent picture opened", () => press(".cl-conv-user__thumb"), { film: 1, settle: 700 });
       await escape();
@@ -488,7 +487,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("Where it works", () => press("[data-start=where]"), { settle: 600 });
       await step("A worktree of its own", () => press("[role^=menuitem]", "worktree"), { settle: 700 });
       await escape();
-      await step("Asked there", async () => { await press(".cv-start__field"); await type("What does the limiter do", 10); await enter(); }, { moves: true, film: 10, settle: 700 });
+      await step("Asked there", async () => { await press(".cv-start__field"); await type("What does the limiter do", 10); await send(); }, { moves: true, film: 10, settle: 700 });
     });
     await station("the session's menu and a second window", 150_000, async () => {
       await step("The row's menu", async () => { const c = await cdp.sessionRowCenter(await tree(), cart); if (c === undefined) throw new Error("no row"); const s = await tree(); for (const t of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type: t, x: c.x, y: c.y, button: "right", clickCount: 1 }, s); }, { settle: 700 });
@@ -496,7 +495,7 @@ export async function run(ctx: Ctx): Promise<void> {
       const before = new Set((await cdp.documents()).map((d) => d.session));
       await step("Its places", () => press("[role^=menuitem]", "Open in"), { settle: 700 });
       say(`the places: ${await page<string>("[...document.querySelectorAll('[role^=menuitem]')].map((e) => e.innerText.replace(/\\n/g, ' ')).join(' | ')")}`);
-      await step("In a window of its own", () => press("[role^=menuitem]", "own window"), { film: 3, settle: 900 });
+      await step("In a window of its own", () => press("[role^=menuitem]", "window of its own"), { film: 3, settle: 900 });
       const second = (await cdp.documents()).filter((d) => !before.has(d.session));
       say(`the second window's pages: ${second.map((d) => d.url.slice(0, 80)).join(" | ") || "none"}`);
       for (const d of second.filter((x) => cdp.frames.get(x.session)?.type === "page")) { const s = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 72 }, d.session).catch(() => undefined); if (s !== undefined) writeFileSync(join(OUT, `${letter}${n}-second-window.jpg`), Buffer.from(s.data, "base64")); }
@@ -529,7 +528,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await openRow(count); await sleep(1200);
       await press(".cl-composer__field"); await type("A thought I had begun", 15);
       await step("The engine stops while it works", () => ctx.again.crashEngine(), { film: 6, settle: 1200, quiet: true });
-      await step("Written and sent without an engine", async () => { await press(".cl-composer__field"); await type(" and finished", 15); await enter(); }, { film: 2, settle: 1200 });
+      await step("Written and sent without an engine", async () => { await press(".cl-composer__field"); await type(" and finished", 15); await send(); }, { film: 2, settle: 1200 });
       await step("The engine is back", async () => { rpc = await ctx.again.startEngine(); }, { film: 10, settle: 1200, quiet: true, moves: true });
       treeSession = undefined;
       say(`the box holds: ${J(await page<string>("document.querySelector('.cl-composer__field')?.value ?? '(no box)'"))}`);
@@ -570,13 +569,13 @@ export async function run(ctx: Ctx): Promise<void> {
       say(`far up: ${await page<string>("(() => { const v = document.querySelector('.cl-conv__viewport'); return v.scrollTop + ' of ' + v.scrollHeight + ', units ' + document.querySelectorAll('.cl-conv__unit').length + ', first ' + (document.querySelector('.cl-conv__unit')?.innerText || '').slice(0, 60); })()")}`);
       if (await has(".cl-conv__jump")) await step("Down to the end", () => press(".cl-conv__jump"), { film: 4, settle: 250 });
       await step("Written in it", async () => { await press(".cl-composer__field"); await type("Try it once more now", 30); }, { settle: 200 });
-      await step("Sent in it", enter, { film: 3, settle: 400 });
+      await step("Sent in it", send, { film: 3, settle: 400 });
       await idle(60_000);
       await step("An old word searched", async () => { await press(".cl-sidebar__action", "Search"); await wait(".cl-search__field"); await type("green shade", 40); }, { film: 4, settle: 500 });
       await step("Its place opened", enter, { film: 6, settle: 500, moves: true });
       say(`the place it opened shows the word: ${await page<boolean>("[...document.querySelectorAll('.cl-conv__unit')].some((e) => { const b = e.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight && e.innerText.includes('green shade'); })")}`);
       await openRow(id); await sleep(700);
-      await step("Compacted", async () => { await press(".cl-composer__field"); await type("/compact", 30); await sleep(400); await enter(); }, { film: 6, settle: 900 });
+      await step("Compacted", async () => { await press(".cl-composer__field"); await type("/compact", 30); await sleep(400); await press(".cl-slash__row"); }, { film: 6, settle: 900 });
       await idle(60_000);
       await step("After it", async () => undefined, { quiet: true, settle: 1500 });
     });
