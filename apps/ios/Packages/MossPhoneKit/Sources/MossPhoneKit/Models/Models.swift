@@ -280,7 +280,9 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     /// The last of its events the person has seen, on any device: what came after it is new. `nil`: never opened, or an older environment.
     public var seen: Int64?
     /// A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats.
-    public var chat = false
+    public var chat: Bool { get { chatMark == true } set { chatMark = newValue ? true : nil } }
+    /// Absent on every other session, so a row that says nothing of chats is read as before.
+    private var chatMark: Bool?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
