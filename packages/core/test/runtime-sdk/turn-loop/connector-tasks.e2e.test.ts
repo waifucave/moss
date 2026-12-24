@@ -97,7 +97,8 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
   const kept = () => JSON.parse(readFileSync(join(home, "run", "connector-tasks.json"), "utf8")) as { tasks: unknown[] };
 
   test("the bot goes on at once; over a restart the work is still there; its question and its end reach the session", async () => {
-    await app.request("tool.setPermission", { server: "mcp-localhost-localhost", tool: "slow", permission: "allow" });
+    // The server was asked for its tools; the engine has them a moment later.
+    await until("its tools at the engine", async () => app.request("tool.setPermission", { server: "mcp-localhost-localhost", tool: "slow", permission: "allow" }).then(() => true, () => undefined));
     await say("Glossary", { load: TOOL });
     await say(TOOL);
     expect(JSON.stringify(log())).toContain("works on this in the background as task connector-");
