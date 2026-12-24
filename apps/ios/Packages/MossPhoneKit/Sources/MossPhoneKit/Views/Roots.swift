@@ -89,6 +89,7 @@ public struct AppLaunch {
             case "thinking": l.scenario = .thinking
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
+            case "joinedHosts": l.scenario = .joinedHosts
             default: break
             }
         }

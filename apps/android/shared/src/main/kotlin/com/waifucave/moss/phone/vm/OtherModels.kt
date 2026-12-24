@@ -575,6 +575,7 @@ class SettingsModel(
                 resetHostSettings()
                 load()
             }
+            is EngineEvent.HostsChanged -> hosts = runCatching { client.hosts() }.getOrDefault(hosts)
             is EngineEvent.SettingsChanged, EngineEvent.EventsMissed -> reloadSettings()
             is EngineEvent.Connection -> {
                 connection = event.state
@@ -818,6 +819,15 @@ class SettingsModel(
         if (c is ConnectionState.Connected) return "Connected now"
         val at = (c as ConnectionState.Unreachable).since ?: computer?.lastSeen ?: return "Not reachable now"
         return "Last seen ${com.waifucave.moss.phone.ui.TimeText.relative(at, now)}"
+    }
+
+    /** This phone has the environment by one pairing with all of them: it leaves them all, never one. */
+    val leavesAll: Boolean get() = hosts.firstOrNull { it.isActive }?.joined == true
+
+    /** The environment asks with its own card; while it can't be reached, the phone asks and forgets them by itself. */
+    suspend fun leave() {
+        val me = host.devices.firstOrNull { it.isCaller }
+        if (connection is ConnectionState.Connected && me != null) host.leave(me) else confirmingUnpair = true
     }
 
     /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. */

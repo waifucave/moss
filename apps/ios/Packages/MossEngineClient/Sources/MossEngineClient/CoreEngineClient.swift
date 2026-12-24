@@ -431,8 +431,9 @@ public actor CoreEngineClient: EngineClient {
             // The computer revoked this phone: nothing is dialled again. What that host's pairing kept goes; switch to another host or pair again.
             up = false
             emit(.connection(.unreachable(since: lastUp)))
-            if let activeId = hostIndex?.activeId {
-                _ = await removeHost(id: activeId)
+            // It asked to leave: it is out of them all. Else it is out here, and goes on with another of the person's environments.
+            if let active = hostIndex?.slots.first(where: { $0.id == hostIndex?.activeId }) {
+                if leaves { await leaveAll(in: active.prefix) } else { _ = await removeHost(id: active.id) }
             } else {
                 await forgetEverything()
                 emit(.hostChanged(nil))
@@ -867,6 +868,9 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: The person's environments, one group
 
+    /// When the person last asked that this phone leave its devices; the environment asks with a card, and ends the link once that is settled.
+    private var leftAt: Date?
+    private var leaves: Bool { leftAt.map { Date().timeIntervalSince($0) < 15 * 60 } ?? false }
     private var learning = false
     private var learnsAgain = false
     /// What was said of this phone's keys: a store and the environment it was said to.
@@ -1326,6 +1330,7 @@ public actor CoreEngineClient: EngineClient {
     }
     public func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A {
         let c = try await link()
+        if request.method == "device.leave" { leftAt = Date() }
         let json: String
         do { json = try await settingsMapped { try await c.hostCall(method: request.method, params: request.params) } }
         catch is SettingsNotOffered { throw HostSettingsNotOffered() }

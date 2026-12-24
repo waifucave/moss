@@ -536,7 +536,7 @@ public final class SettingsModel {
     public func displaysModel() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client) }
 
     /// This phone has the environment by one pairing with all of them: it leaves them all, never one.
-    public var leavesAll: Bool { hosts.first(where: \.isActive)?.joined == true || host.devices.contains(where: \.isCaller) }
+    public var leavesAll: Bool { hosts.first(where: \.isActive)?.joined == true }
     /// The environment asks with its own card; while it can't be reached, the phone asks and forgets them by itself.
     public func leave() async {
         guard hosts.first(where: \.isActive)?.reachable != false, let me = host.devices.first(where: \.isCaller) else { confirmingUnpair = true; return }

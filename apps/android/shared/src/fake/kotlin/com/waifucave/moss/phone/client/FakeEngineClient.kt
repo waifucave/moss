@@ -112,6 +112,8 @@ class FakeEngineClient(
         thinking,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
+        /** As `multiHost`, the two by one pairing with either: the person's devices are one group. */
+        joinedHosts,
         /** Paired with an older MOSS that does not offer `settings.list`. */
         olderSettings,
     }
@@ -335,7 +337,7 @@ class FakeEngineClient(
                 if (i >= 0) cardList[i] = cardList[i].copy(expiresAt = SampleData.now - 60_000)
                 answeredElsewhereIDs = setOf("card_55aa66bb")
             }
-            Scenario.multiHost, Scenario.olderSettings -> {}
+            Scenario.multiHost, Scenario.joinedHosts, Scenario.olderSettings -> {}
         }
         if (paired != null && scenario != Scenario.unreachable && scenario != Scenario.empty) paired = paired?.copy(lastSeen = SampleData.now - 20_000)
         paired?.let { p ->
@@ -355,7 +357,7 @@ class FakeEngineClient(
             )
             activeHostId = p.id
         }
-        if (scenario == Scenario.multiHost) {
+        if (scenario == Scenario.multiHost || scenario == Scenario.joinedHosts) {
             val secondConvs = mutableMapOf<String, MutableList<ChatMessage>>()
             for (b in SampleData.secondHostBots) {
                 secondConvs[b.mainSession] = mutableListOf(ChatMessage("${b.id}-1", MessageRole.bot, "Hello from ${b.name} on Workstation.", SampleData.ago(300)))
@@ -422,6 +424,7 @@ class FakeEngineClient(
                 deviceName = h.paired.deviceName,
                 lastSeen = h.paired.lastSeen,
                 isActive = h.paired.id == activeHostId,
+                joined = scenario == Scenario.joinedHosts,
             )
         }
     }
@@ -1405,7 +1408,8 @@ class FakeEngineClient(
     override suspend fun unpair() {
         unpairCount += 1
         val id = activeHostId
-        if (id != null) removeHost(id) else paired = null
+        if (scenario == Scenario.joinedHosts) hostEntries.map { it.paired.id }.sortedBy { it == id }.forEach { removeHost(it) }
+        else if (id != null) removeHost(id) else paired = null
     }
 
     // Events

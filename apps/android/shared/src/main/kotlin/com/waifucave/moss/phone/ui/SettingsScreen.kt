@@ -230,7 +230,8 @@ fun SettingsScreen(
                                     }
                                 }
                             },
-                            onRemove = { model.requestRemoveHost(host) },
+                            // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
+                            onRemove = if (host.joined) null else ({ model.requestRemoveHost(host) }),
                         )
                     }
                     if (model.hosts.isNotEmpty()) {
@@ -437,17 +438,20 @@ fun SettingsScreen(
                 Spacer(Modifier.height(22.dp))
                 SettingsGroup {
                     Text(
-                        "Unpair ${model.computer?.name ?: "environment"}",
+                        if (model.leavesAll) "Leave your devices" else "Unpair ${model.computer?.name ?: "environment"}",
                         style = MossType.body,
                         color = if (model.computer != null) c.destructive else c.secondary,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = model.computer != null, role = Role.Button) { model.confirmingUnpair = true }
+                            .clickable(enabled = model.computer != null, role = Role.Button) {
+                                if (model.leavesAll) scope.launch { model.leave() } else model.confirmingUnpair = true
+                            }
+                            .testTag("settings-leave")
                             .heightIn(min = 52.dp)
                             .padding(horizontal = 16.dp, vertical = 15.dp),
                     )
                 }
-                PhoneHelp("Unpair", "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
+                PhoneHelp("Unpair", if (model.leavesAll) "This phone leaves all of your environments. To use it with them again, pair it with any one of them." else "This phone forgets the environment. Pair it again to reconnect. To cut off a lost phone, remove it in the environment’s Settings.")
 
                 PhoneTarget(focus, "About")
                 SettingsSectionHeader("About")
@@ -467,8 +471,8 @@ fun SettingsScreen(
     if (model.confirmingUnpair) {
         AlertDialog(
             onDismissRequest = { model.confirmingUnpair = false },
-            title = { Text("Unpair from ${model.computer?.name ?: "this environment"}?") },
-            text = { Text("You will have to scan the code on your environment again.") },
+            title = { Text(if (model.leavesAll) "Leave your devices?" else "Unpair from ${model.computer?.name ?: "this environment"}?") },
+            text = { Text(if (model.leavesAll) "This phone forgets all of your environments. Remove it there too, in Settings, Devices." else "You will have to scan the code on your environment again.") },
             confirmButton = {
                 TextButton(onClick = {
                     val removedID = model.computer?.id
@@ -481,7 +485,7 @@ fun SettingsScreen(
                             onUnpaired()
                         }
                     }
-                }) { Text("Unpair", color = c.destructive) }
+                }) { Text(if (model.leavesAll) "Leave" else "Unpair", color = c.destructive) }
             },
             dismissButton = {
                 TextButton(onClick = { model.confirmingUnpair = false }) { Text("Cancel", color = c.text) }
@@ -565,7 +569,7 @@ private fun HostRow(
     host: PairedHost,
     enabled: Boolean,
     onSelect: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
 ) {
     val c = MossTheme.colors
     Row(
@@ -594,7 +598,7 @@ private fun HostRow(
                 modifier = Modifier.padding(horizontal = 4.dp).size(20.dp),
             )
         }
-        IconButton(
+        if (onRemove != null) IconButton(
             onClick = onRemove,
             enabled = enabled,
             modifier = Modifier.size(48.dp),

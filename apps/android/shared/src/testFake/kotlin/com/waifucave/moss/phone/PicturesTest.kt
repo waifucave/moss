@@ -355,6 +355,7 @@ val PICTURES = listOf(
     Picture("moss-53-list-scrolled", false, FakeLaunch.of(Screen.search).still(), scroll = "bots-list"),
     Picture("code-37-sessions-scrolled", true, FakeLaunch.of(Screen.search).still(), scroll = "sessions-list"),
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
+    moss("settings-hosts-joined", FakeLaunch.of(Screen.settings, scenario = Scenario.joinedHosts), press = "This phone"),
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->
