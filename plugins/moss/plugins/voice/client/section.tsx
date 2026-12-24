@@ -4,10 +4,11 @@
 // and tells the user when the one they picked stops. Then who writes down what the person says to his bots and coding sessions (or why nobody can), in
 // which language, and the voice they answer in. A choice shows only where there is one. Last, talking with a session aloud: the engine's own switch
 // (`talk.allow`, off until the person turns it on), and once it is on, who they talk through.
-import { HelpMark, MossIcon, useCore, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, MossIcon, useOpen, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LanguageRow, type Language } from "./language";
 import { S } from "./strings";
+import { useTalkSwitch } from "./talk-switch";
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 300);
 
@@ -107,20 +108,10 @@ const keyOf = (l: Listener) => ({ kind: "settings", section: "key", item: `${l.i
 /** Talking with a session aloud: the switch, and once it is on, who with (`item` "talk": where the wave leads while nobody is set up). */
 function TalkRows() {
   const api = usePluginApi();
-  const core = useCore();
   const open = useOpen();
   const id = useId();
-  const [on, setOn] = useState<boolean | undefined>(undefined);
+  const { on, failed, turn: toggle } = useTalkSwitch();
   const [holders, setHolders] = useState<Listener[] | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (core === undefined) return;
-    let live = true, heard = false;
-    const off = core.on("talks_changed", (e) => { heard = true; if (live) setOn(e.on === true); });
-    // An engine without talks: no row.
-    void Promise.resolve(core.call("talk.list", {})).then((r: { on?: unknown } | undefined) => { if (live && !heard && typeof r?.on === "boolean") setOn(r.on); }, () => undefined);
-    return () => { live = false; off(); };
-  }, [core]);
   const turn = useRef(0);
   const load = useCallback(() => {
     const mine = ++turn.current;
@@ -132,12 +123,7 @@ function TalkRows() {
     load();
     return () => { turn.current++; for (const o of off) void Promise.resolve(o).then((f) => (typeof f === "function" ? f() : undefined), () => undefined); };
   }, [api, load, on]);
-  if (core === undefined || on === undefined) return null;
-  const toggle = () => {
-    setFailed(false);
-    setOn(!on);
-    void Promise.resolve(core.call("talk.allow", { on: !on })).catch(() => { setOn(on); setFailed(true); });
-  };
+  if (on === undefined) return null;
   const used = holders?.find((h) => h.used === true), lost = holders?.find((h) => h.chosen === true && !h.ready);
   const note = holders === undefined || (used !== undefined && lost === undefined) ? undefined
     : lost !== undefined ? (lost.needs === "key" ? S.talksKey(lost.name) : whyNot(lost)) : holders.length === 0 ? S.talksNobody : !holders.some((h) => h.ready) && holders.some((h) => h.needs !== undefined) ? S.talksKeys : S.talksPick;
