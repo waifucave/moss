@@ -1,5 +1,6 @@
 // A coding project across the person's environments (projects/service.ts): two of them, each with a real manager and a real session
 // host, over an in-memory link. The records' own stream has its rows in `sync.test.ts`; here a record written on one is put on the other.
+import { KeptThere } from "../../sessions/kept-there";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -50,10 +51,11 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     const sync = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(host), scope: () => "account" });
     const off = place.mount();
     closers.push(() => { off(); sync.close(); projects.close(); });
+    const there = new KeptThere({ host, send: async () => ({ seq: 0 }), ask: (c, act, params) => place.ask(c, act, params) });
     const methods = {
       ...agentMethods({
         manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, session: (id) => host.get(id), finishProject: (id) => projects.finish(id),
-        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), sendThere: async () => ({}),
+        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), there: () => there,
       }),
       ...projectMethods(() => projects),
     };
