@@ -400,6 +400,7 @@ fun CardView(
             }, style = MossType.footnote, color = c.secondary)
         }
         refusal?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { contentDescription = it }) }
+        if (note == null) CardAway(card)
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         val broken = card.broken
         if (note == null && broken != null) {

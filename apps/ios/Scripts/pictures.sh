@@ -287,6 +287,9 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE card-held -screen session -open c1 -scenario heldCard
+  shoot $AP code $CODE card-away -screen session -open c1 -scenario cardAway
+  shoot $AP code $CODE card-there -screen session -open c1 -scenario answerThere
   shoot $AP code $CODE chats-list -screen sessions -scenario chats
   shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
   shoot $AP code $CODE chats-start -screen home -scenario chats

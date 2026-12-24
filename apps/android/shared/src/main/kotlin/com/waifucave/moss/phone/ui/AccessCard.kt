@@ -120,6 +120,7 @@ internal fun AccessCard(
             OutlinedButton(onClick = onSettle, modifier = Modifier.fillMaxWidth()) { Text(if (note == CardNote.failed) "Try again" else "Dismiss", color = c.secondary) }
             return@Column
         }
+        CardAway(card)
         val toggle: @Composable () -> Unit = {
             if (rest.isNotEmpty()) TextButton(onClick = { more = !more }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("more-options").semantics { stateDescription = if (more) "Shown" else "Hidden" }) {
                 Text("More options", style = MossType.line, color = c.secondary)

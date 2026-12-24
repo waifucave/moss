@@ -79,7 +79,7 @@ object Decode {
         return Card(
             id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
             issuedAt = o["issuedAt"].long() ?: 0, expiresAt = o["expiresAt"].long() ?: Long.MAX_VALUE, hash = hash, fields = fields, options = options,
-            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(),
+            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(), away = o["away"].str()?.let(clean),
         )
     }
 

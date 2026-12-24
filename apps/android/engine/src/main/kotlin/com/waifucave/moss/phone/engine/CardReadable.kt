@@ -18,7 +18,7 @@ internal object CardReadable {
     /** The input keys a tool's call is read in first; the rest follow by name, as on every other screen. */
     private val KEY_ORDER = listOf("file_path", "path", "command", "url", "query", "description", "old_string", "new_string", "content")
     private const val MAX_DEPTH = 12
-    private val CARD_KEYS = setOf("id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say", "access", "accessRow")
+    private val CARD_KEYS = setOf("id", "kind", "computer", "session", "bot", "pluginId", "ownedBy", "origin", "subject", "issuedAt", "expiresAt", "options", "hash", "change", "binds", "fields", "children", "say", "access", "accessRow", "away")
     private val PICTURES = setOf("image/png", "image/jpeg", "image/webp", "image/gif")
     private val BASE64 = Regex("[A-Za-z0-9+/]+={0,2}")
 

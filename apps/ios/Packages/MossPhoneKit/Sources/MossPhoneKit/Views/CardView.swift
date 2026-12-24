@@ -4,6 +4,38 @@ import SwiftUI
 ///
 /// Known or not, a card is drawn from what it holds (`Card.read`): every field under a heading, every answer a button. The engine's own
 /// words (`Card.say`) come first; without them this phone's. Only a broken card offers no approval, and says what is wrong.
+/// Before the answers: the environment that takes them can't be reached now.
+struct CardAway: View {
+    let card: Card
+    var body: some View {
+        if let away = card.away {
+            Label("\(away) can’t be reached now. You can answer once it is back.", moss: .timeout)
+                .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("card-away")
+        }
+    }
+}
+
+/// Where a session waits for an answer this phone can't give: it isn't paired with the environment that runs it.
+struct AnswerThere: View {
+    let environment: String
+    var body: some View {
+        Label("Answer this on \(environment).", moss: .hand)
+            .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6).accessibilityIdentifier("answer-there")
+    }
+
+    /// The environment to name for this session, if its card can only be answered there.
+    static func place(of row: SessionRow?, linked: String?, cards: [Card]) -> String? {
+        guard let row, let linked, row.computer != linked, (row.needsYou?.cards ?? 0) > 0, !cards.contains(where: { $0.session == row.id }) else { return nil }
+        return row.computer
+    }
+}
+
+extension EnvironmentValues {
+    /// The environment this phone is linked to.
+    @Entry var linkedEnvironment: String? = nil
+}
+
 public struct CardView: View {
     let card: Card
     let busy: Bool
@@ -102,6 +134,7 @@ public struct CardView: View {
                         .buttonStyle(.bordered).tint(.primary)
                 }
             } else {
+                CardAway(card: card)
                 if let broken = card.broken {
                     // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
                     Label("This card can’t be approved. \(broken)", moss: .alert)

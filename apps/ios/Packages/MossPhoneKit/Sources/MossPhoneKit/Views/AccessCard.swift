@@ -153,6 +153,7 @@ struct AccessCard: View {
                     Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
                 }
             } else {
+                CardAway(card: card)
                 if sayWhy, let waitReason {
                     Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
