@@ -2,6 +2,7 @@
 // draws still frames of the pure animations, so a picture is the same on every run.
 
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { card as cardMeta, fakeApi, fakeApprovals, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { emptyDraft } from "./model/cards";
 import { cardGeometry, ISLAND, islandRect, stripRect, topInset, waitingRect, type ScreenShape } from "./model/geometry";
 import { FLUID } from "./model/fluid";
@@ -9,6 +10,7 @@ import { MORPH } from "./model/morph";
 import { NEEDS_YOU, tabState } from "./model/tabs";
 import { APP_ACCESS, APPROVAL, APPROVAL_2, APPROVAL_ALWAYS, APPROVAL_START, LINK, NO_INTERNET, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "./fixtures";
 import { QuestionCardContent, SealedCardContent } from "./ui/CardContent";
+import { APP_KIT } from "./ui/hosted";
 import { LiquidCard } from "./ui/Liquid";
 import { NeedsYou, OpenIsland } from "./ui/OpenIsland";
 import { mockSealedKit } from "./mock-kit";
@@ -31,6 +33,20 @@ export interface Story {
 }
 
 const kit = mockSealedKit(SEALED);
+
+/** A card with labelled rows, opened, its frames the app's own sealed pages (the test layer draws the same ones): where the rows start is the pages' to say. */
+const ROWS_CARD: IslandCard = { ...APPROVAL, id: "approval-rows", tool: true };
+const ROWS_WORDS: Readonly<Record<string, string>> = {
+  "field:title": "Start an agent", "field:summary": "Alpha wants to start OpenCode on Studio", "field:source": "Agent: OpenCode\nFrom: Alpha's conversation",
+  "field:detail": "Folder: ~/projects/garden-planner\nModel: Nova Ember 2\nLevel: Ask if risky", "button:approve": "Start", "button:deny": "Not now",
+};
+function AppCard({ children }: { children: ReactNode }): ReactElement {
+  const runtime = useMemo(() => runtimeWith({
+    spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}),
+    approvals: fakeApprovals([cardMeta(ROWS_CARD.id, { kind: "tool" })]), sealedText: (_id: string, element: string) => ROWS_WORDS[element],
+  } as never), []);
+  return <TestLayer runtime={runtime}><SealedKitContext.Provider value={APP_KIT}>{children}</SealedKitContext.Provider></TestLayer>;
+}
 
 /** The island's tabs in every story: Needs you, then the usage plugin's Usage and the devices plugin's Devices. */
 const USAGE = { id: "usage", title: "Usage" };
@@ -247,6 +263,13 @@ export const ISLAND_STORIES: Story[] = [
     height: 360,
     sealed: { visible: 7 },
     render: () => <Desktop shape={NOTCH} width={W} height={360}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<SealedCardContent card={APPROVAL_START} />} /></Desktop>,
+  },
+  {
+    id: "island/card-rows",
+    title: "Card on top: everything shown, its labelled rows from the question's own edge (the app's own sealed pages)",
+    width: W,
+    height: 330,
+    render: () => <Desktop shape={NOTCH} width={W} height={330}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<AppCard><SealedCardContent card={ROWS_CARD} open /></AppCard>} /></Desktop>,
   },
   {
     id: "island/card-link",

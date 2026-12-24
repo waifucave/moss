@@ -367,10 +367,10 @@ export const CUT_LOOK = `<style>
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
 export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 400 } .ask .target { font-weight: 500 }</style>\n";
-/** Labelled rows as two columns and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
+/** Labelled rows as two columns from the question's own edge (a list keeps its inset: its marks stand in it), and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
 export const ROWS_STYLE = `<style>
 .ask .note.also { display: block; margin-top: 2px }
-dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 0 }
 dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
 dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
 </style>`;

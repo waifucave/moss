@@ -54,7 +54,8 @@ function WholeCard({ id, tokens, className, onReady, children }: { id: string; t
   );
 }
 
-const APP_KIT: SealedCardKit = {
+/** (The gallery draws one card with it, to see the app's own pages in the island.) */
+export const APP_KIT: SealedCardKit = {
   holdsUntilWhole: true,
   Card: (props) => <WholeCard {...props} />,
   Field: ({ name, lines, className }) => (

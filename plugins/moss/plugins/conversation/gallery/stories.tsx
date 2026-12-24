@@ -3,7 +3,7 @@
 import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -14,6 +14,8 @@ import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
+  approval,
+  user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
   NO_INTERNET,
@@ -92,6 +94,25 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
       <ConversationView {...COMMON} {...props} />
     </TestLayer>
   );
+}
+
+const ROWS_CARD = "card-rows";
+const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
+  title: "Let a routine run at a higher level?", what: "It would run without asking until you take it back.", detail: "Routine: Nightly backup\nBot: Alpha\nLevel: Fully automatic",
+} } });
+const ROWS: ConversationItem[] = [
+  user(at(0, 16, 7), "Let the backup run without asking me each night."),
+  approval(at(0, 16, 7), { cardId: ROWS_CARD, cardKind: "change", options: [{ id: "deny", kind: "deny" }, { id: "approve", kind: "approve" }] }),
+];
+
+/** The card with "Show all" pressed. */
+function OpenedRows() {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('.cl-conv-approval__show-all[aria-expanded="false"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, []);
+  return <div ref={page} style={{ display: "contents" }}><TestLayer runtime={rowsRuntime}><ConversationView {...COMMON} items={ROWS} /></TestLayer></div>;
 }
 
 /** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
@@ -242,6 +263,12 @@ export const stories: Story[] = [
     height: 640,
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
+  },
+  {
+    id: "conversation/approval-rows",
+    height: 640,
+    title: "A change that asks, everything shown: its labelled rows start at the question's own edge",
+    render: () => <OpenedRows />,
   },
   {
     id: "conversation/approval-app",

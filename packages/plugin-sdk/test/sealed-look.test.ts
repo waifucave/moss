@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -25,6 +25,11 @@ describe("the sealed pages' look", () => {
     expect(page).toContain(`<script>${SIZE_SCRIPT}</script>`);
     expect(page).toContain('<body data-token="t&lt;1&gt;">\n<p class="text">words</p>\n</body>');
     expect(sealedPage({ cardId: "c", token: "t" }, "", "x")).not.toContain("<script>");
+  });
+
+  test("labelled rows start at the question's own edge; a list keeps the inset its marks stand in", () => {
+    expect(ROWS_STYLE).toMatch(/dl\.rows \{[^}]*margin: 0; padding: 0 \}/);
+    expect(PAGE_CSS).toContain(".list, .rows { margin: 0; padding-inline-start: 1.2em }");
   });
 
   test("a token that is not a plain value never lands, and a text is escaped once", () => {
