@@ -984,10 +984,14 @@ export class AgentManager {
     return root;
   }
 
+  /** The agents that list the conversations they had outside MOSS. */
+  outsideBackends() {
+    return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
+  }
+
   async listOutside(backendId: string) {
-    const backend = this.#o.backends().find(b => b.id === backendId && b.userStartable !== false);
-    if (!backend || backend.quirks.placement !== "local" || !backend.quirks.sessions.list || !backend.quirks.sessions.load.supported ||
-        !backend.listExternal) {
+    const backend = this.outsideBackends().find(b => b.id === backendId);
+    if (!backend?.listExternal) {
       throw new ContractError("refused", "This agent cannot list saved sessions.");
     }
     const sessionId = "listing_" + randomUUID();

@@ -13,6 +13,7 @@
 /* A menu: in the flow, above the box, lined up with its pill. A row's own menu stands beside it, both on one foot; where there is no
    room for two, above it. */
 .cl-menus {
+  position: relative;
   display: flex;
   flex-wrap: wrap-reverse;
   /* The foot, also where the wrap is reversed (`flex-end` is the top there). */
@@ -58,6 +59,13 @@
 
 .cl-menu[data-second] {
   width: 320px;
+}
+
+/* One a row of the second menu opens: over the page beside it, where ChoiceMenu puts it. */
+.cl-menu[data-third] {
+  position: absolute;
+  width: 440px;
+  max-width: none;
 }
 
 .cl-menu__section + .cl-menu__section {
@@ -308,6 +316,12 @@
   border-top: var(--moss-line-width) solid var(--cl-menu-line);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
+}
+
+/* Right under the field: that one's own line is enough. */
+.cl-menu__find[data-first] + .cl-menu__note {
+  margin-top: 0;
+  border-top: none;
 }
 
 @keyframes cl-fade-end {

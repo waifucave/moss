@@ -3,9 +3,25 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { SidebarSession } from "./types";
 
-/** The session it came from: the one it goes on from, or whose agent started it. */
+/** The session it stands under: where the person put it (null: at the top level), else the one it came from, which it goes on from or whose agent
+ *  started it. The protocol's `standsUnder`, which this bundle doesn't carry (test/nest.test.ts holds the two equal). */
 export const cameFrom = (s: SessionView): string | undefined =>
-  s.branchOf ?? s.parent ?? (s.startedBy?.kind === "session" ? s.startedBy.session : undefined);
+  s.under !== undefined ? s.under ?? undefined : s.branchOf ?? s.parent ?? (s.startedBy?.kind === "session" ? s.startedBy.session : undefined);
+
+/** Whether the person can put it under another one: a session of the code side, in no project. */
+export const canNest = (s: SessionView): boolean =>
+  (s.kind === "coding" || s.kind === "agent") && s.chat === undefined && s.sideOf === undefined && s.project === undefined && s.archived !== true;
+
+/** The sessions it can stand under, the last used first: not itself, and none that stands below it. */
+export function placesFor(id: string, sessions: readonly SessionView[]): SessionView[] {
+  const by = new Map(sessions.map((s) => [s.id, s]));
+  const below = (s: SessionView): boolean => {
+    const seen = new Set<string>();
+    for (let at: SessionView | undefined = s; at !== undefined && !seen.has(at.id); at = by.get(cameFrom(at) ?? "")) { if (at.id === id) return true; seen.add(at.id); }
+    return false;
+  };
+  return sessions.filter((s) => canNest(s) && !below(s)).sort((a, b) => b.updatedAt - a.updatedAt);
+}
 
 /** For each session of a list, the one it stands under there. A pinned one stands by itself, and a project keeps to its own. */
 export function parentsIn(sessions: readonly SessionView[]): ReadonlyMap<string, string> {

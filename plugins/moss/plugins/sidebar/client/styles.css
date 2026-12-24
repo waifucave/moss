@@ -993,24 +993,6 @@
   }
 }
 
-.cl-sidebar__outside-label {
-  display: block;
-  padding: 6px 10px 3px;
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
-}
-.cl-sidebar__row.cl-sidebar__outside {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  height: auto;
-  text-align: left;
-}
-.cl-sidebar__outside small {
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
-}
-
 /* Why it was put away, when it wasn't the person's own press: one line under its name. */
 .cl-sidebar__why {
   display: block;

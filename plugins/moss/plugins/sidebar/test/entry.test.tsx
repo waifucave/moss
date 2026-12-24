@@ -959,20 +959,71 @@ test("the runs of a routine stand under it, folded, the newest first; one that n
   expect(routes.at(-1)!.route).toBe("routines");
 });
 
-test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
+const found = () => [...document.querySelectorAll('[role=menu][aria-label="Sessions started outside MOSS"] [role=menuitem]')].map((e) => [e.querySelector(".cl-menu__label")!.textContent, e.querySelector(".cl-menu__value")!.textContent]);
+
+test("one quiet row finds the sessions agents had outside MOSS: listed beside the sidebar, never in it, and a pick takes one in", async () => {
   const { core, routes } = await mount(undefined, { outside: true });
-  expect(core.calls.some(c => c.method === "agent.listOutside")).toBe(false);
-  await act(async () => { fireEvent.click(screen.getByText("Find OpenCode sessions")); await settle(); });
-  expect(screen.getAllByText("Started outside MOSS")).toHaveLength(2);
-  const external = screen.getByText("Budget");
-  const folder = external.closest(".cl-sidebar__project")!;
-  expect(folder.textContent).toContain("The panels");
-  expect(folder.textContent).toContain("OpenCode");
-  expect(screen.getByText("Review").closest(".cl-sidebar__project")?.textContent).toContain("studio");
-  await act(async () => { fireEvent.click(external); await settle(); });
+  expect(core.calls.some((c) => c.method === "agent.listOutside")).toBe(false);
+  const before = [...document.querySelectorAll(".cl-sidebar__projects [data-session]")].length;
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find other sessions" })); await settle(); });
+  // All agents at once, the last used first; with one agent it isn't named.
+  expect(core.calls.filter((c) => c.method === "agent.listOutside").map((c) => c.params)).toEqual([{}]);
+  expect(found()).toEqual([["Budget", expect.stringMatching(/^moss · .*2025/)], ["Review", "studio"]]);
+  expect(document.querySelectorAll(".cl-sidebar__projects [data-session]")).toHaveLength(before);
+  expect(document.querySelector(".cl-sidebar__projects")!.textContent).not.toContain("Budget");
+  fireEvent.change(screen.getByRole("textbox", { name: "Search sessions" }), { target: { value: "studio" } });
+  expect(found().map(([title]) => title)).toEqual(["Review"]);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search sessions" }), { target: { value: "" } });
+  await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: /Budget/ })); await settle(); });
+  expect(core.calls.find((c) => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
   expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "adopted" } });
-  expect(screen.queryByText("Budget")).toBeNull();
-  expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
+  expect(found()).toEqual([]);
+});
+
+test("the list says that it looks, that nothing was found, and which agent couldn't be asked; with several, each row names its own", async () => {
+  const backends = () => ({ backends: ["OpenCode", "Codex"].map((name) => ({ id: name.toLowerCase(), name, outsideSessions: true, computers: [{ computer: "Studio", installed: true }] })) });
+  const answers: ((v: unknown) => void)[] = [];
+  await mount(undefined, { calls: { "agent.backends": backends, "agent.listOutside": () => new Promise((r) => answers.push(r)) } });
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find other sessions" })); await settle(); });
+  const said = () => document.querySelector(".cl-menu__note")?.textContent;
+  await press();
+  expect(said()).toBe("Looking for sessions");
+  await act(async () => { answers[0]!({ sessions: [], failed: [] }); await settle(); });
+  expect(said()).toBe("No other sessions found");
+  await press();
+  await press();
+  await act(async () => { answers[1]!({ sessions: [], failed: ["codex"] }); await settle(); });
+  expect(said()).toBe("Codex couldn't be asked.");
+  await press();
+  await press();
+  await act(async () => { answers[2]!({ sessions: [{ token: "a", title: "One", folder: "a", updatedAt: 1, backend: "codex" }, { token: "b", title: "Two", folder: "b", updatedAt: 2, backend: "opencode" }] }); await settle(); });
+  expect(found().map(([title, where]) => [title, where!.split(" · ").slice(0, 2).join(" · ")])).toEqual([["Two", "OpenCode · b"], ["One", "Codex · a"]]);
+  expect(said()).toBeUndefined();
+});
+
+test("Nest under: a list beside the menu, the last used first, without itself and what stands below it; a pick and the way back", async () => {
+  const at = (id: string, updatedAt: number, more: Partial<SessionView> = {}) => s(id, { kind: "coding", root: `home/Studio/${id}`, title: id, updatedAt, ...more });
+  const { core } = await mount(undefined, { list: async () => [at("lead", 1), at("docs", 5), at("child", 9, { parent: "lead" }), at("away", 8, { archived: true }), at("plan", 7, { project: { id: "p", name: "P" } as never })],
+    calls: { "session.organize": () => ({}) } });
+  const nest = async (id: string) => {
+    fireEvent.contextMenu(document.querySelector(`[data-session="${id}"]`)!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
+  };
+  const listed = () => [...document.querySelectorAll('[role=menu][aria-label="Nest under"] [role=menuitemradio]')].map((e) => [e.querySelector(".cl-menu__label")!.textContent, e.querySelector(".cl-menu__value")!.textContent]);
+  await nest("lead");
+  expect(screen.queryByRole("menuitem", { name: "Move to top level" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Nest under" }));
+  expect(listed()).toEqual([["docs", "docs"]]);
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Search sessions" }));
+  await act(async () => { fireEvent.click(screen.getByRole("menuitemradio", { name: /docs/ })); await settle(); });
+  await nest("child");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Nest under" }));
+  expect(listed().map(([t]) => t)).toEqual(["docs", "lead"]);
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.activeElement!.textContent).toBe("Nest under");
+  await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Move to top level" })); await settle(); });
+  expect(core.calls.filter((c) => c.method === "session.organize").map((c) => c.params)).toEqual([{ id: "lead", edit: { under: "docs" } }, { id: "child", edit: { under: null } }]);
 });
 
 test("the session the person talks with is marked from the engine's word, and a press on the mark ends the talk", async () => {

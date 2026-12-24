@@ -82,6 +82,8 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   label?: string;
+  /** Where the person put it in their list: under this session, or null, at the top level. Absent: under the one it came from. */
+  under?: string | null;
   transcript?: "short" | "all";
   pins?: number;
   unread?: true;

@@ -54,7 +54,7 @@ import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { type Look, waitsUnder, sameRoute } from "./looks";
-import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
+import { IconApp, IconArchive, IconFindSession, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
 import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
@@ -516,6 +516,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [openedRequest, openRequest] = useState<string | undefined>();
   // What the composer does with its own session, for the search: its menu hands it over while it is there.
   const [composerActions, setComposerActions] = useState<readonly WindowAction[] | undefined>(undefined);
+  /** The sidebar's way to look for sessions the agents had outside MOSS, while it has one. */
+  const [findOutside, setFindOutside] = useState<{ run(): void } | undefined>(undefined);
+  const takeFinds = useCallback((run: (() => void) | undefined) => setFindOutside(run === undefined ? undefined : { run }), []);
   // The settings' rows and the look's switch come from the settings' own part, asked for with the first search or by the composer's menu.
   const [settingActions, setSettingActions] = useState<readonly WindowAction[]>([]);
   /** What the window can do as it is asked: the composer's menu reads it when it opens. */
@@ -1284,6 +1287,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       return o === undefined ? [] : [{ id: `panel-${id}`, name: id, title: S.openPanel(o.title), about: S.openPanelAbout(o.title), words: ["panel", "show"], icon: o.icon, ...(o.keys !== undefined ? { keys: o.keys } : {}), run: () => openPanelTab(id, { person: true }) }];
     }),
     { id: "find-session", name: "resume", title: S.findSession, about: S.findSessionAbout, keys: writtenWindowKey("search"), run: () => { if (!asksOverAll) setSearching({ kind: "session" }); } },
+    ...(findOutside === undefined ? [] : [{ id: "find-outside", name: "find-outside", title: S.findOutside, about: S.findOutsideAbout, words: ["import", "started outside"], icon: <IconFindSession />, run: () => findOutside.run() }]),
     { id: "sidebar", name: "sidebar", title: sidebarCollapsed ? S.showSidebar : S.hideSidebar, about: sidebarCollapsed ? S.showSidebarAbout : S.hideSidebarAbout, words: ["list"], icon: <IconSidebar />, run: () => setCollapsed(!sidebarCollapsed) },
     ...(props.onWindow !== undefined && pinned === undefined && shownId !== undefined ? [{ id: "own-window", name: "window", title: S.openInWindow, about: S.openInWindowAbout, icon: <IconApp />, run: () => props.onWindow?.({ op: "open", session: shownId }) }] : []),
     { id: "settings", name: "settings", title: S.settings, about: S.settingsAbout, words: ["preferences", "options"], keys: onMac() ? "\u2318," : "Ctrl+,", icon: <IconGear />, run: () => navigate({ route: "settings", params: {} }) },
@@ -1389,7 +1393,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
       controlsEnd={px(tokens["frame.window.controls.end"], 0)}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, side: onSide, onSide: (to: Sides["side"]) => { if (to !== shownSide) navigate(placeOn(to, sides.last, sessions)); }, onNotice: setSidebarCount, onClose: closeTab, onSearch: () => setSearching({}), onFinds: takeFinds, ...(pinned === undefined ? { places: walkable } : {}), windows: [...new Set([...(props.elsewhere ?? []), ...(pinned !== undefined ? [pinned] : [])])], ...(props.onWindow !== undefined ? { onOpenWindow: (id: string) => props.onWindow?.(pinned === id ? { op: "focus", session: id } : { op: "open", session: id }) } : {}) }} />}
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       {...(pinned === undefined ? { places: walkable } : {})}
