@@ -693,6 +693,7 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
   test("a new tab given an address opens it at once, and only once, even with a free page there", async () => {
     const api = fakeBrowser([A, B]);
     const { host, log } = hostFor({ taken: ["a"] });
+    fireEvent.click(document.body); // the person pressed the address, in the window around the panel
     await mount(api, { app: "browser", bot: "alpha", pages: { ...host, address: "http://localhost:5173/" } });
     await flush();
     await flush();
@@ -719,6 +720,7 @@ describe("as the host's page tab (the shell's side panel: one tab per page)", ()
     const { host, log } = hostFor({ page: "a" });
     const view = await mount(api, { app: "browser", bot: "alpha", pages: host });
     expect(host.control.current).not.toBeNull();
+    fireEvent.click(document.body); // the person pressed the page's cross, in the window's row of tabs
     await act(async () => { await host.control.current!.close("b"); });
     await flush();
     expect(log.pages.at(-1)).toEqual(["a"]);

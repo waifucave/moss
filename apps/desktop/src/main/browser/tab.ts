@@ -6,7 +6,7 @@
 //   host window (`host-window.ts`), moved into the app's window to be shown, so a screen reader reads it.
 // Either kind lives in its owner's partition, sandboxed, with no Node and no preload, its dialogs answered at once
 // (`disableDialogs`: a dialog would otherwise bring an offscreen tab's window on screen on macOS, S7 §7.6).
-import { BrowserWindow, WebContentsView, type BaseWindow, type ContextMenuParams, type NativeImage, type Rectangle, type WebContents, type WebPreferences } from "electron";
+import { BrowserWindow, nativeImage, WebContentsView, type BaseWindow, type ContextMenuParams, type NativeImage, type Rectangle, type WebContents, type WebPreferences } from "electron";
 import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
@@ -438,11 +438,13 @@ export class OffscreenTab extends BrowserTab {
 export class HostTab extends BrowserTab {
   readonly webView: WebContentsView;
   private parent: BaseWindow;
+  /** The window the view stands in now: its `parent`, or the host's for a picture while the parent is hidden (`picture`). */
+  private standsIn: BaseWindow;
 
   private constructor(id: string, owner: TabOwner, webView: WebContentsView, private readonly host: BaseWindow, env: TabEnv) {
     super(id, owner, "host", webView.webContents, env);
     this.webView = webView;
-    this.parent = host;
+    this.parent = this.standsIn = host;
   }
 
   static create(id: string, owner: TabOwner, host: BaseWindow, env: TabEnv): HostTab {
@@ -458,12 +460,8 @@ export class HostTab extends BrowserTab {
     this.place = place;
     this.viewport = { ...viewport };
     const next = place === "shown" && target !== undefined ? target.window : this.host;
-    if (next !== this.parent) {
-      // Moving a view between windows keeps its page: no reload (S7 §1).
-      this.parent.contentView.removeChildView(this.webView);
-      next.contentView.addChildView(this.webView);
-      this.parent = next;
-    }
+    this.parent = next;
+    this.standIn(next);
     this.webView.setBounds(place === "shown" && target !== undefined
       ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: viewport.width, height: viewport.height }
       : { x: 0, y: 0, width: viewport.width, height: viewport.height });
@@ -471,17 +469,49 @@ export class HostTab extends BrowserTab {
     this.changed();
   }
 
+  /** Moving a view between windows keeps its page: no reload (S7 §1). */
+  private standIn(window: BaseWindow, under?: number): void {
+    if (window === this.standsIn) return;
+    if (!this.standsIn.isDestroyed()) this.standsIn.contentView.removeChildView(this.webView);
+    if (under === undefined) window.contentView.addChildView(this.webView); else window.contentView.addChildView(this.webView, under);
+    this.standsIn = window;
+  }
+
   protected async picture(): Promise<{ image: NativeImage; contentAgeMs: number } | undefined> {
+    // A view in a hidden window doesn't draw at all. One in the host's does, as every tab that isn't shown: it stands there for the picture.
+    const { parent } = this;
+    if (parent === this.host || (parent.isVisible() && !parent.isMinimized())) return this.pageDraws();
+    const bounds = this.webView.getBounds(), at = parent.contentView.children.indexOf(this.webView);
+    this.standIn(this.host);
+    this.webView.setBounds({ ...bounds, x: 0, y: 0 });
     try {
-      const image = await withTimeout(this.contents.capturePage(undefined, { stayHidden: true }), STALL_MS);
-      return image.isEmpty() ? undefined : { image, contentAgeMs: 0 };
+      return await this.pageDraws();
+    } finally {
+      // (Placed anew meanwhile: it stands where that put it.)
+      if (this.parent === parent && this.standsIn === this.host && !parent.isDestroyed() && !this.contents.isDestroyed()) {
+        this.standIn(parent, at < 0 ? undefined : at);
+        this.webView.setBounds(bounds);
+      }
+    }
+  }
+
+  private async pageDraws(): Promise<{ image: NativeImage; contentAgeMs: number } | undefined> {
+    // Asked of the page itself, which draws a frame for it. The system's own copy of the view (`capturePage`) is of what stands on its surface, and
+    // a view that has just moved or changed its size has nothing there until its page next draws: a still page may not for long.
+    try {
+      const { data } = (await withTimeout(this.debugger.internal("Page.captureScreenshot", { format: "png" }), STALL_MS)) as { data: string };
+      const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+      if (image.isEmpty()) return undefined;
+      // In the view's own points, whatever scale its display is at.
+      const { width, height } = this.webView.getBounds(), size = image.getSize();
+      return { image: size.width === width && size.height === height ? image : image.resize({ width, height, quality: "best" }), contentAgeMs: 0 };
     } catch {
       return undefined;
     }
   }
 
   protected destroy(): void {
-    this.parent.contentView.removeChildView(this.webView);
+    this.standsIn.contentView.removeChildView(this.webView);
     this.contents.close();
   }
 }

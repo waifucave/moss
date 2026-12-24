@@ -14,6 +14,7 @@ import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/d
 import { SystemClock } from "../../../src/clock/system-clock";
 import { observeNamedSteps } from "../../../src/loop-watch";
 import { CorePluginHost } from "../../../src/plugin-host/core-host";
+import { StartLine } from "../../../src/plugin-host/start-line";
 import type { RpcHandler, RpcPeer } from "../../../src/plugin-host/link";
 
 const temps: string[] = [];
@@ -2009,4 +2010,50 @@ test("one home (an attached session's list): no environment field, a bundled plu
   } finally {
     mcp.close();
   }
+});
+
+test("at a start the plugins are woken one after the other, MOSS's own first; every one is listed in the end", async () => {
+  const ids = ["editor", "moss/web", "acme", "moss/files"];
+  const registry = fakeRegistry(ids.map((id) => entry(id, `${id.split("/").at(-1)}-kit`, { type: "host" })), Object.fromEntries(ids.map((id) => [id, "/nowhere"])));
+  const { host, opened, gate } = fakeHost(() => ["Do"]);
+  const waits = new Map<string, () => void>();
+  gate((plugin) => new Promise<void>((r) => waits.set(plugin, r)));
+  const mcp = new PluginMcp({ registry, host, self: () => "Studio", starts: new StartLine({ processors: 2 }) });
+  try {
+    const all = mcp.refresh();
+    const order: string[] = [];
+    for (let i = 0; i < ids.length; i++) {
+      while (waits.size === 0) await Bun.sleep(1);
+      await Bun.sleep(20);
+      expect([...waits.keys()]).toHaveLength(1);
+      const [id, go] = [...waits][0]!;
+      waits.delete(id); order.push(id); go();
+    }
+    await all;
+    // The first goes as it comes; what still waits goes by what it is.
+    expect(order).toEqual(["editor", "moss/web", "moss/files", "acme"]);
+    expect(mcp.servers("bot").map((s) => s.plugin).sort()).toEqual([...ids].sort());
+    expect(opened).toHaveLength(4);
+  } finally { mcp.close(); }
+});
+
+test("a turn brings what still waits forward at once", async () => {
+  const ids = ["moss/a", "moss/b", "moss/c"];
+  const registry = fakeRegistry(ids.map((id) => entry(id, `${id.split("/").at(-1)}-kit`, { type: "host" })), Object.fromEntries(ids.map((id) => [id, "/nowhere"])));
+  const { host, gate } = fakeHost(() => ["Do"]);
+  const waits: (() => void)[] = [];
+  gate(() => new Promise<void>((r) => waits.push(r)));
+  const mcp = new PluginMcp({ registry, host, self: () => "Studio", starts: new StartLine({ processors: 2 }) });
+  try {
+    const all = mcp.refresh();
+    while (waits.length === 0) await Bun.sleep(1);
+    await Bun.sleep(20);
+    expect(waits).toHaveLength(1);
+    const turn = mcp.settled(2_000);
+    while (waits.length < 3) await Bun.sleep(1);
+    for (const go of waits) go();
+    await turn;
+    await all;
+    expect(mcp.servers("bot")).toHaveLength(3);
+  } finally { mcp.close(); }
 });

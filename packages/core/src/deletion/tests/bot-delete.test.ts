@@ -10,6 +10,10 @@ import { MOSS_ERR, type Caller } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { botPaths, userLayerFile } from "../../bots/paths";
+import { storeHomeFor } from "../../agent/paths";
+import { noteAgentSession } from "../../agents/records";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { sessionLogPath } from "../../sessions/ids";
 import { journalSessionDeletion } from "../session-files";
 
 afterEach(removeTemps);
@@ -50,6 +54,49 @@ async function madeNova(w: Awaited<ReturnType<typeof world>>) {
   mkdirSync(join(w.home, "routines", "nova"), { recursive: true });
   writeFileSync(join(w.home, "routines", "nova", "daily.md"), "every day");
 }
+
+/** What the agent runtime keeps under `id`, as it leaves it. */
+function savedSession(home: string, id: string): void {
+  const dir = join(storeHomeFor(home), "projects", "-somewhere");
+  mkdirSync(dir, { recursive: true });
+  for (const s of [".jsonl", ".provider-state.jsonl", ".permission-journal.jsonl", ".summary.json"]) writeFileSync(join(dir, `${id}${s}`), "{}\n");
+}
+
+describe("what the agent runtime keeps of a bot's conversations", () => {
+  const MAIN = "11111111-0000-4000-8000-000000000001", OLD = "11111111-0000-4000-8000-000000000002", AGENT = "11111111-0000-4000-8000-000000000003", ORBIT = "11111111-0000-4000-8000-000000000004";
+  async function bots() {
+    const w = await world();
+    await madeNova(w);
+    await w.call("bot.create", { name: "Orbit" });
+    for (const id of [MAIN, OLD, AGENT, ORBIT]) savedSession(w.home, id);
+    writeFileSync(join(w.home, "sessions-runtime", "b_nova.json"), JSON.stringify({ backendSessionId: MAIN }));
+    writeFileSync(join(w.home, "sessions-runtime", "b_orbit.json"), JSON.stringify({ backendSessionId: ORBIT }));
+    // An agent the bot started: its record names the one it goes on with, its own log one from before.
+    w.b.host.open({ id: "a_nova_agent", kind: "agent", bot: "nova", parent: "b_nova", computer: w.b.host.get("b_nova")!.computer, backend: "moss-code", root: "home/x" }, new FakeSessionDriver());
+    await w.b.host.stop("a_nova_agent", "stopped");
+    writeFileSync(sessionLogPath(w.home, "nova", "a_nova_agent"), `${JSON.stringify({ type: "driver", event: { type: "agent_started", agentSessionId: OLD }, seq: 2, sessionId: "a_nova_agent", ts: 1 })}\n`, { flag: "a" });
+    noteAgentSession(w.home, "a_nova_agent", AGENT);
+    return w;
+  }
+  test("a bot's conversation deleted: its own and its agents' are gone, the bot and another bot's stay", async () => {
+    const w = await bots();
+    expect(await w.call("session.delete", { id: "b_nova", confirm: true })).toEqual({ applied: true });
+    for (const id of [MAIN, OLD, AGENT]) expect(named(w.home, id)).toEqual([]);
+    expect(named(w.home, ORBIT)).toHaveLength(4);
+    expect(w.b.bots.has("nova")).toBe(true);
+    await w.b.shutdown();
+  });
+  test("a bot deleted, listed or archived: the same", async () => {
+    for (const archived of [false, true]) {
+      const w = await bots();
+      if (archived) await w.call("bot.remove", { id: "nova" });
+      expect(await w.call("bot.delete", { id: "nova", confirm: true })).toEqual({ applied: true });
+      for (const id of [MAIN, OLD, AGENT, "nova"]) expect(named(w.home, id)).toEqual([]);
+      expect(named(w.home, ORBIT)).toHaveLength(4);
+      await w.b.shutdown();
+    }
+  });
+});
 
 describe("deleting a bot", () => {
   test("a listed bot goes for good with everything kept by its id; other bots stay", async () => {

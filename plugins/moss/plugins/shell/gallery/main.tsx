@@ -161,11 +161,14 @@ function Gallery() {
   const ids = GROUPS.flatMap(g => g.stories.map(s => s.id));
   const owned = new Set(ids.filter((id, i) => ownsPosition(share, i) || ownsPosition(share, ids.length + i) ||
     id === "materials/idle" || id === "screen/choice-refused-1440"));
+  // The test (gallery.test.ts) draws the stories in parts, by name.
+  const part = (globalThis as { __galleryPart?: ReadonlySet<string> }).__galleryPart;
   // During capture the size sheets have their own page. The thousands of tiny paths should not be
   // laid out again as the full windows scroll. The gallery a person opens still shows everything.
   const capture = params.get("capture");
   const groups = GROUPS.map(g => ({ ...g, stories: g.stories.filter(s => {
     if (only) return s.id === only;
+    if (part !== undefined) return part.has(s.id);
     if (capture && s.id.startsWith("icons/") !== (capture === "icons")) return false;
     return owned.has(s.id);
   }) })).filter(g => g.stories.length > 0);
