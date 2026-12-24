@@ -20,6 +20,7 @@
 import { noDefaultModelReason } from "../../default-model";
 import { statSync } from "node:fs";
 import { query as sdkQuery, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options, type Query } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type {
   AgentBackend, AgentDetection, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentStartSpec,
@@ -520,6 +521,7 @@ class InProcessSession implements AgentSession {
     const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
     const options: Options = {
       ...base,
+      ...runtimeGit(),
       systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
       tools: shellTools === undefined ? [...SUBAGENT_TOOLS] : SUBAGENT_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell"),
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:

@@ -1,6 +1,6 @@
 // MOSS's own git commands start no xcodebuild: on a Mac they run the git of the person's developer folder, not Apple's stand-in for it.
 import { expect, test } from "bun:test";
-import { findGit, type GitWorld } from "../../src/platform/git-program";
+import { findGit, runtimeGit, type GitWorld } from "../../src/platform/git-program";
 
 const CHOSEN = "/Applications/Xcode-26.app/Contents/Developer", TOOLS = "/Library/Developer/CommandLineTools";
 const mac = (has: string[], o: Partial<GitWorld> = {}): GitWorld => ({ platform: "darwin", first: "/usr/bin/git", developer: undefined, runs: (f) => has.includes(f), link: (f) => (f === "/var/db/xcode_select_link" ? CHOSEN : undefined), ...o });
@@ -15,4 +15,11 @@ test("the person's own git, first in their PATH, is run as it is, by its whole p
   expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`], { first: "/opt/homebrew/bin/git" }))).toBe("/opt/homebrew/bin/git");
   expect(findGit(mac(["/usr/bin/git"]))).toBe("git");
   expect(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`], { platform: "linux" }))).toBe("git");
+});
+
+test("the agent runtime is told the same git by its place; where none was found so, it is told nothing and runs the PATH's", () => {
+  expect(runtimeGit(findGit(mac(["/usr/bin/git", `${CHOSEN}/usr/bin/git`])))).toEqual({ gitProgram: `${CHOSEN}/usr/bin/git` });
+  expect(runtimeGit(findGit(mac(["/usr/bin/git"], { first: "/opt/homebrew/bin/git" })))).toEqual({ gitProgram: "/opt/homebrew/bin/git" });
+  expect(runtimeGit(findGit(mac(["/usr/bin/git"])))).toEqual({});
+  expect(runtimeGit(findGit(mac(["/usr/bin/git"], { platform: "win32" })))).toEqual({});
 });

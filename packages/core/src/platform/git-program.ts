@@ -2,7 +2,7 @@
 // temp folder) it starts `xcodebuild` twice to ask, which takes seconds, and with no developer tools it opens their installer. The real one lies in the
 // developer folder the person chose, so it is run from there. Any other git the person has first in their PATH is theirs and is run as it is.
 import { accessSync, constants, readlinkSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 const APPLES = "/usr/bin/git", ASKED_AGAIN_MS = 60_000;
 export interface GitWorld { platform: string; /** The first git of the PATH. */ first: string | undefined; developer: string | undefined; runs(file: string): boolean; link(file: string): string | undefined }
@@ -29,4 +29,10 @@ export function gitProgram(): string {
   const now = Date.now();
   if (found === undefined || found.path !== process.env.PATH || now - found.at > ASKED_AGAIN_MS) found = { at: now, path: process.env.PATH, program: findGit(here()) };
   return found.program;
+}
+
+/** The same git for the questions the agent runtime asks git itself (where a session's instruction files end, its git status, worktrees), as its option.
+ *  Empty where none was found by its place: the runtime then runs the PATH's, as ever. An agent's own `git` in a command is the PATH's either way. */
+export function runtimeGit(program: string = gitProgram()): { gitProgram?: string } {
+  return isAbsolute(program) ? { gitProgram: program } : {};
 }
