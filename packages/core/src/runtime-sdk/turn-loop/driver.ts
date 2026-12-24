@@ -40,6 +40,7 @@ import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promis
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
@@ -2460,6 +2461,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
+      ...runtimeGit(),
       // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
       ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,

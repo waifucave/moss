@@ -3,7 +3,8 @@
 // It prints `[start] <row>=<value>`: seconds of processor by program at 30, 60 and 120 seconds, when they were used, and every program of Apple's
 // developer tools that ran, with what started it. Runner only. The next start is held to (`LIMIT_SECONDS`, and exactly to the rest):
 //   * no plugin is started but those that say they run by themselves, which share MOSS's own process of plugins;
-//   * nothing of Apple's developer tools runs. (What runs when a session is begun is printed.)
+//   * nothing of Apple's developer tools runs, and no xcodebuild when a session is begun either: MOSS's git, and the agent runtime's (`gitProgram`), is the
+//     real one, not Apple's stand-in that asks for it.
 //
 //   bun scripts/acceptance/start-cost.ts [--no-app] [--profile]         --profile: a third start as well, and where the engine itself spends it
 //   bun scripts/acceptance/start-cost.ts --engine <Resources/daemon>     the test-marked engine as the release lays it out (stage-packaged-mac.ts), alone:
@@ -147,9 +148,7 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
     await client.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/app`, model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000).catch((e: unknown) => row("session_error", e instanceof Error ? e.message : String(e)));
     const looked = await looking, builds = [...looked.seen.values()].filter((s) => toolOf(s) === "xcodebuild");
     say("session_begun", looked, 40, [20, 40]);
-    // Printed, not held to: MOSS's own git no longer goes through Apple's stand-in, but the agent runtime's does (`projectInstructionRoot` runs `git` by its
-    // name), and with Apple's cache empty, as here, that asks xcodebuild. It becomes a check with the runtime that takes the program from MOSS.
-    row("xcodebuild_when_a_session_begins", builds.length);
+    check("a_session_begins_with_no_xcodebuild", builds.length === 0, `${builds.length} ran`);
     client.close();
   }
   for (const proc of [...children].reverse()) { try { process.kill(-proc.pid!, "SIGTERM"); } catch { /* gone */ } }
