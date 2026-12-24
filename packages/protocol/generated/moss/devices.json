@@ -2905,7 +2905,6 @@
               "projects.begin",
               "projects.get",
               "projects.states",
-              "projects.follow",
               "projects.finish",
               "coderoutines.list",
               "coderoutines.get",
