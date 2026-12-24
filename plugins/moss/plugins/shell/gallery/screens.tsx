@@ -37,7 +37,7 @@ import "../../canvas/client/projects.css";
 import "../../canvas/client/routines.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, WITH_CHAT_FILES, type WorldOptions } from "./world";
+import { OPEN, arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, WITH_CHAT_FILES, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -467,7 +467,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
   whole: [".cl-sidebar", ".cl-window__panel .cl-panel-tabs"], "whole-model": ".cl-menu", "whole-session": ".cl-menu",
   "menu-effort": ".cl-menu[data-second]", "menu-models": ".cl-menu[data-second]", "menu-add-level": ".cl-menu[data-second]", "menu-add-plugins": ".cl-menu[data-second]", "menu-folder": ".cl-menu", "menu-branch": ".cl-menu",
-  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "step-open": ".cl-conv-call__body, .cl-conv-tools__calls, .cl-conv-tools[data-open]", "message-open": ".cl-conv-folded", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
+  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "menu-session-nest": ".cl-menu[data-third]", "session-nested": '[data-session="session-panels"]', "menu-session-top": ".cl-menu[data-third]", "outside-list": ".cl-menu", "outside-looking": ".cl-menu", "outside-none": ".cl-menu", "step-open": ".cl-conv-call__body, .cl-conv-tools__calls, .cl-conv-tools[data-open]", "message-open": ".cl-conv-folded", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
@@ -616,6 +616,16 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
   ...more,
 });
+/** Two agents here that had conversations of their own. */
+const OUTSIDE = [["Harbour drawing, second try", "projects/moss", 0.6, "claude"], ["Tide tables as a page", "code/tides", 2, "opencode"], ["Offline character builder", "code/builder", 26, "opencode"],
+  ["A long title that says what the whole conversation was about and then goes on", "projects/garden-planner", 74, "claude"], ["Poster for the opening", "projects/moss", 24 * 9, "opencode"], ["Names for the lanterns", "code/lantern", 24 * 400, "claude"]] as const;
+const outside = (list: () => unknown = () => ({ sessions: OUTSIDE.map(([title, folder, hours, backend], i) => ({ token: `outside-${i}`, title, folder, updatedAt: Date.now() - hours * 3_600_000, backend })) })): ScreenConfig => busy({
+  opens: [".cl-sidebar__find"],
+  world: { ...busy().world, beside: undefined, answers: {
+    "agent.backends": () => ({ backends: [["claude", "Claude Code"], ["opencode", "OpenCode"]].map(([id, name]) => ({ id, name, outsideSessions: true, computers: [{ computer: "Studio", installed: true }] })) }),
+    "agent.listOutside": list,
+  } },
+}, []);
 /** The same with an agent that takes another folder. */
 const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [], changesFolder: true }) } } }, []);
 /** One command with a long line and a long answer, and an agent's long message: what a press opens. */
@@ -713,6 +723,12 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
+  { id: "menu-session-nest", title: "A session's menu, More and Nest under open", notes: "1512 × 950. The sessions it can stand under, the last used first, each with its folder; the search holds the focus.", config: busy({ opens: [DOTS, "=More", "=Nest under"] }, []) },
+  { id: "session-nested", title: "A session put under another", notes: "1512 × 950. Picked in the list: it stands a step in, under the one that was picked.", config: busy({ opens: [DOTS, "=More", "=Nest under", "=Hub migrations"] }, []) },
+  { id: "menu-session-top", title: "The way back", notes: "1512 × 950. One that stands under another has Move to top level beside Nest under, and its own upper one is ticked in the list.", config: busy({ opens: ['[data-session-menu="session-sit"]', "=More", "=Nest under"] }, []) },
+  { id: "outside-list", title: "The sessions agents had outside MOSS", notes: "1512 × 950. Listed beside the sidebar from its one quiet row: the title, the agent, the folder and when it was last used.", config: outside() },
+  { id: "outside-looking", title: "While it looks for them", notes: "1512 × 950.", config: outside(() => OPEN) },
+  { id: "outside-none", title: "None found, and one agent that couldn't be asked", notes: "1512 × 950.", config: outside(() => ({ sessions: [], failed: ["opencode"] })) },
   { id: "step-open", title: "A command opened", notes: "1512 × 950. The command whole, coloured, then what it printed; each with its copy.", config: busy({ opens: [".cl-conv-tools__summary"], world: { ...busy().world, transcripts: { "session-panels": { items: STEP_ITEMS } } } }, []) },
   { id: "message-open", title: "An agent's message opened", notes: "1512 × 950. Its first lines, the rest behind Show more.", config: busy({ opens: [".cl-conv-folded__toggle"], world: { ...busy().world, extraSessions: [...BUSY_SESSIONS, SEARCH_AGENT], transcripts: { "session-panels": { items: MESSAGE_ITEMS } } } }, []) },
   { id: "look-outputs", title: "What the session made, in the panel", notes: "1512 × 950. In a tab of the side panel, opened from its + or its start page: the session's files as the library shows them, with nothing of the library's page around them.", config: busy({}, ["outputs"]) },

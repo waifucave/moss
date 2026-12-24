@@ -66,6 +66,7 @@
   position: absolute;
   width: 440px;
   max-width: none;
+  max-height: 296px;
 }
 
 .cl-menu__section + .cl-menu__section {

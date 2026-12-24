@@ -167,6 +167,8 @@ export function whenIdle(): Promise<void> {
   });
 }
 
+/** The answer of a call that stays open while the story shows. */
+export const OPEN = Symbol("open");
 const later = <T,>(value: T, method?: string): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)), method);
 const fail = (message: string, method?: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)), method);
 
@@ -513,7 +515,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
         if (result && result.applied === false && result.card) raise(result.card);
-        return later(result, method) as never;
+        // (One a story leaves open is no work the page still waits for.)
+        return (result as unknown) === OPEN ? (new Promise(() => {}) as never) : (later(result, method) as never);
       } catch (e) {
         return fail(String(e), method);
       }
