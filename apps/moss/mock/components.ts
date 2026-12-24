@@ -6,7 +6,6 @@ const form = (part: unknown): string => block("moss-bot", JSON.stringify(part));
 export const PICTURES: [name: string, picture: string][] = [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]];
 
 export const components: { text: string; files?: "pictures" | "document" }[] = [
-  { text: `**Choice**\n\n${form({ type: "choices", items: ["Something quick", "Use my leftovers", "Vegetable curry with rice"] })}` },
   { text: `**Links**\n\n${form({ type: "links", items: [{ title: "Coast timetable", caption: "Trains on Friday and Saturday", url: "https://example.org/timetable/coast" }, { title: "Dune cabin", caption: "Two nights, two guests", url: "https://example.com/stays/dune-cabin" }] })}` },
   { text: `**Coding sessions**\n\n${form({ type: "session", id: "a1", title: "Read the receipts into one table", more: [{ id: "a2", title: "Check the totals against the bank" }, { id: "a4", title: "Tidy the scans folder" }] })}` },
   { text: `**Photos**\n\n${form({ type: "photos", items: [{ file: 1, title: "Harbour house", caption: "Two rooms, right at the water" }, { file: 2, title: "Dune cabin" }, { file: 3, title: "Lighthouse room" }] })}`, files: "pictures" },

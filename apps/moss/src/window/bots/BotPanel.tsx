@@ -101,7 +101,7 @@ function BotSettings(props: { bot: BotRow; onClose: () => void; tab?: string; re
   const next = `Changes apply from ${name}'s next turn.`;
   const help: Partial<Record<BuiltInTab, string>> = {
     model: next,
-    "visual-answers": `Replies can include choices, links, photos, maps and sessions. ${next}`,
+    "visual-answers": `Replies can include links, photos, maps and sessions. ${next}`,
     instructions: `Who the bot is, how it talks, what it cares about. ${next}`,
     memory: `What ${name} keeps in its memory folder, read only.`,
   };

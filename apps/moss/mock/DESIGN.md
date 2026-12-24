@@ -164,6 +164,46 @@ A link shows its words alone, underlined, on every surface; no address follows i
 | A file there | 56 high, up to 280 wide: its sign, name and kind, and a cross of 20 in a square of 28; a longer name fades at its end |
 | Sent | over the words, at the right: pictures first, then files, 4 to 5 apart, then the bubble. One picture is 280 wide; several stand side by side, 150 high. Files are the same cards as a bot's. No bubble when there are no words |
 | Pressed | a sent picture or file opens as a tab in the top bar |
-| A file's page | the file runs on under Open and Show in folder and fades there as a chat does under the message box, never a cut edge; a picture stands whole in the middle. What the person sent has no buttons |
 
 To build: the app's main process gives no picture of an attached file yet (`Attached.preview`), nor the engine one of a sent file (`images[].preview`, `files[].preview` on `user_message`); without one, a picture shows as a card with its name. iPad and iPhone still have their attachments over the box, not in it. The menu bar's small box keeps its plain chips.
+
+## A file's page (Mac, the owner's word, 2026-12-24)
+
+| What | How |
+|---|---|
+| The file | runs to the window's foot, no blur and no cut edge; its end scrolls 84 clear of the foot; a picture stands whole in the middle |
+| Open, Show in folder | two glass circles of 36 with signs of 20, 8 apart, 14 from the page's upper right corner; their names under the pointer |
+| The message box | the chat's own, at the foot at the left: 344 wide, 40 high, 16 from both edges, nearly solid (90 % of the bubble's grey) so it reads over white paper; it writes to the bot the file is from, and that bot is the one marked in the list |
+| What is written there | takes the file along with the first message; the words and the bot's answer stand over the box in a panel as wide (corner 21 continuous, at most 360 high, it scrolls); a press on the file puts the panel away; the chat has it all |
+
+## Dragging a file (Mac, the owner's word, 2026-12-24)
+
+From a message, a tab in the bar, the right strip or a bot's folder:
+
+| Let go of over | What happens |
+|---|---|
+| A bot in the list | its face grows and gets the grey square; its chat opens with the file in the message box |
+| The open page | the message box gets a line in the bot's colour, 2 thick and 2 off; the file is attached there |
+| A folder or an app outside | it is a file like any other: a copy under its own name; the bot keeps its own |
+
+To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `about` of `send` (the engine has no door for these yet), and starts the system's drag with a copy (`startDrag`; mock/glass/preload.cjs and main.cjs show how, a drag that comes back over the window too).
+
+## A question (all devices, the owner's word, 2026-12-24; takes the place of the card with Skip, Next and own words, and of the choice component)
+
+| What | Mac | iPad, iPhone |
+|---|---|---|
+| The card | a bot's bubble without a rim, 340 wide, 16 in from its edges, 10 over the words | the same, 16 and 12 |
+| An option | from where the question's words begin to where they end; 36 high, 6 apart, corner 12 continuous, words 14 in; the text's colour at 8 % on light, 15 % on dark | 38 high, corner 13 |
+| Two questions | two cards, 4 apart; the answers go once both have one | the same |
+| A press | answers; the pick is in the bot's colour (a little darker on light, lighter on dark) with a check, the others grey, none can be pressed any more | the same |
+| Several may be picked | a press marks, "Done" at the right ends it | the same |
+| Writing something else | in the message box: it is the answer, and every option goes grey | the same |
+| Keys | ⌥ and a number pick in the first card that waits, shown on its rows; Return in the empty box presses Done | with a keyboard attached |
+
+A pick makes no bubble of the person's: the bot's next message carries it over its first bubble, as a quote.
+
+## A quote (all devices, the owner's word, 2026-12-24)
+
+Over the bubble that goes on from it, outside: an arrow (down, then right) and the words in quotation marks, 13 medium, grey, beginning 2 after where a bubble's words do; 10 over it, 4 under. The same for a quote (`>`) in a bot's reply. It has no bubble and no line at its side.
+
+To build: bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); Android.

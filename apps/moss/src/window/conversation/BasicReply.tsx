@@ -125,19 +125,17 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   </div>;
 }
 
-/** `replied`: what the person said next; the option of a choice they took stays marked. */
-export function BasicReply({ fence, message, bot, replied }: { fence: FenceBlock; message: Message; bot: string; replied?: string }) {
+export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
   const accent = useContext(AccentContext);
   const paint = accent && faceAccentPaint(accent);
   if (!fence.closed && fence.streaming) return null;
   const block = parseBasicReply(fence.code);
   if (!block) return <>{fence.fallback}</>;
+  // A choice from before questions had their own card: its words.
+  if (block.type === "choices") return <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><ul>{block.items.map((text, i) => <li key={i}>{text}</li>)}</ul></div>;
   const live = fence.streaming;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
     data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
-    {block.type === "choices" && <div className="cl-conv-ui__buttons">{block.items.map((text,i) =>
-      <button type="button" className="cl-conv-ui__button" key={i} disabled={live || !fence.onAction} aria-pressed={i === block.items.indexOf(replied ?? "") || undefined}
-        onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}><span>{text}</span>{i === block.items.indexOf(replied ?? "") && <MossIcon name="check" size={16} />}</button>)}</div>}
     {block.type === "links" && block.items.map(({title,caption,url},i) => {
       const href = safeLink(url);
       // A session's block: the site takes the second line only where the bot says nothing of the page.

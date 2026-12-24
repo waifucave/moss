@@ -27,7 +27,7 @@ const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
     ["user", "Is there parking nearby?"],
     ["bot", "Yes, a garage two streets away. It stays open until midnight."],
     ["user", "What shall I cook tonight?"],
-    ["bot", "Pick one and I'll write the shopping list.\n\n```moss-bot\n{\"type\":\"choices\",\"items\":[\"Something quick\",\"Use my leftovers\",\"Vegetable curry with rice\"]}\n```"],
+    ["bot", "Something warm, I would say. It's cold out."],
   ],
 };
 /** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture, or a document's first page, by its file in mock/pictures). */
@@ -99,15 +99,11 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   const sheet = [{ n: 1, name: "Receipts December.csv", kind: "file", state: "ok" }];
   for (const { text, files } of components) fake.say(ALL_OF_THEM, { type: "assistant_message", text, ...(files !== undefined ? { files: files === "pictures" ? shots : sheet } : {}) });
   fake.say(ALL_OF_THEM, { type: "question_asked", callId: "ask_all", questions: [{ header: "Day", question: "Which day suits you?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday", description: "The later train" }] }] });
-  // A question that is open, as the iPad's sample has it.
+  fake.say("tansy", { type: "question_asked", callId: "ask_dinner", questions: [{ header: "Dinner", question: "Which one shall I write the shopping list for?", multiSelect: false, options: [{ label: "Something quick" }, { label: "Use my leftovers" }, { label: "Vegetable curry with rice" }] }] });
+  // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
     { header: "Seat", question: "Which seats do you want?", multiSelect: true, options: [{ label: "Window" }, { label: "Aisle" }, { label: "Table" }] },
-  ] });
-  // And a second one, asked while the first still waits.
-  fake.say("juniper", { type: "assistant_message", text: "One more thing, for when you're there." });
-  fake.say("juniper", { type: "question_asked", callId: "ask_table", questions: [
-    { header: "Table", question: "Shall I book a table for the evening?", multiSelect: false, options: [{ label: "Yes, for two" }, { label: "No, thanks" }] },
   ] });
   const day = 3_600_000, coding = (id: string, bot: string, title: string, backend: string, status: string, ago: number) => ({ id, kind: "coding", bot, computer: "Studio", title, status, startedAt: Date.now() - ago - day, updatedAt: Date.now() - ago, backend });
   fake.coding.sessions = [
@@ -219,7 +215,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     signIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), accountSignOut: async () => ({ ok: false, why: "The mockup signs in nowhere." }),
     botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
     deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
-    retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: (bot, call, answers, notes) => engine.answerQuestion(bot, call, answers, notes), skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
+    retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: async (bot, call, answers, notes) => { const r = await engine.answerQuestion(bot, call, answers, notes); if (r.ok) void answerSoon(bot); return r; }, skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
     showPlaces: async () => true, openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), botAgents: (bot) => engine.botAgents(bot), openCodingSession: async () => false,
     models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
     sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),

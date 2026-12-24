@@ -33,7 +33,7 @@ import { calm, JumpToEnd } from "./JumpToEnd";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
-import { BotQuestionCard } from "./BotQuestionCard";
+import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
@@ -42,7 +42,7 @@ import { bridge, dividerTime, shortTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
-import type { Attached, Attachment, ShownFile, BotRow, CardRow, Message, MossView } from "../../shared/view";
+import type { Attached, Attachment, ShownFile, BotRow, CardRow, Message, QuestionState, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -61,7 +61,7 @@ const JUMP_AT = 24;
 
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
-type Shown = Message & { key?: string; live?: boolean; sent?: boolean };
+type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** What the person picked in the question this answers, over its first bubble. */ quotes?: string };
 
 /** Takes what the page looks like right before it changes. */
 class Before extends Component<{ take: () => void; children: ReactNode }> {
@@ -381,10 +381,11 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     if (state !== "ready") return;
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
-  const all = withoutAnsweredCards(messages);
+  const all = withAnswers(messages);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
   const shown = props.compact ? [] : all;
+  const asking = messages.findLast((m) => m.from === "question" && m.question?.state === "pending")?.question;
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   // A card in this bot's reply wears the bot's face colour: the faces kit's own bot for its name and pinned traits (the
   // colour the face shows), including a custom pin.
@@ -457,7 +458,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
-      <Composer small={props.away === true} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer small={props.away === true} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -494,17 +495,40 @@ export function turnLiveOf(bot: BotRow, waitsOnCard: boolean): boolean {
   return bot.mood === "thinking" || bot.mood === "working" || (bot.mood === "asking" && waitsOnCard);
 }
 
-/** A question card that is answered or skipped goes once the person's answer bubble for that very call (`answers`) is among the
- *  messages; an open card, and a settled one with no such bubble (timed out, withdrawn, answered elsewhere), stay as they are. */
-export function withoutAnsweredCards(messages: readonly Shown[]): Shown[] {
-  const said = new Set(messages.flatMap((b) => b.from === "user" && b.answers !== undefined ? [b.answers] : []));
-  if (said.size === 0) return messages as Shown[];
-  return messages.filter((m) => {
-    const q = m.question;
-    if (m.from !== "question" || q === undefined || (q.state !== "answered" && q.state !== "skipped") || q.questions.length === 0) return true;
-    return !said.has(q.callId);
-  });
+/** A bot's reply to what the person picked in its question, with that over it (`quotes`): the same reply is the same object each time. */
+const quoting = new WeakMap<Shown, Shown>();
+/** Questions keep their card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names it. Own
+ *  words are a bubble like any other. */
+export function withAnswers(messages: readonly Shown[]): Shown[] {
+  const asked = new Map(messages.flatMap((m) => (m.from === "question" && m.question !== undefined ? [[m.question.callId, m.question] as const] : [])));
+  if (asked.size === 0) return messages as Shown[];
+  const out: Shown[] = [];
+  let pick: string | undefined;
+  for (const m of messages) {
+    const q = m.from === "user" && m.answers !== undefined ? asked.get(m.answers) : undefined;
+    if (q !== undefined) {
+      const said = (m.answered ?? []).map((a) => { const of = q.questions.find((x) => x.question === a.question); return { ...a, labels: of === undefined ? [] : optionsIn(of, a.answer) }; });
+      const own = said.find((a) => a.labels.length === 0 && a.answer !== "Skipped");
+      const labels = said.flatMap((a) => a.labels);
+      pick = own !== undefined || labels.length === 0 ? undefined : labels.join(", ");
+      if (own !== undefined) { const { answered: _a, quoted: _q, answers: _c, ...rest } = m; out.push(sameAs(m, { ...rest, text: own.answer })); }
+      continue;
+    }
+    if (m.from === "user") pick = undefined;
+    if (m.from === "bot" && pick !== undefined) { out.push(sameAs(m, { ...m, quotes: pick })); pick = undefined; continue; }
+    out.push(m);
+  }
+  return out;
 }
+function sameAs(m: Shown, now: Shown): Shown {
+  const was = quoting.get(m);
+  if (was !== undefined && was.text === now.text && was.quotes === now.quotes) return was;
+  quoting.set(m, now);
+  return now;
+}
+
+/** Whose words something answers: small and grey over the bubble, with an arrow to it. */
+const Quote = ({ children }: { children: ReactNode }) => <p className="said-quote"><span>{children}</span></p>;
 
 /** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
  *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
@@ -621,7 +645,7 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
 const PIECES = [replyPieces];
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** What the person said next: the option of a choice they took. */ replied?: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
@@ -632,9 +656,10 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
+      {m.quotes !== undefined ? <Quote>{m.quotes}</Quote> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} /> : null}
       {m.text !== "" && m.from === "bot"
-        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} {...(props.replied !== undefined ? { replied: props.replied } : {})} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
+        ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
@@ -647,13 +672,11 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
  *  hold something to press or to draw: the words of the others are not read again. */
 const Rows = memo(function Rows({ block, asker, askerName, live, accent, onAction, last }: { block: RowBlock<Shown>; asker: string; askerName: string; live: boolean; accent: ReplyAccent | undefined; onAction: (text: string) => void; last: boolean }) {
   const { rows, before, after } = block;
-  let said = block.said;
   const out: ReactNode[] = [];
   for (let i = rows.length - 1; i >= 0; i--) {
     const m = rows[i]!, next = rows[i + 1] ?? after, prev = rows[i - 1] ?? before;
     out.push(<Bubble key={m.key ?? m.id} m={m} {...(prev === undefined || m.at - prev.at > PAUSE ? { begins: dividerTime(m.at) } : {})} asker={asker} askerName={askerName} live={live && draws(m)} onAction={onAction}
-      {...(accent !== undefined ? { accent } : {})} {...(m.from === "bot" && said !== undefined ? { replied: said } : {})} {...(m.failed === true && last && next === undefined ? { bot: asker } : {})} />);
-    if (m.from === "user") said = m.text;
+      {...(accent !== undefined ? { accent } : {})} {...(m.failed === true && last && next === undefined ? { bot: asker } : {})} />);
   }
   return <div className="messages__block" data-rows>{out.reverse()}</div>;
 });
@@ -702,40 +725,18 @@ function ReportCard(props: { m: Message }) {
 /** A link of a bot's reply: main opens it in the person's browser after their click (http, https or mailto only). */
 const openLink = (url: string): void => { void bridge().openLink(url); };
 
-/** A bot's question on the engine's data, answered through MOSS's main process; once it is over, MOSS Code's line of what became of it. */
+/** A bot's question on the engine's data, answered through MOSS's main process; it stands as it was answered. */
 function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const q = props.m.question!;
   const [why, setWhy] = useState<string | undefined>(undefined);
-  const item: QuestionItem = {
-    id: props.m.id, kind: "question", at: props.m.at, callId: q.callId, state: q.state,
-    questions: q.questions.map((x) => ({
-      question: x.question, ...(x.header !== undefined ? { header: x.header } : {}), multiSelect: x.multiSelect, ...(x.placeholder !== undefined ? { placeholder: x.placeholder } : {}),
-      options: x.options.map((o) => ({ label: o.label, ...(o.description !== undefined ? { description: o.description } : {}), ...(o.preview !== undefined ? { preview: o.preview } : {}) })),
-    })),
-    ...(q.answers !== undefined ? { answers: q.answers } : {}), ...(q.notes !== undefined ? { notes: q.notes } : {}),
-  };
-  const ctx: MessageContext = {
-    botId: props.bot, botName: props.name, session: props.bot, now: Date.now(), format: {}, turnLive: q.state === "pending",
-    actions: {
-      onAnswerQuestion: async (callId, answer) => {
-        const r = await bridge().answer(props.bot, callId, answer.answers, answer.notes);
+  return (
+    <div className="question" data-question={q.callId} data-question-state={q.state}>
+      <BotQuestionCard question={q} name={props.name} answer={async (answers) => {
+        const r = await bridge().answer(props.bot, q.callId, answers);
         setWhy(r.ok ? undefined : r.why);
         // The card takes answers again when the answer did not go in (it says so beside the engine's own words).
         if (!r.ok) throw new Error(r.why);
-      },
-      onSkipQuestion: async (callId) => {
-        const r = await bridge().skipQuestion(props.bot, callId);
-        setWhy(r.ok ? undefined : r.why);
-        if (!r.ok) throw new Error(r.why);
-      },
-      onOpenLink: openLink,
-    },
-  };
-  return (
-    <div className="question" data-question={q.callId} data-question-state={q.state}>
-      {q.state === "pending"
-        ? <BotQuestionCard questions={item.questions} name={props.name} answer={(answers) => Promise.resolve(ctx.actions.onAnswerQuestion?.(q.callId, { answers }))} skip={() => Promise.resolve(ctx.actions.onSkipQuestion?.(q.callId))} />
-        : <QuestionMessage item={item} ctx={ctx} />}
+      }} />
       {why !== undefined ? <p className="composer__why" role="status" data-question-said>{why}</p> : null}
     </div>
   );
@@ -894,7 +895,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** On a file's page: smaller, at its foot. */ small?: boolean; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -959,7 +960,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     props.leaving.current++;
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
     const about = props.about !== undefined && told.current !== props.about.name ? props.about : undefined;
-    const r = await bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...(about !== undefined ? [about] : []))
+    const plain = images.length === 0 && files.length === 0 && about === undefined;
+    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...(about !== undefined ? [about] : [])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
     if (r.ok) { told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };

@@ -177,46 +177,45 @@
 @supports (corner-shape: superellipse(1.7)) { :root { --row-corner: 15.3px; --row-square: 1.7; } }
 :root { --card-rim: color-mix(in srgb, var(--bot-text) 16%, var(--bot-bg)); }
 /* A question: as wide as a card, in the conversation where it was asked. */
-.question { align-self: stretch; max-width: 560px; margin: 10px 0; font-size: 14px; }
+.question { align-self: stretch; margin: 0; }
 /* The cards wear a coding session's rim: a step from the bubble's grey, darker on light and lighter on dark. */
 .question .cl-conv-question, .conversation .attachment { border-color: var(--card-rim); }
-/* Its question open, the card is a choice's bubble (below): a tile for each option, the question over them. */
+/* A question is a bubble: its words, and under them a row for each option from where the words begin to where they end. */
+.asks { display: grid; gap: 4px; justify-items: start; }
 .ask {
-  --inset: 6px; --x: 14px; --edge: calc(16px - 1px - var(--inset)); /* where a message's words begin */
-  position: relative; display: grid; box-sizing: border-box; width: min(100%, 440px); padding: var(--inset); border: 1px solid var(--card-rim); border-radius: 24px;
+  display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; width: min(100%, 340px); padding: 10px 16px 16px;
   background: var(--bot-bg); color: var(--bot-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4;
 }
-/* All its questions lie on one another, so the card is as tall as the tallest and the arrows stay under the pointer. */
-.ask__page { grid-area: 1 / 1; display: flex; flex-direction: column; gap: var(--inset); min-width: 0; opacity: 0; visibility: hidden; }
-.ask__page[data-shown] { opacity: 1; visibility: visible; }
-@media (prefers-reduced-motion: no-preference) { .ask__page[data-shown] { transition: opacity 0.16s; } }
-.ask__question { margin: 0; padding: calc(13px - 1px - var(--inset)) var(--edge) 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ask[data-several] .ask__question { padding-right: 96px; }
+.ask:not(:has(> .ask__option)) { width: auto; padding-bottom: 10px; }
+.ask__question { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask__question:not(:last-child) { padding-bottom: 5px; }
 .ask__option {
-  position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px var(--x); border: 0; border-radius: var(--row-corner); corner-shape: superellipse(var(--row-square, 1));
-  background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere;
+  --row: 8%; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 14px; border: 0; border-radius: 18.4px; corner-shape: superellipse(1.7); /* 12, continuous */
+  background: color-mix(in srgb, var(--bot-text) var(--row), transparent); color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere;
 }
+@media (prefers-color-scheme: dark) { .ask__option { --row: 15%; } }
+.ask__option:enabled:hover { background: color-mix(in srgb, var(--bot-text) calc(var(--row) + 4%), transparent); }
+.ask__option:enabled:active { background: color-mix(in srgb, var(--bot-text) calc(var(--row) + 10%), transparent); }
 .ask__option > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .ask__option small { color: var(--muted); font-size: 13px; }
 .ask__option code { margin-top: 4px; max-height: 96px; overflow: auto; white-space: pre; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.ask__option [data-moss-icon] { flex: none; }
-.ask__option:enabled:hover, .ask__own:hover { background: color-mix(in srgb, var(--bot-text) 12%, transparent); }
-.ask__option:is(:enabled:active, [aria-pressed="true"], [aria-checked="true"], [data-on]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
-.ask__own { cursor: text; }
-.ask__own input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: inherit; font: inherit; }
-.ask__own input::placeholder { color: var(--muted); opacity: 1; }
-.ask__foot { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-top: auto; }
-.ask__skip { height: 32px; padding: 0 var(--edge); border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; }
-.ask__skip:enabled:hover, .ask__turn button:enabled:hover { background: var(--hover); }
-.ask__send { display: flex; align-items: center; gap: 6px; height: 32px; margin: 0 4px 4px 0; padding: 0 7px 0 13px; border: 0; border-radius: var(--row-corner); corner-shape: superellipse(var(--row-square, 1)); background: var(--text); color: var(--bg); font: inherit; }
 .ask__option > .key-cap { flex: none; color: var(--muted); }
+.ask__option [data-moss-icon] { flex: none; }
+/* What was picked, in the bot's colour; the rest is grey once the question is answered or left. */
+.ask:is([data-over], [data-ended]) .ask__option { color: var(--muted); }
+.ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 86%, #000); }
+@media (prefers-color-scheme: dark) { .ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 72%, #FFF); } }
+.ask__send { display: flex; align-items: center; gap: 6px; align-self: flex-end; height: 32px; margin-top: 4px; padding: 0 7px 0 13px; border: 0; border-radius: var(--row-corner); corner-shape: superellipse(var(--row-square, 1)); background: var(--text); color: var(--bg); font: inherit; }
 .ask__send:not(:has(.key-cap)) { padding-right: 13px; }
 .ask__send:disabled { color: color-mix(in srgb, var(--bg) 60%, var(--text)); }
-/* The arrows stand on the question's first line, at its end; the question keeps clear of them. */
-.ask__turn { position: absolute; top: 9px; right: 8px; display: flex; align-items: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.ask__turn button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bot-text); }
-.ask__turn button:disabled { color: var(--muted); opacity: 0.45; }
 @media (forced-colors: active) { .ask__option { border: 1px solid ButtonText; } }
+/* What a bubble answers: small over it, with an arrow to it. */
+.said-quote { display: flex; align-items: flex-start; gap: 8px; max-width: 100%; box-sizing: border-box; margin: 10px 0 4px; padding-inline: 18px 16px; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 18px; }
+.said-quote::before { content: ""; flex: none; width: 14px; height: 18px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 4.5V8Q1.5 10.5 4 10.5H12.5M9.5 7.5L12.5 10.5L9.5 13.5'/%3E%3C/svg%3E") center / 14px 18px no-repeat; }
+.said-quote > span { min-width: 0; overflow-wrap: anywhere; }
+.said-quote > span::before { content: "“"; }
+.said-quote > span::after { content: "”"; }
+.said-quote code { font-size: inherit; }
 .question .cl-conv-question__send { cursor: pointer; }
 .question .cl-conv-question__send:disabled { cursor: default; opacity: 0.4; }
 
@@ -267,26 +266,6 @@
 .basic-photos__footer > span { flex: 1; min-width: 0; }
 .basic-reply [data-moss-icon] { flex: none; }
 .basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
-/* A choice stands in a bubble of its own with a question card's rim and rows (.ask__option above), always of one width; longer words take another line. Under the
-   pointer a row is greyer, pressed a clear step more; the one the person took stays so, with a check. */
-.basic-reply[data-part="choices"] {
-  --choice-inset: 6px;
-  box-sizing: border-box; width: 260px; padding: var(--choice-inset); border: 1px solid var(--card-rim); border-radius: 18px; border-bottom-left-radius: 6px;
-  background: var(--bot-bg); color: var(--bot-text);
-}
-.basic-reply[data-part="choices"] .cl-conv-ui__buttons { display: grid; gap: var(--choice-inset); margin: 0; }
-.basic-reply[data-part="choices"] .cl-conv-ui__button {
-  position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 42px; max-width: none;
-  padding: 10px 14px; border: 0; border-radius: var(--row-corner); corner-shape: superellipse(var(--row-square, 1));
-  background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--bot-text); opacity: 1;
-  font: inherit; text-align: start; overflow-wrap: anywhere;
-}
-.basic-reply[data-part="choices"] .cl-conv-ui__button > span { flex: 1; min-width: 0; }
-.basic-reply[data-part="choices"] .cl-conv-ui__button::after { content: ""; position: absolute; inset: calc(var(--choice-inset) / -2) 0; }
-.basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:hover { background: color-mix(in srgb, var(--bot-text) 12%, transparent); }
-.basic-reply[data-part="choices"] .cl-conv-ui__button:is(:enabled:active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
-.basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--bot-text); }
-@media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
 /* A session or a link is a block of its own, one under the other as bubbles are and all of one width and one
    height: the bubble's grey and corners, and the rim. */
 .basic-reply:is([data-part="session"], [data-part="links"]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }

@@ -1,7 +1,7 @@
 // Apple's continuous corners on what has a message's corner in the conversation. A continuous corner of 24 begins 1.528 times as far along
 // the edge as a round one and is as deep at its middle; where a side has no room for that it nears a round one, so a message of one line
 // keeps its round ends. The style can't know a bubble's height, so this says for each how far its corner reaches and how square it is.
-const WITH = ".bubble, .attachment, .ask, .basic-session, .basic-reply[data-part=choices], .reply-files__img, .basic-photos__open, .basic-map__view";
+const WITH = ".bubble, .attachment, .ask, .basic-session, .reply-files__img, .basic-photos__open, .basic-map__view";
 const RADIUS = 24, REACH = 1.528, DEPTH = 1 - Math.SQRT1_2;
 
 /** How far the corner reaches along the edge, and the exponent CSS's `superellipse()` takes (1 is round). */
