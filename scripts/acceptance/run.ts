@@ -100,7 +100,7 @@ import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
 import { installElectron } from "./electron-install";
 import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
-import { engineLogTailsIn } from "./log-tail";
+import { engineLinesSince, engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
@@ -1865,6 +1865,8 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
   const known = new Set([...(await cards(c).catch(() => [])), ...raised].map((k) => k.id));
   const sent = await c.request<{ seq: number }>("session.send", { id: session, message: { text, clientMessageId: randomUUID() } }, 30_000);
   const asked = fake?.requests.length ?? 0;
+  const engineLog = join(logs, `daemon-${daemonRun}.log`);
+  const saidBefore = readLog(engineLog).length;
   const seenCards: string[] = [];
   const changes: string[] = [];
   let last: Ev[] = [];
@@ -1928,7 +1930,11 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
     refusedSince(asked);
     // What the session showed, the cards it raised, and whether the provider was asked at all.
     const types = [...new Set(last.map((e) => String(e.type)))].join(", ") || "no event after the message";
-    fail(`${why(err)} (events: ${types}; ${seenCards.length ? `${seenCards.join("; ")}; ` : ""}${(fake?.requests.length ?? 0) - asked} request(s) reached the fake)`);
+    // Who asked: a request of another session or of one of MOSS's small jobs says nothing of this turn. And what the engine said meanwhile.
+    const came = (fake?.requests ?? []).slice(asked);
+    const whose = came.map((r) => r.job ?? (r.lastUserText.includes(text) ? "this turn" : `"${r.lastUserText.replace(/\s+/g, " ").trim().slice(0, 60)}"`));
+    console.error(`::group::the engine's log since the message of ${session}\n${engineLinesSince(readLog(engineLog), saidBefore).join("\n")}\n::endgroup::`);
+    fail(`${why(err)} (events: ${types}; ${seenCards.length ? `${seenCards.join("; ")}; ` : ""}${came.length} request(s) reached the fake${whose.length > 0 ? `: ${whose.join(", ")}` : ""})`);
   }
   return { events: [], cards: [], changes: [] };
 }
