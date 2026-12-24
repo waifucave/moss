@@ -198,6 +198,20 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([]);
   });
 
+  test("a session of an environment that is out isn't deleted, it goes off the lists; one that is only off is deleted when it is back", async () => {
+    const two = [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", state: "offline" })];
+    const { core } = await mount(undefined, { computers: two, list: async () => [s("gone-1", { kind: "coding", computer: "Server", root: "home/Server/plans" }), s("off-1", { kind: "coding", computer: "Laptop", root: "home/Laptop/plans" })] });
+    const open = async (id: string): Promise<string[]> => {
+      await act(async () => { fireEvent.click(document.querySelector<HTMLElement>(`[data-session-menu="${id}"]`)!); });
+      return [...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent!);
+    };
+    expect(await open("off-1")).toContain("Delete");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(await open("gone-1")).toContain("Take off the lists");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take off the lists" }));
+    expect(asked(core)).toEqual([["session.delete", { id: "gone-1" }]]);
+  });
+
   describe("moving a session to another environment", () => {
     const TWO = [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" }), computerView("Attic", { device: "d3", level: "ask", state: "offline" })];
     const ready = { state: "ready", computer: "Laptop", agent: "silent", place: "home/Laptop/projects/moss", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [

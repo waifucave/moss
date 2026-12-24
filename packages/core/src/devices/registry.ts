@@ -983,6 +983,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return { ...record };
   }
 
+  /** Ends the pairs with a device that goes on being paired: a new one takes their place in the same step. Returns those that were in use. */
+  endPairs(peer: string): PairRecord[] {
+    const live = this.#state.pairs.filter((x) => x.peer === peer && x.endedAt === undefined);
+    for (const x of live) x.endedAt = this.#clock.now();
+    if (live.length > 0) this.#save();
+    return live.map((x) => ({ ...x }));
+  }
+
   /** Forgets a pair that never got its two signatures (its keys here mean nothing to anyone). */
   dropPair(pairId: string): void {
     this.#state.pairs = this.#state.pairs.filter((x) => x.pairId !== pairId);
