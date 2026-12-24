@@ -57,6 +57,7 @@ import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
+import type { HeldSteps } from "../platform/rename-retry";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
@@ -71,7 +72,7 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
 
 /** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
+  return { deleteRuntimeTranscript: (id: string, held?: HeldSteps) => removeSavedSession(home, id, held) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
