@@ -170,7 +170,7 @@ describe("resting, listed by what it last said", () => {
 });
 
 describe("attached to a phone", () => {
-  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
+  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, whose apps and screen you can't use: to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
 
   test("an app is refused in one plain sentence, with no card and nothing kept; back on a computer the kept answer counts again", async () => {
     const w = await world();

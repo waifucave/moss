@@ -6754,7 +6754,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             toDiskPath: (computer: string, real: string) => node.tree.toDiskPath(computer, real),
             // The attached computer of each session, for a side thread to begin on its bot conversation's.
             attachments,
-            // The person's phones that serve their browser: environments with the Browser only (`tree/route.ts`).
+            // The person's phones: environments with the files of their MOSS folder, and on an iPhone the browser (`tree/route.ts`).
             ...(phones === undefined ? {} : { phones }),
             // A file tool given a live mount's real path goes to the computer that holds it (fence/live-mounts.ts).
             mountTreePath: (path: string) => windowsMountTreePath(liveMounts, hostOs(), path),
