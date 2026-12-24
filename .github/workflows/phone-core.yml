@@ -26,10 +26,22 @@ on:
       - packages/protocol/generated/moss/allowlists.json
       - .github/workflows/phone-core.yml
   workflow_dispatch:
+    inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.keep && 'phone core · kept' || '' }}
 
 permissions:
   contents: read
   packages: read
+
+concurrency:
+  # (By hand only: a push's run stands alone, as before.)
+  group: phone-core-${{ github.ref }}${{ (inputs.keep || github.event_name != 'workflow_dispatch') && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
 
 env:
   RUST_TOOLCHAIN: 1.99.1
