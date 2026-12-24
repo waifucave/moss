@@ -104,7 +104,7 @@ private fun LibraryRow(model: LibraryModel, item: LibraryItem, open: () -> Unit)
             Icon(kindIcon(item.kind).vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                NameText(item.name, MossType.name, c.text)
+                FadingText(item.name, MossType.name, c.text, maxLines = 2)
                 Text(line, style = MossType.footnote, color = c.secondary)
             }
             if (coming != null) { Spacer(Modifier.width(16.dp)); FetchRing(coming) }

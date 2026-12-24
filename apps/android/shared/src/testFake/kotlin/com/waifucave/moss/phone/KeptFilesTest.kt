@@ -121,7 +121,7 @@ class KeptFilesTest {
         client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Connected)
         assertEquals(long.toList(), kept.fetch("k", ids[0], "film.mov", film)?.readBytes()?.toList())
         assertEquals("nothing is got twice", 300L, client.pieces.minOf { it.second })
-        assertEquals("On this phone · 1000 bytes", kept.line("k", ids[0], 1_000))
+        assertEquals("On this phone · 1 KB", kept.line("k", ids[0], 1_000))
     }
 
     /** The link goes and comes back: the file goes on by itself. */
@@ -139,7 +139,7 @@ class KeptFilesTest {
         var free = FetchedFiles.LEAVES + 10
         val (client, kept) = fetching { free }
         assertNull(kept.fetch("k", ids[0], "film.mov", film))
-        assertEquals("No room on this phone. It takes 1000 bytes more.", kept.refused["k"])
+        assertEquals("No room on this phone. It takes 1 KB more.", kept.refused["k"])
         free = Long.MAX_VALUE
         client.saidSize = KeptFiles.LARGE + 1
         kept.metered = { true }
@@ -169,9 +169,9 @@ class KeptFilesTest {
         model.kept.fetched = FetchedFiles(cache.root)
         model.load()
         assertEquals(6, model.items.size)
-        assertEquals(listOf("Alpha · On Studio · 1.2 MB", "Sent by you · On Studio · 2.2 MB", "Alpha · On Laptop, which is off · 46 MB"), model.items.take(3).map(model::line))
+        assertEquals(listOf("Alpha · On Studio · 1.2 MB", "Sent by you · On Studio · 2.3 MB", "Alpha · On Laptop, which is off · 48 MB"), model.items.take(3).map(model::line))
         assertEquals(listOf(false, false, true, false, false, false), model.items.map(model::away))
-        assertEquals("1.2 GB kept on Studio. 2 files are still being copied there.", model.foot)
+        assertEquals("1.24 GB kept on Studio. 2 files are still being copied there.", model.foot)
         assertEquals("Trip_plan.pdf", model.open(model.items[0])?.name)
         assertEquals("Alpha · On this phone · 1.2 MB", model.line(model.items[0]))
         model.delete(model.items[0])
