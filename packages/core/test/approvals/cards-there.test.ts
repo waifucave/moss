@@ -47,6 +47,9 @@ class Host {
 let older = false;
 /** Laptop's MOSS is newer: its cards say more than this one knows, under their own hash. */
 let newer = false;
+/** Studio's MOSS is older: it keeps of a card only what it knows, so the words of now are gone and the hash stays. */
+let drops = false;
+const saysLess = (r: unknown): unknown => ({ cards: (r as { cards: Card[] }).cards.map((c) => { const { title: _t, line: _l, acts: _a, words: _w, ...say } = c.say!; return { ...c, say }; }) });
 const saysMore = (r: unknown): unknown => ({ cards: (r as { cards: Card[] }).cards.map((c) => { const card = { ...c, say: { ...c.say!, someday: "more" }, later: 1 } as Card; return { ...card, hash: createHash("sha256").update(cardHashInput(card)).digest("hex") }; }) });
 
 async function two(o: { listed?: boolean } = {}) {
@@ -81,7 +84,7 @@ async function two(o: { listed?: boolean } = {}) {
   shown.join({
     host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, bot: (id) => link.bots.has(id), phonesAnswer: () => link.phonesAnswer, tell: async () => ({}),
     // The door between environments itself, with Laptop's own check of what may be called and by whom.
-    call: async (_c, method, params) => { const r = await laptops(method, params); return newer && method === "card.list" ? saysMore(r) : r; },
+    call: async (_c, method, params) => { const r = await laptops(method, params); return method !== "card.list" ? r : newer ? saysMore(r) : drops ? saysLess(r) : r; },
   });
   const app = conn("app", { kind: "user", client: "app" }), itsPhone = conn("remote", { kind: "user", client: "ios", device: phone.id }), onlyHere = conn("remote", { kind: "user", client: "ios", device: stranger });
   approvalCoreEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone, onlyHere][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
@@ -123,6 +126,19 @@ for (const way of ["by the one door", "that one's MOSS older"] as const) describ
       expect(card).toMatchObject({ later: 1, say: { someday: "more" } });
       expect(createHash("sha256").update(cardHashInput(card!)).digest("hex")).toBe(card!.hash);
     } finally { newer = false; }
+  });
+
+  test("an older MOSS that drops a card's new words still answers it from its own app: the hash it signs is the one the card came with", async () => {
+    drops = true;
+    try {
+      const w = await two();
+      const { card, decided } = await w.raise(ask());
+      const [shown] = ((await w.call(w.app, "card.list", {})) as { cards: Card[] }).cards;
+      expect(shown!.say!.title).toBeUndefined();
+      expect(shown!.hash).toBe(card.hash);
+      expect(await w.call(w.app, "card.answer", await w.signed(shown!, w.yes(shown!)))).toEqual({ accepted: true } as never);
+      expect(await decided).toMatchObject({ allowed: true, by: "card" });
+    } finally { drops = false; }
   });
 
   for (const program of ["MOSS Code", "MOSS"] as const) {

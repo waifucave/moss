@@ -5,7 +5,7 @@
 //
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job (the test user's own task). Lines start `[ss]` (never `[e2e]`). It writes a throwaway MOSS home
 // in that user's profile (`.moss-ss`) and removes it after; every file holds a dummy value.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -18,8 +18,11 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("store-scratch");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-ss");
 const scratch = join(moss, "scratch");

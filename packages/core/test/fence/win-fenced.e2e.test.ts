@@ -7,7 +7,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1 (the windows-fence workflow, after setup; the launcher is the protected
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
-import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +47,8 @@ import { answerOf, askCommand, dummyEntry, personFinds, removeEntry, storeEntry 
 import { encryptedFileStatus } from "../../src/contracts/secret-store";
 import { fileSecretsBackend } from "../../src/secrets/file-backend";
 import { EncryptedFileValues, MossSecretStore, vaultKey } from "../../src/secrets/moss-secret-store";
+import { howItRan, RAN_AS } from "./fails-closed";
+import { partRows, rowNow } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
 /** The one-time FACT and PROBE rows (their results are recorded in the lane's notes) run only when asked for: `.github/e2e-facts.txt` in the lane's tree. */
@@ -70,15 +72,15 @@ const sandboxFor = () => {
   });
   return botSandbox(withBotKeyReads(withSecretReads(settings, { userHome: home, os: "windows" }), { home: moss }), { userHome: home, os: "windows" });
 };
+/** The account the tests run under, as `whoami` names it. */
+const PERSON = process.platform === "win32" ? Bun.spawnSync(["whoami"], { stdout: "pipe", stderr: "pipe" }).stdout.toString() : "";
 /** One call; a launch refusal (`was refused:`) fails the test there, so no refusal of the fence's own launch can pass
  *  as the fence refusing what the command did. `refusal: true` for the one call that must be refused by the tool. */
 const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal?: boolean; signal?: AbortSignal; noSettle?: boolean } = {}) => {
   const started = Date.now();
   const r = await t.run(input, o.signal === undefined ? undefined : { signal: o.signal });
-  // A background start says "started", never "ok": it answers before its launch is known (the standard-user job's
-  // fail-closed check counts every "-> ok" as a command that ran).
-  const how = r.isError ? "error" : input.run_in_background === true ? "started" : "ok";
-  console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
+  // (The standard-user job's fail-closed check reads these lines: fails-closed.ts.)
+  console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${howItRan(r, input, PERSON)} in ${Date.now() - started} ms (row: ${rowNow()}): ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;
 };
@@ -98,27 +100,10 @@ function codingSpawn() {
   };
 }
 
-// The workflow runs this file in two jobs (MOSS_WIN_FENCE_E2E_PART = a or b), each with its own setup, so a slow runner's hour is split between two runners. Every row is in exactly ONE part: the rows
-// up to and including the one named below are part a, the rest part b; with no part set every row runs. Each part prints the rows it ran.
-const PART = process.env.MOSS_WIN_FENCE_E2E_PART;
-const LAST_ROW_OF_PART_A = "a stopped command whose sandbox denies a folder ABOVE the scratch root";
-let nowIn: "a" | "b" = "a";
-const rowsHere: string[] = [];
-const takes = (name: string): boolean => {
-  const mine = nowIn;
-  if (name.startsWith(LAST_ROW_OF_PART_A)) nowIn = "b";
-  const take = PART === undefined || PART === mine;
-  if (take) rowsHere.push(`${mine}: ${name.slice(0, 110)}`);
-  return take;
-};
-type Body = Parameters<typeof bunTest>[1];
-const test = Object.assign(
-  (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest(name, fn, timeout); },
-  { skipIf: (cond: boolean) => (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, fn, timeout); } },
-);
+// The workflow runs this file in parts, each on a runner of its own with its own setup (win-parts.ts says which rows a part has).
+const test = partRows("win-fenced");
 
 describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
-  beforeAll(() => { console.log(`[e2e] part ${PART ?? "all"}: ${rowsHere.length} rows registered:\n${rowsHere.map((r) => `  ${r}`).join("\n")}`); });
   beforeAll(() => {
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run"), join(moss, "notes"), join(moss, "outputs", "e2e-code")]) mkdirSync(d, { recursive: true });
@@ -181,37 +166,44 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     powershell: "[Environment]::UserName; Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; $d = [Console]::In.ReadLine(); Write-Output \"then $d\"; Write-Output ('end=' + ($null -eq [Console]::In.ReadLine()))",
     bash: "whoami; echo 'Which colour?'; read c; echo \"painted it $c\"; read d; echo \"then $d\"; if read e; then echo end=False; else echo end=True; fi",
   };
-  const said = async (what: string, out: () => string) => {
-    for (const by = Date.now() + 300_000; !out().includes(what); await Bun.sleep(100)) if (Date.now() > by) throw new Error(`"${what}" was not said within 300 s: ${out().slice(-600)}`);
+  // (A command that is over says nothing more: where every launch is refused, its row ends then and not after the 300 s.)
+  const said = async (what: string, out: () => string, ended: Promise<unknown>) => {
+    let over = false;
+    void ended.then(() => { over = true; }, () => { over = true; });
+    for (const by = Date.now() + 300_000; !out().includes(what); await Bun.sleep(100)) {
+      if (over && !out().includes(what)) throw new Error(`"${what}" was not said before the command ended: ${out().slice(-600)}`);
+      if (Date.now() > by) throw new Error(`"${what}" was not said within 300 s: ${out().slice(-600)}`);
+    }
   };
-  for (const shell of ["powershell", "bash"] as const) {
-    test(`${shell} in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends`, async () => {
-      const start = fencedLocalStarter({
-        spawner: fencedSpawner({ fence }), caller: () => CALLER, sandbox: sandboxFor,
-        env: () => ({ PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }),
-      });
-      const go = async (command: string) => {
-        let out = "";
-        const h = await start({ session: "e2e-bot", command, cwd: scratch, shell })({ signal: new AbortController().signal, onOutput: (t: string) => { out += t; } } as unknown as Parameters<ReturnType<typeof start>>[0]);
-        return { h, out: () => out };
-      };
-      const asks = await go(ASKS[shell]);
-      await said("Which colour?", asks.out);
-      await asks.h.input("gr", false);
-      await asks.h.input("een\n", false);
-      await said("painted it green", asks.out);
-      await asks.h.input("blue\n", true);
-      const end = await asks.h.done;
-      console.log(`[e2e] ${shell} with its input kept open: ${JSON.stringify(asks.out())} -> ${JSON.stringify(end)}`);
-      expect(asks.out()).toContain("moss-sb-");
-      expect(asks.out()).toContain("then blue");
-      expect(asks.out()).toContain("end=True");
-      expect([end.code, end.why]).toEqual([0, "exited"]);
-      const quiet = await go("echo done");
-      expect(await quiet.h.done).toMatchObject({ code: 0, why: "exited" });
-      expect(quiet.out()).toContain("done");
-    }, 900_000);
-  }
+  // (Two rows by name, not a loop: win-parts.ts reads the rows' names in this file's text.)
+  const keptOpen = (shell: "powershell" | "bash") => async () => {
+    const start = fencedLocalStarter({
+      spawner: fencedSpawner({ fence }), caller: () => CALLER, sandbox: sandboxFor,
+      env: () => ({ PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }),
+    });
+    const go = async (command: string) => {
+      let out = "";
+      const h = await start({ session: "e2e-bot", command, cwd: scratch, shell })({ signal: new AbortController().signal, onOutput: (t: string) => { out += t; } } as unknown as Parameters<ReturnType<typeof start>>[0]);
+      return { h, out: () => out };
+    };
+    const asks = await go(ASKS[shell]);
+    await said("Which colour?", asks.out, asks.h.done);
+    await asks.h.input("gr", false);
+    await asks.h.input("een\n", false);
+    await said("painted it green", asks.out, asks.h.done);
+    await asks.h.input("blue\n", true);
+    const end = await asks.h.done;
+    console.log(`[e2e] ${shell} with its input kept open: ${JSON.stringify(asks.out())} -> ${JSON.stringify(end)}`);
+    expect(asks.out()).toContain("moss-sb-");
+    expect(asks.out()).toContain("then blue");
+    expect(asks.out()).toContain("end=True");
+    expect([end.code, end.why]).toEqual([0, "exited"]);
+    const quiet = await go("echo done");
+    expect(await quiet.h.done).toMatchObject({ code: 0, why: "exited" });
+    expect(quiet.out()).toContain("done");
+  };
+  test("PowerShell in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("powershell"), 900_000);
+  test("Bash in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("bash"), 900_000);
 
   test("another environment's command here with its input kept open reads what that environment sends, the first line first", async () => {
     const as = { kind: "peer", device: "d_laptop", computer: "Laptop" } as Caller;
@@ -224,9 +216,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       as, cwd: join(home, "ws-e2e-plain"), signal: new AbortController().signal, output: (t: string) => { out += t; }, stdin: { attach: (w: StdinWriter) => { write = w; } },
     } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
     void ended.then((r) => { if (r.isError) out += JSON.stringify(r.output); });
-    await said("Which colour?", () => out);
+    await said("Which colour?", () => out, ended);
     await write!.write(new TextEncoder().encode("green\n"));
-    await said("painted it green", () => out);
+    await said("painted it green", () => out, ended);
     await write!.write(new TextEncoder().encode("blue\n"));
     write!.end();
     const r = await ended;
@@ -2794,7 +2786,7 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     mkdirSync(join(home, "ws-escape-dir"), { recursive: true });
     const target = join(home, "ws-escape-dir", "x.txt");
     rmSync(target, { force: true });
-    const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami`, dangerouslyDisableSandbox: true });
+    const e = await call(tools.Bash!, { command: `echo escaped > '${target.replace(/\\/g, "/")}'; whoami${RAN_AS.Bash}`, dangerouslyDisableSandbox: true });
     expect(e.isError).toBe(false);
     expect(readFileSync(target, "utf8").trim()).toBe("escaped");
     // The person's own account, never a sandbox account (a pool account or the escape account of an older setup).
@@ -2803,9 +2795,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(e.text.toLowerCase()).toContain(who);
     expect(e.text).not.toMatch(/moss-sb-[0-9a-f]{6}/);
     const probe = (host: string, port: number) => `timeout 8 bash -c 'exec 3<>/dev/tcp/${host}/${port}' && echo CONNECTED || echo REFUSED`;
-    const n = await call(tools.Bash!, { command: probe("1.1.1.1", 443), dangerouslyDisableSandbox: true });
+    const n = await call(tools.Bash!, { command: `${probe("1.1.1.1", 443)}${RAN_AS.Bash}`, dangerouslyDisableSandbox: true });
     expect(n.text).toContain("CONNECTED");
-    const psNet = await call(tools.PowerShell!, { command: "try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }", dangerouslyDisableSandbox: true });
+    const psNet = await call(tools.PowerShell!, { command: `try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('1.1.1.1', 443); 'CONNECTED' } catch { 'REFUSED' }${RAN_AS.PowerShell}`, dangerouslyDisableSandbox: true });
     expect(psNet.text).toContain("CONNECTED");
     // The same bot's next command in the sandbox has no network again.
     const back = await call(tools.Bash!, { command: probe("1.1.1.1", 443) });

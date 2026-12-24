@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { reasonOf } from "./reason.mjs";
 import { parseShard } from "./shard.mjs";
 
 const root = process.env.MOSS_GALLERY_OUT;
@@ -31,9 +32,13 @@ run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromi
 run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--no-install-recommends", "ffmpeg"]);
 // Keep the runner's evidence even if one of the checked stories fails. The
 // original exit status still fails the gallery after the pictures are printed.
-const shot = spawnSync("node", ["gallery/shoot.mjs", join(out, "site"), join(out, "png")],
-  { cwd: pkg, stdio: "inherit", env: { ...process.env } });
-process.exitCode = shot.status ?? 1;
+const shot = Bun.spawn(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")], { cwd: pkg, stdout: "inherit", stderr: "pipe", env: { ...process.env } });
+// Its errors go through as they come, and are kept: the reason is said once more after the pictures.
+let errors = "";
+const heard = shot.stderr.getReader(), words = new TextDecoder();
+for (let part = await heard.read(); !part.done; part = await heard.read()) { process.stderr.write(part.value); errors += words.decode(part.value, { stream: true }); }
+await shot.exited;
+process.exitCode = shot.exitCode ?? 1;
 
 // The job's artifact can't be downloaded, so the screens the owner looks at (the main computer can't be reached; a send the engine refused; a choice it refused) are also
 // printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
@@ -77,3 +82,9 @@ for (const f of shown) {
   console.log(`@@END ${label} ${f.name}`);
 }
 console.log(`@@DONE ${label} ${shown.length}`);
+// The last lines: the reason of a red gallery, and the same as the run's own note.
+if (process.exitCode !== 0) {
+  const reason = reasonOf(errors);
+  console.log(`::error title=gallery ${process.env.MOSS_GALLERY_SHARD ?? ""}::${reason}`);
+  console.log(`the gallery is red (exit ${shot.exitCode ?? shot.signalCode}): ${reason}`);
+}

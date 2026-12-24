@@ -11,7 +11,10 @@ name: full run of lane-int (all day, one set after another)
 # that is going is never ended by this, and a cancelled one does not count. scripts/ci/full-run.ts has the rule. The schedule asks the same as a push. (GitHub
 # starts a schedule hours late, up to 20 in this repository.) A manual run of this workflow starts what the tip has no run of yet; with `force`, everything.
 #
-# How a set's end starts the next: the run of this workflow that started a set goes on in its job `the next set`, which waits for the set's end on a small
+# A landing goes first: while a merge-queue group or the check of a pull request into main waits for a machine, no set starts, and the kinds of a set that have
+# not been asked for yet wait behind it. For that a set starts in two steps, ci.yml's full run and then the other kinds.
+#
+# How a set's end starts the next: the run of this workflow that started a set goes on in its job `the next set`, which starts the set's second step, waits for its end on a small
 # Linux machine and then starts this workflow once more on lane-int/moss with `ended`. (A `workflow_run` trigger would need no waiting machine, but GitHub
 # starts that only from the default branch's copy of a workflow; a dispatch takes the copy of the branch it names, so this works from here.)
 #
@@ -104,13 +107,15 @@ jobs:
           bun-version-file: .bun-version
 
       # (330 minutes, under a job's six hours at GitHub: a set that goes on longer is waited for again, by the run started below.)
-      - name: Wait until no run of the set is going
+      # First the set's second step, once its big run has its machines and no landing waits for one; then until nothing of it is going.
+      - name: Start the rest of the set, and wait until no run of it is going
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: bun scripts/ci/full-run.ts --repo "$REPO" --wait 330
+        run: bun scripts/ci/full-run.ts --repo "$REPO" --follow 330
 
       - name: Ask for the next one
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
