@@ -456,7 +456,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
-    ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
+    ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }),
+      ...(api.computers?.list === undefined ? {} : { isOut: async (computer: string) => { const all: readonly ComputerView[] = await api.computers!.list!(); return all.length > 0 && !all.some((c) => c.name === computer || c.aliases?.includes(computer) === true); } }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
     ...(core ? { onMove: (id: string, title: string, to: string) => { const s = sessions.find((x) => x.id === id); move.open(id, title, to, s?.project !== undefined ? "project" : s?.chat !== undefined); }, onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
     ...(core && (known ?? []).length > 0 ? {

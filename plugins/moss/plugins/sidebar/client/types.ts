@@ -238,6 +238,8 @@ export interface SidebarProps {
     onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
+    /** Whether an environment isn't one of the person's any more. */
+    isOut?: (computer: string) => Promise<boolean>;
     /** Shows a session's folder on this computer. */
     onFolder?: (id: string, program?: string) => void;
     /** The programs a folder opens in here; asked for as the menu opens. */

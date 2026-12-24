@@ -19,6 +19,7 @@ import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
+import { rewritingHello } from "../../links/tests/rewriting-hello";
 import { deviceIdOf, replacesPhoneBytes, samePhoneBytes } from "../belong";
 import { answerKeyStatement } from "../registry";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
@@ -341,20 +342,24 @@ describe("the methods of the devices' one group", () => {
     expect((await listed(b)).removedHere).toBeUndefined();
   }, 90_000);
 
+  const answers = new WeakMap<MemorySecretStore, ReturnType<typeof generateEd25519>>();
   /** The person pairs a phone with `d`. */
-  const phoneOn = async (net: MemoryNetwork, d: D, name: string) => {
+  const phoneOn = async (net: MemoryNetwork, d: D, name: string, /** With the keys it had, saying so. */ had?: MemorySecretStore) => {
+    const store = had ?? new MemorySecretStore();
     const p = await startDeviceLinks({
-      home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store: new MemorySecretStore(), clock, self: { name, kind: "phone", app: "moss" }, wire: (k) => net.endpoint(k.publicKey),
+      home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store, clock, self: { name, kind: "phone", app: "moss" },
+      wire: (k) => (had === undefined ? net.endpoint(k.publicKey) : rewritingHello(net.endpoint(k.publicKey), (_d, hello) => { hello.again = true; })),
       mainComputer: false, driver: false, memory: false, oneGroup: false,
     });
     stops.push(() => p.close());
-    const answer = generateEd25519(), pub = toBase64(answer.publicKey);
+    const answer = answers.get(store) ?? generateEd25519(), pub = toBase64(answer.publicKey);
+    answers.set(store, answer);
     await p.registry.setOwnAnswerKey(pub, "none", answer.sign(answerKeyStatement(p.key.id, pub, "none")));
     const view = await d.links.pairing.begin();
     const joined = await p.pairing.join(view.qr!);
     await waitFor(() => d.links.pairing.get(view.pairingId)?.status === "words");
     await Promise.all([d.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), p.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
-    return Object.assign(p, { answer });
+    return Object.assign(p, { answer, store });
   };
   const as = (p: DeviceLinks): Caller => ({ kind: "user", client: "ios", device: p.key.id });
   const iphones = async (d: D) => (await listed(d)).devices.filter((x) => x.name === "iPhone");
@@ -419,6 +424,24 @@ describe("the methods of the devices' one group", () => {
     const r = (await a.call("device.revoke", { id: await both(a) }, app)) as { card?: string };
     await press(a, r.card!);
     for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
+  }, 90_000);
+
+  test("a phone paired once more by the key it has is the same entry on every member, in the same statements", async () => {
+    const { a, b, c, net } = await three();
+    const phone = await phoneOn(net, a, "iPhone");
+    for (const d of [a, b, c]) await until("the phone on every list", async () => (await iphones(d)).length === 1);
+    const now = (d: D) => ({ added: d.links.registry.get(phone.key.id)?.addedAt, said: JSON.stringify(d.links.oneGroup!.statements()) });
+    const was = [a, b, c].map(now);
+    await phone.close();
+    const same = await phoneOn(net, a, "iPhone", phone.store);
+    expect(same.key.id).toBe(phone.key.id);
+    // Also with a member it came to through the group.
+    await same.close();
+    await phoneOn(net, c, "iPhone", phone.store);
+    expect(c.links.registry.pairWith(phone.key.id)).toBeDefined();
+    await Bun.sleep(300);
+    expect([a, b, c].map(now)).toEqual(was);
+    for (const d of [a, b, c]) expect((await iphones(d)).map((x) => x.id)).toEqual([phone.key.id]);
   }, 90_000);
 
   test("a key that was said to be one phone with the old one stays when the old one is replaced", async () => {
