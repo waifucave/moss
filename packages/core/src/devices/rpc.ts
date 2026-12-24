@@ -521,7 +521,7 @@ export function answerKeyMethods(deps: AnswerKeyMethodsDeps): Record<string, Met
   const usedHandOvers = new Map<string, number>();
   const live = (): FileDeviceRegistry => {
     const r = deps.registry();
-    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment");
+    if (r === undefined) throw new MethodError(ERR.RETRY, "this environment's device registry isn't open yet: try again in a moment", { code: "not_yet" });
     return r;
   };
   return {

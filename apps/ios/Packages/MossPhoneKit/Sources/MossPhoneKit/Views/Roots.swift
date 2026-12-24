@@ -51,6 +51,9 @@ public struct AppLaunch {
             case "wantedBy": l.scenario = .wantedBy
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "browserAsks": l.scenario = .browserAsks
+            case "browserRefused": l.scenario = .browserRefused
+            case "browserPermissions": l.scenario = .browserPermissions
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
@@ -72,6 +75,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "newModels": l.scenario = .newModels
@@ -806,7 +810,13 @@ public struct MossCodeRoot: View {
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards))
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards, opens: { panel in
+                switch panel {
+                case .changes: sessions.openingChanges = s.id
+                case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .model, .permissions: break
+                }
+            }))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.

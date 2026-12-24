@@ -46,11 +46,34 @@ export function receivedRootOf(home: string): string {
   return join(dirname(h), `${basename(h)}${RECEIVED_SUFFIX}`);
 }
 
+/** What is added to the name of MOSS's home folder to name the folder the chats' own folders are in (`agents/chat.ts`). */
+export const CHATS_SUFFIX = "-chats";
+
+export function chatsRootOf(home: string): string {
+  const h = resolve(home);
+  return join(dirname(h), `${basename(h)}${CHATS_SUFFIX}`);
+}
+
+/** A chat's own folder. Refuses an id that is no session's. */
+export function chatFolderOf(home: string, session: string): string {
+  if (!/^[A-Za-z0-9_-]{1,96}$/.test(session)) throw new ContractError("invalid", "which session?");
+  return join(chatsRootOf(home), session);
+}
+
+/** The root the files and pictures a session is sent are kept under, one folder a session: a chat's is its own folder, which is all it can
+ *  read, and where they stay as long as the chat does; any other session's is the received folder. The engine alone makes a chat's folder,
+ *  at its start, so that it is there says that the session is one. */
+export function sentRootOf(home: string, session: string): string {
+  const chats = chatsRootOf(home);
+  try { if (lstatSync(join(chats, session)).isDirectory()) return chats; } catch { /* not a chat */ }
+  return receivedRootOf(home);
+}
+
 /** Test seam (`packages/core/test/preload.ts`): when set, the received folder must be inside it, or nothing is written. The preload sets it
  *  to the run's own temp root, so no test can reach the folder beside the person's real MOSS home. Never set in a real run. */
 export const TEST_WRITE_ROOT_ENV = "MOSS_TEST_WRITE_ROOT";
 
-function outsideTestRoot(root: string): boolean {
+export function outsideTestRoot(root: string): boolean {
   const fence = process.env[TEST_WRITE_ROOT_ENV];
   if (fence === undefined || fence === "") return false;
   const real = (p: string): string => { try { return realpathSync.native(p); } catch { return resolve(p); } };
@@ -336,6 +359,8 @@ export class FileStager {
    *  is the bot's, in its own scratch folder). Gives back how many uploads the ledger still holds. */
   sweep(): number {
     const l = this.#read();
+    // What a message to a chat named is the chat's, as what a bot was sent is the bot's: only its record goes.
+    const received = (u: Upload): boolean => u.kind === "coding" && !this.#inChat(u);
     const now = this.#o.now();
     let changed = false;
     for (const u of Object.values(l.uploads)) {
@@ -344,14 +369,14 @@ export class FileStager {
       if (gone || u.doomed === true) this.#drop(l, u);
       else if (u.state === "open" && age > this.#limits.partialTtlMs) this.#drop(l, u);
       else if (u.state === "ready" && age > this.#limits.keepMs) this.#drop(l, u);
-      else if (u.state === "sent" && u.kind === "coding" && age > this.#limits.namedKeepMs) this.#drop(l, u);
-      else if (u.state === "sent" && u.kind !== "coding" && age > this.#limits.keepMs) delete l.uploads[u.id];
+      else if (u.state === "sent" && received(u) && age > this.#limits.namedKeepMs) this.#drop(l, u);
+      else if (u.state === "sent" && !received(u) && age > this.#limits.keepMs) delete l.uploads[u.id];
       else continue;
       changed = true;
     }
     // A session that sends a lot keeps the newest of what a message named, up to a size.
     const named = new Map<string, Upload[]>();
-    for (const u of Object.values(l.uploads)) if (u.state === "sent" && u.kind === "coding") named.set(u.session, [...(named.get(u.session) ?? []), u]);
+    for (const u of Object.values(l.uploads)) if (u.state === "sent" && received(u)) named.set(u.session, [...(named.get(u.session) ?? []), u]);
     for (const list of named.values()) {
       let total = list.reduce((n, u) => n + u.size, 0);
       for (const u of list.sort((a, b) => a.touchedAt - b.touchedAt)) {
@@ -369,12 +394,14 @@ export class FileStager {
     return Object.keys(l.uploads).length;
   }
 
+  #inChat(u: Upload): boolean { return u.root === chatsRootOf(this.#o.home); }
+
   /** Takes an upload out of the ledger and removes what it holds: its spool file, or the file it placed (and its folder). A sent bot file is
    *  the bot's. When the placed folder can't be moved away (`#discard`), the record STAYS, marked `doomed` (no message can name it again), and
    *  the next sweep tries again: a file is never left behind untracked. */
   #drop(l: Ledger, u: Upload): void {
     try { unlinkSync(this.#spoolPath(u.id)); } catch { /* not there */ }
-    if (u.dest !== undefined && !(u.state === "sent" && u.kind !== "coding") && !this.#discard(dirname(u.dest), u.root)) {
+    if (u.dest !== undefined && !(u.state === "sent" && (u.kind !== "coding" || this.#inChat(u))) && !this.#discard(dirname(u.dest), u.root)) {
       u.doomed = true;
       return;
     }
@@ -465,10 +492,10 @@ export class FileStager {
    *  can open nothing inside MOSS's home (its sandbox denies the whole home, with no way back in for the session's own `outputs`, and
    *  the manager refuses any request into it), and the project is not a place to put what a phone sends, so its file goes in a
    *  folder of its own beside MOSS's home, `receivedRootOf(home)/<session>/` (`~/.moss-received/<session>/`), which the sandbox lets it read and the
-   *  folder tree names (the agent is told the real path: `promptOf`). */
+   *  folder tree names (the agent is told the real path: `promptOf`). A chat's goes into its own folder (`sentRootOf`). */
   #folders(t: StageTarget): { root: string; base: string } {
     if (t.kind === "coding") {
-      const root = receivedRootOf(this.#o.home);
+      const root = sentRootOf(this.#o.home, t.session);
       return { root, base: join(root, t.session) };
     }
     const root = botPaths(this.#o.home, t.bot!).scratch;

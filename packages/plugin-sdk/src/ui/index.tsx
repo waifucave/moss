@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
+import { CALLBACK_KEY, NOT_YET_ERROR, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -47,7 +47,7 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
-export { placeWords, useWordsAtCursor } from "./words-at-cursor";
+export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
 export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
@@ -170,7 +170,8 @@ function onLayerMessage(listener: (m: LayerMessage) => void): () => void {
 }
 
 // S9: after the core's own overlay closes, the frame gets the focus back but not the element inside it, so the layer
-// restores the element it last had.
+// restores the element it last had. Without scrolling to it: a press that brings the focus back from another frame (a file's viewer)
+// would land on what moved under the pointer, and what the person had scrolled to would be gone.
 let lastFocused: Element | null = null;
 function trackFocus(): void {
   if (typeof document === "undefined") return;
@@ -182,7 +183,7 @@ function trackFocus(): void {
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
-  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus();
+  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus({ preventScroll: true });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -866,7 +867,10 @@ const mountedParts = new Map<string, Set<string>>();
  *  same area, after the tries ran out, starts it again.
  *
  *  Only "not open yet" and a dropped connection are asked again (`notOpenYet`, an allowlist of the link's own words); any
- *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once. */
+ *  other answer, a clear refusal of the core (a missing path, a refused permission, an unknown method), fails at once.
+ *
+ *  An engine that says its side is still starting (`notYet`) is asked again after `NOT_YET_MS`, for as long as it says so: it holds each ask
+ *  while it starts and answers the moment that side is up, and once its start has ended it says something else. */
 const RETRY_TRIES = 10;
 const retryWaitMs = (retry: number): number => (retry < 5 ? 1_000 * 2 ** retry : 30_000);
 /** The messages of a plugin's connection that is not open yet or has dropped, matched anywhere in the message (Electron's
@@ -876,8 +880,17 @@ const NOT_OPEN_YET: readonly RegExp[] = [
   /MOSS Code isn't running/, // apps/desktop/src/main/layer-links.ts:152 and :155 (the pair's connection, or the dial, gave none)
   /\bit gave no proof\b/, // apps/desktop/src/main/layer-links.ts:159 "the endpoint isn't this user's daemon (${why})", why from pair/pair.ts:127 "it gave no proof: ..." (a refused prove clears on a fresh connection, pair.ts:279; a wrong proof or another process says other words and is not retried)
   /\b(?:protocol\.hello|layer\.token) took longer than \d+ ms/, // apps/desktop/src/main/protocol/client.ts:157 `${method} took longer than ${timeoutMs} ms` for the connection-opening steps layer-links.ts:167 (hello) and :153 (layer.token); a timeout of any other call names that call and is not retried
+  // An engine before `not_yet`, whose parts were still starting (packages/core/src/plugin-host/api/areas.ts, `notRunning`).
+  /\bthe (?:bot side|environment node|device links|usage ledger|routine engine|MOSS Browser) isn't running on this environment$/,
   /\bthe connection (?:is )?closed\b/, // apps/desktop/src/main/protocol/client.ts:87 "the connection closed" (a call waiting when the socket closed) and :152 "the connection is closed"
 ];
+/** The core's code for a side that is still starting (`not_yet`), as the bridge carries it: by the error's name, which Electron puts before the message. */
+const NOT_YET = new RegExp(`(?:^|invoking remote method '[^']*': )${NOT_YET_ERROR}: `);
+const NOT_YET_MS = 1_000;
+const notYet = (err: unknown): boolean => (err as { name?: unknown } | null)?.name === NOT_YET_ERROR || NOT_YET.test(err instanceof Error ? err.message : String(err));
+/** When a failed ask is made again (`retries`: how often it was on the schedule above), or undefined when it isn't. */
+const askAgainMs = (err: unknown, retries: number): number | undefined =>
+  notYet(err) ? NOT_YET_MS : retries < RETRY_TRIES && notOpenYet(err) ? retryWaitMs(retries) : undefined;
 const notOpenYet = (err: unknown): boolean => {
   const why = err instanceof Error ? err.message : String(err);
   return NOT_OPEN_YET.some((re) => re.test(why));
@@ -898,11 +911,14 @@ const asking = new Map<string, AreaAsk>();
 /** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
  *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
 function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
-  const areas = subscribed.get(pluginId) ?? new Set<string>();
-  subscribed.set(pluginId, areas);
+  // The browser's events are kept for the parts that asked, one by one, and end with the last of them (`BrowserAreaFrames` in the
+  // app): each part asks for itself, or one that joined another's would hear nothing once that one is gone.
+  const own = area === "browser", whose = own ? `${pluginId}\n${mount}` : pluginId;
+  const areas = subscribed.get(whose) ?? new Set<string>();
+  subscribed.set(whose, areas);
   const nothing = (): void => undefined;
   if (areas.has(area)) return nothing;
-  const key = `${pluginId}\n${area}`;
+  const key = `${whose}\n${area}`;
   const joined = asking.get(key);
   if (joined !== undefined) {
     if (onLate === undefined) return nothing;
@@ -917,12 +933,13 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
       areas.add(area);
       if (ask.failed) for (const w of [...ask.waiters]) w();
     }, (err: unknown) => {
-      if (!notOpenYet(err)) {
+      if (!notYet(err) && !notOpenYet(err)) {
         // A refusal: as before the retries, the area is not kept; a later ask asks again.
         asking.delete(key);
         return;
       }
-      if (ask.retries >= RETRY_TRIES) {
+      const wait = askAgainMs(err, ask.retries);
+      if (wait === undefined) {
         asking.delete(key);
         console.warn(`${pluginId}: the core did not take its "${area}" events after ${RETRY_TRIES + 1} asks; they will not arrive until a part asks again`);
         return;
@@ -932,10 +949,11 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
         // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
         // background part); another mount of the plugin only when the asker's is gone.
         const mounts = mountedParts.get(pluginId);
-        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        const via = mounts?.has(ask.mount) ? ask.mount : own ? undefined : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
-      }, retryWaitMs(ask.retries++));
+      }, wait);
+      if (!notYet(err)) ask.retries++;
     });
   };
   send(mount);
@@ -1039,7 +1057,8 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
     if (id === undefined) {
       // Kept only while the open call is in flight (the core's first values can reach this connection before its answer
       // does); during a retry's wait they belong to no watch of this one and are dropped.
-      if (opening && early.length < 256) early.push(e);
+      // The engine may hold the open call while it starts: the newest are kept, its own first values among them.
+      if (opening && early.push(e) > 256) early.shift();
       return;
     }
     if (e.watch === id) deliver(e);
@@ -1066,14 +1085,15 @@ function layerWatch(mount: string, pluginId: string, path: string, args: readonl
       endedWith(why);
       throw err;
     };
-    if (stopped || retries >= RETRY_TRIES || !notOpenYet(err)) return giveUp();
+    const wait = stopped ? undefined : askAgainMs(err, retries);
+    if (wait === undefined) return giveUp();
     return new Promise<void>((resolve, reject) => setTimeout(() => {
       if (stopped) {
         try { giveUp(); } catch (e) { reject(e); }
         return;
       }
-      open(busy, retries + 1).then(resolve, reject);
-    }, retryWaitMs(retries)));
+      open(busy, notYet(err) ? retries : retries + 1).then(resolve, reject);
+    }, wait));
   });
   };
   const opened = open(0, 0);
@@ -2118,7 +2138,10 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
         // nothing of them otherwise, and drew a pending card as answered.
         setCards((old) => (old.length === rt().cards.length && old.every((c, i) => c === rt().cards[i]) ? old : [...rt().cards]));
       }, (err: unknown) => {
-        if (live && retries < RETRY_TRIES && notOpenYet(err)) timer = setTimeout(read, retryWaitMs(retries++));
+        const wait = live ? askAgainMs(err, retries) : undefined;
+        if (wait === undefined) return;
+        if (!notYet(err)) retries++;
+        timer = setTimeout(read, wait);
       });
     };
     const leave = subscribe(mount, pluginId, "approvals", () => {
@@ -2348,11 +2371,18 @@ function clippedAway(el: HTMLElement, b: DOMRect): boolean {
   return b.top < -1 || b.left < -1 || b.bottom > document.documentElement.clientHeight + 1 || b.right > document.documentElement.clientWidth + 1;
 }
 
+/** Whether something of the window (a dialog, a menu) lies over the middle of `b`: the core's view would draw over it. */
+function coveredAt(el: HTMLElement, b: DOMRect): boolean {
+  if (typeof document.elementFromPoint !== "function") return false;
+  const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  return top !== null && top !== el && !el.contains(top);
+}
+
 /** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element. The
  *  element takes the height the page says it needs (capped by the core); while the core reads the page it holds a short
  *  placeholder, and when no page can be shown (another computer's tool, a refusal, a host with no views) it draws nothing,
  *  so the tool's text result is what shows. */
-export function AppView({ call, className }: AppViewProps) {
+export function AppView({ call, className, fill, fallback }: AppViewProps) {
   const part = usePart();
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<{ gone: boolean; height: number }>({ gone: false, height: 160 });
@@ -2363,7 +2393,7 @@ export function AppView({ call, className }: AppViewProps) {
     let last = "";
     const measure = () => {
       const b = el.getBoundingClientRect();
-      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b);
+      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b) && !(fill === true && coveredAt(el, b));
       const rect = shown ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
       const key = JSON.stringify(rect);
       if (key === last) return;
@@ -2375,11 +2405,11 @@ export function AppView({ call, className }: AppViewProps) {
       if (m.unavailable === true) setView((v) => ({ ...v, gone: true }));
       else if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
     });
-    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null).catch(() => undefined); });
+    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null, true).catch(() => undefined); });
     return () => { off(); stop(); };
-  }, [el, part.mount, call.session, call.callId]);
-  if (view.gone) return null;
-  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: view.height }} />;
+  }, [el, part.mount, call.session, call.callId, fill]);
+  if (view.gone) return <>{fallback}</>;
+  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : view.height }} />;
 }
 
 /** The UI API as lane B declared it. */

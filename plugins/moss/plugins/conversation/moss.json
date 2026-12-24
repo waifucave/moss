@@ -25,6 +25,7 @@
     "approvals.all",
     "devices.read",
     "user.send",
+    "files",
     "network:api.currencyapi.com",
     "network:api.twelvedata.com",
     "network:api.tomorrow.io",
@@ -67,6 +68,16 @@
   ],
   "contributes": {
     "ui": [
+      {
+        "spot": "file.view",
+        "id": "view-markdown",
+        "extensions": [
+          "md",
+          "markdown"
+        ],
+        "text": true,
+        "component": "MarkdownFile"
+      },
       {
         "spot": "conversation",
         "component": "ConversationEntry",

@@ -52,6 +52,15 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+test("Library leads to the page with what the sessions made, and is marked while it shows", async () => {
+  const { routes } = await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
+  expect(routes).toEqual([{ route: "library", params: { title: "Library" } }]);
+  cleanup();
+  await mount({ route: "library", params: { title: "Library" } });
+  expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+});
+
 describe("a row's branch and pull requests", () => {
   const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
   test("the branch with how much changed on it is in the row's tooltip and moves with the session; the row itself carries neither", async () => {
@@ -76,6 +85,14 @@ describe("a row's branch and pull requests", () => {
     await mount();
     expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
   });
+});
+
+test("a session that waits for the person to stop using an app has a quiet mark that says so, never the sign that it needs them", async () => {
+  const waiting = { tasks: 0, children: 0, app: "Chrome" };
+  await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, waiting }, { ...SESSIONS[0]!, waiting }] });
+  const mark = screen.getAllByRole("img", { name: "Waiting until you stop using Chrome" });
+  expect(mark).toHaveLength(1);
+  expect(document.querySelector('[data-status="needs-you"]')).toBeNull();
 });
 
 describe("closing a session's tab", () => {
@@ -286,7 +303,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Label", "Transcript", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
@@ -382,6 +399,28 @@ describe("the sidebar entry", () => {
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });
 
+  test("a label gathers the sessions that share one, before the folders; the menu sets one of the others', a new one, or none", async () => {
+    const root = "home/Studio/projects/moss";
+    const { core } = await mount(undefined, { list: async () => [
+      s("plain", { kind: "coding", root, title: "Plain" }), s("w1", { kind: "coding", root, title: "One", label: "Waiting" }), s("w2", { kind: "coding", root: "home/Studio/other", title: "Two", label: "Waiting" }),
+      s("d", { kind: "coding", root, title: "Three", label: "Done" }), s("p", { kind: "coding", root, title: "Four", label: "Done", pinned: true }),
+    ] });
+    const groups = [...document.querySelectorAll(".cl-sidebar__project")].map((g) => [g.querySelector(".cl-sidebar__project-name")!.textContent, ...[...g.querySelectorAll("[data-session]")].map((r) => (r as HTMLElement).dataset.session)]);
+    expect(groups).toEqual([["Pinned", "p"], ["Done", "d"], ["Waiting", "w1", "w2"], ["moss", "plain"]]);
+    expect(screen.queryByRole("button", { name: /New session in Waiting/ })).toBeNull();
+    const labels = async (id: string) => { await openMenu(id); fireEvent.click(screen.getByRole("menuitem", { name: /^Label/ })); return [...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent); };
+    expect(await labels("plain")).toEqual(["Done", "Waiting", "New label…"]);
+    fireEvent.click([...document.querySelectorAll("[data-second] .cl-menu__label")].find((e) => e.textContent === "Waiting")!);
+    expect(await labels("w1")).toEqual(["Done", "Waiting", "New label…", "No label"]);
+    fireEvent.click(screen.getByText("No label"));
+    await labels("plain");
+    fireEvent.click(screen.getByText("New label…"));
+    const field = screen.getByRole("textbox", { name: "A label for Plain" });
+    fireEvent.change(field, { target: { value: "Later " } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(asked(core)).toEqual([["session.organize", { id: "plain", edit: { label: "Waiting" } }], ["session.organize", { id: "w1", edit: { label: null } }], ["session.organize", { id: "plain", edit: { label: "Later" } }]]);
+  });
+
   test("a session started by another in the same folder stands under it, a step further in for each that did; one whose starter isn't there stays where it is", async () => {
     const root = "home/Studio/projects/moss";
     await mount(undefined, { list: async () => [
@@ -429,6 +468,82 @@ describe("the sidebar entry", () => {
     expect(screen.queryByRole("button", { name: /英語なし/ })).toBeNull();
   });
 
+
+  describe("the switch between chats and coding", () => {
+    const chat = (n: number, extra: Partial<SessionView> = {}) => s(`c${n}`, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/c${n}`, title: `Chat ${n}`, updatedAt: n, ...extra });
+    const list = async () => [...SESSIONS, ...Array.from({ length: 11 }, (_, i) => chat(i + 1)), chat(20, { pinned: true, title: "Kept" }), chat(21, { computer: "Laptop", title: "From there" })];
+    const rows = () => [...document.querySelectorAll("[data-session] .cl-sidebar__names > .cl-sidebar__title")].map((e) => e.textContent);
+    const on = (side: "chat" | "code", session = "code-1", more: Parameters<typeof mount>[1] = {}) => { const to: string[] = []; return mount({ route: "agent", params: { session } }, { list, ...more, props: { side, onSide: (x) => to.push(x) } }).then((m) => ({ ...m, to })); };
+
+    test("on the chats' side: the pinned, then Recent, the newest first, the rest behind Show all; no coding session in between", async () => {
+      const { to, routes } = await on("chat", "c1");
+      // (The one that is open stays in view, however old.)
+      expect(rows()).toEqual(["Kept", "From there", "Chat 11", "Chat 10", "Chat 9", "Chat 8", "Chat 7", "Chat 6", "Chat 5", "Chat 1"]);
+      expect(screen.getByLabelText("On Laptop")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      expect(rows()).toHaveLength(13);
+      fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+      expect(rows()).toHaveLength(10);
+      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      expect(routes).toEqual([{ route: "new", params: { chat: "1" } }]);
+      fireEvent.click(screen.getByRole("button", { name: "Code" }));
+      expect(to).toEqual(["code"]);
+    });
+
+    test("on the coding side: the folders as they were, and no chat", async () => {
+      const { routes, to } = await on("code");
+      expect(rows()).toEqual(expect.arrayContaining(["The panels", "The docs", "Spreads", "Fix the dates"]));
+      expect(rows()).toHaveLength(4);
+      expect(screen.queryByText("Recent")).toBeNull();
+      expect(screen.getByRole("button", { name: "Code" }).getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+      expect(to).toEqual(["chat"]);
+      fireEvent.click(screen.getByRole("button", { name: "New session" }));
+      expect(routes).toEqual([{ route: "new", params: {} }]);
+    });
+
+    test("what waits on the other side is still counted, and its half of the switch says so", async () => {
+      const told: number[] = [];
+      await mount(undefined, { list: async () => [...SESSIONS, chat(1, { needsYou: { cards: 1, questions: 0 } })], props: { side: "code", onSide: () => undefined, onNotice: (n) => told.push(n) } });
+      expect(told.at(-1)).toBe(1);
+      expect(screen.getByRole("button", { name: "Chats: something waits for you" })).toBeTruthy();
+    });
+
+    test("the library stands on both sides", async () => {
+      for (const side of ["chat", "code"] as const) {
+        const { routes } = await on(side, side === "chat" ? "c1" : "code-1");
+        fireEvent.click(screen.getByRole("button", { name: "Library" }));
+        expect(routes).toEqual([{ route: "library", params: { title: "Library" } }]);
+        cleanup();
+      }
+    });
+
+    test("a chat with a label stands under it on the chats' side, a session with the same one on the coding side", async () => {
+      const both = { list: async () => [...SESSIONS, chat(1), chat(2, { label: "Trip" }), s("code-t", { kind: "coding", root: "home/Studio/web", title: "Trip page", label: "Trip" })] };
+      await on("chat", "c1", both);
+      expect(rows()).toEqual(["Chat 2", "Chat 1"]);
+      expect(screen.getByRole("button", { name: /Trip$/ })).toBeTruthy();
+      cleanup();
+      await on("code", "code-1", both);
+      expect(rows()).toContain("Trip page");
+      expect(rows()).not.toContain("Chat 2");
+    });
+
+    test("with no chats yet, Recent says so", async () => {
+      await on("chat", "none", { list: async () => SESSIONS });
+      expect(screen.getByText("No chats yet")).toBeTruthy();
+      expect(rows()).toEqual([]);
+    });
+  });
+
+  test("chats stand together in one group, not each under its own folder", async () => {
+    await mount(undefined, { list: async () => [...SESSIONS, ...["c1", "c2"].map((id) => s(id, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/${id}`, ...(id === "c1" ? { title: "Costs of the trip" } : {}) }))] });
+    const group = screen.getByRole("button", { name: /Chats$/ });
+    expect(group.closest("section, li, div.cl-sidebar__project")!.querySelectorAll("[data-session]").length).toBe(2);
+    expect(screen.queryByText(".moss-chats")).toBeNull();
+    // One with no title yet is a chat, not a session.
+    expect(screen.getByText("New chat")).toBeTruthy();
+  });
 
   test("code sessions are grouped by their folder; a coding session's tab opens on it", async () => {
     const { routes } = await mount({ route: "agent", params: { session: "code-1" } });

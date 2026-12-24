@@ -1,0 +1,33 @@
+package com.waifucave.moss.phone.engine
+
+import com.waifucave.moss.phone.model.BoxAct
+import com.waifucave.moss.phone.model.MessageBox
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** What a coding session's message box asks the engine, and reads of its answers. */
+class MessageBoxCallsTest {
+    @Test fun itIsReadAndPressed() = runBlocking {
+        val asked = mutableListOf<String>()
+        val answers = mutableMapOf(
+            "session.offers" to """{"joins":true,"compacts":true,"sideChats":true,"folders":[],"commands":[{"name":"review","description":"Look it over","kind":"command"},{"name":"tidy","description":"","hint":"which","kind":"skill"}],"waiting":[{"seq":7,"text":"then this [File #1]","images":0,"files":1}]}""",
+            "session.context" to """{"used":0.93,"tokens":93,"window":100}""",
+            "session.takeBack" to """{"text":"then this [File #1]"}""", "session.sideChat" to """{"id":"c9"}""",
+        )
+        val calls = EngineCalls({ method, params -> asked += "$method $params"; Decode.parse(answers[method] ?: """{"ok":true}""") }) { it }
+        val box = calls.messageBox("c1")
+        assertEquals(MessageBox(true, true, true, listOf(MessageBox.Command("review", "Look it over"), MessageBox.Command("tidy", "", "which", skill = true)),
+            listOf(MessageBox.Waiting(7, "then this [File #1]", files = 1)), 0.93), box)
+        assertEquals("then this", box.waiting[0].words)
+        assertEquals("then this [File #1]", calls.act("c1", BoxAct.TakeBack(7)))
+        assertNull(calls.act("c1", BoxAct.SendNow(8)))
+        assertNull(calls.act("c1", BoxAct.Compact))
+        assertEquals("c9", calls.act("c1", BoxAct.SideChat))
+        assertEquals(listOf("""session.offers {"id":"c1"}""", """session.context {"id":"c1"}""", """session.takeBack {"id":"c1","seq":7}""",
+            """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
+        answers["session.offers"] = """{"joins":false,"compacts":false,"commands":[],"waiting":[]}"""
+        assertEquals(MessageBox(), calls.messageBox("c1"))
+    }
+}

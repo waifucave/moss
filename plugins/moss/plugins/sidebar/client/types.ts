@@ -107,9 +107,16 @@ export interface SidebarSession {
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
+  /** The person's own word for it: it stands with the others that have it. */
+  label?: string;
+  /** A chat (`SessionView.chat`); `elsewhere`: the environment it runs on, when it isn't this one. */
+  chat?: true;
+  elsewhere?: string;
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
+  /** The app the person is using, which it waits for. */
+  waitsFor?: string;
 }
 
 /** A project folder and the sessions in it. */
@@ -155,6 +162,13 @@ export interface SidebarProps {
     list(backend: string): void;
     open(token: string): void;
   };
+  /** Which side the window is on, and the switch at the top; none: no switch, everything in one list. */
+  side?: "chat" | "code";
+  onSide?: (side: "chat" | "code") => void;
+  /** The other side has something that waits for the person. */
+  sideWaits?: "chat" | "code";
+  /** The chats' side: the chats that aren't pinned, the newest first, in place of the folders. */
+  chats?: readonly SidebarSession[];
   /** `sidebar.app` buttons. */
   apps?: SidebarApp[];
   /** Draws an app button's own badge: its `sidebar.app` entry's component (§5.4: a UI spot's entry carries one), in
@@ -200,7 +214,7 @@ export interface SidebarProps {
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */

@@ -5,7 +5,7 @@
 // SDK's, and what reaches the bridge is what would reach the app. Any plugin's tests and galleries may use it; it names
 // no plugin. Rendering is the test's own (`@testing-library/react` or a gallery's root).
 import { useEffect, useMemo, type ReactNode } from "react";
-import { foldSessionEvents, type SessionSceneStep } from "@waifucave/moss-protocol";
+import { foldSessionEvents, isSecondaryApprove, type SessionSceneStep } from "@waifucave/moss-protocol";
 // The protocol's sample session scene and its fold, for a plugin's tests and gallery (no copy of them in a plugin).
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
@@ -94,6 +94,7 @@ export interface TestRuntime {
   /** The cards that ask with their title (the app draws the no-internet card so). */
   titledCards?: readonly string[];
   /** The app's icon on a card that asks whether it may be used (a small PNG, base64); its first letter without one. */
+  /** "browser": the person's own browser, whose app the system hasn't named yet. */
   sealedIcon?(cardId: string): string | undefined;
   /** The host's OS, for `when.os` and the mount context. */
   os?: string;
@@ -632,8 +633,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
     dragClaim: async () => ({ error: "no drags in a test layer" }),
-    appView: async (mount, call, rect) => {
-      note("appView", mount, [call.session, call.callId, rect]);
+    appView: async (mount, call, rect, gone) => {
+      note("appView", mount, [call.session, call.callId, rect, ...(gone === true ? ["gone"] : [])]);
       return { state: "hidden" };
     },
     cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },
@@ -652,7 +653,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
         const note = runtime.sealedText?.(cardId, "field:reason");
         const icon = runtime.sealedIcon?.(cardId);
         const reach = runtime.sealedText?.(cardId, "say:always");
-        const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
+        const said = accessCardOf({ access: about.access, ...(icon === "browser" ? { accessRow: "opensky:browser-extension" } : {}), ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
       // A command stands in its own box in code's colours, as the app's preview of one does.
@@ -672,9 +673,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
-      const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
+      const options = runtime.approvals?.cards().find((c) => c.id === cardId)?.options ?? [];
+      const offered = options.find((o) => o.id === option);
       const kind = offered?.kind === "deny" ? "deny" : "approve";
-      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve");
+      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve") || isSecondaryApprove(options, option);
       const says = look === "row" ? runtime.sealedText?.(cardId, "field:always") : look === "next" ? runtime.sealedText?.(cardId, "next:says") : undefined;
       const label = look === "next" ? runtime.sealedText?.(cardId, "next:label") : text;
       if (label === undefined) return "";

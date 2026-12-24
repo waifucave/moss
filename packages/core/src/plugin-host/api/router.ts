@@ -13,11 +13,16 @@
 // * a call the catalog marks not served yet (`notYet`) answers `refused` with why ("isn't available yet"); one it has
 //   that no handler here serves answers `refused` ("not served on this computer"), never a guess.
 //
+// A call for a side of the engine that is still starting (`not_yet`) is held until the start has ended and then made again, checks
+// included, when a page made it or when it is a watch: what a person sees and what a part listens to is there as soon as that side is.
+// A host half's own call is answered at once: the engine's start waits for the plugins', so one that waited for the engine would hold
+// both up.
+//
 // The handlers get the caller the core bound (R7): the session whose tool call the plugin is serving, or the plugin
 // itself, and never anything the plugin wrote.
-import { apiCallAllowed, API_CALLS, withImplied, type ApiCallInfo, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
+import { apiCallAllowed, API_CALLS, listenerArgOf, withImplied, type ApiCallInfo, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
 import { isKindFamily, kindCapability, type Caller, type DataKind, type HostProcess } from "@waifucave/moss-protocol";
-import { ContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
 import type { ApiRouter } from "../../contracts/plugin-host";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
 
@@ -54,7 +59,20 @@ export interface ApiRouterOptions {
   /** The kind (`sessions` or `bots`) of a live picture by its id: `pictures.open` is gated by the kind of the picture it
    *  opens (`picture.read.<kind>`), never by anything the call says. A picture that isn't there has none. */
   pictureKind?: (id: string) => DataKind | undefined;
+  /** While the engine's sides are still coming up: settles when their start has ended. Undefined once it has. */
+  starting?: () => Promise<unknown> | undefined;
+  /** The longest a call is held for that. */
+  startWaitMs?: number;
 }
+
+/** Well inside the time a client waits for an answer (30 s); a longer start is asked for again (`not_yet`). */
+export const START_WAIT_MS = 15_000;
+
+const within = (p: Promise<unknown>, ms: number): Promise<void> => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms);
+  const done = (): void => { clearTimeout(timer); resolve(); };
+  p.then(done, done);
+});
 
 /** The states in which a plugin's host half may use the API (`grantsInForce`'s, for its other connections). */
 const LIVE: ReadonlySet<string> = RUNNING_STATES;
@@ -69,6 +87,22 @@ export function handlerOf(list: readonly ApiHandlers[], path: ApiCallPath): ApiH
 }
 
 export function createApiRouter(o: ApiRouterOptions): ApiRouter {
+  const route = routeOnce(o);
+  return async (call) => {
+    try {
+      return await route(call);
+    } catch (err) {
+      const held = call.process === "ui" || listenerArgOf(call.path) !== undefined;
+      if (!held || !isContractError(err, "not_yet")) throw err;
+      // None: the start ended just now.
+      const up = o.starting?.();
+      if (up !== undefined) await within(up, o.startWaitMs ?? START_WAIT_MS);
+      return await route(call);
+    }
+  };
+}
+
+function routeOnce(o: ApiRouterOptions): ApiRouter {
   return async (call) => {
     const path = call.path as ApiCallPath;
     if (!Object.hasOwn(API_CALLS, path)) throw new ContractError("refused", `${call.path} isn't a call of the plugin API`);
@@ -132,17 +166,19 @@ function targetOf(path: ApiCallPath, args: readonly unknown[], commandOwner?: (n
     if (owner === undefined) throw new ContractError("not_installed", `no command ${name} is installed`);
     return { plugin: owner };
   }
-  if (path === "net.fetch") {
+  if (path === "net.fetch" || path === "net.socket") {
     const raw = args[0];
     let url: URL;
     try {
       url = new URL(typeof raw === "string" ? raw : raw instanceof URL ? raw.href : "");
     } catch {
-      throw new ContractError("invalid", "net.fetch takes an absolute URL");
+      throw new ContractError("invalid", `${path} takes an absolute URL`);
     }
-    if (url.protocol !== "https:" && url.protocol !== "http:") throw new ContractError("invalid", "net.fetch takes an http or https URL");
+    if (path === "net.socket") {
+      if (url.protocol !== "wss:") throw new ContractError("invalid", "net.socket takes a wss URL");
+    } else if (url.protocol !== "https:" && url.protocol !== "http:") throw new ContractError("invalid", "net.fetch takes an http or https URL");
     // The port the request goes to: the URL's, or its scheme's (a `network:` entry without a port means 443 or 80).
-    return { host: url.hostname.toLowerCase().replace(/^\[|\]$/g, ""), port: url.port === "" ? (url.protocol === "https:" ? 443 : 80) : Number(url.port) };
+    return { host: url.hostname.toLowerCase().replace(/^\[|\]$/g, ""), port: url.port === "" ? (url.protocol === "http:" ? 80 : 443) : Number(url.port) };
   }
   return undefined;
 }

@@ -9,7 +9,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconMore, IconPage, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
+import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconMore, IconPage, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconScreen, IconStop, IconText } from "./icons";
 import { Servers } from "./Servers";
 import { S } from "./strings";
 import { whyFailed } from "./why-failed";
@@ -17,7 +17,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onMore }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device, who = "none", onDetect, onServer, runsOn, onMore }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -72,7 +72,7 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
             <IconPage />
             <p className="cl-browser__placeholder-title">{empty ? S.emptyTabTitle(who) : tab ? S.placeholderTitle : S.noTab}</p>
             {(tab || empty) && <p className="cl-browser__placeholder-text">{empty ? S.emptyTabText(who) : S.placeholderText}</p>}
-            {empty && onDetect && <Servers look={onDetect} onOpen={(url) => { setDraft({ tab: tab?.id ?? "", text: url }); void submit(url); }} />}
+            {empty && onDetect && <Servers look={onDetect} onOpen={(s) => { if (onServer) onServer(s); else { setDraft({ tab: tab?.id ?? "", text: s.url }); void submit(s.url); } }} />}
           </div>
         )}
       </div>
@@ -160,6 +160,12 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
           <p className="cl-browser__error" id={errorId} role="alert">
             <IconAlert />
             <span className="cl-browser__error-text">{error}</span>
+          </p>
+        )}
+        {runsOn !== undefined && tab && (
+          <p className="cl-browser__paused" role="status">
+            <IconScreen />
+            <span className="cl-browser__paused-text">{tab.held ? S.runsOnHeld(runsOn) : S.runsOn(runsOn)}</span>
           </p>
         )}
         {paused && !live && (
