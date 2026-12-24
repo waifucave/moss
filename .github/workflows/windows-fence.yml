@@ -49,6 +49,17 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      # The image's own PowerShell toolkits off the machine's module folders, before anything starts MOSS's sandbox: with them every
+      # Windows PowerShell of a setup, a status, a removal and an account's reset spends 25 to 39 s looking for its first cmdlet.
+      - &modules
+        name: The image's PowerShell toolkits off the module folders (this runner only)
+        run: scripts/ci/win-modules.ps1
+
+      # The image's toolchains out of the default profile (1.1 GB, copied into an account at every reset), as in the computers jobs.
+      - &profile
+        name: The image's toolchains out of new Windows accounts (this runner only)
+        run: scripts/ci/win-default-profile.ps1
+
       - &where
         name: Where the job runs
         run: scripts/ci/windows-fence/probe-env.ps1
@@ -139,6 +150,8 @@ jobs:
     steps:
       - *checkout
       - *bun
+      - *modules
+      - *profile
       - *where
       # Only consumers of the executable can reuse it. The ACL tests need the fresh patched source tree.
       - &launcher-cache
@@ -189,6 +202,8 @@ jobs:
     steps:
       - *checkout
       - *bun
+      # (standard-user.ps1 sets the default profile's toolchains aside itself: the user it makes has them, as the runner's own user does)
+      - *modules
       - *where
       - *launcher-cache
       - *checked-launcher
@@ -210,6 +225,8 @@ jobs:
     steps:
       - *checkout
       - *bun
+      # (standard-user.ps1 sets the default profile's toolchains aside itself: the user it makes has them, as the runner's own user does)
+      - *modules
       - *where
       - *launcher-cache
       - *checked-launcher

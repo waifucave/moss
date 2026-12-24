@@ -88,6 +88,9 @@ function Invoke-AsUserHere([string]$Label, [string[]]$Lines, [int]$Seconds = 180
 $probe = "powershell -NoProfile -Command `"'session: ' + (Get-Process -Id `$PID).SessionId + ' admin: ' + ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')`""
 $code = Invoke-AsUser "whoami" @("whoami", $probe) 300
 if ($code -ne 0) { throw "the user's first task failed ($code)" }
+# The user's own profile is made (its first logon, above) with the image's toolchains in it, as the runner's own user has them: the rows about a
+# person's tools need them there. The accounts the sandbox makes from here on get the default profile a person's computer has.
+& (Join-Path $Root "scripts/ci/win-default-profile.ps1")
 # Lane PW (srt-win patch 0006): the home's own listing at each stage; MOSS makes nothing in it to protect a name. The
 # registry hive's files (ntuser*) change names on their own and are left out.
 function Home-Listing {
