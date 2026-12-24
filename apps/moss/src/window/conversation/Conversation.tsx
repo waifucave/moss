@@ -45,6 +45,7 @@ import { bridge, dividerTime, shortTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
+import { shortName } from "../fileName";
 import type { Attached, Attachment, ShownFile, BotRow, CardRow, Message, QuestionState, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
@@ -655,7 +656,7 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
                 <MossIcon name="file" size={20} />
               </span>
               <span className="attachment__text">
-                <span className="attachment__name">{f.name}</span>
+                <span className="attachment__name">{isGone ? f.name : shortName(f.name)}</span>
                 <span className="attachment__kind">{isGone ? "not found" : kindOf(f.name)}</span>
               </span>
             </>

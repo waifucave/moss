@@ -976,6 +976,8 @@ struct FileSign: View {
         let end = (name as NSString).pathExtension
         return AttachmentSymbol.forName(name) == .image ? "Image" : end.isEmpty ? "File" : end.uppercased()
     }
+    /// The name without its type, for where the type stands under it.
+    static func short(_ name: String) -> String { let s = (name as NSString).deletingPathExtension; return s.isEmpty ? name : s }
     var body: some View {
         MossGlyph(AttachmentSymbol.forName(name), size: sign).foregroundStyle(quiet ? Theme.subtle : Theme.fileInk)
             .frame(width: side, height: side)
@@ -994,11 +996,12 @@ struct FileBlock: View {
         if tooLarge { return "Too large for this device" }
         return FileSign.kind(name)
     }
+    private var said: String { tooLarge ? name : FileSign.short(name) }
     var body: some View {
         HStack(spacing: 12) {
             FileSign(name: name, quiet: tooLarge)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.body.weight(.semibold)).foregroundStyle(tooLarge ? Theme.subtle : .primary).fadesWhenLong(wrapLines: 1)
+                Text(said).font(.body.weight(.semibold)).foregroundStyle(tooLarge ? Theme.subtle : .primary).fadesWhenLong(wrapLines: 1)
                 Text(line).font(.footnote).foregroundStyle(Theme.subtle)
             }
         }
@@ -1008,7 +1011,7 @@ struct FileBlock: View {
         .bubbleRim()
         .contentShape(BubbleRim.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("File: \(name), \(line)")
+        .accessibilityLabel("File: \(said), \(line)")
     }
 }
 

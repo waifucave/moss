@@ -6,6 +6,7 @@ import { createContext, useEffect, useRef, useState, type ReactNode } from "reac
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { dragOf } from "./drags";
+import { shortName } from "./fileName";
 import { bridge } from "./bridge";
 import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
@@ -91,7 +92,7 @@ function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: read
   return <div className="side__files">{files.length > 0 ? <h3>Sent to you</h3> : null}<ul className="side__list">{[...files].reverse().map((f) => (
     <li key={`${f.seq}-${f.n}`}><button type="button" {...dragOf({ ...f, bot: bot.id })} onClick={() => onFile(f)}>
       <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" draggable={false} /> : <MossIcon name="file" size={20} />}</span>
-      <span className="side__words">{f.name}<small>{kindOf(f.name)}</small></span>
+      <span className="side__words" title={f.name}>{shortName(f.name)}<small>{kindOf(f.name)}</small></span>
     </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} /></div>;
 }
 

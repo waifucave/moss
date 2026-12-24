@@ -293,3 +293,6 @@ Questions stay in the chat. In MOSS Code on the iPhone and the iPad (the same sc
 
 To build: on the Mac the card is the engine's sealed page, whose press check reads what lies round it (`press.ts`): a frame under a filter reads as hidden there, so the glass must lie behind the frame and not on what holds it (Apple's own glass, as in the test window, does), and only the frame's height moves; the card's page says its own title in the box (in the mockup it asks where it stands). One page a card: behind the bell and in the box at once needs two, or the bell opens the chat. Moving between bots with a card waiting grows the box again. While a card that holds nobody up waits, nothing can be written to that bot until it is answered: meant so (the owner: "command cards are meant to be answered"). No X and no way to put it aside: who doesn't want it presses Deny. Tests that look for a card in the chat.
 
+## A file's name (all devices, the owner's word, 2026-12-24)
+
+Where a file's type stands under its name (the cards in the chat, the Library) the name goes without it: "Release notes" over "PDF". Its whole name stays where the type isn't said: too large, not found, the message box with its size, the file's own page in the sidebar. Tests that look for "Release notes.pdf" on a card.

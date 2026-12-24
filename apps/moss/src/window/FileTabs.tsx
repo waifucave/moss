@@ -1,5 +1,6 @@
 // Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip, in the bot's folder) opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
+import { shortName } from "./fileName";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
@@ -44,9 +45,6 @@ export function useFileTabs(): Tabs {
   }), []);
   return { files, front: files.find((f) => f.key === at), open, show, close };
 }
-
-/** The name without its ending: the icon says the kind, and the whole name shows under the pointer. */
-const shortName = (name: string): string => name.replace(/(?<=.)\.[a-z0-9]{1,8}$/i, "");
 
 export function FileTabs({ tabs }: { tabs: Tabs }) {
   const row = useRef<HTMLDivElement>(null), front = tabs.front?.key;

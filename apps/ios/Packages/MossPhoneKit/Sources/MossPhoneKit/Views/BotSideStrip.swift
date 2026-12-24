@@ -228,7 +228,7 @@ private struct SideFiles: View {
                 LazyVStack(spacing: 0) {
                     ForEach(files) { f in
                         Button { onFile(f) } label: {
-                            SideListRow(name: f.file.name, line: (f.file.name as NSString).pathExtension.uppercased()) {
+                            SideListRow(name: FileSign.short(f.file.name), line: (f.file.name as NSString).pathExtension.uppercased()) {
                                 if let data = f.file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: data) {
                                     Image(uiImage: image).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 10))
                                 } else {
