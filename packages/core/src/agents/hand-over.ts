@@ -28,7 +28,7 @@ export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1) });
  *  again under it (the answer was lost), it is the same session. */
 export const Begin = z.object({
   start: z.string().regex(/^[0-9a-f]{24}$/),
-  backend: z.string().min(1).max(128), root: z.string().min(1).max(4096), model: upTo(200), effort: upTo(32), title: upTo(120),
+  backend: z.string().min(1).max(128), /** None for a chat: that gets a folder of its own there. */ root: z.string().min(1).max(4096).optional(), chat: z.literal(true).optional(), model: upTo(200), effort: upTo(32), title: upTo(120),
   definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
   /** It is a project's main agent (`projects.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
   projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
@@ -40,7 +40,7 @@ type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
   host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
-  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start">;
+  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
   startable?(backend: string): boolean;
@@ -83,7 +83,10 @@ export class HandOver {
       going = (async () => {
         const had = host.list().find((v) => host.handed(v.id)?.move === start)?.id;
         if (had !== undefined) return had;
-        const { sessionId } = await this.o.manager.start({ ...p, computer: this.o.self(), prompt: "", caller: { kind: "user", device: "", clientMessageId: "" } });
+        const { root, chat, backend, ...rest } = p, caller = { kind: "user" as const, device: "", clientMessageId: "" };
+        if (chat !== true && root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
+        const { sessionId } = chat === true ? await this.o.manager.startChat({ caller, prompt: "", ...(rest.model === undefined ? {} : { model: rest.model }), ...(rest.effort === undefined ? {} : { effort: rest.effort }), ...(rest.visual === undefined ? {} : { visual: true }) })
+          : await this.o.manager.start({ ...rest, backend, root: root!, computer: this.o.self(), prompt: "", caller });
         host.keepHere(sessionId, start);
         return sessionId;
       })().finally(() => this.#begun.delete(start));
