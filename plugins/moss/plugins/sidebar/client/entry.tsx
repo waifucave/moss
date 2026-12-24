@@ -200,6 +200,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [sources, setSources] = useState<{ id: string; name: string; computer: string }[]>([]);
   const [outside, setOutside] = useState<{ looking: boolean; rows: readonly OutsideRow[]; failed: readonly string[] } | undefined>(undefined);
   const lookedFor = useRef(0);
+  /** What an answer held that came once the list was closed (an agent's start can wait on a card, and a press on it closes the list): the next press shows it. */
+  const cameLate = useRef<{ at: number; list: { looking: boolean; rows: readonly OutsideRow[]; failed: readonly string[] } } | undefined>(undefined);
   const [looks, setLooks] = useState(new Map<string, AgentMarkProps["backend"]>());
   const [branching, setBranching] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -476,18 +478,22 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
     onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
   };
-  // Every agent is asked at once, on one press. An answer to an earlier look is dropped.
+  // Every agent is asked at once, on one press.
   const find = () => {
     if (!core) return;
-    const nth = ++lookedFor.current, here = (then: () => void) => { if (nth === lookedFor.current) then(); };
+    const nth = ++lookedFor.current, late = cameLate.current;
+    cameLate.current = undefined;
+    // (The engine takes what it listed for a quarter of an hour.)
+    if (late !== undefined && Date.now() - late.at < 10 * 60_000) return setOutside(late.list);
+    const show = (list: NonNullable<typeof outside>) => { if (nth === lookedFor.current) setOutside(list); else if (list.rows.length > 0) cameLate.current = { at: Date.now(), list }; };
     setOutside({ looking: true, rows: [], failed: [] });
-    void core.call("agent.listOutside", {}).then((r: { sessions: { token: string; folder: string; title: string; updatedAt?: number; backend?: string }[]; failed?: string[] }) => here(() => {
+    void core.call("agent.listOutside", {}).then((r: { sessions: { token: string; folder: string; title: string; updatedAt?: number; backend?: string }[]; failed?: string[] }) => {
       const name = (id: string | undefined) => sources.find((b) => b.id === id)?.name ?? id, many = new Set(r.sessions.map((x) => x.backend)).size > 1;
-      setOutside({
+      show({
         looking: false, failed: (r.failed ?? []).map((id) => name(id)!),
         rows: r.sessions.map(({ backend, ...x }) => ({ ...x, ...(many && backend !== undefined ? { agent: name(backend)! } : {}) })).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)),
       });
-    }), () => here(() => setOutside({ looking: false, rows: [], failed: sources.map((b) => b.name) })));
+    }, () => show({ looking: false, rows: [], failed: sources.map((b) => b.name) }));
   };
   const closeFound = useCallback(() => { lookedFor.current++; setOutside(undefined); }, []);
   // The search window has it too: the shell gets the way to it while an agent here can be asked.

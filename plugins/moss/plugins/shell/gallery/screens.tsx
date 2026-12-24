@@ -617,7 +617,7 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   ...more,
 });
 /** Two agents here that had conversations of their own. */
-const OUTSIDE = [["Harbour drawing, second try", "projects/moss", 0.6, "claude"], ["Tide tables as a page", "code/tides", 2, "opencode"], ["Offline character builder", "code/builder", 26, "opencode"],
+const OUTSIDE = [["Harbour drawing, second try", "projects/moss", 0.6, "claude"], ["Tide tables as a page", "code/tides", 2, "opencode"], ["Colours for the ferry map", "code/ferry", 26, "opencode"],
   ["A long title that says what the whole conversation was about and then goes on", "projects/garden-planner", 74, "claude"], ["Poster for the opening", "projects/moss", 24 * 9, "opencode"], ["Names for the lanterns", "code/lantern", 24 * 400, "claude"]] as const;
 const outside = (list: () => unknown = () => ({ sessions: OUTSIDE.map(([title, folder, hours, backend], i) => ({ token: `outside-${i}`, title, folder, updatedAt: Date.now() - hours * 3_600_000, backend })) })): ScreenConfig => busy({
   opens: [".cl-sidebar__find"],

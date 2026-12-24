@@ -1001,6 +1001,38 @@ test("the list says that it looks, that nothing was found, and which agent could
   expect(said()).toBeUndefined();
 });
 
+test("an answer that comes once the list was closed is there at the next press, without asking again", async () => {
+  const answers: ((v: unknown) => void)[] = [];
+  const { core } = await mount(undefined, { outside: true, calls: { "agent.listOutside": () => new Promise((r) => answers.push(r)) } });
+  const press = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: "Find other sessions" })); await settle(); });
+  await press();
+  await press();
+  await act(async () => { answers[0]!({ sessions: [{ token: "a", title: "One", folder: "a" }] }); await settle(); });
+  expect(found()).toEqual([]);
+  await press();
+  expect(found()).toEqual([["One", "a"]]);
+  expect(core.calls.filter((c) => c.method === "agent.listOutside")).toHaveLength(1);
+});
+
+test("the window's search gets the way to the list while an agent can be asked: it brings the sidebar and its code side back, and asks once", async () => {
+  let find: (() => void) | undefined;
+  const went: unknown[] = [];
+  const props = { onFinds: (f: (() => void) | undefined) => { find = f; }, collapsed: true, onCollapsedChange: (c: boolean) => went.push(c), side: "chat" as const, onSide: (s: string) => went.push(s) };
+  await mount(undefined, { props });
+  expect(find).toBeUndefined();
+  cleanup();
+  const { core } = await mount(undefined, { outside: true, props });
+  await act(async () => { find!(); await settle(); });
+  expect([went, core.calls.filter((c) => c.method === "agent.listOutside").length]).toEqual([[false, "code"], 1]);
+});
+
+test("a session whose upper one is archived or went into a project stands at the top level, with no way up to offer", async () => {
+  const at = (id: string, more: Partial<SessionView> = {}) => s(id, { kind: "coding", root: "home/Studio/moss", title: id, ...more });
+  await mount(undefined, { list: async () => [at("upper"), at("stays", { under: "upper" }), at("away", { archived: true }), at("left", { under: "away" }), at("inside", { project: { id: "inside", name: "P" } }), at("behind", { under: "inside" })] });
+  const depth = (id: string) => document.querySelector(`[data-session="${id}"]`)!.closest(".cl-sidebar__agent")!.getAttribute("data-depth");
+  expect(["upper", "stays", "left", "behind"].map(depth)).toEqual([null, "1", null, null]);
+});
+
 test("Nest under: a list beside the menu, the last used first, without itself and what stands below it; a pick and the way back", async () => {
   const at = (id: string, updatedAt: number, more: Partial<SessionView> = {}) => s(id, { kind: "coding", root: `home/Studio/${id}`, title: id, updatedAt, ...more });
   const { core } = await mount(undefined, { list: async () => [at("lead", 1), at("docs", 5), at("child", 9, { parent: "lead" }), at("away", 8, { archived: true }), at("plan", 7, { project: { id: "p", name: "P" } as never })],

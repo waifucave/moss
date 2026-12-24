@@ -13,6 +13,14 @@ describe("which session stands under which", () => {
     expect([...parentsIn(list)]).toEqual([["moved", "other"], ["child", "lead"]]);
   });
 
+  test("a round that two environments made between them is broken: every one of it is drawn, once", () => {
+    const list = [s("a", { under: "b" }), s("b", { under: "a" }), s("c", { under: "a" })];
+    const parents = parentsIn(list);
+    expect(topOf("c", parents)).toBe("b");
+    expect(drawn(nested(list.map((x) => row(x.id)), parents))).toEqual(["b", "  a", "    c"]);
+    expect(placesFor("c", list).map((x) => x.id).sort()).toEqual(["a", "b"]);
+  });
+
   test("it can stand under any other coding session but those below it, the last used first", () => {
     const list = [s("a", { updatedAt: 1 }), s("b", { under: "a", updatedAt: 9 }), s("c", { parent: "b", updatedAt: 8 }), s("d", { updatedAt: 3 }), s("e", { updatedAt: 5 }), s("chat", { chat: {} as never }), s("put", { archived: true })];
     expect(placesFor("a", list).map((x) => x.id)).toEqual(["e", "d"]);
