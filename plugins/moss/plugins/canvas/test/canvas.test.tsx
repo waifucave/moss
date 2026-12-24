@@ -702,6 +702,16 @@ describe("the canvas never stands empty while there are sessions", () => {
     expect(inView(block("s0")!)).toBe(true);
   });
 
+  test("a press let go outside the canvas is over: the keyboard's next block still comes into view", async () => {
+    mount({ scene: many(8), playedTo: 0, barHeight: 45 });
+    await waitFor(() => expect(nodes()).toHaveLength(8));
+    fireEvent.pointerDown(head("s0"), { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(document.body, { button: 0, pointerId: 1 });
+    expect(inView(block("s7")!)).toBe(false);
+    act(() => head("s7").focus());
+    expect(inView(block("s7")!)).toBe(true);
+  });
+
   test("panned past the last of them, the nearest is back once the canvas rests; going on over a gap is let be", async () => {
     mount({ scene: many(2), playedTo: 0, barHeight: 45, places: JSON.stringify({ s1: { x: 48, y: 5_000 } }) });
     await waitFor(() => expect(nodes()).toHaveLength(2));

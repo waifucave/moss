@@ -228,6 +228,13 @@ export function Canvas(p: CanvasProps) {
   }, [v.x, v.y, v.k, seenRects.map((r) => `${r.x},${r.y}`).join(" "), boxSize, released]); // eslint-disable-line react-hooks/exhaustive-deps
   // What gets the focus is shown: a block the keyboard goes to, an opened one's composer. Never under a press, which is on what is seen.
   const pressing = useRef(false);
+  useEffect(() => {
+    // Heard on the window: a press can end outside the canvas.
+    const ended = () => { pressing.current = false; };
+    window.addEventListener("pointerup", ended, true);
+    window.addEventListener("pointercancel", ended, true);
+    return () => { window.removeEventListener("pointerup", ended, true); window.removeEventListener("pointercancel", ended, true); };
+  }, []);
   const onFocusIn = (e: ReactFocusEvent<HTMLDivElement>) => {
     const node = (e.target as Element).closest?.<HTMLElement>(".cv-node");
     const el = viewport.current;
@@ -441,8 +448,6 @@ export function Canvas(p: CanvasProps) {
         ref={viewport}
         style={{ backgroundSize: `${22 * v.k}px ${22 * v.k}px`, backgroundPosition: `${v.x}px ${v.y}px` }}
         onPointerDownCapture={() => { pressing.current = true; }}
-        onPointerUpCapture={() => { pressing.current = false; }}
-        onPointerCancelCapture={() => { pressing.current = false; }}
         onFocus={onFocusIn}
         onPointerDown={onViewportDown}
         onPointerMove={onMove}
