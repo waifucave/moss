@@ -2278,6 +2278,8 @@ button.cl-tab--start[data-selected] {
 .cl-opening {
   display: grid;
   gap: 14px;
+  /* The day stands 22 px under the bar, nearer than a conversation's first words. */
+  margin-top: -11px;
   padding-inline: 4px;
   color: var(--moss-color-text);
 }
