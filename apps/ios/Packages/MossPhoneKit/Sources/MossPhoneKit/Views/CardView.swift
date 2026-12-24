@@ -424,7 +424,7 @@ struct CardButtonLook: ViewModifier {
     let filled: Bool
     /// The environment that takes the answer can't be reached: the button is there and rests until it is back.
     var rests = false
-    func body(content: Content) -> some View { look(content).opacity(rests ? 0.45 : 1) }
+    @ViewBuilder func body(content: Content) -> some View { if rests { look(content).opacity(0.45) } else { look(content) } }
     @ViewBuilder private func look(_ content: Content) -> some View {
         if filled { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
     }
