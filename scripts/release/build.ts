@@ -104,6 +104,7 @@ import { launcherProblem } from "../../packages/core/src/fence/windows-launcher"
 import { packageApp, packageLocalApps } from "./local-mac";
 import { nameGuardPath, runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
+import { filesIn, sizeLines, sizeProblems } from "./installer-sizes";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
 import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
@@ -980,6 +981,10 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     // Everything this build left against the artifact table (scripts/release/artifacts.ts), both ways: a file the table doesn't
     // name, and a file of the table that wasn't built.
     problems.push(...builtArtifactProblems(version, [a.os], a.channel, readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)));
+    // None too large to release (GitHub's 2 GiB, red from 1.9).
+    const sizes = filesIn(outDir);
+    for (const line of sizeLines(sizes)) console.log(`release/build: ${line}`);
+    problems.push(...sizeProblems(sizes));
     const measured = measuresIn(outDir);
     for (const ch of a.channel === "latest" ? (["latest", "beta"] as const) : (["beta"] as const)) {
       const path = join(outDir, feedFile(ch, a.os));
