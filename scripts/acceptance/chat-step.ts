@@ -60,8 +60,16 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     await rest(one);
-    const doc = await press("Edit, under the last message", ".cl-conv-user:last-of-type [data-asked=edit], [data-asked=edit]");
-    await until("the message as a field", 10_000, async () => ((await cdp.evaluate(doc, `document.querySelector('.cl-conv-user__field')?.value === ${JSON.stringify(FIRST)}`)) === true ? true : undefined));
+    // (Every message of the person's has an Edit: the last one's, scrolled to as a person does.)
+    const { doc, x, y } = await until("Edit, under the last message", 30_000, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const at = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll('.cl-conv-user')].filter((m) => m.innerText.includes(${JSON.stringify(FIRST)})).at(-1)?.querySelector('[data-asked=edit]'); if (!b) return ''; b.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = b.getBoundingClientRect(); return r.width > 0 ? JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 }) : ''; })()`).catch(() => "");
+        if (typeof at === "string" && at !== "") return { doc: d.session, ...(JSON.parse(at) as { x: number; y: number }) };
+      }
+      return undefined;
+    });
+    await cdp.click(doc, x, y);
+    await until("the message as a field", 10_000, async () => ((await cdp.evaluate(doc, `document.querySelector('.cl-conv-user__field')?.value === ${JSON.stringify(FIRST)}`)) === true ? true : undefined), async () => `the field says: ${String(await cdp.evaluate(doc, "document.querySelector('.cl-conv-user__field')?.value ?? 'there is no field'"))}`);
     await cdp.evaluate(doc, "document.querySelector('.cl-conv-user__field').select()");
     await cdp.send("Input.insertText", { text: ANEW }, doc);
     await picture(ctx, "chat-edit");
