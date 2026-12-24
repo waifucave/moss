@@ -182,6 +182,8 @@
     {"name": "styles", "sizes": ["wide"], "steps": [{"run": ["view.stylesPane", {"value": true}]}]},
     {"name": "rename", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-quiet-rename]"}]},
     {"name": "own-tools", "steps": [{"run": ["tools.customizeRibbon", {"qatAdd": "view.marks"}]}, {"run": ["tools.customizeRibbon", {"qatAdd": "review.spelling"}]}, {"run": ["tools.customizeRibbon", {"qatAdd": "file.print"}]}]},
+    {"name": "own-list", "sizes": ["wide"], "steps": [{"run": ["tools.customizeRibbon", {"qatAdd": "review.spelling"}]}, {"from": "middle", "x": 222, "y": 264}, {"x": 900, "y": 484}]},
+    {"name": "own-card", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}, {"x": 867, "y": 355}, {"x": 304, "y": 525, "button": "right"}]},
     {"name": "more", "sizes": ["wide"], "steps": [{"from": "middle", "x": 206, "y": 264}]},
     {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
