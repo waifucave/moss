@@ -18,7 +18,7 @@ import {
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
-import { sessionMotion } from "@waifucave/moss-protocol";
+import { sessionMotion, type AtWork } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
@@ -572,7 +572,7 @@ export class MossEngine {
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
-    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(botsRun !== undefined ? { botsRun } : {}), ...(this.atWork.length > 0 ? { atWork: this.atWork } : {}), ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.secretPrompts.length ? { secretPrompts: this.secretPrompts } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.chatPairResult ? { chatPairResult: this.chatPairResult } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(this.settingsRev > 0 ? { settingsRev: this.settingsRev } : {}), ...(this.routinesRev > 0 ? { routinesRev: this.routinesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
   }
 
   /** The notices newest first, with how many are unseen. */
@@ -725,6 +725,7 @@ export class MossEngine {
       const had = this.client !== undefined;
       this.client = undefined;
       this.secretPrompts = [];
+      this.atWork = [];
       this.stopSetupTries();
       if (had) for (const l of [...this.connectionLostListeners]) l();
     }
@@ -796,6 +797,7 @@ export class MossEngine {
     this.stopSetupTries();
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
     void this.refreshPrompts();
+    void this.loadAtWork(client);
     this.deviceRows.clear();
     if (this.connectedOnce) this.devicesRev++;
     this.connectedOnce = true;
@@ -1097,6 +1099,9 @@ export class MossEngine {
           this.placements.delete(e.id);
           MossEngine.remember(this.resolvedCards, e.id);
         }
+        break;
+      case "computers_at_work_changed":
+        if (Array.isArray(e.list)) { this.atWork = e.list as AtWork[]; this.heardAtWork = true; }
         break;
       case "secret_prompts_changed": void this.refreshPrompts(); break;
       case "pairing_changed":
@@ -1955,6 +1960,23 @@ export class MossEngine {
     } catch {
       return { ok: false };
     }
+  }
+
+  /** Who uses this computer now; an event that came first is newer. An older engine has no such list. */
+  private atWork: AtWork[] = [];
+  private heardAtWork = false;
+  private async loadAtWork(client: EngineClient): Promise<void> {
+    this.heardAtWork = false;
+    const r = await client.request<{ list: AtWork[] }>("computers.atWork", {}, 10_000).catch(() => undefined);
+    if (client !== this.client || this.heardAtWork || r === undefined) return;
+    this.atWork = r.list;
+    this.changed();
+  }
+
+  /** Stops the turn of one that uses this computer, wherever it runs. When it can't be reached, the engine's list says so. */
+  async stopWork(session: string): Promise<void> {
+    if (!this.atWork.some((w) => w.session === session)) return;
+    await this.client?.request("session.interrupt", { id: session }, 15_000).catch((err: unknown) => this.log(`engine: a stop from the menu bar wasn't done (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */

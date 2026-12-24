@@ -955,6 +955,7 @@ function wireBridge(): void {
       pushPresence();
     }
     if (a.dismiss === true) menuPanel.dismiss();
+    if (typeof a.stopWork === "string" && personPressed(w)) void engine.stopWork(a.stopWork);
     if (a.open && personPressed(w)) {
       menuPanel.close();
       if (a.open === "settings") showSettings("menu-bar");

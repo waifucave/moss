@@ -70,6 +70,25 @@ export const HoldView = z.object({
 });
 export type HoldView = z.infer<typeof HoldView>;
 
+/** A bot, a coding session or an agent that uses an app or the screen of this environment now: what the menu bar's sign stands for. */
+export const AtWork = z.strictObject({
+  /** The conversation, whose `session.interrupt` stops it wherever its turn runs. */
+  session: SessionId,
+  kind: z.enum(["sessions", "bots"]),
+  /** The bot's name, or the session's title. */
+  name: utf16(200, 1),
+  /** The environment its turn runs on, when that is another one. */
+  on: ComputerName.optional(),
+  /** The app, by its name; left out for the whole screen. */
+  app: utf16(80, 1).optional(),
+  /** It only looks: it has not clicked or typed there. */
+  looks: z.boolean(),
+  /** The person pressed Stop and that environment couldn't be asked: its next act here is refused. */
+  unreached: z.literal(true).optional(),
+  since: Timestamp,
+});
+export type AtWork = z.infer<typeof AtWork>;
+
 /** One of MOSS's own windows on a computer, which a computer-use plugin must not act on (§5.5). */
 export const MossWindow = z.object({
   id: utf16(128),
@@ -245,6 +264,12 @@ export const COMPUTERS_METHODS = {
     chat: NOT_A_SETTING.noControl,
     params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
     doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
+  }),
+  computersAtWork: defineMethod({
+    name: "computers.atWork", owner: "J", roles: ["app"], userOnly: true,
+    chat: "reads",
+    params: Empty, result: z.object({ list: z.array(AtWork).max(256) }),
+    doc: "Which bots, sessions and agents use an app or the screen of this environment now, for the menu bar's sign.",
   }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",
@@ -556,6 +581,7 @@ export const MountStatusChangedEvent = coreEvent("computers_mount_changed", { st
 export const ComputerChangedEvent = coreEvent("computer_changed", { computer: ComputerView });
 export const ComputerRemovedEvent = coreEvent("computer_removed", { name: ComputerName });
 export const HoldsChangedEvent = coreEvent("holds_changed", { computer: ComputerName, holds: z.array(HoldView), userWorking: z.boolean() });
+export const AtWorkChangedEvent = coreEvent("computers_at_work_changed", { list: z.array(AtWork).max(256) });
 export const ActionRunningEvent = coreEvent("action_running", { computer: ComputerName, running: z.boolean() });
 export const ToolOutputEvent = coreEvent("tool_output", { callId: utf16(128, 1), session: SessionId.optional(), chunk: utf16(1_000_000), stream: z.enum(["stdout", "stderr"]) });
 
@@ -619,6 +645,11 @@ export const COMPUTERS_EVENTS = {
     type: "holds_changed", owner: "J", roles: ["app", "layer"], capability: "computers.control", schema: HoldsChangedEvent,
     fixture: { type: "holds_changed", ts: 1781270000000, computer: "Studio", holds: [{ id: "h_1", computer: "Studio", target: { kind: "window", app: "com.apple.Safari", window: "Checkout" }, session: "s_alpha", pluginId: "opensky", since: 1781269990000 }], userWorking: false },
     doc: "A computer's holds or user-working mark changed.",
+  }),
+  atWorkChanged: defineEvent({
+    type: "computers_at_work_changed", owner: "J", roles: ["app"], schema: AtWorkChangedEvent,
+    fixture: { type: "computers_at_work_changed", ts: 1781270000000, list: [{ session: "s_alpha", kind: "bots", name: "Alpha", app: "Notes", looks: false, since: 1781269990000 }] },
+    doc: "A bot, a session or an agent began or ended using an app or the screen of this environment, or went to another app: the whole list.",
   }),
   actionRunning: defineEvent({
     type: "action_running", owner: "J", roles: ["app"], schema: ActionRunningEvent,

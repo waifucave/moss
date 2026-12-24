@@ -23,7 +23,7 @@ import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, t
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
-import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
+import { APP_METHODS, AtWorkChangedEvent, COMPUTERS_METHODS, type AtWork, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
 import { BROWSER_ASSETS, createBrowserHost, isBrowserContents, type BrowserHost } from "./browser/index";
@@ -1405,7 +1405,7 @@ async function ready(): Promise<void> {
         void installs.downloaded(version);
       },
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));
-    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted) }, log));
+    tray = withCodePanel(new AppTray<import("./tray-menu").TrayActions>(join(here, "icons"), { open: () => void openMainWindow(), quit: () => void requestQuit("tray"), restart: (s) => void restart(s), managePlugins: () => void openPage("plugins"), line: (ref) => runTrayLine(ref), toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap), toggleSoundMute: () => setSoundMuted(!prefs.soundMuted), stopWork }, log));
     trayState = { safeMode, strings: runtime.coreStrings(), soundMuted: prefs.soundMuted };
     syncFourFingerTap();
     refreshTray();
@@ -2325,6 +2325,10 @@ function makePair(): Pair {
     }
     // lane HS: the host's state, so a window lets the screen's parts go once a host owns them, and takes them back after.
     if (type === "host_changed") hostStatusHeard(params);
+    if (type === "computers_at_work_changed") {
+      const change = AtWorkChangedEvent.safeParse(params);
+      if (change.success) { atWorkHeard = true; workNow(change.data.list); }
+    }
     // lane HS: the host's tabs, for the panel that shows them while the window runs no pages.
     if (type === "tab_changed" && program === "code") { const t = TabChangedEvent.safeParse(params); if (t.success) remoteViews().tabChanged(t.data.tab); }
     if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) { remoteViews().tabClosed(t.data.id); floatNow?.tabClosed(t.data.id); } }
@@ -2453,11 +2457,14 @@ function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey
   if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
 }
 
+let codePanel: CodePanel | undefined;
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
-  return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
+  codePanel = new CodePanel(here, () => pair?.client, sends, async session => {
     await openFromAnywhere(session === undefined ? { newSession: true } : { session });
-  }));
+  });
+  codePanel.stopWork = stopWork;
+  return item.withPanel(codePanel);
 }
 
 function hostTrayActions(): HostTrayActions {
@@ -2471,6 +2478,7 @@ function hostTrayActions(): HostTrayActions {
     line: (ref) => runTrayLine(ref),
     toggleFourFingerTap: () => setFourFingerTap(!prefs.fourFingerTap),
     toggleSoundMute: () => setSoundMuted(!prefs.soundMuted),
+    stopWork,
   };
 }
 
@@ -2690,6 +2698,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   // A new connection's router starts the book afresh before its events can come (it is followed already, at the connection's
   // first subscription); a registry reload on the same one keeps what its events said.
   enginePlaces.follow(client);
+  void readAtWork(client);
   // A surface's `when.setting` is read again on each connection (a setting changed while away sent no event here).
   surfaceSettings.clear();
   await client.request("events.subscribe", { areas: [...APP_EVENT_AREAS] }).catch(() => undefined);
@@ -2873,6 +2882,7 @@ function stateChanged(s: PairState): void {
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
+  if (s.kind !== "connected") workNow([]);
   if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
@@ -2887,7 +2897,7 @@ function stateChanged(s: PairState): void {
   // again when one comes), it is asked to draw again, so it says so instead.
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" });
   const status = pairStatusLine(s, pair.stuck !== undefined);
-  tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), ...(status !== undefined ? { status } : {}) });
+  tray?.show({ safeMode: runtime.safeMode, strings: runtime.coreStrings(), atWork: atWorkRows, ...(status !== undefined ? { status } : {}) });
 }
 
 /** The daemon asks the app to open a window or a place in it (§3.1, lane B's `app.show`), checked against its schema. */
@@ -3622,6 +3632,28 @@ const modeOf = (s: Surface): PutAway => surfaceModes.get(s.ref) ?? (prefs.hidden
 /** The tray lines plugins added that toggle a surface (`app.tray` with `toggles`), by the surface's ref. */
 const trayToggleOf = (ref: string) => runtime.trayEntries().find((t) => t.surface === ref);
 
+/** Who uses an app or the screen of this computer now, for the menu bar item, its panel and its menu. */
+let atWorkRows: AtWork[] = [];
+let atWorkHeard = false;
+function workNow(list: AtWork[]): void {
+  if (list.length === 0 && atWorkRows.length === 0) return;
+  atWorkRows = list;
+  if (codePanel !== undefined) codePanel.atWork = list;
+  refreshTray();
+}
+/** The list now; an event that came first is newer. An engine that is older has none. */
+async function readAtWork(client: DaemonClient): Promise<void> {
+  if (tray === undefined) return;
+  atWorkHeard = false;
+  await client.request("events.subscribe", { areas: ["computers"] }, 5_000).catch(() => undefined);
+  const r = COMPUTERS_METHODS.computersAtWork.result.safeParse(await client.request("computers.atWork", {}, 5_000).catch(() => undefined));
+  if (r.success && !atWorkHeard && pair.client === client) workNow(r.data.list);
+}
+/** The person's Stop: the ordinary one, which the engine takes to where the turn runs. When it can't, the list says so. */
+function stopWork(id: string): void {
+  void pair?.client?.request("session.interrupt", { id }, 15_000).catch((err: unknown) => log(`tray: a stop wasn't done (${why(err)})`));
+}
+
 /** The tray's menu as the plugins' lines and the surfaces' states say. */
 function refreshTray(): void {
   if (trayState === undefined) return;
@@ -3632,7 +3664,7 @@ function refreshTray(): void {
     return { ref: t.ref, title: t.title, hidden: s !== undefined && modeOf(s) === "hidden" };
   });
   const tapTitles = [...surfaces.values()].filter((s) => s.tap).map((s) => trayToggleOf(s.ref)?.title ?? s.id);
-  trayState = { ...trayState, lines, tapTitles, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
+  trayState = { ...trayState, lines, tapTitles, atWork: atWorkRows, ...(touches !== null && touches !== undefined ? { fourFingerTap: prefs.fourFingerTap } : {}) };
   tray?.show(trayState);
 }
 

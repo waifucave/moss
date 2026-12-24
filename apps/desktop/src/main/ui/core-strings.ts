@@ -2,6 +2,7 @@
 // plugin's keys, except the `moss.card.` and `moss.ok.` keys, which only trusted tables may (strings.ts). The core
 // root, the welcome guide and safe mode's plugin manager read these; so do the main process's menus and dialogs.
 import type { LocaleValue } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { WORK_WORDS } from "../../../../../packages/app-release/src/menu-work";
 
 export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
   // The core root
@@ -164,6 +165,7 @@ export const CORE_STRINGS_EN: Readonly<Record<string, LocaleValue>> = {
 
   // The main process
   "moss.core.tray.open": "Open MOSS Code",
+  ...Object.fromEntries(Object.entries(WORK_WORDS).map(([key, words]) => [`moss.core.work.${key}`, words])),
   "moss.core.tray.hide-item": "Hide {title}",
   "moss.core.tray.show-item": "Show {title}",
   "moss.core.tray.four-finger-tap": "Four-Finger Tap Hides and Shows {titles}",

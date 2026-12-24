@@ -1,9 +1,11 @@
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { FaceCanvas, faceCss, makeBot, NEUTRAL } from "@waifucave/moss-plugin-sdk/ui/faces";
+import type { AtWork } from "@waifucave/moss-protocol";
 import type { MenuPreferences, MossView } from "../shared/view";
 import { Conversation } from "./conversation/Conversation";
 import { bridge } from "./bridge";
+import { WORK_WORDS, workLine } from "../../../../packages/app-release/src/menu-work";
 import { Row, Toggle } from "../../../../plugins/moss/plugins/settings/client/rows";
 
 const keys = (shortcut: string) => shortcut.startsWith("Control") ? ["Ctrl", "Alt", "Shift", shortcut.slice(-1)] : ["⌘", "⌥", "⇧", shortcut.slice(-1)];
@@ -22,7 +24,8 @@ export function MenuSettings({ initial: prefs, onChange }: { initial: MenuPrefer
   </>;
 }
 
-export function MenuPanel({ preview }: { preview?: string }) {
+/** `work`: the pictures' own rows. */
+export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[] }) {
   const [view, setView] = useState<MossView>();
   const [prefs, setPrefs] = useState<MenuPreferences>();
   const [selected, select] = useState<string>();
@@ -83,6 +86,12 @@ export function MenuPanel({ preview }: { preview?: string }) {
   const look = makeBot(bot?.name ?? "MOSS", bot?.face as Parameters<typeof makeBot>[1]);
   // On the neutral bot's black or white the send arrow flips too; on every other colour it is the panel's text.
   const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
+  const at = work ?? view.atWork ?? [];
+  const working = at.length > 0 ? <div className="menu-work" role="group" aria-label="Using this computer">{at.map(w => {
+    const line = workLine(w);
+    return <div key={w.session + (w.on ?? "")} role="status"><MossIcon name="computer-use" size={15} /><span title={line}>{line}</span>
+      {!w.unreached && <button aria-label={"Stop " + w.name} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;
+  })}</div> : null;
   return <div className="menu-bar-panel" ref={box} style={tint as CSSProperties}>
     <button className="menu-full icon-button" aria-label="Open conversation in MOSS" onClick={() => api.menuAction?.({ open: "conversation" })}>
       <MossIcon name="sidebar" size={17} />
@@ -97,6 +106,7 @@ export function MenuPanel({ preview }: { preview?: string }) {
         return <button key={b.id} aria-pressed={b.id === bot.id} aria-label={status ? b.name + ", " + status : b.name}
           onClick={() => { select(b.id); showList(false); }}><span>{b.name}</span>{status && <MossIcon name="dot" size={20} />}</button>;
       })}</div>}
+      {working}
       <div className="menu-field">
         {prefs.tip && !prefs.unavailable && <div className="menu-tip">
           <button aria-label="Dismiss shortcut tip" onClick={() => { setPrefs({ ...prefs, tip: false }); api.menuAction?.({ dismiss: true }); }}><MossIcon name="close" size={12} /></button>
@@ -105,6 +115,6 @@ export function MenuPanel({ preview }: { preview?: string }) {
         </div>}
         <Conversation key={bot.id} compact bot={bot} cards={cards} talk={view.talk} panelOpen={false} onPanel={() => {}} />
       </div>
-    </> : <p>{view.botsLoading ? "Loading bots" : "Add a bot in MOSS"}</p>}
+    </> : <>{working}<p>{view.botsLoading ? "Loading bots" : "Add a bot in MOSS"}</p></>}
   </div>;
 }

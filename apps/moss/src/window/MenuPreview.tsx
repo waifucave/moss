@@ -5,8 +5,9 @@ import { useLayoutEffect, useRef } from "react";
 import { botPixels, defaultGaze, gazes } from "../main/bot-item";
 import { chevronPixels } from "../../../desktop/src/main/icons";
 import { markFrame, panelFrame, panelTarget } from "../../../../packages/app-release/src/menu-motion";
-import { sessionButton, watchSessionList } from "../../../desktop/src/core/menu-row";
-import { codeShard, recentCode } from "../../../desktop/src/code-menu";
+import { sessionButton, watchSessionList, workRow } from "../../../desktop/src/core/menu-row";
+import { workPixels } from "../../../../packages/app-release/src/menu-work";
+import { codeShard, recentCode, shardPixels } from "../../../desktop/src/code-menu";
 import { botSVG } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { MenuPanel } from "./MenuPanel";
 
@@ -26,7 +27,34 @@ function Sample({ gaze, dark, lit, large }: { gaze: keyof typeof gazes; dark: bo
   return <canvas ref={ref} width={size} height={size} style={{ width: large ? 72 : 18, imageRendering: "pixelated" }} />;
 }
 
+/** Two at work, as the engine lists them: a bot here, and a session of another environment that only looks. */
+const WORK = [
+  { session: "s_1", kind: "bots" as const, name: "Fern", app: "Notes", looks: false, since: 1 },
+  { session: "s_2", kind: "sessions" as const, name: "Check the shop page", on: "Studio", app: "Safari", looks: true, since: 2 },
+];
+
+/** The item of both apps as it is and while somebody is at work: real size and large, on both bars. */
+function WorkMarks() {
+  const mark = (code: boolean, working: boolean, scale: 1 | 2) => { const m = code ? shardPixels(false, undefined, scale) : botPixels(false, false, scale); return working ? workPixels(m, false, scale) : m; };
+  return <div style={{ width: 560, background: "var(--list-bg)", padding: 16 }}>{[false, true].map(dark => <div key={String(dark)} style={{ background: dark ? "#252525" : "#fff", padding: 14, marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+    {[false, true].flatMap(code => [false, true].map(working => <span key={String(code) + String(working)} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <Mask mask={mark(code, working, 1)} dark={dark} size={18} width={18} /><Mask mask={mark(code, working, 2)} dark={dark} size={36} width={72} />
+    </span>))}
+  </div>)}</div>;
+}
+
+function Mask({ mask, dark, size, width }: { mask: Uint8Array; dark: boolean; size: number; width: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const ctx = ref.current!.getContext("2d")!, image = ctx.createImageData(size, size);
+    for (let i = 0; i < mask.length; i += 4) { image.data.fill(dark ? 255 : 0, i, i + 3); image.data[i + 3] = mask[i + 3]!; }
+    ctx.putImageData(image, 0, 0);
+  }, [mask, dark, size]);
+  return <canvas ref={ref} width={size} height={size} style={{ width, imageRendering: "pixelated" }} />;
+}
+
 export function MenuPreview({ scene }: { scene: string }) {
+  if (scene === "work-marks") return <WorkMarks />;
   if (scene === "flight") return <FlightStrip />;
   if (scene === "marks") return <div style={{ width: 720, background: "var(--list-bg)", color: "var(--text)", padding: 20 }}>
     <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 10 }}>MOSS　 Menu bar</div>
@@ -50,7 +78,7 @@ export function MenuPreview({ scene }: { scene: string }) {
       </div>)}
     </div>
     <div style={{ position: "absolute", top: 24, left: 70, backdropFilter: "blur(18px)", borderRadius: 16, overflow: "hidden" }}>
-      {scene === "code" ? <CodePreview /> : <MenuPanel preview={scene.startsWith("juniper-") ? "juniper" : scene} />}
+      {scene === "code" || scene === "code-work" ? <CodePreview working={scene === "code-work"} /> : scene === "work" ? <MenuPanel preview="fern" work={WORK} /> : <MenuPanel preview={scene.startsWith("juniper-") ? "juniper" : scene} />}
     </div>
   </div>;
 }
@@ -93,8 +121,8 @@ function FlightStrip() {
   </div>;
 }
 
-function CodePreview() {
-  const ref = useRef<HTMLDivElement>(null);
+function CodePreview({ working }: { working: boolean }) {
+  const ref = useRef<HTMLDivElement>(null), work = useRef<HTMLDivElement>(null);
   const design = codeShard();
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
   useLayoutEffect(() => {
@@ -107,6 +135,7 @@ function CodePreview() {
       ["Update examples", "Documentation", "idle"],
       ["Review drafts", "Studio", "idle"],
     ].map(([title, root, status], i) => ({ id: String(i), title, root, status: status!, updatedAt: 10 - i, ...(i === 1 ? { needsYou: { cards: 1, questions: 0 } } : {}) })));
+    if (working) work.current!.replaceChildren(...WORK.map(w => workRow(w, async () => {})));
     ref.current!.replaceChildren(...rows.map(row => sessionButton(row, () => {})));
     return watchSessionList(ref.current!);
   }, []);
@@ -115,6 +144,7 @@ function CodePreview() {
     <button className="menu-full icon-button" aria-label="New session"><MossIcon name="plus" size={17} /></button>
     <div className="menu-face"><img alt="Waiting for you" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(botSVG(design, { size: 36, piece: dark ? "#fff" : "#111" }))} /></div>
     <span className="menu-name">MOSS Code</span>
+    {working && <div className="menu-work" ref={work} />}
     <div id="running" ref={ref} />
   </div>;
 }

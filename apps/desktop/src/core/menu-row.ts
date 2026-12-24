@@ -1,4 +1,21 @@
 import type { CodeRow } from "../code-menu";
+import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
+import { WORK_WORDS, workLine, type AtWorkRow } from "../../../../packages/app-release/src/menu-work";
+
+/** One who uses this computer now, with its Stop. */
+export function workRow(w: AtWorkRow, stop: (session: string) => Promise<unknown>) {
+  const row = document.createElement("div"), text = document.createElement("span");
+  row.setAttribute("role", "status");
+  text.textContent = text.title = workLine(w);
+  row.append(iconElement("computer-use", 15), text);
+  if (w.unreached) return row;
+  const button = document.createElement("button");
+  button.textContent = WORK_WORDS.stop;
+  button.setAttribute("aria-label", "Stop " + w.name);
+  button.onclick = () => { button.disabled = true; void stop(w.session).finally(() => { button.disabled = false; }); };
+  row.append(button);
+  return row;
+}
 
 export function sessionButton(s: CodeRow, open: (id: string) => void) {
   const button = document.createElement("button");
