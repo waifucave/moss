@@ -71,8 +71,24 @@ public struct ConversationScreen: View {
     private var staysAtEnd: Bool { atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) }
     /// What comes in is gone along with too: not while a card waits, whose buttons would move under a finger.
     private var followsEnd: Bool { staysAtEnd && waitingCards.isEmpty }
-    /// How much of the conversation is in sight, and how much there is.
-    private struct Space: Equatable { var sight: CGFloat, content: CGFloat }
+    /// How much of the conversation is in sight (`open`: less the top bar too), and how much there is.
+    private struct Space: Equatable { var sight: CGFloat, open: CGFloat, content: CGFloat }
+    @State private var place = CardPlace()
+    /// With the keyboard up the last card stands with its heading under the top bar, until they scroll or the keyboard goes.
+    @State private var headed: String?
+    @State private var keyboardUp = false
+
+    /// Where they stand once the keyboard takes its room: at the end, over the field. A card whose heading they haven't had on screen, and which is
+    /// higher than the space that is left, stands with its heading at the top instead; its answers come with one scroll.
+    private func standOverKeyboard(_ proxy: ScrollViewProxy, _ animation: Animation?) {
+        guard staysAtEnd, !userScrolling, hold.look == nil else { return }
+        if keyboardUp, let card = waitingCards.last, headed == card.id || (cards.waitsToBeSeen(card) && !place.showsHeadingAtEnd(card.id)) {
+            headed = card.id
+            withAnimation(animation) { proxy.scrollTo(card.hash, anchor: .top) }
+        } else {
+            withAnimation(animation) { proxy.scrollTo("end", anchor: .bottom) }
+        }
+    }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
@@ -216,6 +232,8 @@ public struct ConversationScreen: View {
                             .onGeometryChange(for: CardHold.Stand.self) {
                                 .init(content: $0.frame(in: .named(cardContentSpace)).minY, screen: $0.frame(in: .global))
                             } action: { was, now in
+                                // (`CardView`'s own 14 points, and the room over the first card.)
+                                place.heading[card.id] = now.content + 14 + (card.id == pending.first?.id ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : 0)
                                 hold.stands(card.id, was, now, newest: newest, goes: messages.last?.role == .user, in: edges.top.scrollView)
                             }
                             .id(card.id)
@@ -314,7 +332,7 @@ public struct ConversationScreen: View {
             }
             .onScrollPhaseChange { _, phase, context in
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-                if phase == .interacting { leftInitialPosition = true }
+                if phase == .interacting { leftInitialPosition = true; headed = nil }
                 // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
                 if userScrolling {
                     let end = context.geometry.chatAtEnd
@@ -324,9 +342,23 @@ public struct ConversationScreen: View {
             }
             // While a card waits, what changes size keeps its top (an opened card). The keyboard and a field that grows are no such change: they
             // take of the space over them, and the card's answers would be behind them. The end goes along, in the keyboard's own movement.
-            .onScrollGeometryChange(for: Space.self) { .init(sight: $0.containerSize.height - $0.contentInsets.bottom, content: $0.contentSize.height) } action: { was, now in
-                guard now.sight < was.sight - 0.5, abs(now.content - was.content) < 0.5, staysAtEnd, !followsEnd, !userScrolling, hold.look == nil else { return }
-                withAnimation(.interpolatingSpring(mass: 3, stiffness: 1_000, damping: 500)) { proxy.scrollTo("end", anchor: .bottom) }
+            .onScrollGeometryChange(for: Space.self) {
+                let sight = $0.containerSize.height - $0.contentInsets.bottom
+                return .init(sight: sight, open: sight - $0.contentInsets.top, content: $0.contentSize.height)
+            } action: { was, now in
+                place.open = now.open; place.content = now.content
+                guard now.sight < was.sight - 0.5, abs(now.content - was.content) < 0.5, !followsEnd else { return }
+                standOverKeyboard(proxy, .interpolatingSpring(mass: 3, stiffness: 1_000, damping: 500))
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false; headed = nil }
+            // The first card comes when the keyboard is up already (a chat opened to write in at once).
+            .onChange(of: waitingCards.map(\.id)) { was, now in
+                guard keyboardUp, was.isEmpty, now.count == 1 else { return }
+                Task { @MainActor in
+                    await FrameClock.presented()
+                    standOverKeyboard(proxy, nil)
+                }
             }
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
@@ -389,7 +421,7 @@ public struct ConversationScreen: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 // The keyboard can finish resizing after the scroll view applies its size-change anchor.
-                if staysAtEnd, !userScrolling, hold.look == nil { proxy.scrollTo("end", anchor: .bottom) }
+                standOverKeyboard(proxy, nil)
             }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
@@ -669,6 +701,13 @@ enum ReplyStyle: Equatable {
 extension EnvironmentValues {
     @Entry var replyStyle: ReplyStyle = .bubbles
 }
+/// Where the cards' headings stand in the conversation, how high it is, and how much of it is in sight.
+@MainActor private final class CardPlace {
+    var heading: [String: CGFloat] = [:], content: CGFloat = 0, open: CGFloat = 0
+    /// At the end of the conversation the card's heading is in sight too, as the card counts it (`whenSeen`).
+    func showsHeadingAtEnd(_ id: String) -> Bool { heading[id].map { $0 >= content - open - 1 } ?? false }
+}
+
 enum ChatRhythm {
     static let sameSpeaker: CGFloat = 4
     static let endGap: CGFloat = 16
