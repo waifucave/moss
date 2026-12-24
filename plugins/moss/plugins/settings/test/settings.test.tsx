@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
-import { copyingOf } from "../client/copying";
+import { copyingOf, onlyOnMain } from "../client/copying";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
@@ -323,7 +323,9 @@ describe("the settings window", () => {
     setup({ section: "devices", onMakeMain: () => undefined, values: { ...VALUES, devices: [{ id: "d1", name: "Studio", kind: "computer", main: true, here: true }, { id: "d2", name: "Laptop", kind: "computer", ...copyingOf({ on: "Studio", waiting: [{ computer: "laptop", files: 3 }] }, "Laptop") }] } });
     expect(screen.getByText(/3 files are still being copied to Studio/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Make Laptop the main environment" }) as HTMLButtonElement).disabled).toBe(false);
-    expect([copyingOf({ on: "Studio", waiting: [] }, "Laptop"), copyingOf(undefined, "Laptop")]).toEqual([{}, {}]);
+    const space = { on: "Studio", files: 4, waiting: [] };
+    expect([copyingOf(space, "Laptop"), copyingOf(undefined, "Laptop")]).toEqual([{}, {}]);
+    expect([onlyOnMain(space, "studio"), onlyOnMain(space, "Laptop"), onlyOnMain(undefined, "Studio")]).toEqual([4, 0, 0]);
   });
 
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {

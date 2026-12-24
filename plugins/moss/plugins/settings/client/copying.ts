@@ -2,7 +2,7 @@
 // (`library.space`): MOSS's settings and MOSS Code's say the same.
 import type { SettingsDevice } from "./types";
 
-export interface LibrarySpace { on: string; waiting: { computer: string; files: number; noRoom?: true }[] }
+export interface LibrarySpace { on: string; /** The files that lie on the main environment. */ files: number; waiting: { computer: string; files: number; noRoom?: true }[] }
 const AGAIN_MS = 10_000;
 
 /** Reads it while the devices are shown. The function returned ends that. An engine that keeps no files says nothing. */
@@ -17,4 +17,9 @@ export function watchCopying(call: (method: string, params: unknown) => Promise<
 export function copyingOf(space: LibrarySpace | undefined, name: string): Pick<SettingsDevice, "copying"> {
   const w = space?.waiting.find((x) => x.computer.toLowerCase() === name.toLowerCase());
   return w === undefined ? {} : { copying: { files: w.files, to: space!.on, ...(w.noRoom === undefined ? {} : { noRoom: true as const }) } };
+}
+
+/** The files that lie on the main environment only: said before that role is handed on or it leaves (its row's buttons for that). */
+export function onlyOnMain(space: LibrarySpace | undefined, name: string): number {
+  return space?.on.toLowerCase() === name.toLowerCase() ? space.files : 0;
 }

@@ -1,5 +1,5 @@
 // The files the library keeps on this environment: what a bot or session attached to a message, and what the person attached. A copy made at
-// the sending, so the original may change; each content once, however often it was sent. `<home>/library/`, where no bot or session reads:
+// the sending, so the original may change; each content once, however often it was sent. `<home>/library/`, which a bot reads as the rest of the home and only the engine writes:
 //
 //   files/<ab>/<sha256>   the contents
 //   kept.jsonl            what was kept, handed on to the main environment, and deleted (one line each, the last word on an id counts)
