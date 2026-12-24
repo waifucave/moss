@@ -85,6 +85,37 @@ export function pageHeaders(csp: string): Record<string, string> {
   return { ...webHeaders(), "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp };
 }
 
+/** A page a session made (an HTML file of the library), shown in the same isolated view as an MCP Apps page: scripts and styles of its
+ *  own, pictures and sounds it holds, no network, no frames, no forms. It gets no bridge either: what it posts isn't answered. */
+export const MADE_PAGE_CSP = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "img-src data: blob:",
+  "media-src data: blob:",
+  "font-src data:",
+  "connect-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "form-action 'none'",
+].join("; ");
+export const MADE_PAGE_MAX = 16 * 1024 * 1024;
+/** The library's file a placement names (`AppViewProps.call.callId`), or undefined: a tool call's page. */
+export const madePageOf = (callId: string): string | undefined => /^page:\d{1,16}:(.+)$/s.exec(callId)?.[1];
+
+/** The page read from the engine (`library.read`), a piece at a time. */
+export async function readMadePage(id: string, read: (p: { id: string; whole: true; offset: number }) => Promise<{ size?: number; dataBase64?: string; next?: number; why?: string }>): Promise<{ csp: string; html: string; maxHeight: number }> {
+  const pieces: Buffer[] = [];
+  for (let offset: number | undefined = 0; offset !== undefined; ) {
+    const r = await read({ id, whole: true, offset });
+    if (r.dataBase64 === undefined || (r.size ?? 0) > MADE_PAGE_MAX || (r.next !== undefined && r.next <= offset)) throw new Error(r.why ?? "the page can't be shown");
+    pieces.push(Buffer.from(r.dataBase64, "base64"));
+    offset = r.next;
+  }
+  return { csp: MADE_PAGE_CSP, html: new TextDecoder().decode(Buffer.concat(pieces)), maxHeight: 10_000 };
+}
+
 /** Whether a navigation inside the view stays in it: the host page and the page, on the view's own origin, and nothing else
  *  (`about:srcdoc` and `about:blank` carry no content a page could use to leave). */
 export function appNavigationAllowed(id: string, url: string): boolean {
@@ -122,6 +153,8 @@ export function appRequestAllowed(url: string, origins: readonly string[]): bool
 /** Who may place an MCP Apps page: only a part that draws a conversation, which is a part its OK let read one (spec §5.4:
  *  `sessions.read` for code sessions, `conversation.read` for bots'), the same rule that lets it see the call whose page this is.
  *  Enforced in main (`moss:app-view`): any other part's request changes nothing. */
-export function mayPlaceAppView(capabilities: ReadonlySet<string>): boolean {
+export function mayPlaceAppView(capabilities: ReadonlySet<string>, callId = ""): boolean {
+  // A page of the library is a file's content.
+  if (madePageOf(callId) !== undefined) return capabilities.has("sessions.read") && capabilities.has("files");
   return capabilities.has("sessions.read") || capabilities.has("conversation.read");
 }

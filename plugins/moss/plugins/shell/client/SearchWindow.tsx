@@ -52,7 +52,7 @@ export interface SearchProps {
 }
 
 interface Item extends Thing { icon: ReactNode; side?: string; waits?: true; off?: true; more?: MenuItem[]; file?: string; run(): void }
-interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; computer: string; project?: { name: string }; off?: true }
+interface Library { id: string; name: string; at: number; /** What made it; without one it is the person's own, made in the library. */ session?: string; title?: string; /** What made it is a chat. */ chat?: true; computer: string; project?: { name: string }; off?: true }
 
 /** What of a coding routine is shown here. */
 interface Routine { id: string; name: string; computer: string; state: string; offline?: true; needsYou?: true; running?: string }
@@ -153,7 +153,7 @@ export function SearchWindow(p: SearchProps) {
         run: () => (f.off === true && session !== undefined ? onSession(session) : onFile?.(f.id)),
         more: [
           ...(canOpen && f.off !== true ? (["open", "reveal"] as const).map((how) => ({ id: how, label: how === "open" ? S.openInApp : S.showInFolder, action: true, onPick: done(() => latest.current.onFileOpen!(f.id, how)) })) : []),
-          ...(session !== undefined ? [{ id: "session", label: S.goToSession, action: true, onPick: done(() => latest.current.onSession(session)) }] : []),
+          ...(session !== undefined ? [{ id: "session", label: f.chat === true ? S.goToChat : S.goToSession, action: true, onPick: done(() => latest.current.onSession(session)) }] : []),
         ],
       };
     }),

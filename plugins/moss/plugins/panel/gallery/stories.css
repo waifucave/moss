@@ -1,1 +1,5 @@
 
+.story-library {
+  display: flex;
+  height: 100%;
+}

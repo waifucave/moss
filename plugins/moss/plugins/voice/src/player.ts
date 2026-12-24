@@ -23,6 +23,8 @@ const LEAD_SECONDS = 0.03;
 export const END_SLACK_MS = 500;
 /** An utterance whose stream hasn't ended goes after this long with nothing new. */
 export const STALL_MS = 8_000;
+/** The same for one that is still being written: its writer may stop to think. */
+export const WRITTEN_STALL_MS = 20_000;
 
 /** What the player needs of the browser's audio (a fake in the tests). */
 export interface AudioSourceLike {
@@ -67,6 +69,10 @@ export interface UtteranceMeta {
   id: string;
   /** The user asked for it (the speak button): it waits its turn instead of replacing the bot's reply. */
   asked?: boolean;
+  /** More of the reply the bot is saying: it waits for that instead of replacing it. */
+  next?: boolean;
+  /** Its text is still being written. */
+  written?: boolean;
 }
 
 type State = "waiting" | "taking" | "playing";
@@ -129,7 +135,7 @@ export class SpeechPlayer {
   begin(meta: UtteranceMeta): boolean {
     if (this.#muted) return false;
     const u: Utterance = { ...meta, state: "waiting", held: [], ended: false, sources: new Set(), cursor: 0, until: Infinity, last: this.#now() };
-    if (meta.asked !== true) {
+    if (meta.asked !== true && meta.next !== true) {
       // A newer reply of the bot's takes the place of one waiting.
       for (const w of this.#queue.slice(1)) if (w.bot === meta.bot && w.asked !== true) this.#drop(w, false);
       const head = this.#queue[0];
@@ -187,7 +193,9 @@ export class SpeechPlayer {
   hold(utterance: string, on: boolean): void {
     if (on) {
       this.#holds.add(utterance);
-      for (const u of [...this.#queue].reverse()) if (u.state !== "waiting") this.#drop(u, true);
+      const cut = new Set(this.#queue.filter((u) => u.state !== "waiting").map((u) => u.bot));
+      // What waited to go on with the reply he talks over goes with it.
+      for (const u of [...this.#queue].reverse()) if (u.state !== "waiting" || (u.next === true && cut.has(u.bot))) this.#drop(u, true);
     } else {
       this.#holds.delete(utterance);
       this.#pump();
@@ -290,12 +298,13 @@ export class SpeechPlayer {
 
   #arm(u: Utterance): void {
     if (u.timer !== undefined) this.#clearTimeout(u.timer);
-    const due = u.ended ? u.until : Math.max(u.until, u.last + STALL_MS);
+    const stall = u.written === true ? WRITTEN_STALL_MS : STALL_MS;
+    const due = u.ended ? u.until : Math.max(u.until, u.last + stall);
     u.timer = this.#setTimeout(() => {
       u.timer = undefined;
       if (!this.#queue.includes(u)) return;
       if (u.ended) this.#finish(u);
-      else if (this.#now() - u.last >= STALL_MS) {
+      else if (this.#now() - u.last >= stall) {
         this.#drop(u, true);
         this.#pump();
       } else this.#arm(u);

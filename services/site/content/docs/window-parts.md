@@ -152,5 +152,7 @@ Files your pages need that are too big for the plugin's folder, such as a web bu
 | `tool.result` | A tool's result, keyed by the tool's name. |
 | `file.preview` | A file's preview, keyed by its media type: an exact type such as `application/pdf`, or a prefix such as `image/*`. The Files panel sends pictures, PDFs and Office documents here. |
 | `file.open` | A way to open a file in a panel of your own, for the file extensions you name. An entry has a `title`, which is the title of one of your plugin's own panels, and `extensions` (lower case, no dot, such as `ai`). The Files panel offers each matching entry as "Open in" and the title: your component draws the button, opens your panel and hands it the file. A file no preview or text view can show gets these as its only way in. |
+| `file.view` | A file shown where it is only looked at, such as beside the library's list, for the `extensions` an entry names (lower case, without the dot). It gets the file's bytes, or with `text` set its text, never its path, and needs the `files` capability. |
+| `file.edit` | An editor for a file of the person's own outside a session: the library's New. An entry has a `title`, the `extensions` it opens, and in `makes` the one a new file gets. It needs the `files` capability. |
 | `island.tab` | A tab of the island. |
 | `pill.target` | Something the Dispatch pill can send a message to. |

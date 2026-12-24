@@ -123,6 +123,9 @@ describe("a code session's folder (the owner's scope ruling)", () => {
     render(<FilesTitle root={ROOT} computer={COMPUTER} />);
     expect(screen.getByLabelText("Files in moss, on Studio")).toBeTruthy();
     expect(screen.getByText("on Studio")).toBeTruthy();
+    cleanup();
+    render(<FilesTitle root={ROOT} computer={COMPUTER} name="This chat" />);
+    expect(screen.getByLabelText(`Files in This chat, on ${COMPUTER}`)).toBeTruthy();
   });
 
   test("the tree shows the folder and what's inside it, never anything outside it", () => {

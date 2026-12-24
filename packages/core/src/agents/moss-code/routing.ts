@@ -97,7 +97,7 @@ export async function hereHintOf(path: string, tree: Pick<DoorTreeDeps, "directo
 export interface AgentRoutingDeps {
   tree: DoorTreeDeps;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
-  replyFiles?(s: AgentRoutingSession): ReplyFilesDeps | undefined;
+  replyFiles?(s: Pick<AgentRoutingSession, "sessionId" | "kind" | "bot">): ReplyFilesDeps | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
   recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */

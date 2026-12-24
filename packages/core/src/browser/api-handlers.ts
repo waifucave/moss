@@ -147,9 +147,9 @@ function ownerArg(v: unknown): TabOwner {
  *  serving: the tool refuses every call it can't tell), and `show` and `hide`, which the person's panel's own call
  *  reaches (`plugin.layer.api`'s route; the panel's component calls the core's `browser.*` methods, `rpc-handlers.ts`,
  *  on its layer connection, and hears the tabs change as core events). */
-export function browserApiHandlers(getService: () => BrowserService | undefined, drives?: (ctx: ApiCallContext, tabId: string) => void): ApiHandlers {
+export function browserApiHandlers(getService: () => BrowserService | undefined, drives?: (ctx: ApiCallContext, tabId: string) => void, notRunning: () => never = failNotRunning): ApiHandlers {
   // Read at each call: the browser comes up with the daemon's parts, after the plugin host.
-  const svc = (): BrowserService => getService() ?? failNotRunning();
+  const svc = (): BrowserService => getService() ?? notRunning();
   const panelOnly = (ctx: ApiCallContext): Actor => {
     const a = actorOf(ctx);
     if (a.own !== undefined) throw new ContractError("refused", "where a tab shows is the person's: a tool draws its tab out of sight");

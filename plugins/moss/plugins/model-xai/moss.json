@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "xAI (Grok)",
-  "description": "xAI (Grok)'s models, on its openai-responses endpoint, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "description": "xAI (Grok)'s models, on its openai-responses endpoint, and a voice and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -38,7 +38,16 @@
         "ready": "ready",
         "listen": "listen",
         "price": "$0.10 an hour",
-        "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI."
+        "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI.",
+        "speak": "speak",
+        "ownVoice": true,
+        "models": [
+          {
+            "id": "tts",
+            "title": "Grok Text to Speech",
+            "detail": "$15 per million characters"
+          }
+        ]
       }
     ]
   }

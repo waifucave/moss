@@ -1,13 +1,17 @@
 package com.waifucave.moss.phone.vm
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.LevelNotOffered
+import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -17,6 +21,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+
+private const val NOT_WAITING = "That message isn't waiting any more."
 
 /** Said when a press of a reply's interface did not go. */
 const val PRESS_FAILED = "Your choice wasn't sent."
@@ -37,8 +43,12 @@ class ConversationModel(
 
     var currentSession by mutableStateOf((source as? Source.OfSession)?.session)
         private set
-    var messages by mutableStateOf<List<ChatMessage>>(emptyList())
-        private set
+    private var kept by mutableStateOf<List<ChatMessage>>(emptyList())
+    /** What the conversation shows: a message that waits stands over the box, not in it. */
+    val messages: List<ChatMessage> by derivedStateOf {
+        val above = box?.waiting.orEmpty().map { "$sessionID#${it.seq}" }.toSet()
+        if (above.isEmpty()) kept else kept.filter { it.id !in above }
+    }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
     var answerRevision by mutableStateOf(0L)
@@ -80,6 +90,7 @@ class ConversationModel(
     /** A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice). */
     var failedSend by mutableStateOf<Pair<String, String>?>(null)
         private set
+    private var failedWaits = false
     private val draftSessionID: String = when (source) {
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
@@ -165,7 +176,7 @@ class ConversationModel(
 
     var firstRead by mutableStateOf(false)
         private set
-    val initialLoadFailed get() = messages.isEmpty() && errorText == UNREACHABLE_TEXT
+    val initialLoadFailed get() = kept.isEmpty() && errorText == UNREACHABLE_TEXT
 
     /** Reads the newest page. What is heard while it is on its way waits its turn, so the page never takes its place. */
     suspend fun load() = turn.withLock { read() }
@@ -174,7 +185,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = ChatMessage.named(foldQuestions(p.messages))
+            kept = ChatMessage.named(foldQuestions(p.messages))
             hasEarlier = p.hasMore
             firstRead = true
             errorText = null
@@ -182,7 +193,7 @@ class ConversationModel(
             if (s is Source.OfBot) runCatching { client.markRead(s.bot.id) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // What it already shows stays, with no error under it: it is read again when the link is back.
-            if (messages.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
+            if (kept.isEmpty()) errorText = UNREACHABLE_TEXT else readAgain = true
         }
     }
 
@@ -194,7 +205,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = ChatMessage.named(foldQuestions(withComing(p.messages)))
+            kept = ChatMessage.named(foldQuestions(withComing(p.messages)))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // Kept as it is; the next sign reads it again.
@@ -203,19 +214,19 @@ class ConversationModel(
 
     /** `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. */
     suspend fun loadEarlier(arriving: () -> Unit = {}) {
-        val first = messages.firstOrNull() ?: return
+        val first = kept.firstOrNull() ?: return
         if (!hasEarlier) return
         try {
             val p = page(first.at)
             arriving()
-            messages = ChatMessage.named(foldQuestions(p.messages + messages))
+            kept = ChatMessage.named(foldQuestions(p.messages + kept))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
 
     private var fileHistory by mutableStateOf<List<ChatMessage>>(emptyList())
     val fileMessages: List<ChatMessage>
-        get() = (messages.asReversed() + fileHistory).filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
+        get() = (kept.asReversed() + fileHistory).filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
             .distinctBy { it.id }.sortedByDescending { it.at }
 
     /** Read attachment-bearing history separately, leaving chat pagination and read receipts untouched. */
@@ -240,7 +251,7 @@ class ConversationModel(
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
         if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked")) return null
-        if (messages.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
+        if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
         val bytes = try { client.replyFile(sessionID, seq, file.n) }
@@ -329,7 +340,7 @@ class ConversationModel(
                 val m = event.message
                 val begun = ahead.trim()
                 ahead = ""
-                if (!watched || m.role == MessageRole.user || messages.any { it.id == m.id }) { flush(); apply(event); return@withLock }
+                if (!watched || m.role == MessageRole.user || kept.any { it.id == m.id }) { flush(); apply(event); return@withLock }
                 if (m.role != MessageRole.bot || m.text.isEmpty() || !(heard || !pace.isEmpty) || !m.text.startsWith(begun)) pace.come(event, m.text.length, now)
                 else {
                     val rest = m.text.drop(begun.length).trimStart()
@@ -351,12 +362,13 @@ class ConversationModel(
         when (event) {
             is EngineEvent.Message -> if (event.subject == sessionID) {
                 val m = event.message
-                val held = messages.firstOrNull { it.id == m.id }
+                if (m.role == MessageRole.user) waits(m)
+                val held = kept.firstOrNull { it.id == m.id }
                 val newer = m.thinking
                 when {
                     // A reasoning block's row, heard again (its title changed, or it closed): updated where it is.
                     m.role == MessageRole.thinking && newer != null && held != null ->
-                        messages = messages.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
+                        kept = kept.map { if (it.id == m.id) it.copy(thinking = it.thinking?.merged(newer) ?: newer) else it }
                     // Another record at a place this conversation holds: the computer's log was set back there (what it held was set
                     // aside for the computer running it). The page is read again; what is shown stays until then.
                     held != null -> if (held.at != m.at || held.device != m.device) reread()
@@ -371,17 +383,24 @@ class ConversationModel(
                         if (m.role == MessageRole.user) sentRevision++
                     }
                 }
+                if (m.role == MessageRole.user) refreshBox()
             }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
                 reread()
+                refreshBox(asking = true)
             }
             // Back after a failed read: read now what was missed.
             is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
-                if (messages.isEmpty()) read() else reread()
+                if (kept.isEmpty()) read() else reread()
+                refreshBox(asking = true)
             }
-            is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+            is EngineEvent.Delivered -> if (event.subject == sessionID) {
+                kept = if (event.mark == Delivery.TakenBack) kept.filter { it.id != event.id } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+                if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
+                refreshBox()
+            }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
@@ -390,6 +409,8 @@ class ConversationModel(
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null
+                    nextHint()
+                    refreshBox()
                     refreshBrowser()
                 }
             }
@@ -443,13 +464,13 @@ class ConversationModel(
     /** A message that comes while the person is here: where its first bubbles stand already, it takes their place. */
     private fun hear(message: ChatMessage) {
         var m = message
-        val coming = if (m.role == MessageRole.bot && m.text.isNotEmpty()) messages.lastOrNull { it.coming } else null
+        val coming = if (m.role == MessageRole.bot && m.text.isNotEmpty()) kept.lastOrNull { it.coming } else null
         if (source is Source.OfBot) {
             if (m.role == MessageRole.user && m.device == null && sending > 0) { m = m.copy(sent = true); sending-- }
             if (m.role == MessageRole.bot) m = came(m, coming) else { m = m.copy(cameAt = uptime()); movedRevision++ }
         }
         if (coming != null) m = m.copy(row = coming.rowId)
-        messages = ChatMessage.named(foldQuestions(if (coming == null) messages + m else messages.map { if (it === coming) m else it }))
+        kept = ChatMessage.named(foldQuestions(if (coming == null) kept + m else kept.map { if (it === coming) m else it }))
         // The answer never waits for the bubble's words.
         if (m.role == MessageRole.bot && isRunning) think { step(null, it) }
     }
@@ -467,19 +488,19 @@ class ConversationModel(
     /** The next whole bubbles of the answer being written: one message that grows, until the answer takes its place. */
     private fun bubble(text: String, first: Boolean) {
         // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
-        if (first && comingEnded) messages = messages.filterNot { it.coming }
+        if (first && comingEnded) kept = kept.filterNot { it.coming }
         comingEnded = false
-        val coming = messages.lastOrNull { it.coming }
-        messages = when {
+        val coming = kept.lastOrNull { it.coming }
+        kept = when {
             coming != null -> {
                 val grown = coming.copy(text = if (first) text else coming.text + text)
                 val now = if (first) grown else came(grown, coming)
-                messages.map { if (it === coming) now else it }
+                kept.map { if (it === coming) now else it }
             }
             first -> {
                 val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true)
                 // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
-                messages + if (heard) came(m, null) else m
+                kept + if (heard) came(m, null) else m
             }
             else -> return
         }
@@ -488,7 +509,7 @@ class ConversationModel(
 
     /** The bubbles of an answer being written are in no page: they stay after it, until the page holds the answer they begin. */
     private fun withComing(page: List<ChatMessage>): List<ChatMessage> {
-        val coming = messages.lastOrNull { it.coming } ?: return page
+        val coming = kept.lastOrNull { it.coming } ?: return page
         val i = page.indexOfLast { it.role == MessageRole.bot && it.text.startsWith(coming.text.trim()) && it.at >= coming.at - 600_000 }
         if (i < 0 || page.drop(i + 1).any { it.role == MessageRole.user }) return page + coming
         return page.mapIndexed { n, m -> if (n == i) m.copy(row = coming.rowId) else m }
@@ -503,11 +524,20 @@ class ConversationModel(
         errorText = notice
     }
 
-    /** Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture). */
-    suspend fun send(): Boolean {
+    /**
+     * Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
+     * [queue]: it waits for the running turn's end, also where the agent would take it now.
+     */
+    suspend fun send(queue: Boolean = false): Boolean {
         if (gone) return false
         val body = draft.trim()
         if (body.isEmpty()) return false
+        var waits = queue && isRunning && box != null
+        if (quote == null) SlashCommands.meant(body, commands)?.let { (command, rest) ->
+            // A command of the agent's own is only ever a message of its own.
+            val does = command.does as? SlashCommand.Does.Agent ?: return run(command, rest)
+            waits = waits || (does.own && isRunning)
+        }
         showAll()
         val sent = draft
         val sentQuote = quote
@@ -515,7 +545,9 @@ class ConversationModel(
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             sending++
-            client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
+            val images = staged.map { it.path }
+            val files = stagedFiles.map { it.path }
+            if (waits) client.sendWaiting(sessionID, text, id, images, files) else client.send(sessionID, text, id, images, files)
             sentRevision++
             if (draft.trim() == body) draft = ""
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
@@ -524,10 +556,12 @@ class ConversationModel(
             staged = emptyList(); stagedFiles = emptyList()
             errorText = null
             failedSend = null
+            nextHint()
             true
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // The words stay in the composer so nothing is lost.
             failedSend = text to id
+            failedWaits = waits
             sending = (sending - 1).coerceAtLeast(0)
             errorText = "Your message wasn't sent. It is still here."
             false
@@ -565,6 +599,114 @@ class ConversationModel(
         } finally { pressInFlight = false }
     }
 
+    // The message box (a coding session's)
+
+    /** What the box can do now; `null` in a bot's conversation, and where the environment doesn't say (an older MOSS): nothing is offered then. */
+    var box by mutableStateOf<MessageBox?>(null)
+        private set
+    /** The grey words of the empty box: one of the hints that are true now. */
+    var hint by mutableStateOf<BoxHint?>(null)
+        private set
+    private var hintsSeen = emptyList<BoxHint>()
+    /** What a command opens: the composer's sheets, or a panel of the session's. */
+    var opens by mutableStateOf<BoxPanel?>(null)
+
+    private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty() }
+    /** The commands for what is typed after a `/`. */
+    val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
+
+    /** Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with [asking]. */
+    private suspend fun refreshBox(asking: Boolean = false) {
+        if (!(asking || box != null)) return
+        boxAgain = true
+        if (boxReading) return
+        boxReading = true
+        // Beside the events, never before the next of them.
+        CoroutineScope(currentCoroutineContext()).launch { try { while (boxAgain) { boxAgain = false; readBox(asking = true) } } finally { boxReading = false } }
+    }
+    private var boxReading = false
+    private var boxAgain = false
+    private suspend fun readBox(asking: Boolean = false) {
+        if (kind != ConversationKind.codingSession || gone || !(asking || box != null)) return
+        val could = canHint
+        box = try { client.messageBox(sessionID) } catch (e: CancellationException) { throw e } catch (_: MessageBoxNotOffered) { null } catch (_: Exception) { return }
+        val can = canHint
+        if (hint !in can || (BoxHint.Compact in can && BoxHint.Compact !in could)) nextHint()
+    }
+
+    private val canHint get() = BoxHint.can(box, commands, isRunning)
+    private fun nextHint() {
+        hint = BoxHint.next(canHint, hintsSeen)
+        hint?.let { now -> hintsSeen = hintsSeen.filter { it != now } + now }
+    }
+
+    /** A message of the person's came: one that waits stands over the box at once. */
+    private fun waits(m: ChatMessage) {
+        val b = box ?: return
+        val seq = seqOf(m.id) ?: return
+        if (m.delivery == Delivery.Queued && b.waiting.none { it.seq == seq }) box = b.copy(waiting = b.waiting + MessageBox.Waiting(seq, m.text))
+    }
+    private fun seqOf(id: String): Long? = id.takeIf { it.startsWith("$sessionID#") }?.removePrefix("$sessionID#")?.toLongOrNull()
+
+    /** A waiting message leaves the line; its words are back in the box, before what is typed there. */
+    suspend fun takeBack(m: MessageBox.Waiting) {
+        try {
+            val words = MessageBox.wordsOf(client.act(sessionID, BoxAct.TakeBack(m.seq)) ?: m.text)
+            box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != m.seq }) }
+            kept = kept.filter { it.id != "$sessionID#${m.seq}" }
+            draft = if (draft.isEmpty()) words else "$words\n$draft"
+            errorText = if (m.images + m.files > 0) "Its words are back in the box. Add its files again." else null
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { errorText = NOT_WAITING }
+        readBox()
+    }
+    /** A waiting message goes now: into the running turn, or in its place where the agent takes none. */
+    suspend fun sendNow(m: MessageBox.Waiting) {
+        try { client.act(sessionID, BoxAct.SendNow(m.seq)); errorText = null }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { errorText = NOT_WAITING }
+        readBox()
+    }
+
+    /** One of MOSS's own commands, or a plugin's: it is no message. What is typed stays when it didn't work. */
+    private suspend fun run(command: SlashCommand, rest: String): Boolean {
+        val typed = draft
+        fun done() { if (draft == typed) draft = ""; errorText = null; nextHint() }
+        try {
+            when (val does = command.does) {
+                SlashCommand.Does.Model -> opens = BoxPanel.Model
+                SlashCommand.Does.Permissions -> opens = BoxPanel.Permissions
+                SlashCommand.Does.Changes -> opens = BoxPanel.Changes
+                is SlashCommand.Does.Plugin -> client.runCommand(sessionID, does.id)
+                SlashCommand.Does.Compact -> {
+                    if (isRunning) { errorText = "It can be compacted when this turn ends."; return false }
+                    // It takes as long as a turn: the box is free meanwhile.
+                    done()
+                    client.act(sessionID, BoxAct.Compact)
+                    readBox()
+                    return true
+                }
+                SlashCommand.Does.Rename -> {
+                    if (rest.isEmpty() || rest.length > 200) { errorText = if (rest.isEmpty()) "Write the new name after /rename." else "That name is too long."; return false }
+                    client.organizeSession(sessionID, SessionEdit.Title(rest))
+                }
+                SlashCommand.Does.SideChat -> {
+                    val chat = client.act(sessionID, BoxAct.SideChat) ?: throw MessageBoxNotOffered()
+                    done()
+                    // The chat is there: words that didn't go wait in its own box.
+                    val unsent = if (rest.isEmpty()) null else try { client.send(chat, rest, makeID()); null } catch (e: CancellationException) { throw e } catch (_: Exception) { rest }
+                    opens = BoxPanel.SideChat(chat, unsent)
+                    return true
+                }
+                is SlashCommand.Does.Agent -> return false
+            }
+            done()
+            return true
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            errorText = "/${command.name} didn't work."
+            return false
+        }
+    }
+
     // Browser
 
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
@@ -587,6 +729,7 @@ class ConversationModel(
     suspend fun loadComposer() {
         offers = try { client.composerOffers(sessionID, kind) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         question = try { client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        readBox(asking = true)
     }
     suspend fun setMode(mode: ComposerMode) {
         if (kind != ConversationKind.codingSession || mode.selected || offers?.modes?.contains(mode) != true) return
@@ -691,7 +834,7 @@ class ConversationModel(
     }
 
     /** Sends the message that failed again. */
-    suspend fun retry() { send() }
+    suspend fun retry() { send(queue = failedWaits) }
 
     suspend fun stop() {
         isInterrupting = true

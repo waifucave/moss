@@ -37,6 +37,9 @@
 .office__note { flex: 1 1 100%; margin: 0; color: var(--moss-color-text-muted, #666); font-size: var(--moss-font-size-caption, 12px); }
 .office__note--error, .office__line--error { color: #b3261e; }
 .office__line { margin: 0; padding: var(--moss-space-xs, 4px) var(--moss-space-s, 8px); color: var(--moss-color-text-muted, #666); }
+/* A file that couldn't be shown in the library: what is said, and the way to try again. */
+.office__unshown { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.office__unshown .office__primary { height: 28px; margin: 0 var(--moss-space-s, 8px); padding: 0 12px; border: 0; border-radius: var(--moss-control-toolbar-radius, 8px); background: var(--moss-color-control, #f0f0f0); font-weight: 400; }
 
 .office__held {
   flex: none;

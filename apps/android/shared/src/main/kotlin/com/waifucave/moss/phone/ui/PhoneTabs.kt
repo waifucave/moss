@@ -8,8 +8,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 internal enum class PhoneTab(val title: String, val icon: ImageVector) {
@@ -18,7 +21,7 @@ internal enum class PhoneTab(val title: String, val icon: ImageVector) {
     Files("Files", MossIcon.Folder.vector),
     Home("Home", MossIcon.Home.vector),
     Canvas("Canvas", MossIcon.Canvas.vector),
-    Environments("Environments", MossIcon.Server.vector)
+    Environments("Environments", MossIcon.Monitor.vector)
 }
 
 internal val botTabs = listOf(PhoneTab.Chat, PhoneTab.Routines, PhoneTab.Files)
@@ -58,13 +61,26 @@ internal fun PhoneTabs(tabs: List<PhoneTab>, selected: PhoneTab, select: (PhoneT
                         },
                         modifier = Modifier.testTag("tab-" + tab.name),
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.secondary,
+                            indicatorColor = c.barPill, selectedIconColor = c.text, unselectedIconColor = c.text,
                         ),
-                        icon = { Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp)) },
+                        // As on the iPhone: the ones not chosen are the same drawing at half its strength.
+                        icon = {
+                            Box(Modifier.alpha(if (active) 1f else .5f)) {
+                                if (tab == PhoneTab.Home) TabShard(tab.title) else Icon(tab.icon, tab.title, modifier = Modifier.size(24.dp))
+                            }
+                        },
                     )
                 }
             }
         }
+    }
+}
+
+/** MOSS Code's first tab is the person's own shard, in its design and colour, and keeps still there. */
+@Composable
+private fun TabShard(title: String) {
+    CompositionLocalProvider(LocalStill provides true) {
+        Box(Modifier.testTag("tab-shard").semantics { contentDescription = title }) { PersonalShard(null, 25.dp) }
     }
 }
 

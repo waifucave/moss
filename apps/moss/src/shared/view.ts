@@ -393,7 +393,8 @@ export interface BotSetting {
   type: "string" | "number" | "boolean" | "enum" | "color" | "secret";
   title: string;
   description?: string;
-  options?: { value: string; title: string }[];
+  /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
+  options?: { value: string; title: string; detail?: string; help?: string }[];
   min?: number;
   max?: number;
   value?: unknown;

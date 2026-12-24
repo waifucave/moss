@@ -629,6 +629,14 @@ describe("settings.choices", () => {
     expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
   });
 
+  test("a bot's own field names its bot, and the plugin is asked for that bot", async () => {
+    const asked: unknown[] = [];
+    const list = new SettingsList({ sources: { pluginChoices: async (...a: unknown[]) => { asked.push(a); return [{ value: "flash", title: "Flash" }]; } } } as never);
+    expect(await list.choicesHere("plugin:moss/voice.model@alpha")).toEqual([{ value: "flash", title: "Flash" }]);
+    await list.choicesHere("plugin:moss/voice.listener");
+    expect(asked).toEqual([["moss/voice", "model", "alpha"], ["moss/voice", "listener", undefined]]);
+  });
+
   test("an environment that is off is refused at once", async () => {
     const w = world({ betaOnline: false });
     expect((await refusal(w.list.choices({ computer: "Beta", list: "models" }))).message).toBe("Beta is offline");

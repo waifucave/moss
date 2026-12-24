@@ -994,6 +994,12 @@ describe("Settings", () => {
     // The bot's settings from plugins: the fake's voice plugin, drawn from its schema on its own tab.
     await botTab(r, "plugin:moss/voice");
     await until(() => r.container.querySelector("[data-plugin-settings=\"moss/voice\"] [data-bot-setting=voice] select") !== null);
+    // A choice says what it costs beside its name, and its sentence once it is the one picked.
+    const voiceModel = r.container.querySelector("[data-bot-setting=model]")!;
+    expect([...voiceModel.querySelectorAll("option")].map((o) => o.textContent)).toContain("S3 Pro Free · free");
+    expect(voiceModel.textContent).not.toContain("not Swahili");
+    await act(async () => { fireEvent.change(voiceModel.querySelector("select")!, { target: { value: "s3-pro-free" } }); });
+    expect(voiceModel.textContent).toContain("68 languages, not Swahili.");
     r.unmount();
   });
 

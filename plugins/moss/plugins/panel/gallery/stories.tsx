@@ -2,6 +2,7 @@
 import { SessionView } from "../client/SessionView";
 import { TasksPanel } from "../client/TasksPanel";
 import { BOT_COLUMN, SESSION, TASK_INSIDE, TASKS } from "./fixtures";
+import { libraryStories } from "./library-stories";
 import type { Story } from "./story";
 
 export const panelStories: Story[] = [
@@ -40,4 +41,5 @@ export const panelStories: Story[] = [
     width: 293,
     render: () => <SessionView {...BOT_COLUMN} openAgent="agent-export" />,
   },
+  ...libraryStories,
 ];
