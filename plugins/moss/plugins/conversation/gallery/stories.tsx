@@ -15,6 +15,7 @@ import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
   approval,
+  bot,
   CONFIRM_CARD,
   ELICITATION_CARD,
   user,
@@ -102,6 +103,11 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
     </TestLayer>
   );
 }
+
+const NAMED_PLACES: ConversationItem[] = [
+  user(at(0, 16, 7), "Where did you leave the calendar?"),
+  bot(at(0, 16, 7), "The page is [calendar.tsx](/Users/sam/garden/src/calendar.tsx:42), and it reads [planting.csv](data/planting.csv). The built pages are in `/Users/sam/garden/out`.\n\n- The pictures it shows: `~/Pictures/season-photos`\n- Build it again with `bun run build`"),
+];
 
 const ROWS_CARD = "card-rows";
 const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
@@ -402,6 +408,17 @@ export const stories: Story[] = [
     title: "A reply showing its files",
     notes: "A Markdown picture drawn inline from its preview, then one send_file call's files: a card, a gone file greyed with 'not found', and a too-large one. A click opens the real file; a secondary click offers Show in folder.",
     render: () => <View items={REPLY_FILES} />,
+  },
+  {
+    id: "conversation/named-places",
+    title: "A coding session that moved: its reply's links and paths, and one pressed that stayed",
+    notes: "A link to a file with its line, a folder and code that is one whole path open where the thing is now; a command is only code. Under it, what a press says about a folder that stayed on the other environment.",
+    render: () => (
+      <>
+        <View items={NAMED_PLACES} onOpenFile={() => undefined} />
+        <div className="cl-conv__notice"><p role="status">season-photos is a folder on Laptop, so it can't be opened here.</p></div>
+      </>
+    ),
   },
   {
     id: "conversation/turns",
