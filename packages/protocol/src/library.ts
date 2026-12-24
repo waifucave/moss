@@ -22,6 +22,8 @@ export const LibraryItem = z.object({
   id: LibraryId, name: utf16(255, 1), kind: LibraryKind, at: Timestamp, size: z.number().int().nonnegative().optional(),
   /** The session that made it; none for the person's own (`own`). And the environment it lies on. */
   session: SessionId.optional(), title: utf16(400, 1).optional(), computer: ComputerName,
+  /** That session is a chat (`SessionView.chat`). */
+  chat: z.literal(true).optional(),
   /** The person made it here in the library, with no session. */
   own: z.object({
     /** Its folder as the page names it, from the home on. */

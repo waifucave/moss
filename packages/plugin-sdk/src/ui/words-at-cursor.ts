@@ -1,6 +1,6 @@
 // "Put these words where the cursor is": what a box the person writes in hands the buttons plugins add to it (`insert`, the `composer.action` spot), so that
 // a dictation, a snippet or a picked name lands as if he had typed it there. Nothing of his is replaced, and nothing is sent.
-import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 /** Languages written without spaces between words. */
 const NO_SPACES = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -48,4 +48,18 @@ export function useWordsAtCursor(field: RefObject<HTMLTextAreaElement | null>, v
     next.current = placed.at;
     now.current.onChange(placed.value);
   }, [field]);
+}
+
+/** The newest words `useFill` has put in a box. */
+let filled = 0;
+
+/** Words the window puts into a box (a message to write anew), once for each `n`, which only grows. What the person wrote there stays, after them. */
+export function useFill(fill: { text: string; n: number } | undefined, set: (next: (was: string) => string) => void): void {
+  const put = useRef(set);
+  put.current = set;
+  useEffect(() => {
+    if (fill === undefined || fill.n <= filled) return;
+    filled = fill.n;
+    put.current((was) => (was.trim() === "" ? fill.text : `${fill.text}\n\n${was}`));
+  }, [fill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 }

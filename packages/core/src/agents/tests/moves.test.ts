@@ -143,7 +143,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       isStale: (epoch) => epoch < (self === STUDIO ? 1 : 0), scope: () => "account", ...(log === undefined ? {} : { log }) }); closers.push(() => x.close()); return x; };
     const sync = syncOf(host);
     const starts = agentMethods({
-      manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, moves: () => moves, besides: () => besides, followed: (made, c) => over.followed(made, c), session: (id) => host.get(id),
+      manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, phoneMayStart: (device) => device === "paired", place: () => place, moves: () => moves, besides: () => besides, followed: (made, c) => over.followed(made, c), session: (id) => host.get(id),
       keeper: (id) => (host.get(id)?.kind === "coding" && host.runsElsewhere(id) ? host.get(id)!.computer : undefined),
       startThere: () => over.startThere(async (c, params) => {
         box.broken?.("session.begin", c, params);
@@ -223,13 +223,28 @@ describe("beside a session another environment keeps", () => {
     expect(w.host.history(side).some((r) => r.type === "driver" && r.event["text"] === "All here.")).toBe(true);
   });
 
-  test("both are the person's own press at a computer: a bot, a session and a phone are refused, and nothing is made", async () => {
+  test("a paired phone begins a side chat, one that isn't paired any more doesn't; a new session from an answer stays the computers'", async () => {
+    const w = world({ a: [[{ say: "Here." }]] }, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    const id = await session(w);
+    const as = (device: string) => ({ caller: { kind: "user", client: "ios", device } }) as never;
+    const { id: side } = await w.starts["session.sideChat"]!({ id }, as("paired")) as { id: string };
+    expect([w.host.get(side)!.sideOf, w.host.get(side)!.level]).toEqual([id, "read-only"]);
+    const before = w.host.list().length;
+    expect(await Promise.resolve(w.starts["session.sideChat"]!({ id }, as("gone"))).then(() => "done", (e: Error) => e.message)).toContain("isn't paired with an answer key any more");
+    expect(await Promise.resolve(w.starts["session.branch"]!({ id, place: "folder" }, as("paired"))).then(() => "done", (e: Error) => e.message)).toContain("at one of their computers");
+    expect(w.host.list().length).toBe(before);
+  });
+
+  test("both are the person's own press: a bot, a session and a phone nobody paired are refused, and nothing is made", async () => {
     const w = world();
     const id = await session(w);
     const before = w.host.list().length;
-    const callers = [{ kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" }, { kind: "session", sessionId: id, sessionKind: "coding" }, { kind: "user", client: "ios", device: "phone00000000000000" }];
+    const callers = [{ kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" }, { kind: "session", sessionId: id, sessionKind: "coding" }];
     for (const caller of callers) for (const [method, more] of [["session.sideChat", {}], ["session.branch", { place: "folder" }]] as const) {
       expect(await w.starts[method]!({ id, ...more }, { caller } as never).then(() => "done", (e: Error) => e.message)).toContain("only the person does this");
+    }
+    for (const method of ["session.sideChat", "session.branch"]) {
+      expect(await w.starts[method]!({ id, ...(method === "session.branch" ? { place: "folder" } : {}) }, { caller: { kind: "user", client: "ios", device: "phone00000000000000" } } as never).then(() => "done", (e: Error) => e.message)).not.toBe("done");
     }
     expect(w.host.list().length).toBe(before);
   });
@@ -696,7 +711,8 @@ describe("a session on another environment", () => {
       if (c === "move.drop" && tries === 1) w.moves.up("Laptop");
     };
     const id = await before(w);
-    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id), "Laptop has it", 5_000);
+    // Laptop has it a moment before Studio, which waits for its answer, lets go of its own.
+    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id) && w.host.runsElsewhere(id), "Laptop has it, and Studio its copy", 5_000);
     expect(tries).toBe(2);
     oneKeeper(w, id, "Laptop");
   });

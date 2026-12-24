@@ -44,7 +44,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     const session = await api.sessions.get(props.session);
     const { terminalId } = await term.open({ computer: session.computer, ...(session.root ? { cwd: session.root } : {}), session: props.session, cols: COLS, rows: ROWS });
     counter.current += 1;
-    const where = folderName(session.root) ?? session.computer;
+    const where = (session.chat === undefined ? folderName(session.root) : undefined) ?? session.computer;
     setShows((w) => ({ ...w, [terminalId]: where }));
     setTabs((t) => [...t, { id: terminalId, title: `${session.computer} ${counter.current}` }]);
     setActive(terminalId);

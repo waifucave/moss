@@ -64,7 +64,7 @@ describe("the library", () => {
     await type("Pictures", "Other");
     expect([names(), screen.getByText("Nothing matches.") !== null, w.of("library.list").at(-1)]).toEqual([[], true, { kinds: ["sound", "file"], limit: 60 }]);
     await type("Other", "All types");
-    await press("From sessions");
+    await press("From agents");
     expect([names().length, w.of("library.list").at(-1)]).toEqual([3, { from: "sessions", limit: 60 }]);
     await press("Yours");
     expect([names(), w.of("library.list").at(-1)]).toEqual([[], { from: "own", limit: 60 }]);
@@ -189,7 +189,7 @@ describe("the library", () => {
     expect([tiles(), screen.getByRole("region", { name: "Make something new" }) !== null]).toEqual([["Sheets"], true]);
     await press("Add plugins");
     expect(w.routes).toEqual([{ route: "plugins", params: { tab: "find" } }]);
-    await press("From sessions");
+    await press("From agents");
     expect(tiles()).toEqual([]);
     await press("All");
     await press("Sheets");
@@ -272,6 +272,18 @@ describe("the library", () => {
       await press(/^plan\.md/);
       expect(page.scrollTop).toBe(500 - 400 - 16);
     } finally { Element.prototype.getBoundingClientRect = real; }
+  });
+
+  test("a file made in a chat shows the chat's name and leads to the chat; nothing there calls it a session", async () => {
+    const chats = [item(1, "menu.md", { id: "s.c1.4.1", session: "c1", title: "Plan a birthday", chat: true }), item(2, "guests.csv", { id: "s.c2.4.1", session: "c2", title: undefined, chat: true })];
+    const w = mount({ "library.list": () => ({ items: chats, more: false, asking: false }) });
+    await ready();
+    expect([...document.querySelectorAll(".cl-library__from")].map((e) => e.textContent)).toEqual(["Plan a birthday", "New chat"]);
+    await press(/^menu\.md/);
+    expect(document.querySelector(".cl-library__facts")!.textContent).toStartWith("Plan a birthday");
+    await press("Go to chat");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "c1" } }]);
+    expect(`${document.body.textContent} ${[...document.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).join(" ")}`).not.toMatch(/session/i);
   });
 
   test("times and sizes in few words", () => {

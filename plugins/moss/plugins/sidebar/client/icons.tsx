@@ -1,6 +1,8 @@
 import { iconComponent, MossBrandMark } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconBots = iconComponent("chats", 16, "cl-sidebar-icon");
+/** The chats' half of the switch. */
+export const IconChat = iconComponent("chat", 16, "cl-sidebar-icon");
 export const IconCode = iconComponent("code", 16, "cl-sidebar-icon");
 export const IconPlus = iconComponent("plus", 18, "cl-sidebar-icon");
 export const IconPlusSmall = iconComponent("plus", 16, "cl-sidebar-icon");

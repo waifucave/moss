@@ -61,6 +61,7 @@ export type SessionView = {
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
+  chat?: Record<string, never>;
   level?: string;
   definition?: string;
   queued?: number;

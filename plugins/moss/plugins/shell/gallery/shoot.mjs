@@ -695,6 +695,31 @@ async function checkSealed(page, id, theme) {
 
 /** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
  *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+/** The sidebar's first row can be taken hold of: a clear stretch between its buttons (past the window's own controls), room above and below
+ *  each, and nothing in it but the buttons takes the press for itself. */
+async function checkTitleRow(page, id, theme) {
+  const r = await page.evaluate((id) => {
+    const row = document.querySelector(`[data-story="${id}"] .cl-sidebar__top`);
+    if (row === null) return undefined;
+    const area = row.getBoundingClientRect(), region = (e) => getComputedStyle(e).getPropertyValue("-webkit-app-region");
+    const buttons = [...row.querySelectorAll("button")].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).sort((a, b) => a.left - b.left);
+    const own = Number.parseFloat(getComputedStyle(row).getPropertyValue("--cl-safe-left")), start = Number.isNaN(own) ? 80 : own;
+    const scale = area.width / (row.offsetWidth || 1);
+    let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
+    for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
+    return {
+      width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
+    };
+  }, id);
+  if (r === undefined) return [];
+  const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
+  return [
+    ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
+  ];
+}
+
 async function checkSubject(page, id, theme) {
   const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
   if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
@@ -1059,6 +1084,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
+    if (id.startsWith("screen/")) for (const f of await checkTitleRow(page, id, theme)) problems.push(f);
     for (const f of await checkSubject(page, id, theme)) problems.push(f);
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
@@ -1171,8 +1197,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/") || id === "screen/project") {
-      const label = id === "screen/project" ? "projects" : "bot-materials";
+    if (id.startsWith("materials/") || id === "screen/project" || id.startsWith("screen/chat-")) {
+      const label = id === "screen/project" ? "projects" : id.startsWith("screen/chat-") ? "chats" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
       console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");

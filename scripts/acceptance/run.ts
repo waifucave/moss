@@ -656,6 +656,8 @@ function baseEnv(): Record<string, string> {
     // The bus is the run's own (scripts/with-private-secret-service.sh); the engine takes the OS store only while the two
     // addresses are one (test-isolation.ts `privateBus`), so a developer's own session bus never counts.
     ...(process.platform === "linux" ? Object.fromEntries(["SHELL", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "MOSS_PRIVATE_SECRET_SERVICE", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!])) : {}),
+    // A thread beside the engine's main one, so a held main thread is told from a machine with no turn to give (loop-witness.ts).
+    MOSS_LOOP_WITNESS: "1",
     // A CI runner: the daemon says when its own loop ran late (daemon.ts), beside the stall watch on each app (stall-watch.ts).
     ...(diagnosing() ? { MOSS_ACCEPT_DIAGNOSE: "1" } : {}),
     // Windows: the system's own variables the children cannot start without, and the user's folders inside the run's user home

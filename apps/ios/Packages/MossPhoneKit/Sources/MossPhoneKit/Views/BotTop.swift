@@ -20,6 +20,8 @@ struct SessionControls {
     let openSession: (SessionRow) -> Void
     /// The cards that wait, drawn in a side chat of this session.
     var cards: CardsModel?
+    /// A panel a typed command opens.
+    var opens: (ConversationModel.BoxPanel) -> Void = { _ in }
 }
 
 extension EnvironmentValues {

@@ -1,6 +1,6 @@
 import type { LibraryFilter, LibraryFrom, LibraryKind, LibrarySort } from "./types";
 
-const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From sessions", own: "Yours" };
+const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From agents", own: "Yours" };
 const SORTS: Record<LibrarySort, string> = { newest: "Newest first", oldest: "Oldest first", name: "By name" };
 const FILTERS: Record<LibraryFilter, string> = { all: "All types", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
 const KINDS: Record<LibraryKind, string> = { page: "Page", document: "Document", sheet: "Sheet", slides: "Slides", picture: "Picture", video: "Video", sound: "Sound", file: "File" };
@@ -19,12 +19,13 @@ export const L = {
   grid: "Grid",
   list: "List",
   files: "Files",
-  none: "What your sessions make shows here.",
+  none: "What your agents make shows here.",
   noMatch: "Nothing matches.",
   loading: "Loading",
   more: "Show more",
   off: (computer: string) => `${computer} is off`,
   untitled: "Untitled session",
+  untitledChat: "New chat",
   close: "Close",
   open: "Open",
   openPage: "Open in browser",
@@ -32,6 +33,7 @@ export const L = {
   partsAway: "Parts of this page come from the internet and show only in the browser.",
   reveal: "Show in folder",
   session: "Go to session",
+  chat: "Go to chat",
   create: "New",
   makeNew: "Make something new",
   plugins: "Add plugins",

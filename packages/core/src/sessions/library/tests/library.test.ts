@@ -75,6 +75,14 @@ test("oldest first and by name come in pages too, and only the person's own can 
   expect([(await l.list({ from: "own" })).items, (await l.list({ from: "sessions" })).items.length]).toEqual([[], 3]);
 });
 
+test("a chat's file is listed under the chat's name, and as a chat's", async () => {
+  const t = set(["s0", "c0"]);
+  Object.assign(t.views[1]!, { chat: {}, title: "Plan a birthday", project: undefined });
+  writeFileSync(t.log("s0"), t.shows("/work/plan.md", 1));
+  writeFileSync(t.log("c0"), t.shows("/Users/me/.moss-chats/c0/menu.md", 2));
+  expect((await settled(t.library())).map((f) => [f.name, f.title, f.chat])).toEqual([["menu.md", "Plan a birthday", true], ["plan.md", "Session 0", undefined]]);
+});
+
 test("only the new end of a record is read, a half-written record waits, and a record written anew is read from its start", async () => {
   const t = set(["s0"]);
   const a = t.shows("/a.txt", 1), b = t.shows("/b.txt", 2);

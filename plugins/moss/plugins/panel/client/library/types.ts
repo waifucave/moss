@@ -4,7 +4,8 @@ export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" |
 /** One file, as the engine lists it (`library.list`). */
 export interface LibraryItem {
   id: string; name: string; kind: LibraryKind; at: number; size?: number;
-  session?: string; title?: string; computer: string; project?: { id: string; name: string };
+  /** `chat`: that session is a chat. */
+  session?: string; title?: string; chat?: true; computer: string; project?: { id: string; name: string };
   /** The person made it here, with no session: its folder as it is named, and its tree path where it can be changed. */
   own?: { folder: string; path?: string };
   /** On an environment that can't be reached now, and nowhere else. */

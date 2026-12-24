@@ -288,6 +288,11 @@ for AP in light dark; do
   shoot $AP code $CODE side-chats-list -screen sessions -scenario sideChats
   shoot $AP code $CODE side-chats-session -screen session -open c1 -scenario sideChats
   shoot $AP code $CODE side-chats-open -screen session -open c1 -scenario sideChatOpen
+  shoot $AP code $CODE box-hint -screen session -open c3 -scenario quiet
+  shoot $AP code $CODE box-commands -screen session -open c3 -scenario quiet -draft / -focus
+  shoot $AP code $CODE box-found -screen session -open c3 -scenario quiet -draft /re -focus
+  shoot $AP code $CODE box-waiting -screen session -open c1 -scenario messageBox
+  shoot $AP code $CODE box-working -screen session -open c1 -scenario messageBox -draft "Use the short name" -focus
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.

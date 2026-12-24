@@ -53,14 +53,16 @@ function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryPro
   );
 }
 
-const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : item.title ?? L.untitled);
+/** The name of the session or the chat that made it. */
+const titleOf = (item: LibraryItem): string => item.title ?? (item.chat === true ? L.untitledChat : L.untitled);
+const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : titleOf(item));
 /** Where it is from and when: the environment's name instead of the time while it is off. */
 const last = (item: LibraryItem, now: number): string => (item.off === true ? L.off(item.computer) : when(item.at, now));
 
 function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps["look"]; on: boolean; props: LibraryProps }) {
   return (
     <li className="cl-library__cell">
-      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${item.title ?? L.untitled}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
+      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
         <span className="cl-library__under"><span className="cl-library__from">{from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
@@ -104,7 +106,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   const { editing, leaving } = props;
   const fresh = editing?.name !== undefined;
   const named = editing?.name === undefined || editing.name.trim() === "" ? item.name : editing.name;
-  const facts = item.own === undefined ? [item.title ?? L.untitled, ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
+  const facts = item.own === undefined ? [titleOf(item), ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
   return (
     <aside className="cl-library__beside" aria-label={item.name} data-editing={editing !== undefined || undefined}>
       <header className="cl-library__beside-head">
@@ -117,7 +119,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
       )}
       {!fresh && <div className="cl-library__acts">
-        {item.session !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{L.session}</button>}
+        {item.session !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}

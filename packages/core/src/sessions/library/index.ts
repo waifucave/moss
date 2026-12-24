@@ -136,7 +136,7 @@ export class Library {
       last = r;
       items.push({
         id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), computer, ...(r.session === undefined ? {} : { session: r.session }), ...this.#ownOf(r),
-        ...(v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
+        ...(v?.title?.trim() ? { title: v.title.trim().slice(0, 400) } : {}), ...(v?.chat === undefined ? {} : { chat: true as const }), ...(v?.project === undefined ? {} : { project: { id: v.project.id, name: v.project.name } }), ...(off ? { off: true as const } : {}),
       });
     }
     return { items, more, ...(more && last !== undefined ? { cursor: `${last.at} ${last.id}` } : {}), asking: this.#busy !== undefined };
