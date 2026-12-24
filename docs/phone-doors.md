@@ -9,6 +9,13 @@ client taken from the device registry, never from what the phone says). The door
 each call, whether this device is still paired, not revoked and holding an answer key (`mayStartSessions`), so a revocation that races a
 call ends it.
 
+## What a computer may ask of a phone
+
+The other way round there are two streams, both opened by a paired computer of the person's and by nobody else: `browser.phone` (the phone's
+own browser) and `files.phone` (the MOSS folder, `packages/protocol/src/phone-files.ts`). `files.phone` takes eight calls, `files.list`, `stat`,
+`read`, `upload`, `commit`, `mkdir`, `move` and `remove`, and refuses every other. The phone itself refuses a path that leaves the folder or goes
+through a link. Only the MOSS app serves it, and says so with `phone-files` in its hello.
+
 ## What a phone could already do before PH2 and PH3 (its 47 older calls)
 
 These are open to a paired phone today and were not changed by PH2 or PH3:
