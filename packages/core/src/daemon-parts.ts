@@ -1382,7 +1382,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       everywhere?.join({
         host: side!.host, device: links.key.id, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
-        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, tell: (computer, what) => p.ask(computer, "session.cards", what),
+        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, bot: (id) => side!.bots.has(id), tell: (computer, what) => p.ask(computer, "session.cards", what),
         phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
         call: async (computer, method, params) => {
           const device = deviceOfComputer(links.registry, computer);
@@ -1391,14 +1391,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
         },
       });
-      const offPaired = links.registry.watch(() => everywhere?.refresh());
+      const offPaired = links.registry.watch(() => everywhere?.refresh()), offBots = side!.bots.onEvent((e) => { if (e.type === "bot_changed" || e.type === "bot_removed") everywhere?.refresh(); });
       const linked = (c: string): void => { moving.up(c); there?.up(c); everywhere?.up(c); void lists.up(c).then(() => told.up(c)); };
       const offLinks = links.transport.watch((v) => { const c = named(v.peer); if (c === undefined) return; if (v.up) linked(c); else everywhere?.down(c); });
       // (A link that was up before this.)
       for (const l of links.transport.links()) { const c = l.up ? named(l.peer) : undefined; if (c !== undefined) linked(c); }
       moving.askAgain();
       arriving.tellAll();
-      closers.push(() => { offLinks(); offPaired(); told.close(); lists.close(); moving.close(); off(); p.close(); });
+      closers.push(() => { offLinks(); offPaired(); offBots(); told.close(); lists.close(); moving.close(); off(); p.close(); });
     }
     if (agents && side && projects) {
       const { manager, backends } = agents, bots = input.bots === false ? undefined : input.bots, computers = node?.registry, clock = links?.clock ?? input.clock;

@@ -61,12 +61,12 @@ async function two(o: { listed?: boolean } = {}) {
   if (o.listed !== false) here.host.put(S);
   here.host.put(BOTS, "Laptop", { bot: "mia" } as never);
   const there = new CardsEverywhere({ broker: laptop.broker }), shown = new CardsEverywhere({ broker: here.broker });
-  const link = { up: true, paired: true, phonesAnswer: true, calls: [] as string[] };
+  const link = { up: true, paired: true, phonesAnswer: true, bots: new Set(["mia"]), calls: [] as string[] };
   const doors = cardMethods(() => there);
   const over = async <T>(run: () => T | Promise<T>): Promise<T> => { if (!link.up) throw new ContractError("offline", "the link is down"); return run(); };
-  there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, phones: () => [phone.id, stranger].filter((id) => devices.get(id)?.revokedAt === undefined && devices.get(id) !== undefined), tell: (_c, what) => over(() => shown.heard("Laptop", what)), call: () => Promise.reject(new Error("Studio keeps nothing")) });
+  there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, bot: () => true, phones: () => [phone.id, stranger].filter((id) => devices.get(id)?.revokedAt === undefined && devices.get(id) !== undefined), tell: (_c, what) => over(() => shown.heard("Laptop", what)), call: () => Promise.reject(new Error("Studio keeps nothing")) });
   shown.join({
-    host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, phonesAnswer: () => link.phonesAnswer, tell: async () => ({}),
+    host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, bot: (id) => link.bots.has(id), phonesAnswer: () => link.phonesAnswer, tell: async () => ({}),
     // The door between environments itself, with Laptop's own check of what may be called and by whom.
     call: (_c, method, params) => over(async () => {
       link.calls.push(method);
@@ -238,11 +238,42 @@ describe("a coding session's card on the person's other environment", () => {
     expect(await w.list()).toEqual([card.id]);
   });
 
-  test("a bot's agent's card stays where its bot is, and a card of no session isn't shown elsewhere", async () => {
+  for (const [what, over] of [["its conversation", { session: "b_mia", bot: "mia" }], ["a routine's run, whose own conversation isn't there", { session: "s_run", bot: "mia", origin: "routine" }],
+    ["an agent of its own", { session: BOTS, bot: "mia" }], ["a routine's raised level, of no session", { session: undefined, bot: "mia" }]] as const) {
+    test(`a bot's card from ${what} is shown there too, answered with that app's own key, and closed on both`, async () => {
+      const w = await two();
+      const { card, decided } = await w.raise(ask(over as never));
+      expect([await w.list(), w.app.got.map((e) => e.type)]).toEqual([[card.id], ["card_requested"]]);
+      expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: true } as never);
+      expect(await decided).toMatchObject({ allowed: true });
+      await soon();
+      expect([await w.list(), w.laptop.broker.cards()]).toEqual([[], []]);
+    });
+  }
+
+  test("a bot's card says so while its environment is away, and is refused there for a device that was removed", async () => {
     const w = await two();
-    await w.raise(ask({ session: BOTS } as never));
+    const { card } = await w.raise(ask({ session: "s_run", bot: "mia" } as never));
+    w.link.up = false;
+    w.shown.down("Laptop");
+    expect(((await w.call(w.app, "card.list", {})) as { cards: Card[] }).cards[0]!.away).toBe("Laptop");
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toMatchObject({ accepted: false, reason: "Laptop can't be reached now, and this is answered there. Try again when it is back." });
+    w.link.up = true;
+    w.shown.up("Laptop");
+    await w.devices.revoke(w.studio.id);
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toMatchObject({ accepted: false });
+    expect(w.laptop.broker.cards().length).toBe(1);
+  });
+
+  test("a card of a bot that isn't there, and one of no session and no bot, isn't shown elsewhere; the bot's comes with the bot", async () => {
+    const w = await two();
+    w.link.bots.clear();
+    const { card } = await w.raise(ask({ session: "b_mia", bot: "mia" } as never));
     await w.raise(ask({ session: undefined } as never));
     expect([w.laptop.broker.cards().length, await w.list(), w.app.got]).toEqual([2, [], []]);
+    w.link.bots.add("mia");
+    w.shown.refresh();
+    expect(await w.list()).toEqual([card.id]);
   });
 
   test("this environment's own cards are shown and answered as before", async () => {
