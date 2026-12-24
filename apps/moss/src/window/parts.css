@@ -225,6 +225,10 @@
 .thread__messages > .messages__block { margin-top: auto; }
 /* It is in the thread now: its place in the chat stays, empty. */
 .messages [data-message][data-in-thread] { visibility: hidden; }
+/* The line over it fades as it leaves, and comes back while it returns. */
+.messages [data-in-thread] .said-quote { visibility: visible; opacity: 0; transition: opacity 0.18s ease-out; }
+.messages [data-in-thread="back"] .said-quote { opacity: 1; transition: opacity 0.26s ease-in-out 0.12s; }
+@media (prefers-reduced-motion: reduce) { .messages [data-in-thread] .said-quote.said-quote { transition: none; } }
 @media (prefers-reduced-transparency: reduce) { .thread__ground { background: var(--bg); backdrop-filter: none; } }
 .question .cl-conv-question__send { cursor: pointer; }
 .question .cl-conv-question__send:disabled { cursor: default; opacity: 0.4; }

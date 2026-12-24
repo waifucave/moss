@@ -56,6 +56,7 @@ export class ThreadMotion {
     if (this.#closing) return;
     this.#closing = true;
     if (this.#still) { done(); return; }
+    for (const row of this.chat.querySelectorAll<HTMLElement>("[data-in-thread]")) row.setAttribute("data-in-thread", "back");
     const how = { duration: CLOSE, easing: EASE, fill: "forwards" } as const, moves: Animation[] = [];
     for (const id of this.#tops.keys()) {
       const row = this.#row(this.box, id), way = row && this.#way(id, row);
@@ -65,11 +66,8 @@ export class ThreadMotion {
     void Promise.allSettled(moves.map((m) => m.finished)).then(done);
   }
 
-  /** Their places in the chat are theirs again, and the lines over them come back. */
+  /** Their places in the chat are theirs again. */
   end(): void {
-    for (const row of this.chat.querySelectorAll<HTMLElement>("[data-in-thread]")) {
-      row.removeAttribute("data-in-thread");
-      if (!this.#still) row.querySelector(".said-quote")?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
-    }
+    for (const row of this.chat.querySelectorAll<HTMLElement>("[data-in-thread]")) row.removeAttribute("data-in-thread");
   }
 }

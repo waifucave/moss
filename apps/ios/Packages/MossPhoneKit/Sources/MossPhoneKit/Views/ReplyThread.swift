@@ -57,6 +57,8 @@ struct TakenBack: View {
 /// chat stay, empty).
 @MainActor @Observable final class ThreadFlight {
     var inThread: Set<String> = []
+    /// Whose lines are gone meanwhile: they fade as the thread comes, and come back while it goes.
+    var linesAway: Set<String> = []
     @ObservationIgnored var places: [String: ViewPlace] = [:]
     /// The held message, and how far down it was moved.
     @ObservationIgnored var lifted: (id: String, by: CGFloat) = ("", 0)
@@ -70,13 +72,15 @@ struct SeatOf: ViewModifier {
     let flight: ThreadFlight?
     @State private var place = ViewPlace()
     func body(content: Content) -> some View {
-        content.background { if let flight { PlaceReader(place: place).onAppear { flight.places[id] = place } } }
+        content.opacity(flight?.inThread.contains(id) == true ? 0 : 1).background { if let flight { PlaceReader(place: place).onAppear { flight.places[id] = place } } }
     }
 }
+/// What stands with a message in the chat: the line over it, or the word under it, which the thread has too.
 struct LeavesForThread: ViewModifier {
     let id: String
-    let flight: ThreadFlight?
-    func body(content: Content) -> some View { content.opacity(flight?.inThread.contains(id) == true ? 0 : 1) }
+    let flight: ThreadFlight
+    var line = false
+    func body(content: Content) -> some View { content.opacity((line ? flight.linesAway : flight.inThread).contains(id) ? 0 : 1) }
 }
 
 /// One thread over the conversation, its messages back to back over the message box, which answers in it. As in the system's Messages they come from
@@ -95,6 +99,8 @@ struct ThreadOver: View {
     @State private var ways: [String: CGFloat] = [:]
     @State private var here = false
     @State private var ground = false
+    /// Nothing moves: only then its own soft edges are there, which would lie over the chat's name and bell and go at once.
+    @State private var settled = false
     @State private var seats = ThreadFlight()
     @Environment(\.accessibilityReduceMotion) private var still
 
@@ -138,11 +144,12 @@ struct ThreadOver: View {
                 .animation(still ? nil : .smooth(duration: 0.32), value: step == nil)
             }
             .defaultScrollAnchor(.bottom)
+            .scrollEdgeEffectHidden(!settled)
         }
         .environment(\.replyInterface, context).environment(\.replyStyle, .bubbles)
         .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
         .task { await open() }
-        .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids) } }
+        .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids); model.flight.linesAway = Set(ids) } }
         .onChange(of: model.saidBeside) { _, beside in if beside { model.closeThread() } }
         .onChange(of: model.threadCloses) { _, closes in if closes { close() } }
         .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.closeThread() }
@@ -171,10 +178,13 @@ struct ThreadOver: View {
         model.flight.inThread = Set(messages.map(\.id))
         // One picture of them exactly over the chat's, and off they go.
         await FrameClock.presented()
-        withAnimation(still ? nil : .spring(duration: 0.5, bounce: 0.12)) { ways = [:]; ground = true }
+        withAnimation(still ? nil : .easeOut(duration: 0.18)) { model.flight.linesAway = Set(messages.map(\.id)) }
+        withAnimation(still ? nil : .spring(duration: 0.5, bounce: 0.12)) { ways = [:]; ground = true } completion: { if !model.threadCloses { settled = true } }
     }
     private func close() {
         guard !still, here else { model.threadGone(); return }
+        settled = false
+        withAnimation(.easeInOut(duration: 0.26).delay(0.14)) { model.flight.linesAway = [] }
         withAnimation(.smooth(duration: 0.38), completionCriteria: .logicallyComplete) { ways = waysBack(); ground = false } completion: { model.threadGone() }
     }
 }

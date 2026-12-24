@@ -77,7 +77,7 @@ public final class ConversationModel {
     }
     /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
     func closeThread() { if openThread != nil { threadCloses = true }; answering = nil }
-    func threadGone() { openThread = nil; threadCloses = false; answering = nil; flight.inThread = [] }
+    func threadGone() { openThread = nil; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = [] }
     private(set) var threadCloses = false
     /// Where the chat's messages stand, and which of them are in the thread now.
     let flight = ThreadFlight()
