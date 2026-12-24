@@ -18,6 +18,7 @@ import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
 import { pairCardOf } from "@waifucave/moss-protocol";
+import { cardMarks } from "./icons/art";
 import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, TITLED_STYLE, PAIR_WORDS_CSS, pairWordsHtml, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
@@ -682,7 +683,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const says = look === "row" ? runtime.sealedText?.(cardId, "field:always") : look === "next" ? runtime.sealedText?.(cardId, "next:says") : undefined;
       const label = look === "next" ? runtime.sealedText?.(cardId, "next:label") : text;
       if (label === undefined) return "";
-      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
+      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), ...(look === "check" || look === "cross" || look === "open" ? { glyph: cardMarks[look] } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },

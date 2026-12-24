@@ -276,8 +276,8 @@ export const ISLAND_STORIES: Story[] = [
     id: "island/card-rows",
     title: "Card on top: everything shown, its labelled rows from the question's own edge (the app's own sealed pages)",
     width: W,
-    height: 330,
-    render: () => <Desktop shape={NOTCH} width={W} height={330}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<AppCard><SealedCardContent card={ROWS_CARD} open /></AppCard>} /></Desktop>,
+    height: 360,
+    render: () => <Desktop shape={NOTCH} width={W} height={360}><Strip shape={NOTCH} counts={{ waiting: 1, working: 0 }} /><MeasuredCard content={<AppCard><SealedCardContent card={ROWS_CARD} open /></AppCard>} /></Desktop>,
   },
   {
     id: "island/card-link",
