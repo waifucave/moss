@@ -52,6 +52,7 @@ import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
+import { RecentFiles } from "./RecentFiles";
 import { SearchWindow } from "./SearchWindow";
 import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
@@ -517,6 +518,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: "code", last: {} }));
   const shownSide = sideOf(shown, session);
   const onSide = shownSide ?? sides.side;
+  const hasLibrary = useSpotEntries("main", "library").entries.length > 0;
   const shownPlace = shownSide === undefined ? undefined : JSON.stringify(shown);
   useEffect(() => {
     if (shownSide !== undefined && shown) setSides((was) => ({ side: shownSide, last: { ...was.last, [shownSide]: shown } }));
@@ -1051,6 +1053,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       fallback={ownPage} stopped={ownPage}
     />
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
+    {below !== null && onSide === "chat" && hasLibrary && core !== undefined && createPortal(
+      <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
     <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
@@ -1106,7 +1110,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const here = environments.find((c) => c.link === "self")?.name;
   const walkable = { ...(goBack !== undefined ? { back: goBack } : {}), ...(goForward !== undefined ? { forward: goForward } : {}) };
   // What the window can do now, the most useful first: the search window lists it, and the composer's menu names it.
-  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
+  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
   const page = (id: string, title: string): WindowAction => ({ id, name: id, title, about: S.openPage(title), icon: id === "archive" ? <IconArchive /> : <IconApp />, run: () => navigate({ route: id, params: { title } }) });
   const appPages = appsOut.filter((a) => a.id !== "projects" && a.id !== "routines" && a.id !== "library");
   const actions: WindowAction[] = [

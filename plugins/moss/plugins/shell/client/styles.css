@@ -2255,3 +2255,107 @@ button.cl-tab--start[data-selected] {
 :root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
   background-color: transparent;
 }
+
+/* Under the box that starts a chat: the last files, three across (the look reference of 2026-12-23: 203 x 141, 12 apart). */
+.cl-recent-files {
+  margin-top: 60px;
+}
+
+.cl-recent-files__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 0 14px;
+}
+
+.cl-recent-files__title,
+.cl-recent-files__all {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-recent-files__all {
+  cursor: pointer;
+}
+
+.cl-recent-files__all:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-recent-files__cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.cl-recent-files__card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-large);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-recent-files__card:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-recent-files__picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 101px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--moss-color-hairline);
+  background: var(--moss-color-control);
+}
+
+/* A page that comes up from the foot of its frame. */
+.cl-recent-files__picture > img,
+.cl-recent-files__picture > .cl-search__text {
+  box-sizing: border-box;
+  align-self: flex-end;
+  width: 76%;
+  height: 79px;
+  border-radius: 6px 6px 0 0;
+}
+
+.cl-recent-files__picture > img {
+  object-fit: cover;
+  object-position: top;
+}
+
+.cl-recent-files__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 39px;
+  padding: 0 12px;
+}
+
+.cl-recent-files__name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-recent-files__when {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
