@@ -4,10 +4,10 @@
 // the Read tool answers to, on this computer's files; a file on another computer is judged there when a door
 // uses it. Nothing here reads a file: the stat off the link is the tree's own asynchronous one.
 import { open } from "node:fs/promises";
-import { basename, isAbsolute, resolve as resolvePath } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { readDeniedByRuntime } from "../agent/stage-image";
-import type { Fence } from "../contracts/fence";
+import { policyAllows, type Fence } from "../contracts/fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import type { CoreTree } from "../tree/tree";
 import { treeToLocal } from "./reply-file-door";
@@ -27,7 +27,8 @@ export interface ReplyFilesWiring {
 
 /** Whether this session may read `real` on this computer, or why not in plain words that never say what the
  *  file is: the person's read rules first (a person's rule always wins), then the guarded files, then — for a
- *  bot's session — the read denies its own fence policy draws for it. */
+ *  bot's session — what its own fence policy answers for a read of it, as its sandbox applies it: the closed places
+ *  of MOSS's home, and what is open to it in there (its own work folder, where a file the person sends it lies). */
 export function replyRefusal(w: ReplyFilesWiring, caller: Caller, bot: string | undefined, real: string): Promise<string | undefined> {
   return Promise.resolve().then(() => {
     try {
@@ -42,11 +43,7 @@ export function replyRefusal(w: ReplyFilesWiring, caller: Caller, bot: string | 
     } catch { /* the guarded list is best-effort alone; the rules above already refused */ }
     if (bot !== undefined) {
       try {
-        const lower = real.toLowerCase();
-        for (const denied of w.fence.forCaller(caller).policy().denyRead) {
-          const d = resolvePath(denied).toLowerCase();
-          if (lower === d || lower.startsWith(`${d}/`)) return "that file is one this session may not read";
-        }
+        if (!policyAllows(w.fence.forCaller(caller).policy(), "read", real)) return "that file is one this session may not read";
       } catch { /* a policy that cannot be drawn refuses nothing here; the tools' own fence still holds */ }
     }
     return undefined;

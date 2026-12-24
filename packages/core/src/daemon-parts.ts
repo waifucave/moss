@@ -145,7 +145,8 @@ import { mossSessions } from "./runtime-sdk/sessions";
 import { awakeWhileWorking, keepAwakeForSessions } from "./lease/awake";
 import type { WorkspaceHere } from "./agents/bridge/workspace";
 import { openWith, programsHere } from "./sessions/open-with";
-import { osOpen } from "./sessions/reply-file-door";
+import { sessionLogPath } from "./sessions/ids";
+import { osOpen, treeToLocal } from "./sessions/reply-file-door";
 import { SessionWatches } from "./sessions/session-watches";
 import { PullWatches } from "./sessions/work/watches";
 import { madeByMoss, SessionWorktrees } from "./sessions/work/worktrees";
@@ -162,6 +163,7 @@ import { KeptFiles } from "./sessions/kept-files";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
 import { getFileTool, givenTo } from "./sessions/get-file-tool";
 import { smallPreview } from "./sessions/picture-previews";
+import { bringUnmade } from "./sessions/kept-files/unmade";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
@@ -1169,6 +1171,21 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           kept: { list: () => keptFiles.list(), botName: (id) => (s.bots.has(id) ? plainText(s.bots.effective(id).name) : undefined) },
         });
         closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
+        // Once, when this is the main environment: what the person sent to a bot that the library never took.
+        if (replyWiring !== undefined) {
+          let looked = false;
+          const look = (): void => {
+            if (looked || !keptFiles.isMain()) return;
+            looked = true;
+            const sessions = s.host.list({ kind: "bot" }).map((v) => ({
+              id: v.id, ...(v.bot === undefined ? {} : { bot: v.bot }), log: sessionLogPath(input.mossHome, v.bot, v.id),
+              refused: (real: string) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, real), local: (path: string) => treeToLocal({ computer: here, userHome: input.userHome, mossHome: input.mossHome }, path),
+            }));
+            void bringUnmade({ kept: keptFiles, sessions, now: Date.now }).then((n) => { if (n > 0) log(`library files: ${n} the person had sent to a bot came in`); }, (err: unknown) => log(`library files: what was sent before wasn't looked through: ${err instanceof Error ? err.message : String(err)}`));
+          };
+          look();
+          if (main !== undefined) closers.push(main.watch(look));
+        }
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
           history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, kept: () => keptFiles, out: (computer) => elsewhere.out(computer), ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q));

@@ -10,9 +10,6 @@ import { BOT_BUILTIN_TOOLS } from "../../src/runtime-sdk/turn-loop/driver";
 import { RUN_TOOL_NAME } from "../../src/tree/run-tool-call";
 import { environment, fresh, pairUp, say, stopAll, until, type Asked } from "./whole-engines";
 
-/** In the list with no class of its own: judged as a tool nobody knows, as it always was. */
-const JUDGED_AS_ANY_TOOL = ["Routine"];
-
 setDefaultTimeout(120_000);
 afterEach(stopAll);
 
@@ -55,17 +52,17 @@ describe("a bot's calls of MOSS's own tools", () => {
     const there = join(w.laptop.userHome, "work", "plants.txt");
     const reviews = w.reviews();
     return {
-      cards: w.cards, ofTheTools: reviews.filter((r) => /list_environments|transfer_files|TOOL NAME/.test(r)), ofTheFile: reviews.some((r) => r.includes("WRITE TARGET")),
+      cards: w.cards, ofTheTools: reviews.filter((r) => /list_environments|transfer_files|TOOL NAME/.test(r)), ofTheFile: reviews.filter((r) => r.includes("WRITE TARGET")).length,
       there: existsSync(there) ? readFileSync(there, "utf8") : JSON.stringify(w.api.asked.filter((a) => a.text.includes("carry-it-over") && a.body.tools !== undefined).at(-1)!.body.messages.at(-1)).slice(0, 900),
     };
   }
 
   test("at automatic, listing the environments and copying a file to another asks nobody: no review, no card", async () => {
-    expect(await carries("automatic")).toEqual({ cards: [], ofTheTools: [], ofTheFile: false, there: "forty tomato plants" });
+    expect(await carries("automatic")).toEqual({ cards: [], ofTheTools: [], ofTheFile: 0, there: "forty tomato plants" });
   });
 
-  test("at ask for risky actions neither tool is asked about; the file is judged where it lands, as the bot's own Write there", async () => {
-    expect(await carries("ask-risky")).toEqual({ cards: [], ofTheTools: [], ofTheFile: true, there: "forty tomato plants" });
+  test("at ask for risky actions neither tool is asked about; the file is judged once, where it lands", async () => {
+    expect(await carries("ask-risky")).toEqual({ cards: [], ofTheTools: [], ofTheFile: 1, there: "forty tomato plants" });
   });
 
   test("every tool of MOSS's own that a bot is offered is one the approval check knows, with what it does", async () => {
@@ -76,6 +73,6 @@ describe("a bot's calls of MOSS's own tools", () => {
     const own = offered(first).filter((name) => !BOT_BUILTIN_TOOLS.includes(name) && name !== RUN_TOOL_NAME && !name.startsWith("mcp__"));
     expect(own).toEqual(expect.arrayContaining(["ListAgents", "MakeBot", "SendMessage", "SettingsGet", "list_environments", "transfer_files"]));
     const known = w.studio.daemon.mossParts.ownTools({ botId: w.bot.id, sessionId: w.bot.mainSession, kind: "bot" } as unknown as BotSessionContext);
-    expect({ notInTheList: own.filter((name) => !known.includes(name)), withoutARule: own.filter((name) => !CORE_TOOL_RULES.has(name)) }).toEqual({ notInTheList: [], withoutARule: JUDGED_AS_ANY_TOOL });
+    expect({ notInTheList: own.filter((name) => !known.includes(name)), withoutARule: own.filter((name) => !CORE_TOOL_RULES.has(name)) }).toEqual({ notInTheList: [], withoutARule: [] });
   });
 });
