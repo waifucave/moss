@@ -121,7 +121,7 @@ export const MEASURE_JS = `(() => {
     for (const axis of overY ? (overX ? ["y", "x"] : ["y"]) : ["x"]) {
       const taken = axis === "y" ? el.offsetWidth - el.clientWidth - bl - br : el.offsetHeight - el.clientHeight - bt - bb;
       const k = kind(taken, cs);
-      out.bars.push({ what: name(el), inSettings: !!el.closest("[data-app-settings]"), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb, show: axis === "y" ? el.clientHeight : el.clientWidth, hold: axis === "y" ? el.scrollHeight : el.scrollWidth });
+      out.bars.push({ what: name(el), inSettings: !!el.closest("[data-app-settings], [data-code-settings]"), kind: k, px: Math.round(taken * 100) / 100, axis, x: r.left, y: r.top, w: r.width, h: r.height, bl, br, bt, bb, show: axis === "y" ? el.clientHeight : el.clientWidth, hold: axis === "y" ? el.scrollHeight : el.scrollWidth });
       if (k === "thin") out.pseudoOnThin.push(pseudo(el));
     }
   }
@@ -341,14 +341,15 @@ async function state(s: ScrollBarsCtx, app: "code" | "moss", name: string): Prom
     const offsets = frameOffsets(reads, rootUrl);
     const thinY = reads.flatMap((r) => r.bars.filter((b) => b.kind === "thin" && b.axis === "y").map((b) => ({ b, o: offsetOf(offsets, r.url) })));
     const placed = thinY.filter((t) => t.o !== undefined).map(({ b, o }) => ({ ...b, x: b.x + o!.x, y: b.y + o!.y }));
-    // MOSS keeps the transcript mounted behind full-window Settings.
+    // MOSS keeps the transcript mounted behind full-window Settings, and MOSS Code's window lies behind its dialog.
     // Judge all widths above, but only sample pixels belonging to the page in front.
     const target = placed
-      .filter(b => app !== "moss" || name !== "settings" || b.inSettings)
+      .filter(b => name !== "settings" || b.inSettings)
       // Keep enough track exposed to judge the thumb against it.
-      .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= 0.7)
+      .filter((b) => b.x + b.w <= view.width + 1 && b.y >= -1 && b.h >= 120 && b.hold > 0 && b.show / b.hold <= (name === "settings" && app === "code" ? 0.9 : 0.7))
       .sort((a, b) => b.h - a.h)[0];
     if (app === "moss" && name === "settings" && !target) problems.push("MOSS Settings: no visible provider-list thumb to sample");
+    if (app === "code" && name === "settings" && !target && placed.some((b) => b.inSettings && b.h >= 120)) problems.push("MOSS Code's Settings: a list scrolls there, and none of its thumbs could be sampled");
     for (const scheme of ["light", "dark"] as const) {
       if (scheme === "dark") await setScheme("dark");
       if (name === "conversation") {

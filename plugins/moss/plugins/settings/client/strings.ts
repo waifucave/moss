@@ -232,6 +232,7 @@ export const S = {
   online: "Online now",
   lastSeen: (when: string) => `Last seen ${when}`,
   neverSeen: "Not seen yet",
+  pairedOn: (when: string) => `Paired ${when}`,
   connections: "Connections",
   // The relay (§8.3).
   relayTitle: "Relay",

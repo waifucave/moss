@@ -398,6 +398,8 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
   };
   // Asked first only when files are at stake; the card comes after it as ever.
   const press = (d: SettingsDevice): void => { const files = filesOutOfReach(d); if (files === undefined) act(d); else setAsking({ id: d.id, files }); };
+  // Two phones of one name are told apart by when each was paired.
+  const twin = (d: SettingsDevice): boolean => d.kind === "phone" && values.devices.some((x) => x !== d && x.kind === "phone" && !x.removedHere && x.name === d.name);
   const devices = [...values.devices].sort((a, b) => Number(a.removedHere === true) - Number(b.removedHere === true));
   return (
     <>
@@ -413,7 +415,7 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
         }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? [S.transferMainTo, d.only === undefined || d.only === 0 ? "" : S.filesHandedOn(d.only, d.name)].filter(Boolean).join(" ") : asking?.id === d.id ? asking.files : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? [S.transferMainTo, d.only === undefined || d.only === 0 ? "" : S.filesHandedOn(d.only, d.name)].filter(Boolean).join(" ") : asking?.id === d.id ? asking.files : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", twin(d) && d.since !== undefined ? S.pairedOn(new Date(d.since).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), d.copying === undefined ? "" : S.copying(d.copying), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
             {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
               <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
                 {others.map((x, i) => (

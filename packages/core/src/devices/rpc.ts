@@ -28,7 +28,7 @@ import type { PairingService, PairingState } from "../links/pairing";
 import { cleanName, nameProblem } from "./names";
 import { terminalChangeWords, type TerminalChange, type TerminalChanges } from "./terminal-changes";
 import { type RevokeOptions, revokeDevice } from "./account-devices";
-import { type BelongRecord, deviceIdOf, type GroupSet, samePhoneBytes } from "./belong";
+import { type BelongRecord, deviceIdOf, type GroupSet, replacesPhoneBytes, samePhoneBytes } from "./belong";
 import { publicKeyFromBase64, verifyEd25519 } from "../identity/keys";
 import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
@@ -138,7 +138,7 @@ export interface DevicesMethodsDeps {
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
   /** The person's devices as one group (the links' `oneGroup`). */
-  oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[]; statements(): Required<GroupSet>; samePhone(a: string, b: string): Promise<void> };
+  oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[]; statements(): Required<GroupSet>; samePhone(a: string, b: string): Promise<void>; replacesPhone(old: string, now: string): Promise<void>; seen?(id: string): { since?: number; at?: number } };
   /** Where a computer is reached (the links' `whereIs`). */
   whereIs?(id: string): { relay?: string; addrs: string[] };
   clock: Clock;
@@ -363,6 +363,14 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     return { applied: false, card: opened.card };
   };
 
+  /** Another phone here has the same name: which of them this is, as the list says it. */
+  const twinRows = (d: DeviceRecord, family: readonly string[]): { label: string; value: string }[] => {
+    if (d.kind !== "phone" || !registry.list().some((x) => x.kind === "phone" && x.name === d.name && !family.includes(x.id))) return [];
+    const v = listedDevice(registry, deps.transport, d, registry.self().id, false, undefined, (id) => deps.oneGroup?.seen?.(id) ?? {});
+    const when = (at: number): string => new Date(at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+    return [{ label: "Paired", value: when(v.addedAt) }, { label: "Last seen", value: v.online ? "Online now" : v.lastSeenAt === undefined ? "Not seen yet" : when(v.lastSeenAt) }];
+  };
+
   const methods: Record<string, MethodHandler> = {
     [M.deviceList.name]: handler(M.deviceList, (_p, ctx) => {
       const caller = ctx.caller.kind === "user" ? ctx.caller.device : undefined;
@@ -372,7 +380,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       return {
         ...(removedHere.length > 0 ? { removedHere: removedHere.map((d) => deviceView({ ...d, addedAt: registry.get(d.id)?.addedAt ?? 0, addedBy: "group" }, self, undefined)) } : {}),
         devices: registry.list().filter((d) => !d.phoneParent && registry.phoneFamily(d.id)[0] === d.id).map((d) => ({
-          ...listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self)),
+          ...listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self), (id) => deps.oneGroup?.seen?.(id) ?? {}),
           ...(caller !== undefined && d.kind === "phone" && registry.phoneFamily(d.id).includes(caller) ? { isCaller: true as const } : {}),
         })),
       };
@@ -408,6 +416,23 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!verifyEd25519(other, samePhoneBytes(registry.self().id, a.id, b), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
       try {
         await deps.oneGroup.samePhone(a.id, b);
+      } catch (e) {
+        if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
+        throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
+      }
+      return { ok: true as const };
+    }),
+
+    [M.deviceReplacesPhone.name]: handler(M.deviceReplacesPhone, async (p, ctx) => {
+      requireUser(ctx, "say which key a phone had before");
+      const now = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
+      const key = publicKeyFromBase64(p.publicKey);
+      const sig = fromBase64(p.sig);
+      if (deps.oneGroup === undefined || now === undefined || now.kind !== "phone" || !key || !sig) throw new MethodError(ERR.INVALID_REQUEST, "refused");
+      const old = deviceIdOf(p.publicKey);
+      if (!verifyEd25519(key, replacesPhoneBytes(registry.self().id, now.id, old), sig)) throw new MethodError(ERR.INVALID_REQUEST, "refused: that key didn't sign this");
+      try {
+        await deps.oneGroup.replacesPhone(old, now.id);
       } catch (e) {
         if (isContractError(e, "not_found")) throw new MethodError(ERR.NOT_FOUND, e.message);
         throw new MethodError(ERR.INVALID_REQUEST, e instanceof Error ? e.message : "refused");
@@ -487,6 +512,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
         ...(registry.phoneHasApp(p.id, "moss") && registry.phoneHasApp(p.id, "code") ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
+        ...twinRows(d, family),
       ], p.id,
         // Answered at a computer, or by the phone whose own request this is (a link's authenticated device, never what it says), never by another phone.
         { ...(ctx.caller.kind === "user" && ctx.caller.client !== "app" && ctx.caller.client !== "cli" && ctx.caller.device !== undefined && !family.includes(ctx.caller.device) ? { askedBy: ctx.caller.device } : {}) }));
@@ -806,12 +832,14 @@ export function mainForList(main: Pick<MainComputerHandle, "lease" | "coordinato
   return main.lease.hasScope() ? main.lease.state().main : main.coordinator.choice.expected();
 }
 
-function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[]): DeviceView {
+function listedDevice(registry: FileDeviceRegistry, transport: Pick<LinkTransport, "links">, device: DeviceRecord, self: string, main = false, keys?: readonly { program: Program; publicKey: string }[], seen: (id: string) => { since?: number; at?: number } = () => ({})): DeviceView {
   const d = device.kind === "phone" ? registry.get(registry.phoneFamily(device.id)[0]!) ?? device : device;
-  const view = deviceView(d, self, linkOf(transport, d.id), main, keys);
+  // As any of the person's environments knows it (`OneGroup.seen`): this one may never have linked with it.
+  const known = (x: DeviceRecord): DeviceRecord => { const s = seen(x.id), at = Math.max(x.lastSeenAt ?? 0, s.at ?? 0); return { ...x, addedAt: s.since ?? x.addedAt, ...(at > 0 ? { lastSeenAt: at } : {}) }; };
+  const view = deviceView(known(d), self, linkOf(transport, d.id), main, keys);
   if (d.kind !== "phone" || !d.app) return view;
   const family = registry.phoneFamily(d.id).map((x) => registry.get(x)).filter((x) => x !== undefined && x.revokedAt === undefined) as DeviceRecord[];
-  const last = Math.max(0, ...family.map((x) => x.lastSeenAt ?? 0));
+  const last = Math.max(0, ...family.map((x) => known(x).lastSeenAt ?? 0));
   return {
     ...view, apps: (["moss", "code"] as const).filter((app) => app === d.app || family.some((x) => x.app === app)),
     online: view.online || family.some((x) => linkOf(transport, x.id)?.up === true), ...(last ? { lastSeenAt: last } : {}),

@@ -522,18 +522,22 @@ async function ready(): Promise<void> {
   });
   // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
   // On Linux at a logout its helpers end with it (`leaveAtSignal`).
+  const systemEndsApp = (): void => {
+    signalled = true;
+    shuttingDown = true;
+    gpuGuard.leaves();
+    // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
+    if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
+    log("quit (signal): the system ends the app (the engine is not told to quit)");
+    leaveApp();
+  };
+  gpuGuard.beforeSystemEnd(systemEndsApp);
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
       if (signalled) { app.exit(0); return; }
-      signalled = true;
-      shuttingDown = true;
-      gpuGuard.leaves();
       const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
-      // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
-      if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
-      log("quit (signal): the system ends the app (the engine is not told to quit)");
-      leaveApp();
+      systemEndsApp();
       leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
     });
   }

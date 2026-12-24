@@ -12,8 +12,9 @@
 //     from + into it); Enter, Space or the down arrow on + opens it from the keyboard, the arrows move in it, Escape closes it.
 //
 // The room decides (the row's own width, never the window's): a title is never cut below about six letters (`TAB_READABLE`); when the
-// tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`).
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`). What the row keeps
+// free for the window's own buttons (Windows and Linux) is no room of the tabs', and + stays in view whatever the row holds.
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { IconCollapse, IconExpand, IconFloat, IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
@@ -52,6 +53,13 @@ export function layoutFor(room: number | undefined, tabs: number, front = -1, ex
   for (let i = 0; i < tabs && keep.size < named; i++) keep.add(i);
   const icons = [...Array(tabs).keys()].filter((i) => !keep.has(i));
   return { compact: icons.length === tabs, icons };
+}
+
+/** The row's room for `layoutFor`: its width, less what its side padding takes beyond its own (`--cl-safe-right`, the window's buttons). */
+export function roomOf(row: HTMLElement): number {
+  const css = getComputedStyle(row);
+  const pads = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0);
+  return row.clientWidth - Math.max(0, pads - PAD);
 }
 
 /** What the row draws for one tab: its name and its picture. */
@@ -100,15 +108,23 @@ export interface PanelTabRowProps {
 export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onList, onTools, float, full = false, onFull, fullBlocked = false, onHide }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLSpanElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
+  /** What the signs at the row's end take: + sticks before them. */
+  const [ends, setEnds] = useState(0);
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null) return;
-    const measure = () => setRoom(el.clientWidth > 0 ? el.clientWidth : undefined);
+    const measure = () => {
+      setRoom(el.clientWidth > 0 ? roomOf(el) : undefined);
+      setEnds(end.current?.offsetWidth ?? 0);
+    };
     measure();
     if (typeof ResizeObserver !== "function") return;
+    // (The row's content box: a change of what is kept free for the window's buttons is told too.)
     const ro = new ResizeObserver(measure);
     ro.observe(el);
+    if (end.current !== null) ro.observe(end.current);
     return () => ro.disconnect();
   }, []);
   const picker = model.shown && model.front === null;
@@ -130,7 +146,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   const looks = model.tabs.map((t) => look(t));
   const titles = looks.map((l) => l.title);
   return (
-    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root}>
+    <div className="cl-panel-tabs" role="tablist" aria-label={S.panelTabs} data-panel-tab-row="" ref={root} style={{ "--cl-row-end": `${ends}px` } as CSSProperties}>
       {model.tabs.map((tab, i) => {
         const l = looks[i]!;
         const active = tab.id === model.front;
@@ -177,7 +193,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
         />
       )}
       <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} {...(onList === undefined ? {} : { onList })} active={picker} />
-      <span className="cl-panel-tabs__end">
+      <span className="cl-panel-tabs__end" ref={end}>
         {float?.problem !== undefined && <p className="cl-panel-tabs__problem" role="status">{float.problem}</p>}
         {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
         {float !== undefined && (

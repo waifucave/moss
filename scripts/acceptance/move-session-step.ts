@@ -102,7 +102,7 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   try {
     asked = await turn("Beta", "Beta", id, ON_BETA);
     const off = await found(left);
-    if (off.why !== "left-behind.txt is on Alpha, which can't be reached now. Try again when it is back.") d.fail(`with Alpha off, the file that stayed there reads ${JSON.stringify(off)}`);
+    if (off.why !== "Alpha can't be reached now, and left-behind.txt is there. Try again when it is back.") d.fail(`with Alpha off, the file that stayed there reads ${JSON.stringify(off)}`);
     if (!(await turn("Beta", "Beta", far, STARTED_ON)).whole.includes(STARTED)) d.fail("with Alpha off, the one started on Beta was asked without what was said in it before");
   } finally {
     await d.startAlpha();

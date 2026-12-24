@@ -255,10 +255,14 @@
   width: 14px;
 }
 
+/* + stays in view: beside the last tab while there is room, else before the signs at the row's end, over the tabs scrolling past. */
 .cl-panel-tabs__new-wrap {
-  position: relative;
+  position: sticky;
+  right: var(--cl-row-end, 0px);
   display: flex;
   flex: none;
+  border-radius: var(--moss-control-tab-radius);
+  background: var(--moss-color-surface);
 }
 
 /* The + menu of tab types (drawn into the window, placed under +; after + when the row is drawn alone). */

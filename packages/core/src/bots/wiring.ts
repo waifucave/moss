@@ -55,8 +55,9 @@ import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
+import { deleteKeptHere, letGoOfCopies, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
+import type { HeldSteps } from "../platform/rename-retry";
 import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
 import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
@@ -71,7 +72,7 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
 
 /** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
+  return { deleteRuntimeTranscript: (id: string, held?: HeldSteps) => removeSavedSession(home, id, held) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -218,9 +219,11 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed"> }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed" | "putAway"> }): Record<string, MethodHandler>;
   /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
   deleteKept(id: string): Promise<{ ok: true }>;
+  /** Lets go of this environment's copies of sessions another one keeps (`PutAway`). */
+  letGoOfCopies(ids: readonly string[]): Promise<void>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -600,6 +603,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       return defs;
     },
+    letGoOfCopies: async (ids) => { if (deletion !== undefined) await letGoOfCopies(deletion, ids); },
     deleteKept: async (id) => { if (deletion === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment."); return deleteKeptHere(deletion, id); },
     methods: (deps) => {
       const sessions = sessionsMethods({

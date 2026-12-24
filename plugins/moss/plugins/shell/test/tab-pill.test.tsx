@@ -38,6 +38,20 @@ describe("a tab's floating copy and its close mark", () => {
     expect(closed).toBe(1);
   });
 
+  test("a pointer that comes to rest where the mark will be, before it is drawn, starts no copy either", async () => {
+    const pill = mount();
+    pill.querySelector(".cl-tab__close")!.getBoundingClientRect = () => new DOMRect(60, 4, 20, 20);
+    const main = pill.querySelector(".cl-tab__main")!;
+    fireEvent.pointerOver(main, { clientX: 70, clientY: 14 });
+    fireEvent.pointerMove(main, { clientX: 70, clientY: 14 });
+    await wait(TAB_FLOAT_DELAY_MS + 50);
+    expect(floating()).toBe(false);
+    fireEvent.pointerOut(main, { relatedTarget: document.body });
+    fireEvent.pointerOver(main, { clientX: 20, clientY: 14 });
+    await wait(TAB_FLOAT_DELAY_MS + 50);
+    expect(floating()).toBe(true);
+  });
+
   test("after a press the tab does not float until the pointer has left it, then floats again", async () => {
     let selected = 0;
     const pill = mount(() => {}, () => selected++);
@@ -51,6 +65,28 @@ describe("a tab's floating copy and its close mark", () => {
     fireEvent.pointerOver(main);
     await wait(TAB_FLOAT_DELAY_MS + 50);
     expect(floating()).toBe(true);
+  });
+});
+
+describe("a middle press on a tab", () => {
+  const middle = (el: Element) => fireEvent(el, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+
+  for (const row of ["session", "panel"] as const) {
+    test(`closes it in the ${row} row, in front or not, and does not select it`, () => {
+      const did: string[] = [];
+      render(<>{[true, false].map((on) => <TabPill key={String(on)} row={row} title={on ? "One" : "Two"} others={[]} selected={on} closeLabel="Close" onSelect={() => did.push("select")} onClose={() => did.push(on ? "One" : "Two")} />)}</>);
+      for (const pill of document.querySelectorAll("[data-pill]")) middle(pill.querySelector(".cl-tab__main")!);
+      expect(did).toEqual(["One", "Two"]);
+    });
+  }
+
+  test("a tab that has no close mark stays, and the other extra buttons close nothing", () => {
+    let closed = 0;
+    render(<><TabPill row="session" title="Alone" others={[]} selected closeLabel="Close" onSelect={() => {}} /><TabPill row="panel" title="Files" others={[]} selected closeLabel="Close" onSelect={() => {}} onClose={() => closed++} /></>);
+    const [alone, files] = [...document.querySelectorAll("[data-pill]")];
+    middle(alone!);
+    fireEvent(files!, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 2 }));
+    expect([closed, document.querySelectorAll("[data-pill]").length]).toEqual([0, 2]);
   });
 });
 

@@ -880,6 +880,7 @@
       "device.leave",
       "device.list",
       "device.rename",
+      "device.replacesPhone",
       "device.revoke",
       "device.samePhone",
       "events.subscribe",

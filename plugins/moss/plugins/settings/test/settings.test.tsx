@@ -367,6 +367,15 @@ describe("the settings window", () => {
     expect(on.onRemoveDevice.mock.calls).toEqual([["a"], ["a"], ["p"]]);
   });
 
+  test("devices: two phones of one name each say when they were paired; another one doesn't", () => {
+    const at = Date.UTC(2026, 11, 19, 12), says = (id: string) => document.querySelector(`.cl-settings__row[data-item="${id}"] .cl-settings__detail`)?.textContent ?? "";
+    const phone = (id: string, name: string, days: number) => ({ id, name, kind: "phone" as const, since: at + days * 86_400_000, lastSeen: at + days * 86_400_000 });
+    setup({ section: "devices", values: { ...VALUES, devices: [phone("p", "iPhone", 0), phone("q", "iPhone", 3), phone("r", "Pixel", 1)] } });
+    const [p, q, r] = [says("p"), says("q"), says("r")];
+    expect([/^Phone · Paired .* · Last seen /.test(p), /^Phone · Paired .* · Last seen /.test(q), r.includes("Paired")]).toEqual([true, true, false]);
+    expect(p).not.toBe(q);
+  });
+
   test("devices: each row offers what that device can do: leave, remove, or hand the main role on, from any environment", () => {
     const names = () => [...document.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].filter((r) => ["a", "b", "c", "p"].includes(r.dataset.item!)).map((r) => [r.dataset.item, [...r.querySelectorAll("button")].map((b) => b.textContent)]);
     const studio = { id: "b", name: "Studio", kind: "computer" as const, online: true };

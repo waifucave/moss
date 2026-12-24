@@ -820,6 +820,52 @@
         "additionalProperties": false
       }
     },
+    "device.replacesPhone": {
+      "doc": "A phone paired anew says which key it had before (`sig`: that key's, over this environment and both ids): the old entry is removed for all of the person's devices, and the phone's other app goes on beside the new one. It lets no key in.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "core",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "publicKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          },
+          "sig": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          }
+        },
+        "required": [
+          "publicKey",
+          "sig"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "device.leave": {
       "doc": "This device leaves the person's devices: it is alone at once, and the others drop it as they hear of it. From a phone, the phone leaves. The main environment hands that role on first (`main.set`).",
       "owner": "H",

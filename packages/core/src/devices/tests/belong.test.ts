@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import type { DeviceKey } from "../../identity/device-key";
 import { makeDeviceKey } from "../../links/testing";
-import { type BelongRecord, type GroupSet, mergeSets, type OutStatement, outsOf, readGroup, samePhoneBytes, signIn, signOut, signSame, statementId, tidy } from "../belong";
+import { type BelongRecord, type GroupSet, mergeSets, type OutStatement, outsOf, readGroup, replacesPhoneBytes, samePhoneBytes, signIn, signOut, signSame, statementId, tidy } from "../belong";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -269,11 +269,11 @@ describe("who is out", () => {
       const statements = { in: signIn(spy, 2, { ...rec(p, "Phone", "phone"), os: "ios", app: "moss" }, 1, 3, [statementId({ sig: a.publicKeyBase64 })]), out: signOut(spy, 2, p.id, 1, [b.id], [statementId({ sig: c.publicKeyBase64 })]), same: signSame(spy, 2, [{ device: p.id, gen: 1 }, { device: q.id, gen: 0 }]) };
       writeFileSync(FILE, `${JSON.stringify({
         v: 2,
-        bytes: { in: { statement: statements.in, hex: hex(seen[0]!) }, out: { statement: statements.out, hex: hex(seen[1]!) }, same: { statement: statements.same, hex: hex(seen[2]!) }, samePhone: { to: a.id, caller: p.id, other: q.id, hex: hex(samePhoneBytes(a.id, p.id, q.id)) } },
+        bytes: { in: { statement: statements.in, hex: hex(seen[0]!) }, out: { statement: statements.out, hex: hex(seen[1]!) }, same: { statement: statements.same, hex: hex(seen[2]!) }, samePhone: { to: a.id, caller: p.id, other: q.id, hex: hex(samePhoneBytes(a.id, p.id, q.id)) }, replacesPhone: { to: a.id, caller: p.id, old: q.id, hex: hex(replacesPhoneBytes(a.id, p.id, q.id)) } },
         cases: cases.map(({ name, self, set, after }) => { const r = readGroup(set, self.id, { after }); return { name, self: self.id, after, set: { ins: set.ins, outs: set.outs, same: set.same ?? [] }, members: [...r.members.keys()].sort(), selfOut: r.selfOut, phones: r.phones, counts: [...r.counts].sort() }; }),
       }, null, 1)}\n`);
     }
-    const file = JSON.parse(readFileSync(FILE, "utf8")) as { bytes: { samePhone: { to: string; caller: string; other: string; hex: string } }; cases: { name: string; self: string; after: string[]; set: GroupSet; members: string[]; selfOut: boolean; phones: string[][]; counts: string[] }[] };
+    const file = JSON.parse(readFileSync(FILE, "utf8")) as { bytes: { samePhone: { to: string; caller: string; other: string; hex: string }; replacesPhone: { to: string; caller: string; old: string; hex: string } }; cases: { name: string; self: string; after: string[]; set: GroupSet; members: string[]; selfOut: boolean; phones: string[][]; counts: string[] }[] };
     expect(file.cases.length).toBeGreaterThan(20);
     for (const c of file.cases) {
       const set = empty();
@@ -284,5 +284,7 @@ describe("who is out", () => {
     }
     const s = file.bytes.samePhone;
     expect(Buffer.from(samePhoneBytes(s.to, s.caller, s.other)).toString("hex")).toBe(s.hex);
+    const n = file.bytes.replacesPhone;
+    expect(Buffer.from(replacesPhoneBytes(n.to, n.caller, n.old)).toString("hex")).toBe(n.hex);
   });
 });
