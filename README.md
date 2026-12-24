@@ -1,77 +1,33 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-on-dark.svg">
-    <img alt="MOSS" src="assets/brand/lockup-on-light.svg" width="200">
+    <img alt="MOSS" src="assets/brand/lockup-on-light.svg" width="250">
   </picture>
 </p>
 
-**MOSS** is an app for talking with bots that do things for you. **MOSS Code** is an app for working with coding agents. Both work across all your devices: a bot or a session on one can be used from the others, and can work on them too. They run on macOS, Windows and Linux, and on iPhone and Android. Use one or both: on a computer they share one engine, which keeps working when you close the window.
+**MOSS** is for conversations with bots. **MOSS Code** is for coding sessions. The desktop apps run on macOS, Windows and Linux. You can use either app on its own or run both with the same engine.
 
-> **In development.** There is no public release yet. The [installation guide](services/site/content/docs/install.md) has the system requirements, and [CONTRIBUTING.md](CONTRIBUTING.md) says how to build from source.
-
-## What you can do in MOSS
-
-- **Talk to a bot.** Each bot has [one conversation](services/site/content/docs/conversation.md) that goes on, its own instructions, and a [memory](services/site/content/docs/memory.md) it keeps.
-- **Give it work.** A bot reads and changes files, runs commands in a [sandbox](services/site/content/docs/sandbox.md), [reads web pages](services/site/content/docs/web-fetch.md) and hands coding work to an agent. A [routine](services/site/content/docs/routines.md) runs on a schedule or when a service calls it.
-- **Let it use your apps.** With the built-in OpenSky, a bot works in the [apps and browsers](services/site/content/docs/approvals.md#using-your-apps) on your environment. It asks for each app, until you choose to always allow it.
-- **Speak instead of typing.** Set up a [voice](services/site/content/docs/voice.md), hold the microphone button, and hear the reply.
-
-You decide [how much a bot may do](services/site/content/docs/approvals.md) before it has to ask you.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/card-dark.webp">
-    <img alt="A card in the conversation asks: Allow Juniper to use Calendar? Its button says Always allow, and More options stands beside it." src="assets/readme/card-light.webp" width="380">
-  </picture>
-</p>
-
-## What you can do in MOSS Code
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/code-dark.webp">
-    <img alt="MOSS Code on a Mac. On the left, sessions by project, some of them on another computer. In the middle, an agent has made a slow page faster and shows the times in a chart. On the right, the lines it changed." src="assets/readme/code-light.webp" width="100%">
-  </picture>
-</p>
-
-- **Run a coding agent in a folder.** Use [MOSS's own agent](services/site/content/docs/moss-code.md#the-agents-it-runs), or Claude Code, Codex, OpenCode and others that you have installed.
-- **Just chat.** A [chat](services/site/content/docs/moss-code.md#chats) needs no folder. A [side chat](services/site/content/docs/moss-code.md#side-chats) lets you ask something while the session's agent works on.
-- **Hand out a bigger job.** In a [project](services/site/content/docs/projects.md), one main agent gives the work to several sessions. A [coding routine](services/site/content/docs/moss-code.md#routines) starts a session on a schedule.
-- **Find things again.** One [search window](services/site/content/docs/moss-code.md#search) covers sessions, what was said in them, files and settings.
-- **Use commands or your voice.** Type `/` for [commands](services/site/content/docs/moss-code.md#commands), dictate a message, or switch on [talking with a session](services/site/content/docs/voice.md#talking-with-a-session).
+> **In development.** See the [installation guide](services/site/content/docs/install.md) for system requirements and [CONTRIBUTING.md](CONTRIBUTING.md) for building from source.
 
 ## Get started
 
-1. Build MOSS from source with [CONTRIBUTING.md](CONTRIBUTING.md).
-2. [Add a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. MOSS also has a small local model. Where your computer can run it, it answers when no provider is set up, and offers to step in when there is no internet.
-3. In MOSS, [make your first bot](services/site/content/docs/first-bot.md) and tell it what you need. In MOSS Code, [start a session](services/site/content/docs/moss-code.md#starting-a-session).
+1. [Connect a model provider](services/site/content/docs/setup.md) with your own sign-in or API key. From a terminal with MOSS running, use `moss login` for ChatGPT or `moss login deepseek` for a DeepSeek key. Run `moss settings` to see [settings by environment](services/site/content/docs/cli.md).
+2. In MOSS, [make a bot](services/site/content/docs/first-bot.md). Give it a name, choose [how it looks](services/site/content/docs/faces.md) and tell it what you need. Ask it to [compare web pages](services/site/content/docs/web-fetch.md) or [run a routine](services/site/content/docs/routines.md) and report only when something changes.
+3. In MOSS Code, [choose a folder and an agent](services/site/content/docs/moss-code.md). Each session shows its own activity with [your shard](services/site/content/docs/shard.md). Bots and coding agents can [attach files and pictures](services/site/content/docs/reply-files.md) to their replies.
 
-You can also do much of this from a terminal with [the `moss` command](services/site/content/docs/cli.md).
+For a job that needs several coding sessions, [create a project](services/site/content/docs/projects.md) and ask the main agent to delegate the work. In MOSS, your first bot can [change settings](services/site/content/docs/settings.md) and [use saved secrets by name](services/site/content/docs/secrets.md). Enter keys and passwords only in the private card when a bot requests them.
 
-## Your devices
+## On iPhone and Android
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-bot-dark.webp">
-    <img alt="MOSS on an iPhone: a bot named Juniper compares three trains in a table and sends back the trip plan as a file." src="assets/readme/phone-bot-light.webp" width="32%">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-session-dark.webp">
-    <img alt="MOSS Code on an iPhone: the same session as on the Mac, with its chart." src="assets/readme/phone-session-light.webp" width="32%">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/phone-library-dark.webp">
-    <img alt="The library on an iPhone: documents, pictures and a video from bots and sessions, kept on two computers." src="assets/readme/phone-library-light.webp" width="32%">
-  </picture>
-</p>
+Both phone apps use a [shared core](native/phone-core). Open MOSS for your bots or MOSS Code for coding sessions. The work runs on your own environments. Keep the one you need awake and connected.
 
-Each computer that runs MOSS is one of your *environments*. Your environments and phones are one group: [pair a new device](services/site/content/docs/pairing.md) with any of them, compare four words, and it belongs to all. You need no account. A device you remove is out everywhere.
+[Pair a phone](services/site/content/docs/phones.md) by scanning the code and comparing four words. Confirm on the environment. When you open the second app on the same phone, it joins automatically. To add another host or switch between them, open **Settings** → **This phone** → **Hosts**. The hosts stay separate.
 
-- A bot can [work on any of your environments](services/site/content/docs/computers.md), and coding sessions show on all of them. One main environment runs the bots; if it goes off, another takes over.
-- Files sent in a conversation are kept in a [library](services/site/content/docs/reply-files.md#the-library) on the main environment, so your other devices can open them too.
-- On [iPhone and Android](services/site/content/docs/phones.md), the work still runs on your environments. Keep one awake and connected.
+## Your environments and data
 
-Your conversations, bots and settings stay on your own devices. What you write, and what a bot reads to answer you, goes to the model provider you chose. [What leaves your environment](services/site/content/docs/privacy.md) lists every connection MOSS makes.
+[Pair your environments](services/site/content/docs/pairing.md) to let a bot [work across them](services/site/content/docs/computers.md). Ask which one it is using before you start. Files stay where they are until you ask to copy or move them.
+
+Review [approval levels](services/site/content/docs/approvals.md) and [what leaves your environment](services/site/content/docs/privacy.md) before giving a bot access to your work.
 
 ## For developers
 
