@@ -256,12 +256,19 @@ export function tidy(set: GroupSet, self: string, o: ReadOptions = {}): boolean 
   set.outs = set.outs.filter(reach.speaks);
   if (set.same) set.same = set.same.filter(reach.speaks);
   if (Math.max(set.ins.length, set.outs.length, set.same?.length ?? 0) > MAX_STATEMENTS) {
-    const { counts } = readGroup(set, self, o);
+    const { counts, outs } = readGroup(set, self, o);
+    // What leads to the signer of a statement that counts stays with it: a removal goes on counting when the one that signed it is out
+    // itself. Only those: what leads to anybody else is worth no more than its own signer's word.
+    const roots = new Set([self, ...(o.also ?? [])]);
+    const leads = new Set<string>();
+    leadsTo([...set.ins, ...set.outs, ...(set.same ?? [])].filter((s) => counts.has(statementId(s))), waysOf(set, roots), leads);
+    // And to a remover without the one it removed, where there is such a way: it is asked first for it (`speakersFor`).
+    for (const device of new Set(outs.map((x) => x.device))) leadsTo(outs.filter((x) => x.device === device), waysOf(set, roots, device), leads);
     // Of one signer's ins about one stay of a device, the latest name says all; the ones before it go first of those that count.
     const nameOf = (s: InStatement): string => `${s.key} ${s.stay} ${at(s.device.id, s.gen)} ${s.after.join()}`;
     const latest = new Map<string, number>();
     for (const s of set.ins) if (counts.has(statementId(s))) latest.set(nameOf(s), Math.max(latest.get(nameOf(s)) ?? 0, s.rev));
-    const rank = (s: Signed, id: string): number => (!counts.has(id) ? 2 : "rev" in s && (s as InStatement).rev < latest.get(nameOf(s as InStatement))! ? 1 : 0);
+    const rank = (s: Signed, id: string): number => (leads.has(id) ? 0 : !counts.has(id) ? 2 : "rev" in s && (s as InStatement).rev < latest.get(nameOf(s as InStatement))! ? 1 : 0);
     const fit = <T extends Signed>(l: T[]): T[] => {
       if (l.length <= MAX_STATEMENTS) return l;
       const byId = l.map((s) => ({ s, id: statementId(s) })).map((x) => ({ ...x, rank: rank(x.s, x.id) })).sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
@@ -272,6 +279,36 @@ export function tidy(set: GroupSet, self: string, o: ReadOptions = {}): boolean 
     if (set.same) set.same = fit(set.same);
   }
   return set.ins.length + set.outs.length + (set.same?.length ?? 0) < before;
+}
+
+/** For each stay of a computer the ins lead to from `roots` (without what `skip` signed), the in that leads there and the stay its signer
+ *  signed in: the nearest to the roots, and of those as near the first by its id. */
+function waysOf(set: GroupSet, roots: ReadonlySet<string>, skip?: string): Map<string, { id: string; up: string | undefined }> {
+  const ways = new Map<string, { id: string; up: string | undefined }>();
+  for (;;) {
+    const near = new Map<string, { id: string; up: string | undefined }>();
+    for (const s of set.ins) {
+      const [node, up] = [at(s.device.id, s.gen), roots.has(by(s)) ? undefined : at(by(s), s.stay)];
+      if (!s.device.runsCore || by(s) === skip || ways.has(node) || (up !== undefined && !ways.has(up))) continue;
+      const id = idOf(s);
+      if (near.get(node) === undefined || id < near.get(node)!.id) near.set(node, { id, up });
+    }
+    if (near.size === 0) return ways;
+    for (const [node, way] of near) ways.set(node, way);
+  }
+}
+
+/** Puts into `leads` the ins on the way to the signers of `statements`. */
+function leadsTo(statements: readonly Signed[], ways: ReadonlyMap<string, { id: string; up: string | undefined }>, leads: Set<string>): void {
+  const been = new Set<string>();
+  for (const s of statements) {
+    for (let node: string | undefined = at(by(s), s.stay); node !== undefined && !been.has(node);) {
+      been.add(node);
+      const way = ways.get(node);
+      if (way !== undefined) leads.add(way.id);
+      node = way?.up;
+    }
+  }
 }
 
 export interface ReadOptions {
