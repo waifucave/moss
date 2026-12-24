@@ -52,8 +52,12 @@ data class HostToolGroup(val plugin: String, val name: String, val server: Strin
 /** One of the person's devices (`device.list`). `isSelf`: the environment this phone is linked to, which can't remove itself. `isCaller`: this phone's own
  *  row, whichever of its apps asks; only an environment that keeps the person's devices as one group says it. */
 data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.Environment, val apps: List<PhoneApp> = emptyList(), val isSelf: Boolean = false,
-                      val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null, val isCaller: Boolean = false) {
+                      val isMain: Boolean = false, val online: Boolean = false, val lastSeen: Long? = null, val isCaller: Boolean = false,
+                      /** When it was paired. */
+                      val added: Long? = null) {
     enum class Kind { Environment, Phone, Browser }
+    /** Another device of the same kind has the same name. */
+    fun isTwin(devices: List<HostDevice>) = devices.any { it.id != id && it.kind == kind && it.name == name }
     /** What a device's own page offers. */
     enum class Offer { Leave, TransferMain, MakeMain, Remove }
 
@@ -190,7 +194,7 @@ object HostCalls {
             HostDevice(r.text("id") ?: return@mapNotNull null, visible(r.text("name") ?: return@mapNotNull null),
                 when (r.text("kind")) { "phone" -> HostDevice.Kind.Phone; "browser" -> HostDevice.Kind.Browser; else -> HostDevice.Kind.Environment },
                 apps.mapNotNull { a -> PhoneApp.entries.firstOrNull { it.name == a } }, r.optBoolean("isThis"), r.optBoolean("isMain"),
-                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"))
+                r.optBoolean("online") || r.optBoolean("isThis"), r.time("lastSeenAt"), r.optBoolean("isCaller"), r.time("addedAt"))
         }
     }
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))
