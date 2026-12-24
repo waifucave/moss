@@ -125,6 +125,11 @@ const PANEL_BOX = `
 `;
 
 /** A plain open of a bot's panel: on its Face tab (never the tab last used), the bot drawn beside its name, the name's Save inside the panel. */
+const OWN_WORK_CHECK = `(async () => {
+  for (let i = 0; i < 40 && document.querySelectorAll("[data-look]").length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+  const kinds = new Set([...document.querySelectorAll("[data-look]")].map((l) => l.getAttribute("data-look")));
+  for (const k of ["running", "did", "nothing", "stopped", "failed"]) if (!kinds.has(k)) throw new Error("no look of the kind " + k + " on the page");
+})()`;
 const FACE_CHECK = `(async () => {
   await new Promise((r) => setTimeout(r, 600));
   const p = document.querySelector("[data-bot-panel]");
@@ -705,6 +710,9 @@ export const SCENES: readonly Scene[] = [
   // The Model tab with a model title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort all lie
   // inside the panel's box, and "Runs on" stays on one line. The old grid's column grew to the long menu and pushed them past its edge.
   { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
+  // What it does on its own: the switch and its looks of every kind, then all thirty days of them.
+  { name: "settings-tab-bot-panel-own", go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: OWN_WORK_CHECK },
+  { name: "settings-tab-bot-panel-own-all", go: { bot: "juniper", botPanel: "juniper", botTab: "own-work", panel: false, strip: false }, run: `(async () => { await ${OWN_WORK_CHECK}; document.querySelector("[data-all-looks]").click(); })()` },
   { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the strip"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 50, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // The bot's living face in the header and at the end of the conversation.

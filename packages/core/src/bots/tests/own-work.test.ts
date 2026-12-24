@@ -10,7 +10,7 @@ import { RoutineNotificationEvent } from "@waifucave/moss-protocol";
 import { projectRecords } from "../../sessions/wire";
 import { soleComputer } from "../main-computer";
 import { activeCatalog } from "../../runtime-sdk/model-plugins/catalog-source";
-import { LOOK_LIMIT, lightForLook, type PlanWindowNow } from "../own-work";
+import { LOOK_LIMIT, lightForLook, spendsPlan, type OwnWorkDeps, type PlanWindowNow } from "../own-work";
 import { boot, tempDir } from "./fixtures";
 import { join } from "node:path";
 
@@ -18,11 +18,11 @@ const MIN = 60_000, HOUR = 60 * MIN, NOON = Date.UTC(2026, 11, 24, 12);
 const BIG = "anthropic/claude-opus-5-5";
 type Own = Extract<TurnInput, { from: "routine" }>;
 
-async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
+async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; /** Left out: a light model there is; `real`: as the catalog has it. */ light?: OwnWorkDeps["lightOf"] | "real"; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
   const clock = o.clock ?? new FakeClock({ start: NOON }), home = o.home ?? tempDir();
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: o.defaultBot ?? false, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => o.keys?.() ?? true,
-    ownWork: { random: o.random ?? (() => 0.5), ...(o.plan === undefined ? {} : { planOf: async () => o.plan!() }) }, modelOffer: () => "offered",
+    ownWork: { random: o.random ?? (() => 0.5), ...(o.light === "real" ? {} : { lightOf: o.light ?? (() => ({ model: "fireworks/kimi-light" })) }), ...(o.plan === undefined ? {} : { plans: async () => o.plan!() }) }, modelOffer: () => "offered",
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.main === undefined ? {} : { main: o.main }),
   });
   const settle = async (): Promise<void> => { for (let i = 0; i < 3; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
@@ -366,7 +366,7 @@ describe("a bot's looks", () => {
   }, 120_000);
 
   test("a look runs on the light model of its bot's family, what it finds on the bot's own", async () => {
-    const w = await world();
+    const w = await world({ light: "real" });
     const { id } = await w.make("Nova", { model: BIG });
     await w.answers(id, "Hello.");
     await w.wait(5 * MIN); await w.tells(id, "hello"); await w.answers(id, "hi");
@@ -420,8 +420,9 @@ describe("a bot's looks", () => {
   test("a plan that is nearly used up stops the looks, and the person is told once", async () => {
     let used = 93;
     const resetsAt = NOON + 60 * HOUR;
-    const w = await world({ plan: () => [{ plan: "pro", window: "week", usedPercent: used, resetsAt }] });
-    const id = await w.begun();
+    const w = await world({ plan: () => [{ source: "codex", plan: "pro", window: "week", usedPercent: used, resetsAt }, { source: "claude-code", plan: "max", window: "5h", usedPercent: 99 }] });
+    const { id } = await w.make("Nova", { model: "codex-oauth/gpt-6.2-sol" });
+    await w.answers(id, "Hello.");
     await w.tells(id, "hello"); await w.answers(id, "hi");
     await w.wait(48 * HOUR);
     expect(w.sides(id)).toEqual([]);
@@ -434,6 +435,38 @@ describe("a bot's looks", () => {
     await w.tells(id, "hello again"); await w.answers(id, "hi");
     (await w.look(id)).end({ text: "NOTHING" });
     await w.b.shutdown();
+  });
+
+  test("a plan its own model doesn't spend stops no look; the bot is told to start no agent on it", async () => {
+    const w = await world({ plan: () => [{ source: "claude-code", plan: "max", window: "5h", usedPercent: 96 }, { source: "antigravity", plan: "pro", window: "week", usedPercent: 40 }] });
+    const id = await w.begun();
+    await w.tells(id, "hello"); await w.answers(id, "hi");
+    (await w.look(id)).end({ text: "Tidy the notes." });
+    await w.settle();
+    const given = (w.main(id).turns.at(-1)!.input as Own).text;
+    expect(given).toContain("nearly used up for: claude-code. Start no agent on it");
+    // What needs the person is asked in words, never by a card nobody may see.
+    expect(given).toContain("no call that needs their yes on a card");
+    expect(spendsPlan("codex-oauth/gpt-6.2-sol", "codex")).toBe(true);
+    expect(spendsPlan("anthropic/claude-opus-5-5", "claude-code")).toBe(false);
+    await w.answers(id, "Tidied.");
+    await w.b.shutdown();
+  });
+
+  test("where the provider has no light model, a look runs on the bot's own, once a day at most", async () => {
+    const none = await world({ light: () => undefined });
+    const nova = await none.begun();
+    let last = 0;
+    for (let i = 0; i < 3; i++) {
+      await none.wait(5 * MIN); await none.tells(nova, "hello"); await none.answers(nova, "hi");
+      const s = await none.look(nova);
+      if (last > 0) expect(none.clock.now() - last).toBeGreaterThanOrEqual(22 * HOUR);
+      last = none.clock.now();
+      expect(none.sides(nova).at(-1)!.model).toBe("fireworks/kimi-k3");
+      s.end({ text: "NOTHING" });
+      await none.settle();
+    }
+    await none.b.shutdown();
   });
 
   test("its usage is its own kind, under the bot; what the person asked for isn't", async () => {

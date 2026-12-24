@@ -145,7 +145,7 @@ export interface BotSideOptions {
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
   /** What the bots do by themselves (own-work.ts), where the routines run; absent: nothing, and every new bot opens with its written greeting. */
-  ownWork?: Pick<OwnWorkDeps, "planOf" | "random">;
+  ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf">;
   /** This computer's routines (§7): the engine runs when given. */
   routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
@@ -560,10 +560,10 @@ export function createBotSide(o: BotSideOptions): BotSide {
         if (row !== undefined && toolsRefusedFor(row)) return false;
         return (await o.offline?.routines?.none(id, undefined)) !== true;
       },
-      lightOf: (model) => {
+      lightOf: o.ownWork.lightOf ?? ((model) => {
         const light = lightForLook(activeCatalog(), model);
         return light === undefined || o.modelOffer?.(light.model) === "absent" ? undefined : light;
-      },
+      }),
     });
     bots.onEvent((e) => { if (e.type === "bot_removed") ownWork!.gone(e.id); else if (e.type === "bot_changed" || e.type === "bot_record_changed") ownWork!.bot(e.bot.id); });
   }

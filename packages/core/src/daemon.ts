@@ -7258,8 +7258,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
         // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
         ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {
-          // The one plan MOSS's own models run on whose windows can be read: Codex's.
-          planOf: async (model: string) => (usage === undefined || !model.startsWith("codex-oauth/") ? [] : (await planReadings({ readers: usage.service, computer: () => "" })).filter((r) => r.source === "codex")),
+          // Every plan the Usage page can read, by the same readers and at their pace.
+          plans: async () => (usage === undefined ? [] : planReadings({ readers: usage.service, computer: () => "" })),
           ...(p.ownWork ?? {}),
         } }),
         // Lane K's agents on the embedded runtime, over the bot side's host.
