@@ -12,7 +12,7 @@ import { S } from "../strings";
 import { countsOf, madeBy, editedFiles } from "../edits";
 import { Counts } from "./EditsBox";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, isComputerUse, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { callWords, computerUse, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -102,7 +102,7 @@ function resultMeta(call: ToolCall): string | undefined {
 function callName(call: ToolCall, botId: string): string {
   const plugin = splitPluginTool(call.name);
   if (!plugin) return call.name;
-  if (isComputerUse(call.name)) return S.computerUse;
+  if (computerUse(call.name, {}) !== undefined) return S.computerUse;
   // A row always names the tool as the plugin serves it (its own name, never a title that could pass for MOSS's).
   return isOwnTool(call.name, botId) ? plugin.tool : `${plugin.tool} (${plugin.namespace})`;
 }
@@ -249,7 +249,9 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
   const loading = item.calls.some((c) => c.loads === true && (c.status === "running" || c.status === "waiting"));
   const bodyId = useId();
   const status = runStatus(loading ? item.calls : calls);
-  const computer = sharedComputer(calls);
+  // Where a step ran is said only of another environment than the session's own.
+  const away = (c: string | undefined) => (c === undefined || c.toLowerCase() === ctx.environment?.toLowerCase() ? undefined : c);
+  const computer = away(sharedComputer(calls));
   // "on <computer>" drops whole before the run's sentence is cut.
   const summary = useRef<HTMLButtonElement>(null);
   const reviewing = item.calls.some((c) => c.reviewing);
@@ -277,7 +279,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
     );
     const custom = renderResult?.(call, standard);
     return (
-      <CallRow key={call.callId} call={call} start={!nested && alone} first={ctx.stepsOpen === true} opens={custom !== undefined || picture !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
+      <CallRow key={call.callId} call={call} start={!nested && alone} first={ctx.stepsOpen === true} opens={custom !== undefined || picture !== undefined || drawn != null || (call.output !== undefined && (call.output !== "" || call.edits?.length === undefined || call.edits.length < 2)) || (call.sites?.length ?? 0) > 0}
         where={(nested || !alone) && FILE_TOOLS.has(call.tool ?? call.name) && callWords(call) !== undefined ? <CallDetail call={call} ctx={ctx} whole /> : null}
         body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
         under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
@@ -285,7 +287,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
           {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. Of several files it would name one. */}
           {call.command === undefined && (call.edits?.length ?? 0) < 2 && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
           <DiffChip call={call} ctx={ctx} />
-          {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
+          {away(call.computer) && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer!)}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
         </>}
       >
