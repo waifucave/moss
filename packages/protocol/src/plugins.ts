@@ -498,7 +498,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginLogs: defineMethod({
     name: "plugin.logs", owner: "B", roles: ["app", "cli", "layer"], capability: "logs.read",
-    params: z.object({ id: AnyPluginId, lines: z.number().int().min(1).max(5000).optional() }),
+    params: z.object({ id: AnyPluginId, lines: z.number().int().min(1).max(5000).optional(), /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }),
     result: z.object({ lines: z.array(utf16(4000)) }),
     doc: "A plugin's log (`logs/plugins/<id>.log`), newest last.",
   }),

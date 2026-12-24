@@ -24,7 +24,6 @@ export const OTHER_WAYS = {
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
   live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
   main: "The bots' own relay to the main environment. Step 8.",
-  nothing: "Can't be done from another environment yet: there the person sees only what is on theirs.",
 } as const;
 export type OtherWay = keyof typeof OTHER_WAYS;
 
@@ -88,7 +87,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", paired: "begin a side chat", once: true }, "session.sideChat"],
   [{ of: "session", key: "id", paired: "write a message anew", once: true }, "session.branch"],
   [{ of: "session", key: "id", by: "library" }, "session.delete"],
-  [{ of: "session", key: "id", by: "nothing" }, "session.folderOpen session.connectorSignIn"],
+  // (Shown where it is pressed: this one's file manager; the page of a sign-in, which every environment then has.)
+  [{ of: "here" }, "session.folderOpen session.connectorSignIn"],
   [{ of: "session", all: true }, "session.search"],
   [{ of: "session", key: "id", by: "tree" }, "session.files"],
   // ---- starting one ----
@@ -143,7 +143,10 @@ const LINES: Lines = [
   [{ of: "environment", key: "device", first: "press", older: "settings" }, "main.set"],
   // What this environment's own sessions hold there, its own names for the others, and its own plugins' tools.
   [{ of: "here" }, "hold.list computer.rename tool.permissions"],
-  [{ of: "environment", by: "nothing" }, "usage.rows usage.summary usage.plans plugin.logs computer.acting"],
+  // (Each keeps its own; one that isn't named is this one.)
+  [{ of: "environment", key: "computer" }, "usage.rows usage.summary usage.plans plugin.logs"],
+  // (Whether an agent moves the pointer of the screen this window is on.)
+  [{ of: "here" }, "computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
   // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one, links/as-person.ts; the picture
   // and the input are link streams.)

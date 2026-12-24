@@ -1137,6 +1137,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5000
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
           }
         },
         "required": [

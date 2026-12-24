@@ -44,7 +44,7 @@ export const PlanReading = z.object({
 });
 export type PlanReading = z.infer<typeof PlanReading>;
 
-const Read = { roles: ["app", "cli", "layer"] as const, capability: "usage.read" };
+const Read = { roles: ["app", "cli", "remote", "layer"] as const, capability: "usage.read" };
 
 export const USAGE_METHODS = {
   usageRows: defineMethod({
@@ -56,17 +56,19 @@ export const USAGE_METHODS = {
       cursor: Cursor.optional(), limit: z.number().int().min(1).max(10_000).optional(),
     }),
     result: z.object({ rows: z.array(UsageRow), next: Cursor.optional() }),
-    doc: "Usage rows from every computer, oldest first.",
+    doc: "Usage rows of one environment (`computer`; this one's without it), oldest first.",
   }),
   usagePlans: defineMethod({
     name: "usage.plans", owner: "D", ...Read,
-    params: Empty, result: z.object({ readings: z.array(PlanReading) }),
-    doc: "The latest plan reading of each of the user's apps on each computer.",
+    params: z.object({ /** Another environment's own; without it, this one's. */ computer: ComputerName.optional() }), result: z.object({ readings: z.array(PlanReading) }),
+    doc: "The latest plan reading of each of the user's apps on one environment.",
   }),
   usageSummary: defineMethod({
     name: "usage.summary", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "usage.read",
     params: z.object({
       from: Timestamp, to: Timestamp,
+      /** Another environment's own; without it, this one's. */
+      computer: ComputerName.optional(),
       /** `day` is the UTC date; a row with no bot or session groups under `-`. */
       groupBy: z.enum(["source", "model", "bot", "computer", "day", "session"]),
       bot: BotId.optional(), session: SessionId.optional(),

@@ -1252,7 +1252,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           counter.stop();
           ledger.close();
         });
-        Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger })));
+        Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger, computer: () => runner.self })));
         usageLedger = ledger;
       });
     }
