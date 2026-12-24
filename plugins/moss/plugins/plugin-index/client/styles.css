@@ -262,7 +262,8 @@
   margin: 0 0 var(--moss-space-xs);
 }
 
-.cl-plugin-index__show-all {
+.cl-plugin-index__show-all,
+.cl-plugin-index__more-popular {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -359,12 +360,79 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* The connectors MOSS knows by itself: two beside each other where there is room. */
+.cl-plugin-index__popular {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  column-gap: 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-plugin-index__known {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 87px;
+}
+
+.cl-plugin-index__letter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  align-self: flex-start;
+  margin: 18px 17px 0 0;
+  border-radius: 6px;
+  background: light-dark(var(--moss-color-control), var(--moss-plugin-moss-scrim));
+  color: var(--moss-color-text-secondary);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+/* As in the rows above, the line under one stands from the words on. */
+.cl-plugin-index__known > .cl-plugin-index__text {
+  box-sizing: border-box;
+  align-self: stretch;
+  justify-content: center;
+  gap: 3px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+/* The name and the next step: the words under them have the whole width. */
+.cl-plugin-index__first {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-s);
+}
+
+.cl-plugin-index__first > .cl-plugin-index__name {
+  gap: 0;
+}
+
+.cl-plugin-index__first > button {
+  flex: none;
+  height: 22px;
+  padding: 0 var(--moss-space-s);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-plugin-index__known .cl-plugin-index__about,
+.cl-plugin-index__why {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
 .cl-plugin-index__line[data-tone="attention"],
 .cl-plugin-index__description[data-tone="attention"] {
   color: var(--moss-color-attention-text);
 }
 
 .cl-plugin-index__line[data-tone="danger"],
+.cl-plugin-index__why[data-tone="danger"],
 .cl-plugin-index__description[data-tone="danger"],
 .cl-plugin-index__status[data-tone="danger"],
 .cl-plugin-index__button[data-tone="danger"] {

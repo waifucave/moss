@@ -85,3 +85,18 @@ export const INSTALLED_LOG = ["09:12:04 started", "09:12:05 drew The Star for to
 
 /** What `plugin.ui` answers for the pictures: each plugin's own image, by id. */
 export const INSTALLED_ICONS: Record<string, string> = { "tarot-panel": "assets/tarot card.png" };
+
+/** What `plugin.connector.list` answers for the pictures: as the engine's list has them, one of them added. */
+const connector = (id: string, name: string, address: string, about: string, limit?: string) => ({ id, name, address, about, access: "sign-in" as const, docs: address, read: "2026-12-23", ...(limit !== undefined ? { limit } : {}) });
+export const CONNECTORS = [
+  connector("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace."),
+  connector("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments."),
+  connector("atlassian", "Atlassian", "https://mcp.atlassian.com/v2/mcp", "Searches and updates your work in Jira, Confluence and Bitbucket."),
+  connector("sentry", "Sentry", "https://mcp.sentry.dev/mcp", "Looks up the errors of your apps in Sentry and helps you sort them."),
+  connector("intercom", "Intercom", "https://mcp.intercom.com/mcp", "Reads and answers your customers' conversations, contacts and help articles in Intercom.", "For workspaces hosted in the US. One hosted in the EU has another address."),
+  connector("vercel", "Vercel", "https://mcp.vercel.com", "Shows your Vercel projects, their deployments and logs."),
+  connector("cloudflare", "Cloudflare", "https://mcp.cloudflare.com/mcp", "Looks after what you run on Cloudflare and searches its documentation."),
+  connector("supabase", "Supabase", "https://mcp.supabase.com/mcp", "Queries and manages your Supabase projects and their databases."),
+  connector("hugging-face", "Hugging Face", "https://huggingface.co/mcp?login", "Finds models, datasets, apps and papers on Hugging Face."),
+  connector("todoist", "Todoist", "https://ai.todoist.net/mcp", "Reads, adds and finishes your Todoist tasks."),
+];
