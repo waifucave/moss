@@ -22,6 +22,9 @@ export interface SystemReader {
 }
 type Page = { type?: unknown; id?: unknown; width?: unknown; height?: unknown; pixels?: unknown; language?: unknown };
 
+/** How often the computer is asked what it reads before the panel does without. */
+const ABOUT_TRIES = 6;
+
 /** A page's pixels as a picture small enough to hand over. */
 async function asPicture(width: number, height: number, pixels: Uint8Array): Promise<Uint8Array> {
   const c = new OffscreenCanvas(width, height);
@@ -41,11 +44,21 @@ export function named(codes: readonly string[], locale: string | undefined): [st
   });
 }
 
-export function systemReader(host: HostReads, o: { locale?: string; picture?: typeof asPicture } = {}): SystemReader {
+export function systemReader(host: HostReads, o: { locale?: string; picture?: typeof asPicture; againMs?: number } = {}): SystemReader {
   let ids = 0;
   return {
     async about() {
-      const a = await host.about();
+      // The editor asks once. A computer that is busy starting up may not answer the first time, so it is asked again for a while.
+      let a: Reads | undefined;
+      for (let left = ABOUT_TRIES; ; left--) {
+        try {
+          a = await host.about();
+          break;
+        } catch (e) {
+          if (left <= 1) throw e;
+          await new Promise((r) => setTimeout(r, o.againMs ?? 5_000));
+        }
+      }
       return a === undefined ? undefined : { languages: named(a.languages, o.locale), preferred: a.preferred };
     },
     open() {

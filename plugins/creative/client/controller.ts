@@ -55,6 +55,7 @@ export interface ControllerOptions {
 export const WRITE_MS = 40_000;
 /** A little longer than the engine gives a page (host/read.ts), so its own words arrive. */
 const READ_WAIT_MS = 190_000;
+const ABOUT_WAIT_MS = 60_000;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 
@@ -170,7 +171,7 @@ export class PanelController {
       return this.#channel;
     };
     (globalThis as { mossReader?: unknown }).mossReader = systemReader({
-      about: async () => ((await (await channel()).request({ op: "read-about" })).msg as { reads?: Reads | null }).reads ?? undefined,
+      about: async () => ((await (await channel()).request({ op: "read-about" }, undefined, { timeoutMs: ABOUT_WAIT_MS })).msg as { reads?: Reads | null }).reads ?? undefined,
       read: async (id, picture, language) => {
         const a = (await (await channel()).request({ op: "read-page", id, ...(language !== undefined ? { language } : {}) }, picture, { timeoutMs: READ_WAIT_MS })).msg as { lines?: unknown };
         if (typeof a.lines !== "string") throw new Error("the page could not be read");

@@ -57,7 +57,14 @@ export function servePanel(channel: Channel, files: () => FileCalls, library: ()
       }
       return;
     }
-    if (reads && m?.op === "read-about") return void (await reply({ reads: (await reader.about()) ?? null }));
+    if (reads && m?.op === "read-about") {
+      try {
+        await reply({ reads: (await reader.about()) ?? null });
+      } catch (e) {
+        await reply.fail(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (reads && m?.op === "read-page") {
       try {
         await reply({ lines: await reader.page(m.id, bytes, m.language) });

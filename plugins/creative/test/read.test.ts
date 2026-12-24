@@ -15,7 +15,9 @@ describe("the engine's half", () => {
   test("says what the computer reads, and nothing where it has no reader", async () => {
     expect(await new PageReader(async (a) => said(a), () => true).about()).toEqual({ languages: ["en-US", "de-DE", "zh-Hans", "zh-Hant"], preferred: "de-DE" });
     expect(await new PageReader(async (a) => said(a), () => false).about()).toBeUndefined();
-    expect(await new PageReader(async () => "", () => true).about()).toBeUndefined();
+    expect(await new PageReader(async () => JSON.stringify({ languages: [], preferred: "" }), () => true).about()).toBeUndefined();
+    // One that is there and didn't answer is no computer without one.
+    await expect(new PageReader(async () => "", () => true).about()).rejects.toThrow("didn't answer");
   });
 
   test("gives the page to the program as its input, with the language only when one was chosen", async () => {
@@ -89,6 +91,17 @@ describe("what the editor finds in its page", () => {
     expect(names[2]![1]).toMatch(/Simplified/);
     expect(names[3]![1]).toMatch(/Traditional/);
     expect(named(["fr-FR"], "fr")).toEqual([["fr-FR", "Français"]]);
+  });
+
+  test("a computer that didn't answer what it reads is asked again; one without a reader isn't", async () => {
+    let asked = 0;
+    const slow = systemReader(host({ about: async () => { if (++asked < 3) throw new Error("it didn't answer"); return { languages: ["de-DE"], preferred: "de-DE" }; } }), { locale: "en", againMs: 1 });
+    expect([await slow.about(), asked]).toEqual([{ languages: [["de-DE", "German"]], preferred: "de-DE" }, 3]);
+    asked = 0;
+    expect([await systemReader(host({ about: async () => { asked++; return undefined; } }), { againMs: 1 }).about(), asked]).toEqual([undefined, 1]);
+    asked = 0;
+    await expect(systemReader(host({ about: async () => { asked++; throw new Error("it didn't answer"); } }), { againMs: 1 }).about()).rejects.toThrow("didn't answer");
+    expect(asked).toBe(6);
   });
 
   test("a page goes in as a message and its lines come back as one, credited to the page's own id", async () => {

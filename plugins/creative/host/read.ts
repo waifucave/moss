@@ -11,6 +11,8 @@ export const PICTURE_MAX = 64 * 1024 * 1024;
 const WORDS_MAX = 16 * 1024 * 1024;
 /** macOS prepares its reader at a program's first use, for up to a minute; a page after that takes under a second. */
 export const READ_MS = 180_000;
+/** What it says of itself comes in under a second, unless the computer is busy starting up. */
+const ABOUT_MS = 45_000;
 
 /** What this computer reads: the language codes, and the person's own among them. */
 export interface Reads { languages: string[]; preferred: string }
@@ -45,16 +47,18 @@ export class PageReader {
   readonly #reading = new Map<number, AbortController>();
   constructor(private readonly run: ReadRun = programIn(undefined), private readonly there: () => boolean = () => process.platform === "darwin" && existsSync(PROGRAM)) {}
 
-  /** What this computer reads, or undefined when it has no text recognition of its own (the panel then offers none). */
+  /** What this computer reads, or undefined when it has no text recognition of its own (the panel then offers none). Throws when it has one that
+   *  didn't answer: a computer that is busy starting up is asked again. */
   async about(): Promise<Reads | undefined> {
     if (!this.there()) return undefined;
+    let a: Partial<Reads>;
     try {
-      const a = JSON.parse(await this.run(["languages"], undefined, AbortSignal.timeout(20_000), WORDS_MAX)) as Partial<Reads>;
-      const languages = Array.isArray(a.languages) ? a.languages.filter(isCode) : [];
-      return languages.length === 0 ? undefined : { languages, preferred: isCode(a.preferred) ? a.preferred : languages[0]! };
+      a = JSON.parse(await this.run(["languages"], undefined, AbortSignal.timeout(ABOUT_MS), WORDS_MAX)) as Partial<Reads>;
     } catch {
-      return undefined;
+      throw new Error("the computer's text recognition didn't answer");
     }
+    const languages = Array.isArray(a.languages) ? a.languages.filter(isCode) : [];
+    return languages.length === 0 ? undefined : { languages, preferred: isCode(a.preferred) ? a.preferred : languages[0]! };
   }
 
   /** The lines of words on a page's picture, as the reader wrote them: `[[text, left, top, right, bottom, how sure], …]` for each line, as JSON. */
