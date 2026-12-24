@@ -279,7 +279,7 @@ One line in the messages' size (17; 15 on the Mac), grey, centred: what will be 
 
 ## What only the bot is told (all devices, the owner's word, 2026-12-24)
 
-An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. A routine's result still shows where its bot could not write it up.
+An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages while it works, and another bot's, session's or plugin's words are for the bot. Its chat doesn't show them; the bot says what matters itself. What the person sees of an agent is its session's card, when it is started. That card, a link's and a map's place are 340 wide on every device (the owner's word), 60 high; a long name fades at its end. A routine's result still shows where its bot could not write it up.
 
 To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is still shown, not decided; their tests.
 
