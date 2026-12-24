@@ -339,6 +339,9 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
+    shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
+    shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard

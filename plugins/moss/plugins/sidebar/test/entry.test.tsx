@@ -78,6 +78,14 @@ describe("a row's branch and pull requests", () => {
   });
 });
 
+test("a session that waits for the person to stop using an app has a quiet mark that says so, never the sign that it needs them", async () => {
+  const waiting = { tasks: 0, children: 0, app: "Chrome" };
+  await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, waiting }, { ...SESSIONS[0]!, waiting }] });
+  const mark = screen.getAllByRole("img", { name: "Waiting until you stop using Chrome" });
+  expect(mark).toHaveLength(1);
+  expect(document.querySelector('[data-status="needs-you"]')).toBeNull();
+});
+
 describe("closing a session's tab", () => {
   const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
   test("with the shell's say (onClose) only the shown tab's finished row has the close button; it asks the shell, by id", async () => {

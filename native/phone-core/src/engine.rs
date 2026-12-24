@@ -257,6 +257,8 @@ pub struct NeedsYou {
 pub struct Waiting {
     pub tasks: i64,
     pub children: i64,
+    /// The app the person is using, which the session waits for.
+    pub app: Option<String>,
 }
 
 /// A session's row (`SessionView`, from `session.list`, `session.get` and `session_changed`).
@@ -360,7 +362,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         branch: text(v, "branch", 256),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
-        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
+        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),

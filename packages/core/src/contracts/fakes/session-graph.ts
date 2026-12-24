@@ -16,6 +16,7 @@ interface Node {
   ended: boolean;
   idle: boolean;
   tasks: Set<string>;
+  app?: string;
   subagents: SessionSubagent[];
 }
 
@@ -69,6 +70,7 @@ export class FakeSessionGraph implements SessionGraph {
     if (n.ended) return;
     n.ended = true;
     n.tasks.clear();
+    delete n.app;
     this.#kept = this.#kept.filter((l) => l.to.session !== session && (l.from.end !== "session" || l.from.session !== session));
     this.#changed(session);
     const starter = this.#starterOf(n);
@@ -82,6 +84,14 @@ export class FakeSessionGraph implements SessionGraph {
     this.#changed(session);
     const starter = n.idle ? this.#starterOf(n) : undefined;
     if (starter !== undefined) this.#changed(starter);
+  }
+
+  waitsForApp(session: string, app: string | undefined): void {
+    const n = this.#node(session);
+    if (n.ended) return;
+    if (app === undefined) delete n.app;
+    else n.app = app;
+    this.#changed(session);
   }
 
   taskEnded(session: string, task: string): void {
@@ -158,7 +168,7 @@ export class FakeSessionGraph implements SessionGraph {
     const tasks = n.tasks.size;
     return {
       startedBy: n.by,
-      ...(tasks + children > 0 ? { waiting: { tasks, children } } : {}),
+      ...(tasks + children > 0 || n.app !== undefined ? { waiting: { tasks, children, ...(n.app === undefined ? {} : { app: n.app }) } } : {}),
       ...(n.subagents.length > 0 ? { subagents: n.subagents.map((s) => ({ ...s })) } : {}),
     };
   }

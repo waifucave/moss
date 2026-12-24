@@ -1589,6 +1589,11 @@ export class DurableSessionHost implements SessionHost {
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
   }
 
+  /** The session waits for the person to stop using this app, or no longer. */
+  waitsForApp(id: string, app: string | undefined): void {
+    if (this.graph.has(id)) this.graph.waitsForApp(id, app);
+  }
+
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     this.tasks.gone(id);

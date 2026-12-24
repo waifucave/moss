@@ -21,13 +21,17 @@ describe("the access card's drawing", () => {
     expect(html(card())).toContain('aria-hidden="true">T</span>');
     expect(html(card(), 'x" onerror="1')).toContain('aria-hidden="true">T</span>');
     expect(accessCardOf(card({ access: "foreground", accessRow: "opensky:foreground" }))!.mark).toBe("pointer");
-    expect(accessCardOf(card({ accessRow: "opensky:browser-extension" }))!.mark).toBe("globe");
+    expect(accessCardOf(card({ accessRow: "opensky:browser-extension" }))!.mark).toBe("browser");
+    // A question that asks something else about the browser has no letter of an app: the tile has the browser's mark.
+    const other = accessCardOf(card({ fields: { title: { type: "text", text: "Use MOSS's browser instead?" } } }))!;
+    expect(other).toMatchObject({ mark: "app", letter: "" });
+    expect(accessCardHtml(other, { escape: (t) => t, esc: (t) => t })).toContain(ACCESS_MARKS.browser);
     expect(accessCardOf(card({}, { title: { type: "text", text: "Allow Bot to use 写真?" } }))!.letter).toBe("写");
   });
 
   test("the marks are the ones of MOSS's icon set", async () => {
     const { paths } = await Bun.file(`${import.meta.dir}/../../plugin-sdk/src/ui/icons/icons.json`).json() as { paths: Record<string, string> };
-    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, globe: paths.globe! });
+    expect(ACCESS_MARKS).toEqual({ pointer: paths.pointer!, browser: paths.window! });
   });
 
   test("the note comes before the line on how far Always allow reaches, each a line of its own", () => {
