@@ -1157,7 +1157,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const recordsPlace = engineRecordsPlace(hostOs(), home);
   const engineRecords = new EngineRecords({ dir: recordsPlace.dir, boot: currentBootId(hostOs()), ...(process.getuid ? { uid: process.getuid() } : {}) });
   const realMossHome = realPathOf(home);
-  setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
+  const letOtherHomesGo = setOtherMossHomes((engineRecords.thisBoot() ?? []).map((r) => r.home).filter((h) => h !== realMossHome));
   try { engineRecords.note(realMossHome, deniedMossHomes(realMossHome).map((h) => realPathOf(h))); } catch (err) { console.error(`[mounts] this start isn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
 
   // A3: legacy top-level files an earlier Migration B copied but nothing reads (`mcp.json`,
@@ -7742,6 +7742,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         dispatchChildren?.stop();
         usage?.close();
         store.close();
+        letOtherHomesGo(); // the last step: no command of this engine is left
         if (!runtime) { lock.release(); return; }
         return tracked("runtime-state.db's close", runtime.close()).then(() => lock.release(), () => lock.release());
       };
