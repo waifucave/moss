@@ -31,6 +31,7 @@
 // * **http servers** (a remote server the plugin names by url, a pasted MCP URL's included) open through the core's
 //   own MCP client (`computers/http-mcp.ts`), to that url only; they only talk to the web, so they run where the
 //   session does (remote), like a `host` server that isn't `perComputer`.
+import type { Resource } from "./mcp-resources";
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
@@ -182,6 +183,8 @@ export function withRefusals(result: McpResult, refusals: ReadonlySet<string>): 
 class ChannelClient {
   /** What the server said of `asks` in its own capabilities, on the channel open now or the last one. */
   confirmed: Record<string, unknown> | undefined;
+  /** It says it has resources (`capabilities.resources`), on the channel open now or the last one. */
+  resources = false;
   #channel: McpChannel | undefined;
   #opening: Promise<McpChannel> | undefined;
   #off: Unsubscribe | undefined;
@@ -212,9 +215,13 @@ class ChannelClient {
       said = { supportedVersions: isObject(e.detail.data) ? e.detail.data.supported : undefined };
     }
     const versions = isObject(said) && Array.isArray(said.supportedVersions) ? said.supportedVersions : [];
-    if (versions.includes(CURRENT_PROTOCOL)) return "current";
+    if (versions.includes(CURRENT_PROTOCOL)) { this.#has(said); return "current"; }
     if (versions.length === 0 || versions.some((v) => typeof v === "string" && v < CURRENT_PROTOCOL)) return "older";
     throw new ContractError("failed", "the plugin's MCP server speaks only newer versions of the protocol than this MOSS");
+  }
+
+  #has(said: unknown): void {
+    this.resources = isObject(said) && isObject(said.capabilities) && isObject(said.capabilities.resources);
   }
 
   async #open(): Promise<McpChannel> {
@@ -275,6 +282,7 @@ class ChannelClient {
         this.#era = "current" in greeted ? "current" : "older";
         if ("current" in greeted) return channel;
         const asks = this.asks, hello = greeted.hello;
+        this.#has(hello);
         const said = asks === undefined ? undefined : ((hello as { capabilities?: { experimental?: Record<string, unknown> } } | null)?.capabilities?.experimental)?.[asks.meta];
         this.confirmed = isObject(said) && said.version === asks?.version ? said : undefined;
         channel.send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -1802,6 +1810,52 @@ export class PluginMcp {
     return { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
   };
 
+  /** Whether this server runs here and says it has resources (`McpResources`). In memory. */
+  offersResources(server: string): boolean {
+    const key = this.#resolve(server, undefined);
+    const l = key === undefined ? undefined : this.#listed.get(key);
+    return key !== undefined && l !== undefined && l.stopped === undefined && this.#runsHere(key, { pluginId: l.plugin, value: l.entry } as Contribution) && this.#clients.get(key)?.client.resources === true;
+  }
+
+  async listResources(server: string, as: Caller, signal?: AbortSignal): Promise<{ resources: Resource[]; more: boolean }> {
+    const out: Resource[] = [];
+    let cursor: string | undefined, pages = 0;
+    do {
+      const r = await this.#askResources(server, "resources/list", cursor === undefined ? {} : { cursor }, as, signal);
+      for (const x of isObject(r) && Array.isArray(r.resources) ? r.resources : []) if (isObject(x) && typeof x.uri === "string") out.push(resourceOf(x, x.uri));
+      cursor = isObject(r) && typeof r.nextCursor === "string" ? r.nextCursor : undefined;
+    } while (cursor !== undefined && ++pages < RESOURCE_PAGES);
+    // Not every server with resources has templates, or knows the question.
+    const t = await this.#askResources(server, "resources/templates/list", {}, as, signal).catch(() => undefined);
+    for (const x of isObject(t) && Array.isArray(t.resourceTemplates) ? t.resourceTemplates : []) if (isObject(x) && typeof x.uriTemplate === "string") out.push({ ...resourceOf(x, x.uriTemplate), template: true });
+    // A page for the window (MCP Apps) is no reading for a model.
+    return { resources: out.filter((x) => !x.uri.startsWith("ui://")), more: cursor !== undefined };
+  }
+
+  async readResource(server: string, uri: string, as: Caller, signal?: AbortSignal): Promise<{ uri: string; mimeType?: string; text?: string; blob?: string }[]> {
+    const r = await this.#askResources(server, "resources/read", { uri }, as, signal);
+    return (isObject(r) && Array.isArray(r.contents) ? r.contents : []).filter(isObject).slice(0, 32).map((c) => ({
+      uri: typeof c.uri === "string" ? c.uri : "", ...(typeof c.mimeType === "string" ? { mimeType: c.mimeType } : {}),
+      ...(typeof c.text === "string" ? { text: c.text } : {}), ...(typeof c.blob === "string" ? { blob: c.blob } : {}),
+    }));
+  }
+
+  /** One question about a server's resources, as a tool's call is asked: only where it runs, a missing sign-in offered to the session. */
+  async #askResources(server: string, method: string, params: Record<string, unknown>, as: Caller, signal: AbortSignal | undefined): Promise<unknown> {
+    const key = this.#resolve(server, undefined);
+    const l = key === undefined ? undefined : this.#listed.get(key);
+    if (key === undefined || l === undefined || !this.offersResources(server)) throw new ContractError("not_found", `the connector ${server} offers no resources here`);
+    try {
+      if (l.signIn !== undefined) throw new ContractError("refused", l.signIn);
+      return await this.#client(key, l.plugin, l.name, l.entry.type).request(method, params, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: ABOUT_TIMEOUT_MS });
+    } catch (err) {
+      const signIn = l.entry.type === "http" ? this.#o.signInNeeded?.(l.plugin, l.name) : undefined;
+      if (signIn === undefined) throw err;
+      this.#o.onSignInNeeded?.({ pluginId: l.plugin, server: l.name, as });
+      throw new ContractError("refused", signIn);
+    }
+  }
+
   /** One more request about a call of this session's that the server didn't answer at once (`connector-tasks.ts`). */
   async askAbout(o: { plugin: string; server: string; session: string; method: string; params: Record<string, unknown> }): Promise<unknown> {
     const found = [...this.#want].find(([, c]) => c.pluginId === o.plugin && this.#nameOf(c) === o.server);
@@ -1849,6 +1903,13 @@ const LINK_MAX_CHARS = 8192;
 
 /** A result held to `RESULT_MAX_CHARS` of JSON: items past the cap are dropped, a text item is cut where it crosses it,
  *  and a note says so. A `resource_link` (a file handed back by path) is kept whatever else was cut. */
+/** The most pages of one server's list that are asked for. */
+const RESOURCE_PAGES = 5;
+const resourceOf = (x: Record<string, unknown>, uri: string): Resource => {
+  const word = (v: unknown): string => (typeof v === "string" ? v : "");
+  return { uri, name: word(x.title) || word(x.name) || uri, about: word(x.description), ...(typeof x.mimeType === "string" ? { type: x.mimeType } : {}), ...(typeof x.size === "number" && x.size >= 0 ? { size: x.size } : {}) };
+};
+
 function capResult(r: McpResult): McpResult {
   if (JSON.stringify(r.content).length <= RESULT_MAX_CHARS) return r;
   const content: McpResult["content"] = [];

@@ -384,6 +384,7 @@ import { agentBackendOf, agentToolJudge, lateAgentPlugins, type AgentPluginReach
 import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin-host";
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
+import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources } from "./runtime-sdk/turn-loop/mcp-resources";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA, Suggestions, type SuggestDeps } from "./registry/suggest";
 import { underWish } from "./approvals/wanted-by";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
@@ -6082,7 +6083,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           readRulesHeld: () => { try { return personReads().held.length > 0; } catch { return false; } },
           // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
           // and lane C's RequestAccess.
-          hostTools: (ctx) => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
+          hostTools: (ctx) => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])],
           // The file tools' paths: one builder, shared with the tests of `botPathsJudge` (lane XC's C). Its run-later place
           // (the coordinator's ruling): what the session's sandbox write-denies (the runtime refuses it to the file tools
           // too), or, at every level and wherever it is, a run-later name, a `.git`, a git directory or a PATH folder.
@@ -6246,6 +6247,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           settled: (ms) => mcp.settled(ms),
           stillStarting: () => mcp.stillStarting(),
           loads: loadsForgotten,
+          resources: mcp,
           runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }),
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
           registry,
@@ -6433,6 +6435,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Where the runtime names the place the sandbox stopped a command at (macOS), MOSS asks for it itself (`stoppedWrites`) and no bot has the tool.
           ...(accessDeps === undefined || hostOs() === "macos" ? [] : [requestAccessTool(accessDeps, ctx, origin)]),
           ...winShellTools(ctx),
+          ...((servers) => (withResources(mcp, servers()).length === 0 ? [] : [{
+            name: RESOURCES_NAME, description: RESOURCES_DESCRIPTION, inputSchema: RESOURCES_SCHEMA as unknown as Record<string, unknown>, readOnly: true,
+            run: async (input: unknown, extra?: { signal?: AbortSignal }) => {
+              const r = await runResources({ door: mcp, servers: servers(), as: ctx.caller, signal: extra?.signal }, input);
+              const images = r.content.flatMap((c) => (c.type === "image" ? [{ data: (c as { data: string }).data, mimeType: (c as { mimeType: string }).mimeType }] : []));
+              return { text: r.content.flatMap((c) => (c.type === "text" ? [(c as { text: string }).text] : [])).join("\n"), isError: r.isError === true, ...(images.length > 0 ? { images } : {}) };
+            },
+          }]))(() => { const off = side()?.host.pluginsOff(ctx.sessionId) ?? []; return mcp.servers(ctx.kind, undefined, ctx.botId).filter((x) => !off.includes(x.plugin)); }),
           ...(ctx.kind === "bot" && suggestions !== undefined ? [{ name: SUGGEST_NAME, description: SUGGEST_DESCRIPTION, inputSchema: SUGGEST_SCHEMA as unknown as Record<string, unknown>, run: (input: unknown) => suggestions!.run(ctx.sessionId, input) }] : []),
         ],
         registry: registry,

@@ -71,6 +71,7 @@ import { toolsLoadingNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
+import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -105,12 +106,12 @@ import { blocking, count, during, point } from "../../loop-watch";
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
  *  `Glossary`), `NotebookEdit`, the task list, worktrees and plan mode (the coding agents'), `TaskOutput` (Read reads the output), or the web tools (the
- *  web plugin's). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
+ *  web plugin's), or the two for MCP resources (`McpResources` finds what our servers have). A tool a bot had before is answered with what to use instead (`gone-tools.ts`). */
 export const BOT_BUILTIN_TOOLS: readonly string[] = [
   // On Windows the core serves Bash and PowerShell itself (`fence/win-shell-tools.ts`, the daemon's core tools): the
   // runtime has no Windows sandbox, so its own are left out here and the core's plain names take theirs.
   ...(process.platform === "win32" ? [] : ["Bash"]), "Read", "Write", "Edit", "Glob", "Grep", "AskUserQuestion",
-  "Monitor", "ListMcpResourcesTool", "ReadMcpResourceTool",
+  "Monitor",
 ];
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
@@ -126,13 +127,11 @@ export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[
   { name: "Glob", description: "Find files by name pattern (\"**/*.ts\"), anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Grep", description: "Search file contents with a regular expression, anywhere in the folder tree; the search runs in the environment that holds the files." },
   { name: "Monitor", description: "Watch a command that keeps running (a log, a server, a build) and be told of each line it prints, as it happens." },
-  { name: "ListMcpResourcesTool", description: "List the resources MCP servers offer: files, records and other data to read, apart from their tools." },
-  { name: "ReadMcpResourceTool", description: "Read one resource of an MCP server, by its server and uri (ListMcpResourcesTool lists them)." },
 ];
 
 /** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
  *  bots, proposing a connector, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
-export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", SUGGEST_NAME, REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", SUGGEST_NAME, RESOURCES_NAME, REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }

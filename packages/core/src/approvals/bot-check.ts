@@ -92,6 +92,8 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   ["PluginValidate", "read"], ["PluginStatus", "read"], ["PluginInstall", "contained"],
   // Finding a connector or plugin is a read; proposing one asks the person on the plugin's own OK card (registry/suggest.ts), never a second one.
   ["Suggest", "read"],
+  // What the connectors offer to read (turn-loop/mcp-resources.ts), as the runtime's own tools for it.
+  ["McpResources", "read"],
   // A look at a place in this computer's app (bots/app-screenshot.ts): drawn in a window the user never sees, saved in
   // the bot's own scratch; Settings is never drawn and a card there is a placeholder. Nothing changes.
   ["AppScreenshot", "read"],
