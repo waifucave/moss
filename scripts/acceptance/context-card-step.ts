@@ -66,6 +66,8 @@ export async function contextCardStep(ctx: ExampleCtx): Promise<string> {
     const first = session!;
     mkdirSync(join(ctx.userHome, "context-card-2"), { recursive: true });
     second = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/context-card-2`, model }, 60_000)).session;
+    // (A session has a number to show once it had a turn.)
+    await ctx.turn(second, `Say hello. ${PLAIN} e`, 150_000);
     const field = await until("the message box", 20_000, () => find(".cl-agent-tab[data-place=main] textarea[data-moss-types-on]"));
     await cdp.click(field.doc, field.x, field.y);
     await cdp.send("Input.insertText", { text: "left here" }, field.doc);
