@@ -44,6 +44,8 @@ public struct AppLaunch {
             case "loading": l.scenario = .loading
             case "cardStates": l.scenario = .cardStates
             case "sendFails": l.scenario = .sendFails
+            case "readme": l.scenario = .readme
+            case "readmeCard": l.scenario = .readmeCard
             case "startAgentOld": l.scenario = .startAgentOld
             case "startAgent": l.scenario = .startAgent
             case "startAgentModel": l.scenario = .startAgentModel
@@ -92,8 +94,6 @@ public struct AppLaunch {
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles
-            case "readme": l.scenario = .readme
-            case "readmeCard": l.scenario = .readmeCard
             case "joinedHosts": l.scenario = .joinedHosts
             default: break
             }

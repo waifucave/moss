@@ -308,6 +308,21 @@ const README_CONVERSATION = `(async () => {
   if (!line) throw new Error("no status line in Maple's conversation");
   if (!inView(card) || !inView(line)) throw new Error("the card or the status line is not in view");
 })()`;
+/** The README's picture of MOSS's window: her conversation and her routines beside it, both there, and the Mac's window buttons where the system draws
+ *  them (an offscreen window has none; the gallery's frames draw the same three). */
+const README_CHAT = `(async () => {
+  if (!/Watch train prices/.test(document.body.innerText)) document.querySelector("[data-panel-tab=routines] [role=tab]")?.click();
+  for (let i = 0; i < 40 && !/Watch train prices/.test(document.body.innerText); i++) await new Promise((r) => setTimeout(r, 250));
+  if (!/Watch train prices/.test(document.body.innerText)) throw new Error("MOSS's routines are not beside her conversation");
+  if (!/Trip plan\\.pdf/.test(document.body.innerText)) throw new Error("no trip plan in MOSS's conversation");
+  const row = document.createElement("div");
+  row.id = "readme-window-buttons";
+  row.style.cssText = "position:fixed;z-index:99999;left:12px;top:14px;display:flex;gap:10px;pointer-events:none";
+  for (const c of ["#ff5f57", "#febc2e", "#28c840"]) { const b = document.createElement("span"); b.style.cssText = "width:13px;height:13px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgb(0 0 0 / .18);background:" + c; row.append(b); }
+  document.getElementById(row.id)?.remove();
+  document.body.append(row);
+  await new Promise((r) => setTimeout(r, 1200));
+})()`;
 /** The README's approval: Juniper's card drawn in her conversation, its sealed frame there. */
 const README_APPROVAL = `(async () => {
   for (let i = 0; i < 40 && !document.querySelector("iframe[data-card-frame]"); i++) await new Promise((r) => setTimeout(r, 250));
@@ -749,6 +764,7 @@ export const SCENES: readonly Scene[] = [
   // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
   { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
   { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
+  { name: "readme-chat", go: { bot: "moss", panel: true, side: "routines", strip: false }, run: README_CHAT },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -964,7 +980,7 @@ const WORDS = `(() => {
 
 /** The file a scene's picture goes to. */
 export function sceneFile(scene: string, theme: string, size: string): string {
-  if (scene.startsWith("readme-")) return `${scene}.png`;
+  if (scene.startsWith("readme-")) return theme === "dark" ? `${scene}-dark.png` : `${scene}.png`;
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
@@ -1057,11 +1073,17 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
       return true;
     };
     // Layout does not depend on the colours: the measure looks at the light theme only.
-    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
+    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || (readme && only !== "readme-chat") ? ["light" as const] : ["light", "dark"] as const) {
       // The render's theme holds: a page that reads the person's look (the window at each load, Settings at each open) no longer
       // sets it back to the engine's (the fake's "system", light on a runner), which drew every scene after one of those light.
       renderTheme.held = theme;
       nativeTheme.themeSource = theme;
+      if (only === "readme-chat") {
+        // A runner may ask for less transparency: the README shows the window as on a computer that asks for nothing special.
+        const page = win.webContents.debugger;
+        if (!page.isAttached()) page.attach("1.3");
+        await page.sendCommand("Emulation.setEmulatedMedia", { features: Object.entries({ "prefers-reduced-transparency": "no-preference", "prefers-contrast": "no-preference", "forced-colors": "none" }).map(([name, value]) => ({ name, value })) });
+      }
       for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
         const scenes = partOf(scenesFor(only), process.env.MOSS_RENDER_PART).flatMap(scene => scene.name === "menu-bar-card" && only === "menu-bar-card" && size.name === "usual"

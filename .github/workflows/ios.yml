@@ -35,6 +35,10 @@ on:
         description: "Draw only the pictures whose '<app>-<name>' matches this regular expression (for example '^code-bar-'); empty draws all"
         type: string
         default: ""
+      look_from:
+        description: "With pictures=true: a branch joined into this head on the runner before the after pictures are drawn, for a look that is not here yet"
+        type: string
+        default: ""
       tall_card_repeat:
         description: "Run only the tall-card test this many times (stops at the first failure), and skip the audits, to catch an intermittent failure with its step prints"
         type: string
@@ -496,6 +500,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: With another branch's look
+        if: ${{ inputs.look_from != '' }}
+        env:
+          LOOK_FROM: ${{ inputs.look_from }}
+        run: scripts/ci/with-look.sh "$LOOK_FROM"
       - name: Install XcodeGen
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.47.0/xcodegen.zip

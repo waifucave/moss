@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_BOT_FACE } from "../../../../packages/core/src/bots/default-bot";
 import { noInternetCard } from "../../../../packages/core/src/local-model/card";
 import { retentionCard } from "../../../../packages/core/src/model-retention";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
@@ -85,6 +86,14 @@ export function routinesOf(bot: string, now: number): RoutineView[] {
       { ...base, id: `${bot}-prices`, name: "Watch flight prices", file: file("prices"), triggers: [{ type: "schedule", summary: "Every day at 7:00" }], state: "active", nextRunAt: nextAt(now, 7, 0) },
       { ...base, id: `${bot}-inbox`, name: "Sort the travel inbox", file: file("inbox"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
       { ...base, id: `${bot}-visa`, name: "Visa paperwork reminders", file: file("visa"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
+    ];
+  }
+  if (bot === "moss") {
+    return [
+      { ...base, id: `${bot}-morning`, name: "Morning summary", file: file("morning"), triggers: [{ type: "schedule", summary: "Every day at 7:30" }], state: "active", nextRunAt: nextAt(now, 7, 30) },
+      { ...base, id: `${bot}-trains`, name: "Watch train prices", file: file("trains"), triggers: [{ type: "schedule", summary: "Weekdays at 9:00" }], state: "active", nextRunAt: nextAt(now, 9, 0, [1, 2, 3, 4, 5]) },
+      { ...base, id: `${bot}-receipts`, name: "Sort the receipts", file: file("receipts"), triggers: [{ type: "schedule", summary: "Fridays at 18:00" }], state: "active", nextRunAt: nextAt(now, 18, 0, [5]) },
+      { ...base, id: `${bot}-plants`, name: "Water the plants", file: file("plants"), triggers: [{ type: "schedule", summary: "Mondays at 8:30" }], state: "paused" },
     ];
   }
   if (bot === "fern") return [{ ...base, id: `${bot}-notes`, name: "Meeting notes digest", file: file("notes"), triggers: [{ type: "schedule", summary: "Weekdays at 12:30" }], state: "active" }];
@@ -314,6 +323,17 @@ export const PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" he
 // ---------------------------------------------------------------------------------------------
 
 export const README_BOTS: readonly FixtureBot[] = [
+  // The bot the app comes with, first (core's `default-bot.ts` has her name and face); the picture of her conversation (`readme-chat`).
+  {
+    name: "MOSS", mood: "idle", ago: 0, model: "anthropic/claude-opus-5-6", face: DEFAULT_BOT_FACE, talk: [
+      ["user", "Can you plan a weekend in Porto?"],
+      ["bot", "Yes: two nights, the museum on Saturday and dinner by the river."],
+      ["user", "Which train should I take on Friday?"],
+      ["bot", "There are three direct ones.\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |\n\nI'd take the 9:35. You arrive in time for lunch."],
+      ["user", "Good. Put it in the trip plan"],
+      ["bot", "Done. The museum moves to the afternoon."],
+    ],
+  },
   {
     name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-6",
     instructions: "You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.", talk: [

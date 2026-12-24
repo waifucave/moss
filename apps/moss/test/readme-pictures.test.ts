@@ -7,7 +7,7 @@ mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
 const { README_LEAK, SCENES, partOf, sceneFile, scenesFor } = await import("../src/main/test-runs");
 import { BOTS, cardsAt, MODELS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, README_QUESTION, readmeCardsAt } from "./fake-engine/fixtures";
 
-const README_SCENES = ["readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
+const README_SCENES = ["readme-chat", "readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
 
 describe("the README's scenes", () => {
   test("a run with no prefix leaves them out; the readme- prefix draws exactly them", () => {
@@ -19,6 +19,7 @@ describe("the README's scenes", () => {
 
   test("a README picture is named for what it shows; the others keep their names", () => {
     expect(sceneFile("readme-plugins", "light", "usual")).toBe("readme-plugins.png");
+    expect(sceneFile("readme-chat", "dark", "usual")).toBe("readme-chat-dark.png");
     expect(sceneFile("conversation", "dark", "narrow")).toBe("moss-conversation-dark-narrow.png");
     expect(sceneFile("ma2-plugins", "light", "usual")).toBe("ma2-plugins-light-usual.png");
   });

@@ -6,9 +6,15 @@ import Foundation
 extension SampleData {
     static let readmeFile = "file_" + String(repeating: "f", count: 32)
 
+    /// The bot the app comes with (core's `default-bot.ts`): its name and its face; its id is the sample's `alpha`, as in the engine.
+    static let readmeName = "MOSS"
+    static let readmeFace = BotFaceSpec(shape: "tile", color: "coral", eyes: "round")
+
     static let readmeChat: [ChatMessage] = [
-        ChatMessage(id: "s_juniper#1", role: .user, text: "Which train should I take to Porto on Friday?", at: ago(600), delivery: .taken),
-        ChatMessage(id: "s_juniper#2", role: .bot, text: """
+        ChatMessage(id: "s_alpha#1", role: .user, text: "Can you plan a weekend in Porto?", at: ago(900), delivery: .taken),
+        ChatMessage(id: "s_alpha#2", role: .bot, text: "Yes: two nights, the museum on Saturday and dinner by the river.", at: ago(860)),
+        ChatMessage(id: "s_alpha#3", role: .user, text: "Which train should I take on Friday?", at: ago(600), delivery: .taken),
+        ChatMessage(id: "s_alpha#4", role: .bot, text: """
         There are three direct ones.
 
         | Leaves | Arrives | Price |
@@ -19,8 +25,8 @@ extension SampleData {
 
         I'd take the 9:35. You arrive in time for lunch.
         """, at: ago(560)),
-        ChatMessage(id: "s_juniper#3", role: .user, text: "Good. Put it in the trip plan", at: ago(90), device: "Laptop", delivery: .taken),
-        ChatMessage(id: "s_juniper#4", role: .bot, text: "Done. The museum moves to the afternoon.", at: ago(40),
+        ChatMessage(id: "s_alpha#5", role: .user, text: "Good. Put it in the trip plan", at: ago(90), device: "Laptop", delivery: .taken),
+        ChatMessage(id: "s_alpha#6", role: .bot, text: "Done. The museum moves to the afternoon.", at: ago(40),
                     files: [ChatReplyFile(n: 1, name: "Trip plan.pdf", picture: false, state: "ok", size: 1_240_000, file: readmeFile)]),
     ]
 
@@ -37,10 +43,10 @@ extension SampleData {
     ]
 
     private static let readmeFiles: [(name: String, kind: String, size: Int64, of: String, days: Int64)] = [
-        ("Trip plan.pdf", "document", 1_240_000, "Juniper", 0), ("Page times.png", "picture", 184_000, "Faster orders page", 0), ("Harbour.jpg", "picture", 2_310_000, "Juniper", 1),
+        ("Trip plan.pdf", "document", 1_240_000, readmeName, 0), ("Page times.png", "picture", 184_000, "Faster orders page", 0), ("Harbour.jpg", "picture", 2_310_000, readmeName, 1),
         ("Budget 2027.xlsx", "sheet", 91_000, "Plan the year", 2), ("Release notes.md", "document", 5_200, "Export notes as Markdown", 3), ("Walkthrough.mp4", "video", 148_000_000, "A new header", 5),
-        ("Header sketches.png", "picture", 3_400_000, "A new header", 6), ("Reading list.md", "document", 4_300, "Juniper", 11),
-        ("Garden beds.jpg", "picture", 2_900_000, "Juniper", 13), ("Autumn review.pptx", "slides", 6_800_000, "Plan the year", 16),
+        ("Header sketches.png", "picture", 3_400_000, "A new header", 6), ("Reading list.md", "document", 4_300, readmeName, 11),
+        ("Garden beds.jpg", "picture", 2_900_000, readmeName, 13), ("Autumn review.pptx", "slides", 6_800_000, "Plan the year", 16),
     ]
     static var readmeLibrary: [LibraryItem] {
         readmeFiles.enumerated().map { n, f in
@@ -48,13 +54,15 @@ extension SampleData {
         }
     }
 
+    /// Whether the bot may use an app, as the engine sends it (`approvals/app-access.ts`).
     static var readmeCard: Card {
-        var card = accessCard(1, app: "Calendar", row: "opensky:com.example.calendar")
-        let ask = "Allow Juniper to use Calendar?"
-        card.session = "s_juniper"; card.bot = "juniper"
-        card.fields["title"] = .text(ask)
-        card.say = .init(ask: ask, labels: card.say?.labels ?? [:], always: card.say?.always, said: ["title", "computer"])
-        return card
+        Card.read(json: """
+            {"id":"card_readme0001","kind":"tool","computer":"Studio","session":"s_alpha","bot":"alpha","origin":"bot","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "1", count: 64))",
+             "access":"app","accessRow":"opensky:com.example.calendar",
+             "fields":{"title":{"type":"text","text":"Allow MOSS to use Calendar?"},"computer":{"type":"text","text":"Studio"}},
+             "options":[{"id":"always","kind":"approve","label":"Always allow"},{"id":"session","kind":"approve","label":"Allow until MOSS restarts","more":true},{"id":"once","kind":"approve","label":"Allow once","more":true},{"id":"refuse","kind":"deny","label":"Deny","more":true}],
+             "say":{"ask":"Allow MOSS to use Calendar?","title":"Use Calendar?","line":"MOSS wants to use this app on Studio.","labels":{"title":"Request","computer":"Environment"},"always":"Always allow counts for all bots and agents.","said":["computer","title"]}}
+            """)!
     }
 }
 #endif

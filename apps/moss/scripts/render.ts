@@ -144,6 +144,9 @@ const cardSetWatch = setInterval(() => {
   }
 }, 100);
 if (readme) {
+  // MOSS sends the plan she changed (`readme-chat`).
+  engine.say("moss", { type: "reply_files", files: [{ n: 1, name: "Trip plan.pdf", kind: "file", state: "ok", size: 1_240_000 }] });
+  engine.files.set(1, { on: "Studio" });
   // Maple's open question: a small card, the status line still running under it.
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
 } else if (!strip) {
