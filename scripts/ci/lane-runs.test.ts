@@ -135,7 +135,12 @@ describe("a push ends the lane's older ordinary runs", () => {
   });
 });
 
-describe("the workflow a lane's own run covers", () => {
+describe("the workflows a lane's own run covers", () => {
+  test("the local model's: a lane that changed what it tests has it run, and one that only took in the tip (its own diff is without it) has not", () => {
+    for (const f of ["packages/core/src/local-model/pictures.ts", "scripts/ci/local-model-e2e.ts", ".github/workflows/local-model.yml"]) expect(coveredFor([f])).toEqual(["local-model.yml"]);
+    expect(coveredFor(["packages/core/src/sessions/reply-files.ts", "scripts/ci/plan.ts"])).toEqual([]);
+  });
+
   test("a diff that touches its merge-queue paths dispatches it once per head; one that does not, does not", () => {
     expect(coveredFor(["packaging/linux/after-install.sh"])).toEqual(["local-ports-apparmor.yml"]);
     expect(coveredFor(["bun.lock"])).toEqual(["local-ports-apparmor.yml"]);

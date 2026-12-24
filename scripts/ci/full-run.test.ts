@@ -165,7 +165,7 @@ test("a set whose second step was never taken gets it before a new one begins, b
 test("who follows looks every three minutes until no run of the set is going; a look GitHub doesn't answer is no end; its time has a bound, and then it is followed on", () => {
   const g = github({ takes: 10, machines: 0, silent: [15] });
   ask(g, "push");
-  expect([follow(g).ended, g.started.at(-1), g.minutes(), LOOK_EVERY_MS / 60_000]).toEqual([true, "screen-joined.yml@3", 18, 3]); // (over at 13, not answered at 15)
+  expect([follow(g).ended, g.started.at(-1), g.minutes(), LOOK_EVERY_MS / 60_000]).toEqual([true, "local-model.yml@3", 18, 3]); // (over at 13, not answered at 15)
   const long = github({ runs: setOf("old", { status: "in_progress", conclusion: null }) });
   expect([follow(long, 30), long.minutes(), long.started]).toEqual([{ ended: false, failed: [] }, 30, []]);
   expect([ask(long, "ended"), ask(long, "push")]).toEqual([[0, 0, true], [0, 0, false]]); // (a push leaves that to whoever follows already)
@@ -199,6 +199,8 @@ test("everything the all-day workflow started before it asked here is still star
   expect(TARGETS.map((t) => `${t.file}${t.title?.startsWith("CI") ? ` ${t.title}` : ""}`)).toEqual([
     "ci.yml CI · all · all", "ci.yml CI · acceptance-windows · all", "ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml",
     "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml",
+    // Since 2026-12-24: the model MOSS runs itself, it was red on every branch for hours with nobody told.
+    "local-model.yml",
   ]);
 });
 

@@ -9,6 +9,8 @@ import { botManifest, pluginFromFolder, writePlugin } from "../src/bots/tests/fi
 import { pausedFile, readPaused } from "../src/bots/gate";
 import { mainSessionIdFor } from "../src/sessions/ids";
 import { SystemClock } from "../src/clock/system-clock";
+import { deniedMossHomes } from "../src/fence/mount-homes";
+import { defaultMossHomeSpellings } from "../src/mount/engine-records";
 import { joinEngines, waitFor, type JoinedEngine } from "./screen/joined-engines";
 
 setDefaultTimeout(120_000);
@@ -45,4 +47,8 @@ test("a bot's agent runs on the other engine as that one's session, reports to t
   const report = await waitFor("the report in Luna's conversation", () => here.history(main).find((x) => x.type === "input" && x.input.from === "task-notification"));
   expect(report).toMatchObject({ input: { agent: r.sessionId, stopReason: "end_turn", text: expect.stringContaining("Done."), transcript: `home/Studio/.moss/bots/luna/agents/${r.sessionId}/acp.ndjson` } });
   await waitFor("the copy whole", () => here.length(r.sessionId) === there.length(r.sessionId));
+  // While it runs, an engine names the other's home in every sandbox it draws; stopped, it names none, so nothing drawn later in this process does.
+  expect(deniedMossHomes("/m")).toContain(e.desk.home);
+  await e.stop();
+  expect(deniedMossHomes("/m")).toEqual(["/m", ...defaultMossHomeSpellings()]);
 });
