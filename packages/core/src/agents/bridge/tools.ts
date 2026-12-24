@@ -107,7 +107,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; as?: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {

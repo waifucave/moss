@@ -858,6 +858,7 @@
         "app",
         "remote"
       ],
+      "capability": "conversation.*",
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -937,12 +938,14 @@
       }
     },
     "library.remove": {
-      "doc": "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched.",
+      "doc": "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched. A paired phone's too.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
+      "capability": "conversation.*",
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
