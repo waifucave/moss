@@ -30,7 +30,7 @@ import {
 import { MenuPlace } from "./MenuPlace";
 import { ChoiceMenu, type MenuItem, type MenuSection, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconPlusRow, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { slashLine } from "./slash";
@@ -519,7 +519,7 @@ export function Composer(props: ComposerProps) {
     cardPending ? null : adding ? (
       <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
         { items: [
-          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlus />, action: true, onPick: adding.onAdd }] : []),
+          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlusRow />, action: true, onPick: adding.onAdd }] : []),
           ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
         ] },
         ...(adding.word === "" ? [{ title: S.recentFolders, items: adding.recent.map((f, i) => ({ id: `r${i}`, label: f.name, icon: <IconFolder />, action: true, ...(f.branch !== undefined ? { value: f.branch } : {}), onPick: f.onAdd })) }] : []),
@@ -597,7 +597,7 @@ export function Composer(props: ComposerProps) {
         { items: [{ id: "here", label: place.computer.name, detail: S.environmentHere, icon: kindIcon(place.computer), checked: true, action: true, stays: true }] },
         ...(environments.onContinue === undefined ? [] : [{ items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue!(e.name) } : { off: true, detail: e.off }) })) }]),
         ...(environments.onNew === undefined ? [] : [{ items: [
-          { id: "new", label: S.newSession, icon: <IconPlus />, action: true, onPick: () => environments.onNew!() },
+          { id: "new", label: S.newSession, icon: <IconPlusRow />, action: true, onPick: () => environments.onNew!() },
           ...(environments.others.length === 0 ? [] : [{ id: "new-on", label: S.newSessionOn, icon: <IconMonitor />, submenu: { label: S.newSessionOn, sections: [{ items: environments.others.map((e) => ({ id: `new:${e.name}`, label: e.name, icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onNew!(e.name) } : { off: true, detail: e.off }) })) }] } }]),
         ] }]),
       ].filter((x) => x.items.length > 0)} />

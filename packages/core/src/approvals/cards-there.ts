@@ -15,6 +15,7 @@ import { Card, CardId, CardOutcome, DeviceId } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker, ApprovalEvent, CardAnswer, CardRecord } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
+import { awayWords } from "../links/away";
 import { OlderPlace } from "../agents/older-place";
 import type { DurableSessionHost } from "../sessions/durable-host";
 
@@ -216,7 +217,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     } catch (err) {
       const there = s.name;
       links.log?.(`cards: an answer didn't reach ${there}: ${err instanceof Error ? err.message : String(err)}`);
-      return { why: err instanceof ContractError && ["offline", "timeout", "closed", "computer_offline"].includes(err.code) ? `${there} can't be reached now, and this is answered there. Try again when it is back.` : `${there} didn't take the answer.` };
+      return { why: err instanceof ContractError && ["offline", "timeout", "closed", "computer_offline"].includes(err.code) ? awayWords(there, { out: () => !links.paired(computer), there: "this is answered there" }) : `${there} didn't take the answer.` };
     }
   }
 

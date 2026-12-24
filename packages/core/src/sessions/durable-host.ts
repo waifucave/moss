@@ -77,6 +77,7 @@ import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import { compareStamps, type Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
+import { awayError } from "../links/away";
 import { CUT_QUESTION_TAIL, engineCutQuestion } from "./cut-questions";
 import {
   originOf,
@@ -1019,7 +1020,7 @@ const withMoved = (meta: SessionMeta, moved: Moved | undefined): Pick<SessionMet
 
 /** Why a session being handed over takes nothing here, with what the person can do. */
 function handingRefusal(h: SessionHanding): ContractError {
-  if (h.quiet === true) return new ContractError("computer_offline", `${h.to} can't be reached now, and this session is there. Try again when it is back.`);
+  if (h.quiet === true) return awayError(h.to, { out: undefined, there: "this session is there" }); // (Out, it is here again: `SessionMoves.settle`.)
   return new ContractError("refused", h.copy === undefined
     ? `This session is being moved to ${h.to}. It goes on when ${h.to} has answered; you can make a copy here instead.`
     : `This session was moved to ${h.to}. Its copy here goes on.`);

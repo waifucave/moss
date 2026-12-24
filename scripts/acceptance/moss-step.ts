@@ -26,6 +26,7 @@ import type { Status } from "./steps";
 
 export const MOSS_LIST_STEP = "MOSS (the bots app) on a fresh home where only MOSS has run (no MOSS Code, no single answer key) and the bots are engine data: its list shows MOSS, the default bot (her record made by default, her face pinned to the coral tile with round eyes), with her face drawn from those pins and her mood in words, and only the engine's bots";
 export const MOSS_MESSAGE_STEP = "MOSS: a message typed and sent in MOSS's conversation reaches her one conversation (the record's main session), and her reply is drawn there as text; markup in a message stays text";
+export const MOSS_UNDER_SETTINGS_STEP = "MOSS: a bot's question that comes while Settings is open with words in its search is said by one line over it; a press leads to the bot's conversation, the question is answered there, and Settings is back with the words";
 export const MOSS_CARD_STEP = "MOSS: an approval card from MOSS's turn is drawn in her conversation in MOSS's window by the router; an answer with no press of the person's is refused by MOSS, one signed as MOSS Code with MOSS's key is refused by the engine, and a real press on its sealed Approve is taken, signed with MOSS's own registered key (program moss) on a computer with no other answer key";
 export const MOSS_AWAY_STEP = "MOSS not in front: the router places MOSS's next card off MOSS's window (the engine's card.placement) and MOSS draws none; in front again, the card comes back into her conversation and a press there answers it";
 export const MOSS_PANEL_STEP = "MOSS's side panel: MOSS's live picture from her tool, watch only (a click on it reaches nothing), with the publisher's name, and her routines; the plugin that publishes it added behind its OK card, pressed in MOSS's strip";
@@ -49,7 +50,7 @@ export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_UNDER_SETTINGS_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -146,6 +147,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     // Before any row that fails a session: the engine's feed keeps a bot "stuck" while any of its sessions has failed.
     await row(MOSS_STATUS_STEP, () => statusRow(s));
     await row(MOSS_QUESTION_STEP, () => questionRow(s));
+    await row(MOSS_UNDER_SETTINGS_STEP, () => underSettingsRow(s));
     await row(MOSS_CARD_STEP, () => cardRow(s));
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
@@ -1734,6 +1736,35 @@ async function editorRow(s: UnitState): Promise<string> {
 }
 
 /** Try again: a turn that fails (the fake provider's 400, until it is healed), its note in MOSS with Try again, one press. */
+/** A bot's question while the person is in Settings: said there, answered in her conversation, and Settings as it was. */
+async function underSettingsRow(s: UnitState): Promise<string> {
+  const a = await alpha(s.c);
+  await openBot(s, "alpha", "MOSS");
+  await s.w.waitFor("her earlier turn ended (no Stop on the composer)", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
+  const layer = "[data-settings-layer]", search = `${layer} .cl-settings__nav .cl-settings__search-input`, words = "Appear";
+  await s.w.click("[data-person]");
+  await s.w.click(".list__bottom .nav-item", "Settings");
+  await s.w.type(search, words);
+  // The very field, to be known again: one drawn anew with the same words is not what was left.
+  await s.w.waitFor("the words in Settings' search", `(() => { const f = document.querySelector(${JSON.stringify(search)}); if (f?.value !== ${JSON.stringify(words)}) return false; f.__left = true; return true; })()`);
+  const t = tag("UNDER"), choice = "Use opus";
+  await s.c.request("session.send", { id: a.mainSession, message: { text: `${t} ${callText("AskUserQuestion", { questions: [{ question: `Which model for ${t}?`, header: "Model", multiSelect: false, options: [{ label: "The default", description: "Whatever is picked." }, { label: choice, description: "A Claude model." }] }] })}`, clientMessageId: randomUUID() } }, 30_000);
+  const line = `${layer}:not([hidden]) [data-over-waits]`;
+  const said = await s.w.waitFor<string>("the line over Settings that she needs the person", `document.querySelector(${JSON.stringify(line)})?.textContent ?? null`, 120_000);
+  if (!said.includes("MOSS")) s.x.fail(`the line names "${said}", not MOSS`);
+  await s.w.click(line);
+  const pending = ".messages [data-kind=question][data-state=pending]";
+  await s.w.waitFor("Settings aside and the question in her conversation", `document.querySelector(${JSON.stringify(layer)})?.hidden === true && [...document.querySelectorAll(${JSON.stringify(pending)})].some((q) => q.textContent.includes(${JSON.stringify(t)}))`);
+  await s.w.waitFor("her turn ended with the question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
+  await s.w.click(`${pending} .cl-conv-question__option`, choice);
+  await s.w.click(`${pending} .cl-conv-question__send`);
+  await s.w.waitFor("Settings back with the words in its search", `(() => { const l = document.querySelector(${JSON.stringify(layer)}), f = document.querySelector(${JSON.stringify(search)}); return l !== null && !l.hidden && f?.__left === true && f.value === ${JSON.stringify(words)}; })()`, 60_000);
+  if (await s.w.eval<boolean>(`document.querySelector("[data-over-waits]") !== null`)) s.x.fail("the question is answered and the line is still over Settings");
+  await closeDialogs(s);
+  await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
+  return `with "${words}" in Settings' search MOSS asked: the line said "${said}", a press led to the question in her conversation, and with it answered Settings was back with the words`;
+}
+
 /** A bot's question in MOSS (spec §5.5): the card in her conversation, answered right after the person's own press, and stopped from the composer. */
 async function questionRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);

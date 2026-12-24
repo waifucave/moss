@@ -90,6 +90,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "computer.setLevel": () => ({ applied: false, card: "card-1" }),
     "device.revoke": () => ({ applied: false, card: "card-2" }),
     "main.set": () => ({ applied: false, card: "card-3" }),
+    "device.list": () => ({ devices: [], removedHere: [{ id: "d9", name: "Old laptop", kind: "desktop", runsCore: true, online: false, isThis: false, isMain: false, addedAt: 1 }] }),
+    "device.addBack": () => ({ applied: false, card: "card-7" }),
     "device.pair.begin": () => ({ pairingId: "p1", code: "KQ7-M2P", qr: "clover-pair:1:abcdefghij", expiresAt: Date.now() + 9 * 60_000 }),
     // The joining Settings page gets the comparison in its own result, never from an event.
     "device.pair.join": () => ({ pairingId: "p2", peerName: "Studio", words: ["amber", "river", "lantern", "moss"], expiresAt: 0 }),
@@ -354,6 +356,7 @@ describe("settings on the runtime", () => {
     expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
     cleanup();
     await mount({ section: "devices" }, { computers, devices });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
   });
@@ -369,6 +372,7 @@ describe("settings on the runtime", () => {
     expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();
     const dv = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     expect(screen.getByRole("button", { name: "Make Laptop the main environment" })).toBeTruthy();
     // The main one has no such button.
     expect(screen.queryByRole("button", { name: "Make Studio the main environment" })).toBeNull();
@@ -377,8 +381,18 @@ describe("settings on the runtime", () => {
     expect(dv.core.calls.some((c) => /^device\.(pair|revoke)/.test(c.method))).toBe(false);
   });
 
-  test("Devices: Make main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
+  test("Devices: Leave and Add back ask the engine, which comes back its own card", async () => {
     const { core } = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Add Old laptop back" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "device.addBack").map((c) => c.params)).toEqual([{ id: "d9" }]);
+    // Studio is the main one here: it hands that role on, and has no Leave.
+    expect(screen.queryByRole("button", { name: "Leave your devices" })).toBeNull();
+  });
+
+  test("Devices: Transfer main asks the engine (main.set for that environment), which comes back its sealed card; the page applies nothing", async () => {
+    const { core } = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer main" }));
     fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main environment" }));
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);

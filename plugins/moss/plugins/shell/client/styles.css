@@ -619,6 +619,19 @@ button.cl-tab--start[data-selected] {
   -webkit-app-region: no-drag;
 }
 
+.cl-window__dialog[hidden] {
+  display: none;
+}
+
+/* A page's box in the body is no box of its own: only a page left for a look at a request is hidden with it. */
+.cl-window__page-box {
+  display: contents;
+}
+
+.cl-window__page-box[hidden] {
+  display: none;
+}
+
 /* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
    reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
    its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
@@ -1848,7 +1861,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8.5px;
-  left: calc(var(--cl-safe-left, 0px) + 98px);
+  left: calc(var(--cl-safe-left, 0px) + 90px);
   z-index: 3;
   display: grid;
   place-items: center;
@@ -2451,6 +2464,11 @@ button.cl-tab--start[data-selected] {
 
 :where(:root:not([data-moss-bars])) :where(.cl-window) :where([data-scrolling]) {
   scrollbar-color: color-mix(in srgb, var(--moss-color-text) 26%, transparent) transparent;
+}
+
+/* The sidebar's rows keep their width when there are more than fit: no bar there on a Mac, the list goes soft at its lower end instead. */
+:root:not([data-moss-bars]) .cl-window .cl-sidebar__scroll {
+  scrollbar-width: none;
 }
 
 :root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {

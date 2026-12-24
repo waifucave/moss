@@ -13,6 +13,7 @@ import { z } from "zod";
 import {
   ProjectSuggestion, sessionMotion, type ProjectMissed, type ProjectOpened, type ProjectPatch, type ProjectRecord, type ProjectState, type ProjectToldAll, type ProjectView, type SessionView,
 } from "@waifucave/moss-protocol";
+import { awayError, type OutOf } from "../links/away";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import type { DurableSessionHost } from "../sessions/durable-host";
@@ -40,6 +41,8 @@ export interface ProjectsOptions {
   send?(session: string, message: { text: string; clientMessageId: string }): Promise<unknown>;
   /** Whether another environment's link is up. */
   reachable?(computer: string): boolean;
+  /** Whether it was one of the person's environments and isn't any more. */
+  out?: OutOf;
   /** Opens a session another environment keeps (`KeptThere.open`). */
   open?(computer: string, session: string): Promise<void>;
   /** A folder of this environment on its disk. */
@@ -185,7 +188,7 @@ export class Projects {
 
   #same(computer: string): boolean { return computer.toLowerCase() === this.o.self().toLowerCase(); }
   #reachable(computer: string): boolean { return this.#same(computer) || this.o.reachable?.(computer) === true; }
-  #away(r: ProjectRecord): ContractError { return new ContractError("computer_offline", `${r.computer} can't be reached now, and this project is there. Try again when it is back.`); }
+  #away(r: ProjectRecord): ContractError { return awayError(r.computer, { out: this.o.out, there: "this project is there" }); }
   /** What the person first asked of a session. */
   #firstWords(session: string): string {
     for (const r of this.o.host.history(session, { limit: 200 })) if (r.type === "input" && r.input.from === "user") return oneLine(r.input.text, 300);

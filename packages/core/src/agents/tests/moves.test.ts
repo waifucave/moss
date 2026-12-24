@@ -77,7 +77,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -102,7 +102,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }), ...(message.files === undefined ? {} : { files: message.files }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
     const there: KeptThere = new KeptThere({
-      others: () => [named(peer).computer], up: (c) => isUp(c),
+      others: () => [named(peer).computer], up: (c) => isUp(c), out: () => box.out === true,
       host, send: (c, id, input, message) => sendThere(c, id, input.device, message), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id), fetch: (_c, id) => sync.fetch(peer, id),
       ask: (c, call, params) => {
         if (call === "session.file") box.asked.push(`${c} ${params["preview"] === true ? "preview" : params["offset"] === undefined ? "look" : "read"}`);
@@ -115,10 +115,10 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const own = { ...ownFolder(w), self: () => w.computer, pathOf: (name: string) => homeTreePath({ userHome: w.userHome, computer: w.computer, dir: join(ownFolder(w).dir, name) }) };
     const library = new Library({ own, others: () => [named(peer).computer], home: w.mossHome, self: () => w.computer, host, up: isUp, ask: (c, q) => there.made(c, q), waits: { againMs: 150, askMs: 0, saveMs: 20 } });
     closers.push(() => library.close());
-    const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, (c, q) => there.askFile(c, q));
+    const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, out: (c) => there.out(c), refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, (c, q) => there.askFile(c, q));
     const deletion: SessionDeletionMethodsDeps = {
       home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: !box.cards.at(-1)!.includes("Nothing was deleted") ? Promise.resolve(true) : new Promise<boolean>((r) => { box.answer = r; }) } as never; },
-      there: { up: isUp, delete: (c, id) => there.delete(c, id) }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
+      there: { up: isUp, out: (c) => there.out(c), delete: (c, id) => there.delete(c, id) }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
     };
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
@@ -160,19 +160,19 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const throughDoor = doored(methods, () => there, () => true);
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
     const press = async (method: string, params: unknown, from: "app" | "phone" = "app"): Promise<unknown> => {
-      try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "remote", ...(from === "app" ? {} : { device: "phone" }) } } as never); } catch (err) { return toMethodError(err).message; }
+      try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "ios", ...(from === "app" ? {} : { device: PHONE }) } } as never); } catch (err) { return toMethodError(err).message; }
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), models, moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), moves: () => moves, besides: () => besides, self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? { kind: "phone" } : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: halves,
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => w.level },
     });
     const makeMoves = () => new SessionMoves({
-      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200, laterMs: 300, betweenMs: 20, unusedFor: () => box.unusedFor ?? Infinity, log: (l) => { box.log.push(l); },
+      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200, laterMs: 300, betweenMs: 20, unusedFor: () => box.unusedFor ?? Infinity, out: () => box.out === true, log: (l) => { box.log.push(l); },
       switchTo: (id, to) => w.manager.moveSession(id, to),
       fork: async (sid) => { const as = crypto.randomUUID(); for (const key of readdirSync(dirs.projects)) if (existsSync(join(dirs.projects, key, `${sid}.jsonl`))) put(dirs.projects, { [`${key}/${as}.jsonl`]: readFileSync(join(dirs.projects, key, `${sid}.jsonl`), "utf8") }); return as; },
       ask: async (computer, call, params) => {
@@ -1008,6 +1008,34 @@ describe("a session on another environment", () => {
     }
   }, 60_000);
 
+  test("Laptop is removed from the devices, or leaves, while a session goes to it: the session is here, and the page says so", async () => {
+    const gone = "Laptop isn't one of your environments any more. The session wasn't moved; it is still on Studio.";
+    // While it was let go of, and nobody knows yet that Laptop is out: it waits, until that is heard.
+    const w = world({ a: [[{ say: "Done." }], [{ say: "On." }]] });
+    const id = await session(w);
+    w.box.broken = (c) => { if (c === "move.take") { w.p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", "Laptop can't be reached now."); } };
+    w.moves.start(id, "Laptop", false);
+    expect(await settled(w, id, w.moves, "ready", "failed")).toMatchObject({ state: "ready" });
+    w.moves.go(id, []);
+    expect(await settled(w, id, w.moves, "waiting", "failed", "done")).toMatchObject({ state: "waiting", computer: "Laptop" });
+    w.box.out = true;
+    w.moves.askAgain("Laptop");
+    expect(await settled(w, id, w.moves, "failed", "done")).toEqual({ state: "failed", computer: "Laptop", why: gone });
+    const turns = w.host.history(id).filter((r) => r.type === "turn_ended").length;
+    await send(w, id, "Go on");
+    await idle(w, id, turns + 1);
+    oneKeeper(w, id, "Studio");
+    // While it was copied.
+    const x = world();
+    const other = await session(x);
+    x.box.broken = (c) => { if (c === "move.write") { x.box.out = true; throw new ContractError("closed", "The link is closed."); } };
+    x.moves.start(other, "Laptop", false);
+    expect(await settled(x, other, x.moves, "ready", "failed")).toMatchObject({ state: "ready" });
+    x.moves.go(other, []);
+    expect(await settled(x, other, x.moves, "failed", "done")).toEqual({ state: "failed", computer: "Laptop", why: gone });
+    oneKeeper(x, other, "Studio");
+  }, 60_000);
+
   test("Laptop set to read only: a session starts there as before, and one Studio keeps stays kept on Studio", async () => {
     const w = world();
     w.p.b.level = "read-only";
@@ -1139,7 +1167,7 @@ describe("a file the conversation of a moved session names", () => {
     expect(w.box.opened).toEqual([["Studio", "shown", at("Downloads/tool.sh")]]);
     w.p.net.partition(STUDIO, LAPTOP);
     await waitFor(() => !w.p.net.endpoint(LAPTOP).links().some((l) => l.up), "the link down");
-    expect(await why(w, "Laptop", id, entry(before.left))).toBe("left.txt is on Studio, which can't be reached now. Try again when it is back.");
+    expect(await why(w, "Laptop", id, entry(before.left))).toBe("Studio can't be reached now, and left.txt is there. Try again when it is back.");
     // What went along needs nobody else.
     expect(await press(w, "Laptop", id, entry(before.folder))).toMatchObject({ exists: true });
   });
@@ -1207,7 +1235,7 @@ describe("what a moved session made", () => {
     await away(w);
     expect((await fresh(w.press)).items.map((f) => [f.name, f.off === true, f.computer]).sort()).toEqual([["after.png", true, "Laptop"], ["before.md", false, "Studio"]]);
     expect(await w.press("session.outputs", { id })).toMatchObject({ away: "Laptop", items: [{ name: "after.png" }, { name: "before.md" }] });
-    expect(await w.press("library.open", { id: `o.${id}.after.png`, action: "open" })).toEqual({ name: "after.png", why: "after.png is on Laptop, which can't be reached now. Try again when it is back." });
+    expect(await w.press("library.open", { id: `o.${id}.after.png`, action: "open" })).toEqual({ name: "after.png", why: "Laptop can't be reached now, and after.png is there. Try again when it is back." });
     expect(await w.press("library.open", { id: `o.${id}.before.md`, action: "open" })).toMatchObject({ exists: true });
   });
 
@@ -1215,8 +1243,15 @@ describe("what a moved session made", () => {
     const { w, id, dir } = await set();
     await fresh(w.press);
     await away(w);
-    expect(await w.press("session.delete", { id })).toBe("Laptop has this session and can't be reached now. Delete it when it is back.");
+    expect(await w.press("session.delete", { id })).toBe("Laptop can't be reached now, and this session is there. Delete it when it is back.");
     expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined, w.box.cards]).toEqual([true, true, []]);
+    // Out of the person's devices, it isn't waited for.
+    w.box.out = true;
+    const gone = (what: string) => `Laptop isn't one of your environments any more, and ${what} is there.`;
+    expect(await w.press("session.delete", { id })).toBe(gone("this session"));
+    expect(await w.press("library.open", { id: `o.${id}.after.png`, action: "open" })).toEqual({ name: "after.png", why: gone("after.png") });
+    expect(await w.press("session.interrupt", { id })).toBe(gone("this session"));
+    w.box.out = false;
     w.p.net.heal(STUDIO, LAPTOP);
     await waitFor(() => w.p.net.endpoint(STUDIO).links().some((l) => l.up), "the link up");
     await w.press("session.delete", { id });
@@ -1872,6 +1907,16 @@ describe("a project goes to another environment", () => {
     expect([readdirSync(join(w.p.b.userHome, "MOSS")), w.there.host.get(lead)!.root, readFileSync(join(w.p.b.userHome, "MOSS/project1/there.txt"), "utf8")]).toEqual([["project1"], "home/Laptop/MOSS/project1", "new"]);
     await waitFor(() => [w.p.a, w.p.b].every((x) => readdirSync(join(x.mossHome, "run", "moves")).length === 0), "the copies tidied up");
   });
+
+  test("Laptop is removed from the devices when some of them are there: the rest is here, and nothing is asked to be moved again", async () => {
+    const w = world({ a: says("One.", "Two.", "Three.") }, { ownIds: true });
+    const { lead } = await project(w, "project1", "project1") as { lead: string };
+    let n = 0;
+    w.box.broken = (call, _c, p) => { if (call === "move.session" && p["handed"] !== undefined && ++n === 2) { w.box.out = true; w.p.net.partition(STUDIO, LAPTOP); throw new ContractError("closed", "The link is closed."); } };
+    await ready(w, lead);
+    expect(await go(w, lead)).toEqual({ state: "failed", computer: "Laptop", why: "Laptop isn't one of your environments any more. 1 of its sessions is on Laptop now, the rest is still on Studio." });
+    oneKeeper(w, lead, "Studio");
+  });
 });
 
 describe("a chat goes to another environment", () => {
@@ -2009,7 +2054,7 @@ describe("a chat goes to another environment", () => {
     await waitFor(() => w.there.host.get(anew) !== undefined, "Laptop lists the version");
     const { id: again } = await press(w.there, "session.branch", { id, place: "folder", instead: said }) as { id: string };
     expect([w.host.keptHere(again), w.host.get(again)!.chat!.version!.root]).toEqual([true, id]);
-    await expect(actHere({} as never, { method: "session.branch", params: { id, place: "folder" }, phone: true })).rejects.toThrow("at one of your computers");
+    await expect(actHere({ record: () => ({ kind: "phone" }) } as never, { method: "session.branch", params: { id, place: "folder" }, phone: true, by: { device: PHONE, client: "ios" } })).rejects.toThrow("at one of your computers");
     // Moved by a phone linked to the other environment.
     await press(w.there, "session.move", { id, computer: "Laptop", ask: false });
     const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await press(w.there, "session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };

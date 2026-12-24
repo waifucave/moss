@@ -11,6 +11,8 @@
 //   MOSS_LINK_BIN   the built sidecar (default native/link/target/release/moss-link)
 //   --advertise H   rewrite the QR's addresses to host H (the Android emulator reaches its host at 10.0.2.2)
 //   --qr-file P     with --auto: write one pairing's QR to P
+//   --name N        what this environment is called (default Studio)
+//   --agents        with the agents' side, which takes the presses for a session kept here from the other environments
 //   --auto          confirm whatever words the pairing shows and approve its card; then raise a card when a phone is
 //                   paired (the Android job's engine, which no test drives)
 import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -44,13 +46,13 @@ const daemon = await startDaemon({
   home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
   links: {
     binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: opt("--bind") ?? "127.0.0.1:0" }, handshake: null, publicTime: null,
-    mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
+    mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
   },
   parts: {
     userHome: join(root, "user"),
     node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
     bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-    agents: false,
+    agents: flag("--agents") ? { defaultModel: () => "winter-test/calls" } : false,
   },
 });
 await daemon.mossParts.ready;
@@ -159,6 +161,10 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       if (!res.applied && res.card) await answerHere(res.card, cmd.approve === false ? "deny" : "approve");
       return { card: res.card ?? null };
     }
+    case "join":
+      // This environment pairs with the one that shows the code; that one's person confirms the words, as for a phone.
+      await ok("device.pair.join", { code: cmd.qr });
+      return true;
     case "cancel":
       return ok("device.pair.cancel", { pairingId: cmd.pairingId });
     case "makeLookBot": {
@@ -186,6 +192,9 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
         throw new Error(`${(err as Error).message}; the engine's pairing events: ${JSON.stringify(steps)}`);
       }
       return true;
+    case "waitNoDevice":
+      await until("the device gone from the list", async () => !(await ok<{ devices: { id: string }[] }>("device.list", {})).devices.some((d) => d.id === cmd.device));
+      return true;
     case "raiseCard": {
       // A change card: always a card, whatever the level (rule 1).
       let shown: (id: string) => void = () => {};
@@ -211,7 +220,7 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "openCoding": {
       const id = `c_phone${coding.size}`;
       const agent = new FakeSessionDriver({ canFold: false });
-      daemon.mossParts.bots()!.host.open({ id, kind: "coding", computer: "Studio" }, agent);
+      daemon.mossParts.bots()!.host.open({ id, kind: "coding", computer: opt("--name") ?? "Studio" }, agent);
       coding.set(id, agent);
       return { id };
     }

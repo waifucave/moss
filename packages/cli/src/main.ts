@@ -4664,7 +4664,8 @@ if (import.meta.main) {
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio
   device pair [--join] | list | revoke <name>   pair this environment from its terminal (you type the four words), list or remove devices
-  device main [set <name>]                     which environment is the main one; make one the main (this one at once, another on its card)
+  device leave | add-back <name>               this environment leaves your devices; add one back that it alone had removed
+  device main [set <name>]                     which environment is the main one; make one the main
   device rename <name> <new-name> | folders [clear <folder>]
   device relay get | relay set n0 | relay set off | relay set custom <https-url>
   settings [list] | get <id> | set <id> <value> | choices <list>  [--on <environment>]   the Settings pages' entries, here or on another environment

@@ -8,7 +8,7 @@
 //   - `chain`: the first start, the key, the turns, the plugin installed and called, the fenced write, the restart, the reopened
 //     app pressing the plugin's card, and the web, hook, stdio, network, shell and outside turns and the agent: everything
 //     that reads step 4's plugin or the first daemon's state, in order. Every row no other unit names is the chain's.
-//   - `window-1`, `window-2`, `window-3`: the window's steps (UI_STEPS 0-11, 12-22, 23-30), each from a fresh home, a keyed daemon
+//   - `window-1`, `window-2`, `window-3`: the window's steps (UI_STEPS 0-11, 12-22, 23-32), each from a fresh home, a keyed daemon
 //     with step 4's plugin installed (the slash menu step runs its command) and an app over it, as `--only-ui` runs steps
 //     alone. They were one app and one conversation; the cut is by time (about 3, 5 and 4 minutes of steps), at 12 (the
 //     Plugins page, which opens its own folder) and 23 (the bot editor). A step that needs an earlier one's state is
@@ -135,7 +135,7 @@ export function windowStepsToRun(asked?: ReadonlySet<number>, all: readonly Unit
   return live.size === UI_STEPS.length ? undefined : live;
 }
 
-const WINDOW_ESTIMATES: Readonly<Record<string, number>> = { "window-1": 120, "window-2": 200, "window-3": 170 };
+const WINDOW_ESTIMATES: Readonly<Record<string, number>> = { "window-1": 120, "window-2": 200, "window-3": 210 };
 
 const OTHERS: readonly Unit[] = [
   { id: "examples", rows: [EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP], phase: "parallel", estimate: 90 },

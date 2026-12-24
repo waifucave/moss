@@ -30,7 +30,7 @@ export async function phoneIntroduction(registry: FileDeviceRegistry, peer: Uint
       !(binding instanceof Uint8Array) || answer.length !== 32 || key.length !== 32) return;
   const first = registry.get(parent);
   if (first?.kind !== "phone" || !first.app || first.app === app || first.runsCore || first.phoneParent || first.revokedAt !== undefined ||
-      !first.answerKey || !registry.pairWith(parent) || registry.phoneFamily(parent).length !== 1) return;
+      !first.answerKey || !registry.pairWith(parent) || registry.phoneHasApp(parent, app)) return;
   const grant = phoneGrant(registry.self().id, parent, app, key);
   if (!verifyEd25519(key, phoneBinding(grant, peer, answer), binding) ||
       !await registry.verify(parent, grant, deviceSig) || !await registry.verifyAnswer(parent, grant, answerSig)) return;

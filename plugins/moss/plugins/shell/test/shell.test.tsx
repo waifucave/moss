@@ -11,6 +11,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { OverGround } from "@waifucave/moss-plugin-sdk/window-over";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { WindowShell } from "../client/WindowShell";
@@ -1203,6 +1204,113 @@ describe("the shell", () => {
     expect(document.querySelector(".cl-window__dialog [data-stub='main:settings']")).toBeTruthy();
     expect(stubText("conversation")).toContain('"session":"code-1"');
     expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  describe("what waits in a conversation under Settings or another window over this one", () => {
+    const line = () => document.querySelector<HTMLElement>("[data-over-waits]");
+    const field = () => document.querySelector<HTMLInputElement>('[aria-label="typed"]');
+    const layer = () => document.querySelector<HTMLElement>(".cl-window__dialog");
+    const asks = (id: string, n: number): SessionView => ({ ...SESSIONS.find((x) => x.id === id)!, needsYou: { cards: 0, questions: n } });
+    const settle20 = () => act(() => settle(20));
+    let tell: (v: SessionView) => void = () => undefined;
+    const open = async (start: ShellStart, extra: UiEntry[] = []) => {
+      const Typed: EntryComponent = () => <div role="dialog" aria-modal="true"><input aria-label="typed" /></div>;
+      COMPONENTS.TypedStub = Typed;
+      return mount(start, [entry("typed", "main", "TypedStub", { id: "settings", key: "settings", enabledAt: 9, source: "installed" }), ...extra], SESSIONS, (l) => { tell = l; });
+    };
+    const go = async (name: string) => { fireEvent.click(screen.getByRole("button", { name, hidden: true })); await settle20(); };
+
+    test("a session's question is said by one line that names it; a press leads there, and Settings is back with what was typed once it is answered", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      expect(line()).toBeNull();
+      const typed = field()!;
+      fireEvent.change(typed, { target: { value: "half a wo" } });
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      expect(line()!.textContent).toBe("Olderneeds youShow");
+      fireEvent.click(line()!);
+      await settle20();
+      expect(layer()!.hidden).toBe(true);
+      expect(line()).toBeNull();
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+      // Escape is the conversation's now.
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await settle20();
+      expect(field()).toBe(typed);
+      await act(async () => tell(asks("code-0", 0)));
+      await settle20();
+      expect([layer()!.hidden, field() === typed, field()!.value]).toEqual([false, true, "half a wo"]);
+      expect(stubText("conversation")).toContain('"session":"code-1"');
+    });
+
+    test("a request of the session under Settings is said too; a change the person made themselves and a card of no session aren't", async () => {
+      const { approvals } = await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      act(() => approvals.set([card("c-own", { subject: "device-add" }), card("c-plugin")]));
+      await settle20();
+      expect(line()).toBeNull();
+      act(() => approvals.set([card("c-tool", { kind: "tool", session: "code-1" }), card("c-two", { kind: "tool", session: "code-0" })]));
+      await settle20();
+      expect(line()!.textContent).toContain("and 1 more need you");
+      fireEvent.click(line()!);
+      await settle20();
+      expect(layer()!.hidden).toBe(true);
+      act(() => approvals.set([]));
+      await settle20();
+      expect(layer()!.hidden).toBe(false);
+    });
+
+    test("Settings asked for before the answer comes back as it was, over the session looked at", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      const typed = field()!;
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go settings");
+      expect([layer()!.hidden, field() === typed]).toEqual([false, true]);
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+    });
+
+    test("gone on to another session with nothing typed, Settings is let go; with something typed it is kept for the next time", async () => {
+      await open({ route: { route: "agent", params: { session: "code-1" } } });
+      await go("go settings");
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go code");
+      expect(layer()).toBeNull();
+      await go("go settings");
+      const typed = field()!;
+      typed.setAttribute("data-unsaved", "");
+      fireEvent.click(line()!);
+      await settle20();
+      await go("go code");
+      expect([layer()!.hidden, field() === typed]).toEqual([true, true]);
+      await go("go settings");
+      expect([layer()!.hidden, field() === typed]).toEqual([false, true]);
+    });
+
+    test("a page's own window (a new project) stands aside the same way and keeps its fields", async () => {
+      COMPONENTS.ProjectsStub = () => { const here = document.querySelector(".cl-window"); return here === null ? null : createPortal(<OverGround onAside={() => undefined}><input aria-label="goal" /></OverGround>, here); };
+      await open({ route: { route: "projects", params: {} } }, [entry("pages", "main", "ProjectsStub", { id: "projects", key: "projects" })]);
+      const goal = document.querySelector<HTMLInputElement>('[aria-label="goal"]')!;
+      const ground = document.querySelector<HTMLElement>(".cl-over-ground")!;
+      fireEvent.change(goal, { target: { value: "Ship it" } });
+      await act(async () => tell(asks("code-0", 1)));
+      await settle20();
+      fireEvent.click(line()!);
+      await settle20();
+      expect(ground.hidden).toBe(true);
+      expect(stubText("conversation")).toContain('"session":"code-0"');
+      await act(async () => tell(asks("code-0", 0)));
+      await settle20();
+      expect([ground.hidden, document.querySelector('[aria-label="goal"]') === goal, goal.value]).toEqual([false, true, "Ship it"]);
+      expect(document.querySelector("[data-stub=conversation]")).toBeNull();
+    });
   });
 
   test("Settings opened from the start page stays open when a card comes: no jump to the start page", async () => {

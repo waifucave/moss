@@ -192,8 +192,9 @@ interface Tracked {
   /** The keyed digest of the current value (absent for a deletion). */
   mac?: string;
   /** `forget` cleared it here: its versions are kept (so a peer's copy isn't taken back and a new write here goes
-   *  past them), but it is neither offered nor sent, and has no value here. */
-  quiet?: true;
+   *  past them), but it is neither offered nor sent, and has no value here. "left": `leave` cleared it, for this run alone: the
+   *  file doesn't keep it, so a stream started once this computer is paired again takes the others' copies anew. */
+  quiet?: "forgotten" | "left";
 }
 
 /** A computer of the user's in `registry` that runs the core and isn't revoked: never a phone or a browser. */
@@ -383,7 +384,7 @@ export class RecordStream<V> {
       for (const id of list) {
         const t = this.#records.get(id);
         if (!t || t.quiet) continue;
-        this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: true });
+        this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "forgotten" });
         done.push(id);
       }
       if (done.length > 0) {
@@ -404,7 +405,7 @@ export class RecordStream<V> {
       const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
       if (gone.length === 0) return true;
       keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
-      for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: true }); }
+      for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
       this.#save();
       this.#emit(gone);
       return true;
@@ -828,7 +829,9 @@ export class RecordStream<V> {
       for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown; quiet?: unknown }[]) {
         if (!validId(r.id) || !isVv(r.vv) || !isVv(r.ctx) || typeof r.ts !== "number" || typeof r.by !== "string" || typeof r.deleted !== "boolean" || typeof r.sig !== "string") continue;
         const cur: Version = { vv: r.vv, ts: r.ts, by: r.by, deleted: r.deleted, sig: r.sig };
-        this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" && r.quiet !== true ? { mac: r.mac } : {}), ...(r.quiet === true ? { quiet: true as const } : {}) });
+        // An older MOSS kept what it cleared when it was removed (`true`): the others' copies are wanted again once it is paired again.
+        if (r.quiet === true) { this.#noteSigned(cur); continue; }
+        this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" && r.quiet !== "forgotten" ? { mac: r.mac } : {}), ...(r.quiet === "forgotten" ? { quiet: "forgotten" as const } : {}) });
         this.#noteSigned(cur);
       }
     }
@@ -840,7 +843,7 @@ export class RecordStream<V> {
 
   #save(): void {
     // The signatures stay as they are: this file is in the person's own home on his own computer.
-    const records = [...this.#records].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: true } : {}) }));
+    const records = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}) }));
     writeJsonAtomic(this.#file(), { v: 1, stream: this.stream, records, signed: this.#signed }, { mode: 0o600 });
   }
 
