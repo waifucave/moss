@@ -290,6 +290,8 @@ export function pluginRegistryMethods(o: {
    *  plugin runs (a cloud computer provider's machines, `CloudPoint.guardRemoval`) asks the person what to do with it, and
    *  throws to stop the removal. It may return what to do once the removal is confirmed (run just before the plugin's keys
    *  and folder go, and a failure of it stops the removal). Absent: nothing is asked. */
+  /** Told as removed once what went with it (the files it was given) is gone from the drive too. */
+  afterRemove?: () => Promise<void>;
   beforeRemove?: (pluginId: string) => Promise<{ commit: () => Promise<void>; note?: string } | undefined>;
   /** The same for switching a plugin off (`plugin.setEnabled` with `enabled: false`, the whole plugin): asked first; what
    *  the answer means is done at once, before it is switched off, and a failure of it stops the switch. */
@@ -526,6 +528,7 @@ export function pluginRegistryMethods(o: {
         if (now === undefined) return "It was already removed.";
         await commit?.();
         await finishRemoval(o, now, deleteData);
+        await o.afterRemove?.();
         return undefined;
       });
       if (card !== true) {
