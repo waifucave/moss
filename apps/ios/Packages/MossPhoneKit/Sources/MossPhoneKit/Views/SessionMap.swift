@@ -25,7 +25,7 @@ struct SessionMap: View {
     @State private var fit = 0
 
     private var rows: [SessionRow] {
-        let visible = sessions.sessions.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
+        let visible = sessions.rows.filter { $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") }
             .sorted { ($0.startedAt, $0.id) > ($1.startedAt, $1.id) }
         return CodingProject.groups(visible).flatMap(\.rows) + visible.filter { $0.codingProject == nil }
     }

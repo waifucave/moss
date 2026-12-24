@@ -49,6 +49,8 @@ code_pictures() {
     args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
   done
   log="$DD/code-layout-$ap.log"
+  # End the picture drawn last before XCTest takes over the app: it can't always end one that simctl started.
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
@@ -76,6 +78,9 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
       chats-choose) test=testChatChoice ;;
+      chats-move) test=testMove ;;
+      chats-move-ready) test=testMove ;;
+      chats-folders) test=testFolders ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -287,6 +292,9 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE card-held -screen session -open c1 -scenario heldCard
+  shoot $AP code $CODE card-away -screen session -open c1 -scenario cardAway
+  shoot $AP code $CODE card-there -screen session -open c1 -scenario answerThere
   shoot $AP code $CODE chats-list -screen sessions -scenario chats
   shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
   shoot $AP code $CODE chats-start -screen home -scenario chats
@@ -294,7 +302,16 @@ for AP in light dark; do
   shoot $AP code $CODE chats-level -screen session -open chat1 -scenario chats -controls permission
   shoot $AP code $CODE chats-menu
   shoot $AP code $CODE chats-choose
+  if [ "$LABEL" = after ] || grep -q 'func testMove(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE chats-move
+    shoot $AP code $CODE chats-move-ready
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testFolders(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE chats-folders
+  fi
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
+  shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions
+  shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
   shoot $AP code $CODE new-replies-done -screen session -open c1 -scenario newRepliesDone -scrollTo 'c1#2'
@@ -365,6 +382,8 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
     shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+    shoot $AP code $CODE card-proposal -screen cards -scenario proposal
+    shoot $AP code $CODE card-proposal-largest -screen cards -scenario proposal -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
     shoot $AP code $CODE card-device-away -screen cards -scenario deviceAway
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
@@ -379,6 +398,7 @@ for AP in light dark; do
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
   shoot $AP moss $MOSS settings-tab-devices -screen settings -settingsTab devices
+  shoot $AP moss $MOSS settings-tab-devices-largest -screen settings -settingsTab devices -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-plugins -screen settings -scenario quiet -settingsTab 'plugins'
   shoot $AP moss $MOSS host-plugin -screen settings -scenario quiet -settingsTab 'plugins|weather'
   shoot $AP moss $MOSS host-plugin-remove-card -screen settings -scenario quiet -settingsTab 'plugins|weather|remove'
@@ -392,6 +412,10 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP moss $MOSS host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP moss $MOSS host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
+  # Every environment by one pairing: the phone's page leaves them together.
+  shoot $AP moss $MOSS settings-joined -screen settings -scenario joinedHosts -settingsTab phone
   shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b idle-ink asleep-ink done-ink; do
@@ -471,6 +495,8 @@ for AP in light dark; do
   shoot $AP code $CODE host-keys -screen settings -scenario quiet -settingsTab 'keys'
   shoot $AP code $CODE host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
   shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP code $CODE host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP code $CODE host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply

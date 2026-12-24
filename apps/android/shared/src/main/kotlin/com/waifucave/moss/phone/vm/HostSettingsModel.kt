@@ -196,8 +196,9 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         read(HostCalls.devices) { devices = it }
         return done
     }
-    suspend fun makeMain(device: HostDevice) {
-        change("device:${device.id}", "The main environment") { client.host(HostCalls.makeMain(device.id)) }
+    /** `from`: the device whose page it was asked on. */
+    suspend fun makeMain(device: HostDevice, from: HostDevice = device) {
+        change("device:${from.id}", "The main environment") { client.host(HostCalls.makeMain(device.id)) }
         read(HostCalls.devices) { devices = it }
     }
     /** The engine asks on its own card, as it does at the environment. */
@@ -205,6 +206,8 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
         change("device:${device.id}", device.name) { client.host(HostCalls.removeDevice(device.id)) }
         read(HostCalls.devices) { devices = it }
     }
+    /** This phone leaves all of the person's environments; it answers the card itself. */
+    suspend fun leave(device: HostDevice) { change("device:${device.id}", device.name) { client.host(HostCalls.leaveDevices()) } }
 
     companion object { const val CARD_NOTE = "Look for the card to confirm." }
 }

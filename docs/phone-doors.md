@@ -86,6 +86,10 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
   on the environment that keeps the session. A message told to wait is `session.send` with `wait`. An engine that doesn't offer `session.offers` to a
   phone gets none of it: the app shows no commands and no hint of them.
+- Give a chat or coding session another folder to work in beside its own, and take one back (`session.addFolder {id, folder}`,
+  `session.removeFolder`), as the desktop does with the same press: a folder in the home of the environment the session runs on
+  (`home/<Environment>/…`), held there to what a session's own folder is, and the phone to what `agent.start` holds it to. `session.offers`
+  lists them (`folders`).
 - Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`), or `level: null` to follow its environment's again: the person's own call; a bot, its side threads and its agents keep
   their computer's level from Settings and are refused. `automatic` needs `confirmed: true`, and so does following an environment that is at `automatic`. Lowering applies at once, raising when the running turn ends (the
   answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level, and a later change of that reaches it.

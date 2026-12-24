@@ -32,6 +32,10 @@ public final class SessionsListModel {
     /// The sessions, with no side chat among them: one is its session's (`sideChats`). A session whose side chat needs the person says so.
     public private(set) var sessions: [SessionRow] = []
     private(set) var beside = SideChats()
+    /// As every list shows them: a chat's versions are one chat.
+    var rows: [SessionRow] { ChatVersions.oneOfEach(sessions, shown: shown) }
+    /// The session on the screen: of a chat's versions, that one stands in the lists.
+    var shown: String?
     /// Every row as the environment lists it.
     @ObservationIgnored private var listed: [SessionRow] = [] {
         didSet {
@@ -56,7 +60,7 @@ public final class SessionsListModel {
 
     /// Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out.
     public var groups: [SessionGroup] {
-        let visible = sessions.filter { $0.archived != true && $0.bot == nil && $0.parent == nil }
+        let visible = rows.filter { $0.archived != true && $0.bot == nil && $0.parent == nil }
         let grouped = Dictionary(grouping: visible, by: \.project)
         return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }

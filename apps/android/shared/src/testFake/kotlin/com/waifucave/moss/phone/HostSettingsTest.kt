@@ -2,8 +2,12 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -208,6 +212,30 @@ class HostSettingsTest {
         assertEquals("a no changes nothing", 3, host.devices.size)
     }
 
+    @Test fun eachDevicesPageOffersWhatThatDeviceCanDo() {
+        val main = HostDevice("a", "Studio", isMain = true, online = true)
+        val here = HostDevice("b", "Laptop", isSelf = true, online = true)
+        val other = HostDevice("c", "Server")
+        val phone = HostDevice("p", "Phone", HostDevice.Kind.Phone, isCaller = true)
+        val group = listOf(main, here, other, phone)
+        assertEquals(listOf(listOf(HostDevice.Offer.TransferMain), emptyList(), listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.Leave)), group.map { it.offers(group) })
+        // An environment from before the group doesn't say which row is this phone's.
+        val before = listOf(main, here, other, phone.copy(isCaller = false))
+        assertEquals(listOf(listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.MakeMain), listOf(HostDevice.Offer.MakeMain, HostDevice.Offer.Remove), listOf(HostDevice.Offer.Remove)), before.map { it.offers(before) })
+    }
+
+    @Test fun thisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() = runTest {
+        val (client, model) = made(PhoneApp.code)
+        val host = model.host
+        val phone = host.devices.first { it.isCaller }
+        host.leave(phone)
+        assertEquals(HostSettingsModel.CARD_NOTE, host.notes["device:${phone.id}"])
+        assertEquals("the card is not answered yet", 3, host.devices.size)
+        client.settle(CardOption.Kind.approve)
+        host.refresh()
+        assertTrue(host.devices.none { it.isCaller })
+    }
+
     @Test fun theEnginesTwoAnswersToAChange() {
         for (json in listOf("""{"applied":true}""", """{"ok":true}""")) assertEquals(HostOutcome.Applied, HostCalls.removePlugin("weather").answer(json) { it })
         assertEquals(HostOutcome.Card("card_0a1b2c3d"), HostCalls.removePlugin("weather").answer("""{"applied":false,"card":"card_0a1b2c3d"}""") { it })
@@ -223,12 +251,12 @@ class HostSettingsTest {
 
     // The screens, pressed as a person does.
 
-    private fun show(app: PhoneApp = PhoneApp.moss): FakeEngineClient {
+    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f): FakeEngineClient {
         val client = FakeEngineClient(Scenario.quiet)
         val model = SettingsModel(client, "1.0 (1)", app)
         val cards = CardsModel(client, app)
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides SampleData.now) {
+            CompositionLocalProvider(LocalNow provides SampleData.now, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MossTheme(dark = false) {
                     androidx.compose.runtime.LaunchedEffect(cards) { cards.run() }
                     SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}, cards = cards)
@@ -276,6 +304,23 @@ class HostSettingsTest {
         compose.onNodeWithTag("settings-device-name").performTextReplacement("Travel laptop")
         press("settings-device-save")
         compose.onAllNodesWithText("Travel laptop").onFirst().assertIsDisplayed()
+    }
+
+    /** Beside "This device" too, and at the largest text: what a device is and whether it is on, read to its end. */
+    @Test fun aDevicesLineSaysWhetherItIsOnAtTheLargestText() {
+        show(fontScale = 2f)
+        press("settings-tab-devices")
+        val lines = compose.onAllNodes(hasText(" · Online now", substring = true), useUnmergedTree = true)
+        assertTrue(lines.fetchSemanticsNodes().isNotEmpty())
+        for (i in lines.fetchSemanticsNodes().indices) {
+            val drawn = mutableListOf<TextLayoutResult>()
+            lines[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+            val d = drawn.first(); val last = d.lineCount - 1; val words = d.layoutInput.text.text
+            assertEquals(words, words.length, d.getLineEnd(last))
+            assertFalse(words, d.isLineEllipsized(last))
+            assertTrue("$words is inside its place", (0..last).all { d.getLineRight(it) <= d.size.width + 1 } && d.getLineBottom(last) <= d.size.height + 1)
+        }
+        compose.onNodeWithText("Phone · Online now", useUnmergedTree = true).assertExists()
     }
 
     @Test fun aTypedKeyIsMaskedAndGoneOnceSent() {

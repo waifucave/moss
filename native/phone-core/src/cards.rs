@@ -371,11 +371,13 @@ pub fn check(card: &Value) -> Result<Checked, CoreError> {
     Ok(Checked { id: id.to_string(), hash, card_json: card.to_string(), options, bot, session })
 }
 
-/// A card's hash as the engine computes it: SHA-256 hex over `cardHashInput` (the card without `hash`).
+/// A card's hash as the engine computes it: SHA-256 hex over `cardHashInput` (the card without `hash`). `away` (the environment that takes
+/// the answer can't be reached now) is set beside a finished card by the one that shows it: no part of what the card says or an answer signs.
 pub fn card_hash(card: &Value) -> Result<String, CoreError> {
     let Value::Object(m) = card else { return Err(CoreError::TamperedCard { reason: "a card is an object".into() }) };
     let mut rest = m.clone();
     rest.remove("hash");
+    rest.remove("away");
     Ok(bytes::hex(&sha256(canonical_json(&Value::Object(rest)).as_bytes())))
 }
 

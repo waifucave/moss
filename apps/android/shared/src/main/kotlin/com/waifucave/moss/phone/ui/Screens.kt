@@ -92,7 +92,7 @@ fun PairingScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (onCancel != null) "Add a host" else "Pair with your environment", style = MossType.title) },
+                title = { Text(if (onCancel != null) "Add an environment" else "Pair with your environment", style = MossType.title) },
                 navigationIcon = {
                     if (onCancel != null && !waiting) {
                         RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel)

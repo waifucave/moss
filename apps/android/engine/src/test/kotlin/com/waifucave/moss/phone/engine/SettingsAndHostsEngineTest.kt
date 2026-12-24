@@ -56,6 +56,29 @@ class SettingsAndHostsEngineTest {
         assertTrue(kept.isEmpty())
     }
 
+    @Test fun pairedWithOneThePhoneHasThemAll() {
+        val index = HostIndex(listOf(HostSlot("default", "", "Studio", "Pixel", "env_a"), HostSlot("h2", "host:h2:", "Server", "Pixel", "env_c")), "default")
+        val (now, gone, changed) = index.learned("", listOf("env_a" to "Studio", "env_b" to "Laptop", "env_c" to "Server"), "Pixel") { "h3" }
+        assertEquals(listOf("default", "h2", "h3"), now.slots.map { it.id })
+        assertEquals(HostSlot("h3", "", "Laptop", "Pixel", "env_b"), now.slots.last())
+        assertEquals("default", now.activeId)
+        assertTrue(gone.isEmpty() && changed)
+        assertTrue(now.shares("") && !now.shares("host:h2:"))
+        // Told the same again, nothing changes.
+        assertEquals(HostIndex.Learned(now, emptyList(), false), now.learned("", listOf("env_a" to "Studio", "env_b" to "Laptop", "env_c" to "Server"), "Pixel") { error("none is new") })
+        // One has another name, one is out: only entries of the pairing that was asked go.
+        val (named, out, _) = now.learned("", listOf("env_a" to "The studio"), "Pixel") { error("none is new") }
+        assertEquals(listOf("The studio", "Server", "Laptop"), named.slots.map { it.name })
+        assertEquals(listOf("env_b"), out.map { it.environmentId })
+    }
+
+    @Test fun pairingOneAgainKeepsTheKeysTheOthersStandOn() {
+        val index = HostIndex(listOf(HostSlot("default", "", "Studio", "Pixel", "env_a"), HostSlot("h2", "", "Laptop", "Pixel", "env_b")), "default")
+        val (now, gone) = index.withPairing(HostSlot("h3", "host:h3:", "Studio", "Pixel", "env_a"))
+        assertEquals(listOf("h2", "default"), now.slots.map { it.id })
+        assertTrue(gone.isEmpty())
+    }
+
     @Test fun anEnvironmentPairedTwiceBecomesItsNewestPairing() {
         val index = HostIndex(listOf(
             HostSlot("default", "", "Studio", "Pixel", null),

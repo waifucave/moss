@@ -73,6 +73,10 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
         return try await mapped { try await core.joinPhonePairing(computerId: id, app: app == .moss ? .moss : .code, shared: storage).link }
     }
     var deviceName: String { core.identity().name }
+    var deviceID: String { core.identity().deviceId }
+    func samePhone(computerId: String, first: String) throws -> LinkSamePhone {
+        do { let s = try core.samePhone(computerId: computerId, first: first); return LinkSamePhone(publicKey: s.publicKey, sig: s.sig) } catch { throw linkError(error) }
+    }
     func pairedComputers() throws -> [LinkComputer] {
         do { return try core.pairedComputers().map(\.link) } catch { throw linkError(error) }
     }
@@ -144,7 +148,8 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
+                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat,
+                                       version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -489,6 +494,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let json = try await mapped { try await c.call(method: "session.links", paramsJson: "{}") }
         return try JSONDecoder().decode(Links.self, from: Data(json.utf8)).pairs
     }
+    func readEnvironments() async throws -> LinkGroup {
+        try await mapped { let g = try await c.readEnvironments(); return LinkGroup(environments: g.environments.map(\.link), selfOut: g.selfOut) }
+    }
+    func saySamePhone(_ other: LinkSamePhone) async throws -> Bool {
+        try await mapped { try await c.saySamePhone(other: SamePhone(publicKey: other.publicKey, sig: other.sig)) }
+    }
     func environmentStates() async throws -> [CodeEnvironment] {
         let json = try await mapped { try await c.call(method: "computer.list", paramsJson: "{}") }
         return try JSONDecoder().decode(Computers.self, from: Data(json.utf8)).computers
@@ -551,8 +562,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func skipQuestion(session: String, callId: String) async throws {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
-    func backends() async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends().filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
+    func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {
