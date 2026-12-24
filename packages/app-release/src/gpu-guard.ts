@@ -157,7 +157,8 @@ export function watchDrawing(app: DrawingApp, changed: (plain: boolean) => void)
   try {
     app.on("gpu-info-update", () => {
       let now = plain;
-      try { now = app.getGPUFeatureStatus().gpu_compositing?.startsWith("disabled") === true; } catch { /* as it was */ }
+      // "enabled…" is a graphics program at work; "disabled…" and "unavailable…" are none.
+      try { const said = app.getGPUFeatureStatus().gpu_compositing; now = said !== undefined && !said.startsWith("enabled"); } catch { /* as it was */ }
       if (now === plain) return;
       plain = now;
       changed(plain);

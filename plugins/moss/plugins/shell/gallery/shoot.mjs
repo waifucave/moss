@@ -1413,7 +1413,7 @@ await browser.close();
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path, one shown at a time.
 /** Mesa's software graphics, not the SwiftShader the browser brings: of a window that stands still, SwiftShader now and then draws one frame with a tenth
  *  of the sharp page over a blur that is right (12-24, screen/card-long-1024: 39 of 3,392 photographs, always the same wrong one, and the next frame right
- *  again; Mesa 0 of 3,976, Windows' own software graphics 0 of 2,404). That is the drawing program's fault, and nobody's screen is drawn by it. */
+ *  again; Mesa 0 of 3,976, Windows' own software graphics 0 of 2,404). The next frame is right, so it is the drawing program's fault, not the window's. */
 const MESA = process.platform === "linux";
 if (bars.length > 0) {
   // `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and every frame is drawn whole.
@@ -1497,14 +1497,22 @@ if (bars.length > 0) {
   // Drawn without any graphics (a machine that has none, or after its drawing program kept ending) a blur lets a tenth of the sharp page through, always: the app
   // says so to its windows, and their bars are opaque. One window of each appearance here, as the app draws it then.
   for (const theme of new Set(bars.map(([t]) => t))) {
-    const id = bars.find(([t]) => t === theme)[1], plain = await chromium.launch({ args: ["--disable-gpu"] });
-    try {
+    // (The first window whose frosted bar shows the line there: with one that shows nothing either way, nothing would be proved.)
+    let done = false;
+    for (const [, id] of bars.filter(([t]) => t === theme)) {
+      if (done) break;
+      const plain = await chromium.launch({ args: ["--disable-gpu"] });
+      try {
       const real = await alone(plain, theme, id), frosted = await checkBarBacking(real, id);
-      await real.evaluate(() => { for (const w of document.querySelectorAll(".cl-window")) w.dataset.opaque = "true"; });
-      const opaque = await checkBarBacking(real, id);
-      console.log(`BAR_PLAIN ${theme}/${id}: without graphics a line under the bar changes ${frosted.worst} of 255 by steps of ${frosted.step} while it is frosted, ${opaque.worst} as the app draws it then`);
-      if (opaque.worst > 0) problems.push(`${theme}/${id}: drawn without graphics, what lies under the bar shows through it (${opaque.worst} of 255 at ${opaque.most})`);
-    } finally { await plain.close(); }
+        if (!frosted.has || frosted.worst < 8) continue;
+        done = true;
+        await real.evaluate(() => { for (const w of document.querySelectorAll(".cl-window")) w.dataset.opaque = "true"; });
+        const opaque = await checkBarBacking(real, id);
+        console.log(`BAR_PLAIN ${theme}/${id}: without graphics a line under the bar changes ${frosted.worst} of 255 by steps of ${frosted.step} while it is frosted, ${opaque.worst} as the app draws it then`);
+        if (opaque.worst > 0) problems.push(`${theme}/${id}: drawn without graphics, what lies under the bar shows through it (${opaque.worst} of 255 at ${opaque.most})`);
+      } finally { await plain.close(); }
+    }
+    if (!done) problems.push(`${theme}: no window's frosted bar showed the line without graphics, so the opaque bar's check proved nothing`);
   }
   for (const theme of themes) {
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);

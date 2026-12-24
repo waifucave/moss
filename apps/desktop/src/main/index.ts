@@ -4809,9 +4809,10 @@ async function smoke(): Promise<void> {
     insetTop: getComputedStyle(document.documentElement).getPropertyValue("--moss-frame-inset-top").trim(),
     sheets: document.querySelectorAll("style[data-moss-sheet]").length,
     themed: getComputedStyle(document.documentElement).textRendering,
+    bar: (() => { const w = document.querySelector(".cl-window"), b = w?.querySelector(".cl-window__bar"); return b ? { opaque: w.dataset.opaque === "true", blur: getComputedStyle(b).backdropFilter } : undefined; })(),
     text: (document.body.innerText || "").slice(0, location.protocol === "moss-core:" ? 2000 : 600),
   }))()`;
-  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; text: string };
+  type Probe = { mediaDragOver: boolean; origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; rendered: boolean; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string };
   type Probed = Probe & { url: string; osPid: number };
   const probeWindow = async (w: BrowserWindow): Promise<Probed[]> => {
     const out: Probed[] = [];
@@ -5404,6 +5405,8 @@ async function smoke(): Promise<void> {
     pair: pair.state.kind,
     appearance: nativeTheme.shouldUseDarkColors ? "dark" : "light",
     safeMode: runtime.safeMode,
+    // How Chromium puts the windows together ("enabled", or "disabled_software" without graphics).
+    drawing: app.getGPUFeatureStatus().gpu_compositing,
     material: runtime ? (process.platform === "darwin" ? "vibrancy" : process.platform === "win32" ? (windowsHasAcrylic(osRelease()) ? "acrylic" : "none") : "none") : "none",
     frames: frames.map((f) => ({ ...f, sandboxed: metrics.find((m) => m.pid === f.osPid)?.sandboxed ?? null })),
     mounts: runtime.stats(),

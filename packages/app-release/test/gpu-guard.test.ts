@@ -67,6 +67,11 @@ test("watchDrawing: a window put together without graphics is told once, and aga
   status = { gpu_compositing: "enabled" };
   update();
   expect([plain(), told]).toEqual([false, [true, false]]);
+  for (const [said, is] of [["unavailable_off", true], ["enabled_on", false], [undefined, false]] as const) {
+    status = said === undefined ? {} : { gpu_compositing: said };
+    update();
+    expect([said, plain()]).toEqual([said, is]);
+  }
 });
 
 describe("installGpuGuard", () => {
