@@ -128,7 +128,7 @@ A filled button that a key presses shows the key after its word, in a thin round
 
 ## A bot's look (the owner's word, 2026-12-23)
 
-The name over the conversation is in the messages' font and size, not bold (Mac 15, iPad and iPhone 17), and ends in a small chevron to the right (14, grey, 2 after the name); a press opens "Customize", the page with the bot's face, name, shape, colour, material, eyes and temper. Mac: a panel 608 wide, corner 30, on the window's dimmed ground, "Done" at the top right as in the search; every pick is saved at once, the name with Return or Done, Escape leaves a changed name as it was. iPad and iPhone: the system's sheet with the same choices (a tap used to open the routines, which have their own page at the foot; holding the name still opens the bot's settings). The bot's settings no longer hold any of it and start at Model on the Mac, Conversation on the iPad.
+The name over the conversation is in the messages' font and size, not bold (Mac 15, iPad and iPhone 17; approved 2026-12-24), and ends in a small chevron to the right (14, grey, 2 after the name); a press opens "Customize", the page with the bot's face, name, shape, colour, material, eyes and temper. Mac: a panel 608 wide, corner 30, on the window's dimmed ground, "Done" at the top right as in the search; every pick is saved at once, the name with Return or Done, Escape leaves a changed name as it was. iPad and iPhone: the system's sheet with the same choices (a tap used to open the routines, which have their own page at the foot; holding the name still opens the bot's settings). The bot's settings no longer hold any of it and start at Model on the Mac, Conversation on the iPad.
 
 ## Tables (the owner's word, 2026-12-23)
 
@@ -147,7 +147,7 @@ What scrolls under the face or the message box goes soft and pales as under Appl
 
 Two things to hold on to. No parent may clip to round corners (`overflow` with `border-radius`, or a round `clip-path`): Chromium then drops the fade and a hard line shows (seen in Chromium 156, on a bare page too), so the page doesn't clip while a conversation shows and the edges wear its corners. And no more than three blurs an edge: with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
 
-## The button to the end (Mac, the owner's word, 2026-12-23)
+## The button to the end (Mac, the owner's word, 2026-12-23; its height approved 2026-12-24)
 
 As on the iPad, but as high as a one-line bubble (41; the iPad's is 44): a glass circle in the middle, 10 over the message box, once the reader is more than 24 from the end. An arrow down; three dots while the bot thinks, each rising a little in turn (0.77 s); "Answer" and the arrow once an answer came meanwhile. It grows in and shrinks away (0.9 to 1, 0.18 s), its width follows what it says (0.2 s), a press swells it (1.08) and glides to the end; the keyboard stays in the message box. With reduced motion none of it moves. It was taken out on 2026-12-20 and asked for again.
 
