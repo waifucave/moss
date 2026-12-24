@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import { PROBLEMS } from "./reason.mjs";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
@@ -1489,6 +1490,7 @@ if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, 
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
 if (problems.length > 0) {
+  console.error(`${PROBLEMS} ${problems.length}`);
   for (const p of problems) console.error(p);
   process.exit(1);
 }
