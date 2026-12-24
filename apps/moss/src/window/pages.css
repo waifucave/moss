@@ -62,6 +62,7 @@
 .ma2-key__who { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 160px; }
 .ma2-key__do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .ma2-key__do:first-child { justify-content: flex-start; }
+.ma2-key__who > .chip:first-child { margin-left: 0; }
 .ma2-key__do .ma2-field { width: 220px; }
 .ma2-key__note { flex-basis: 100%; margin: 0 !important; }
 
