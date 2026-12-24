@@ -1,6 +1,7 @@
 // One column of 960 in the middle of the page, its title at the same height on every page, and what the page offers at the title's right.
 // A second row (`Row`) holds the page's kinds at the left and its smaller controls and its main button at the right.
-import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
+import { useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
+import { ChoiceMenu, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
 const IconSearch = iconComponent("search", 16, "cl-page__mark");
@@ -88,5 +89,27 @@ export function PageSearch({ label, value, onChange, onSubmit, keys, wide, input
       <input ref={inputRef} className="cl-page__field" type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />
       {keys?.map((k) => <kbd key={k} className="cl-page__key" aria-hidden="true">{k}</kbd>)}
     </form>
+  );
+}
+
+/** A button with a menu of choices under it; `icon`: the button is only that picture. `startOpen`: open from the start (a gallery). */
+export function PageMenu({ label, icon, main, startOpen, sections, children }: { label: string; icon?: ReactNode; main?: boolean; startOpen?: boolean; sections: MenuSection[]; children?: ReactNode }) {
+  const [open, setOpen] = useState(startOpen === true);
+  const opener = useRef<HTMLButtonElement>(null);
+  const same = { buttonRef: opener, "aria-expanded": open, onClick: () => setOpen((o) => !o) };
+  return (
+    <span className="cl-page__menu-place">
+      {icon !== undefined ? <PageIconButton {...same} label={label} icon={icon} aria-haspopup="menu" /> : <PageButton {...same} menu {...(main === undefined ? {} : { main })}>{children ?? label}</PageButton>}
+      {open && <div className="cl-page__menu"><ChoiceMenu label={label} side="end" place="below" opener={opener} onClose={() => setOpen(false)} sections={sections} /></div>}
+    </span>
+  );
+}
+
+/** Two or three ways to look at the page's list, one of them on. */
+export function PageLooks<K extends string>({ label, looks, on, onPick }: { label: string; looks: readonly { id: K; label: string; icon: ReactNode }[]; on: K; onPick(id: K): void }) {
+  return (
+    <div className="cl-page__looks" role="group" aria-label={label}>
+      {looks.map((l) => <PageIconButton key={l.id} label={l.label} icon={l.icon} aria-pressed={l.id === on} onClick={() => onPick(l.id)} />)}
+    </div>
   );
 }

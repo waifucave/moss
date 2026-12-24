@@ -20,6 +20,8 @@ public enum Delivery: Hashable, Sendable {
     case queued
     case taken
     case notDelivered(why: String?)
+    /// The person took it back before the agent had it: it is no message any more, and is not drawn.
+    case takenBack
 
     /// Keep queued and failure information on its original row, even after another send.
     func visible(in kind: ConversationKind, newest: Bool) -> Delivery? {
@@ -36,14 +38,14 @@ public enum Delivery: Hashable, Sendable {
     /// The leading words: "Not delivered", or "Not run" for a Stop; `nil` for Queued. Only "Not delivered" is in danger tone (`danger`).
     public var word: String? {
         switch self {
-        case .queued, .taken: return nil
+        case .queued, .taken, .takenBack: return nil
         case .notDelivered: return stopped ? DeliveryWords.notRun : DeliveryWords.notDelivered
         }
     }
     /// What follows the word, after ": ".
     public var detail: String? {
         switch self {
-        case .queued, .taken: return nil
+        case .queued, .taken, .takenBack: return nil
         case .notDelivered(let why):
             if stopped { return DeliveryWords.stoppedBeforeRunText }
             return why.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
@@ -59,13 +61,14 @@ public enum Delivery: Hashable, Sendable {
         switch self {
         case .taken: return DeliveryWords.seen
         case .queued: return DeliveryWords.queued
+        case .takenBack: return ""
         case .notDelivered: return [word, detail].compactMap { $0 }.joined(separator: ": ")
         }
     }
 }
 
 /// How `message_delivery` says messages stand now.
-public enum DeliveryChange: Sendable { case taken, waiting, notDelivered }
+public enum DeliveryChange: Sendable { case taken, waiting, notDelivered, takenBack }
 
 /// A mark that changed on a message already shown: its seq, and its mark now (`nil`: none).
 public struct MarkChange: Hashable, Sendable {
@@ -114,6 +117,7 @@ public struct DeliveryTracker: Sendable {
             switch change {
             case .taken: return apply(s, at: at, mark: .taken)
             case .waiting: return apply(s, at: at, mark: .queued)
+            case .takenBack: return apply(s, at: at, mark: .takenBack)
             case .notDelivered:
                 let w = why.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
                 return apply(s, at: at, mark: .notDelivered(why: w))

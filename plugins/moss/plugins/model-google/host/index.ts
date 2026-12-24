@@ -4,7 +4,7 @@
 // `listModels`, `validateCredential`, `countTokens` (provider-runtime's `modelAdapterHandlers`). The adapter is built
 // from this folder's own manifest entry and catalog file, so it serves exactly the rows this plugin carries.
 import type { ModelEntry } from "@waifucave/clover-provider-catalog";
-import { familyModelAdapter, modelAdapterHandlers, speechListenerHandlers } from "@waifucave/clover-provider-runtime";
+import { familyModelAdapter, modelAdapterHandlers, speechListenerHandlers, speechSpeakerHandlers } from "@waifucave/clover-provider-runtime";
 import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
 import catalogFile from "../catalog.json" with { type: "json" };
 import manifest from "../moss.json" with { type: "json" };
@@ -22,3 +22,6 @@ export const adapter = modelAdapterHandlers(modelAdapter);
 
 /** Google as a listener of MOSS Voice's (`moss.voice.providers`, spec §6.6), with the same key; used once the person picks it in Settings, Voice. */
 export const { listen, ready } = heedingOwnAddress("Google", speechListenerHandlers({ model: "google/gemini-transcribe-1", auth: "api-key", name: "Google" }));
+
+/** And as a voice, for a bot whose person picks it. */
+export const { speak } = speechSpeakerHandlers({ models: ["google/gemini-3.8-flash-lite-tts", "google/gemini-3.8-flash-tts"], auth: "api-key", name: "Google" });

@@ -42,7 +42,7 @@ import { hintOf, writtenMod } from "./hints";
 import { PlanNote as PlanNoteLine } from "./PlanNote";
 import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerProps } from "./types";
+import type { ComposerActionId, ComposerContext, ComposerProps } from "./types";
 
 /** At most this many attachments ride one message (the daemon refuses more). */
 export const MAX_ATTACHMENTS = 20;
@@ -373,13 +373,13 @@ export function Composer(props: ComposerProps) {
       )
     : null;
 
-  const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? id;
+  const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? level?.words?.[id]?.label ?? id;
   const levelLabel = level ? levelName(level.level) : "";
   const levelWords = level && (
     <>
       {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
       {/* One or two words, as in the owner's reference; the whole name is in the tooltip, the menu and the button's own label. */}
-      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
+      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{(level.words ?? LEVEL_WORDS)[level.level]?.short ?? levelLabel}</span>
       {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
     </>
   );
@@ -623,8 +623,9 @@ export function Composer(props: ComposerProps) {
     ) : null;
 
   useEffect(() => { if (menu === "context") onContextOpen?.(); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
+  const contextName = (c: ComposerContext): string => (c.tokens === undefined ? S.context : S.contextLabel(percent(c.used)));
   const contextButton = context && (
-    <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={S.contextLabel(percent(context.used))} title={S.contextLabel(percent(context.used))} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
+    <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={contextName(context)} title={contextName(context)} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
       onClick={() => setMenu((m) => (m === "context" ? null : "context"))}>
       <Meter used={context.used} />
     </button>

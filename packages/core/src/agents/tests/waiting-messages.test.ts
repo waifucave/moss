@@ -2,6 +2,7 @@
 // takes a message mid-turn, a message the person lets wait for the turn's end, one taken back, one sent now after all; and what the agent
 // says it takes after a `/`.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { SESSIONS_METHODS } from "@waifucave/moss-protocol";
 import { flush } from "../../contracts/fakes/clock";
 import { INPUTS_DROPPED_EVENT, type DurableSessionHost } from "../../sessions/durable-host";
 import { readCommands } from "../acp/session";
@@ -89,4 +90,17 @@ test("the agent's commands are told as it says them, without those no menu could
   await waitFor(async () => ((await w.manager.offers(id)).commands.length > 0 ? true : undefined), "the commands");
   expect(await w.manager.offers(id)).toEqual({ joins: true, compacts: false, commands: [{ name: "compact", description: "Make the conversation short", hint: "what to keep", kind: "command" }] });
   expect(readCommands([{ name: "/a", description: "one\n two" }, { name: "a", description: "twice" }, { description: "no name" }, 7])).toEqual([{ name: "a", description: "one two" }]);
+});
+
+test("a stopped session that can go on still has its agent's commands, told as a running one's", async () => {
+  const { w, host, id, wake, idle } = await working({ says: { commands: [{ name: "compact", description: "Make the conversation short" }] } });
+  await waitFor(async () => ((await w.manager.offers(id)).commands.length > 0 ? true : undefined), "the commands");
+  const { commands } = await w.manager.offers(id);
+  wake();
+  await idle();
+  await host.stop(id, "stopped");
+  expect(w.manager.canResume(id)).toBe(true);
+  const rest = await w.manager.offers(id);
+  expect(rest.commands).toEqual(commands);
+  expect(SESSIONS_METHODS.sessionOffers.result.safeParse({ ...rest, waiting: [] }).success).toBe(true);
 });

@@ -57,6 +57,7 @@ export interface WorldOptions {
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   outputStyles?: AgentManagerOptions["outputStyles"];
+  contextWindowOf?: AgentManagerOptions["contextWindowOf"];
   memoryFolder?: (home: string, root: string) => string | undefined;
   /** The manager's log lines. */
   log?: (line: string) => void;
@@ -75,6 +76,7 @@ export interface WorldOptions {
   warmStart?: boolean;
   /** Each session's turn as it starts (`AgentManagerOptions.turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
+  trash?: AgentManagerOptions["trash"];
   /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
@@ -235,6 +237,7 @@ export class World {
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
       ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
+      ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),
@@ -251,6 +254,7 @@ export class World {
       ...(o.log ? { log: o.log } : {}),
       ...(o.warmStart === undefined ? {} : { warmStart: o.warmStart }),
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
+      ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),

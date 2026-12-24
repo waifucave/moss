@@ -75,7 +75,7 @@ export function Player() {
     const accepting = api.streams.accept("speech", (stream, meta) => {
       const bot = typeof meta.bot === "string" ? meta.bot : undefined;
       const id = typeof meta.utterance === "string" ? meta.utterance : undefined;
-      if (bot === undefined || id === undefined || !player.begin({ bot, id, asked: meta.asked === true })) {
+      if (bot === undefined || id === undefined || !player.begin({ bot, id, asked: meta.asked === true, next: meta.next === true, written: meta.written === true })) {
         void stream.cancel("not played").catch(() => undefined);
         return;
       }

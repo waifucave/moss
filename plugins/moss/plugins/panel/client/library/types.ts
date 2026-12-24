@@ -1,0 +1,67 @@
+import type { ReactNode } from "react";
+
+export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file";
+/** One file, as the engine lists it (`library.list`). */
+export interface LibraryItem {
+  id: string; name: string; kind: LibraryKind; at: number; size?: number;
+  /** `chat`: that session is a chat. */
+  session?: string; title?: string; chat?: true; computer: string; project?: { id: string; name: string };
+  /** The person made it here, with no session: its folder as it is named, and its tree path where it can be changed. */
+  own?: { folder: string; path?: string };
+  /** On an environment that can't be reached now, and nowhere else. */
+  off?: true;
+}
+export type LibraryFilter = "all" | "page" | "document" | "sheet" | "slides" | "picture" | "video" | "other";
+/** Everything, what the sessions made, or the person's own. */
+export type LibraryFrom = "all" | "sessions" | "own";
+export type LibrarySort = "newest" | "oldest" | "name";
+export type LibraryLook = "grid" | "list";
+export interface LibraryPreview { picture?: string; text?: string }
+/** The file shown beside the list; undefined while it is read. */
+export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string; /** A page that loads something from the internet. */ partsAway?: boolean }
+
+export interface LibraryProps {
+  /** What New offers; `makes`: the ending of the file it makes. */
+  news?: readonly { id: string; title: string; makes: string }[];
+  onNew?(id: string): void;
+  /** To the plugins that make more kinds. */
+  onPlugins?(): void;
+  /** A menu that is open from the start (the gallery). */
+  menuOpen?: "new" | "type" | "sort";
+  /** The file beside the list is edited there; `name`: a new one that isn't saved yet, called this. */
+  editing?: { name?: string; onName(name: string): void };
+  /** Another file was picked, or this one closed, with changes that aren't saved. */
+  leaving?: { onStay(): void; onLeave(): void; /** Saved first, then left. */ onSave(): void; saving?: boolean };
+  /** A session in the folder of the person's own files, about this one. */
+  onStart?(item: LibraryItem): void;
+  /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
+  viewer?: ReactNode;
+  /** For a page: whether its source shows instead, and the change of it. */
+  source?: { on: boolean; onChange(on: boolean): void };
+  items: readonly LibraryItem[];
+  /** Nothing is known yet. */
+  loading: boolean;
+  more: boolean;
+  onMore(): void;
+  query: string;
+  onQuery(q: string): void;
+  filter: LibraryFilter;
+  onFilter(f: LibraryFilter): void;
+  from: LibraryFrom;
+  onFrom(f: LibraryFrom): void;
+  sort: LibrarySort;
+  onSort(s: LibrarySort): void;
+  look: LibraryLook;
+  onLook(l: LibraryLook): void;
+  preview(item: LibraryItem): Promise<LibraryPreview>;
+  /** A text as it reads (Markdown), small on its card; none: the text as it is. */
+  draw?(item: LibraryItem, text: string): ReactNode | undefined;
+  selected?: LibraryItem;
+  shown?: LibraryShown;
+  onSelect(item: LibraryItem | undefined): void;
+  onOpen(action: "open" | "reveal"): void;
+  /** Why it wasn't opened. */
+  problem?: string;
+  onSession(id: string): void;
+  now: number;
+}

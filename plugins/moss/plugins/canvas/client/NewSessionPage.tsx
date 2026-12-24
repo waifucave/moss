@@ -31,6 +31,8 @@ export interface NewSessionPageProps {
   /** The words in the box: the window's to keep, so they are there after a look elsewhere. */
   draft: string;
   onDraft: (text: string) => void;
+  /** The session is about a file of the person's library: it starts in the folder that file lies in. */
+  library?: boolean;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
@@ -50,6 +52,16 @@ export interface NewSessionPageProps {
   compose?: { onPage(): void } | undefined;
   /** A menu open at first (the gallery's pictures). */
   initialMenu?: StartMenu;
+  /** Whether the page is to start a chat: at first, and as the window's own switch changes it. */
+  initialChat?: boolean;
+  /** Told as the person chooses a chat, or a folder in its place. */
+  onChat?: (chat: boolean) => void;
+  /** The person's name, for a chat's greeting. */
+  personName?: string;
+  /** The hour it is (the gallery's and the tests' own). */
+  hour?: number;
+  /** This environment is a Windows one: chats have no commands there yet. Left out: what the window says of itself. */
+  windows?: boolean;
 }
 
 /** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
@@ -62,6 +74,8 @@ const maker = (id: string): string => { const p = id.split("/")[0]!; return PROV
 
 /** An agent's mark; MOSS's own agent wears the person's shard, as its sessions do. */
 const agentMark = (a: AgentChoice) => (a.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={a} size={16} />);
+
+const onWindows = (): boolean => typeof navigator !== "undefined" && /Windows/.test(navigator.userAgent);
 
 /** The day's greeting: one a day, so it doesn't change while one looks. */
 export const greetingOf = (day: number): string => S.greetings[Math.abs(day) % S.greetings.length]!;
@@ -79,6 +93,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [lists, setLists] = useState<{ home?: FolderList; at?: FolderList }>({});
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
+  const [chat, setChat] = useState(p.initialChat === true);
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
@@ -126,6 +141,13 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   }, [source, refuse]);
 
+  /** The agent chosen before the chat, for a session again. */
+  const agentBefore = useRef<string | undefined>(undefined);
+  const leaveChat = () => { if (chat) { setChat(false); setAgent(agentBefore.current); } };
+  const noChat = () => { leaveChat(); if (chat) p.onChat?.(false); };
+  /** The person's own pick of a folder: a session in it, not a chat. */
+  const take = (f: StartFolder, on: string | undefined, open = false) => { noChat(); choose(f, on, open); };
+
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
     let live = true;
@@ -134,7 +156,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment(list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -154,6 +176,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setLists({ home: l });
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
+      if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;
@@ -235,7 +258,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   }, [draft]);
 
   const something = draft.trim() !== "" || attached.length > 0;
-  const ready = something && folder !== undefined && agentOk && pick !== undefined && !busy && cloning === undefined && (project === undefined || project.trim() !== "");
+  const ready = something && (chat ? agent === MOSS_CODE && environment === here : folder !== undefined) && agentOk && pick !== undefined && !busy && cloning === undefined && (project === undefined || project.trim() !== "");
   const send = (e: SyntheticEvent) => {
     if (!byPerson(e) || busy) return;
     const images = attached.flatMap(({ mediaType, data }) => (mediaType === undefined ? [] : [{ mediaType, data }]));
@@ -247,13 +270,13 @@ export function NewSessionPage(p: NewSessionPageProps) {
       void p.onSend(unsent, draft, images, files).then(() => done(unsent), refuse).finally(() => setBusy(false));
       return;
     }
-    if (something && folder === undefined && cloning === undefined) return setMenu("folder");
+    if (something && !chat && folder === undefined && cloning === undefined) return setMenu("folder");
     if (!ready) return;
     setBusy(true);
     setRefusal(undefined);
     void source.start({
-      agent: agent!, folder: folder!, prompt: draft, images, files,
-      ...(on !== undefined ? { computer: on } : {}), ...(worktree !== undefined && git !== undefined ? { worktree } : {}),
+      agent: agent!, ...(chat ? { chat: true as const } : { folder: folder! }), prompt: draft, images, files,
+      ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
       ...(project !== undefined ? { projectName: project.trim() } : {}),
     }).then((r) => {
@@ -305,17 +328,31 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const toggle = (which: StartMenu) => () => { setFind(""); setInner(""); setMenu((m) => (m === which ? undefined : which)); };
   const startClone = (repo: string) => {
     if (on === undefined) return;
+    noChat();
     setRefusal(undefined);
     void source.clone(on, repo).then((id) => setCloning({ id, repo, environment: on }), refuse);
   };
 
+  // A chat is with MOSS's own agent, on this environment.
+  const beChat = () => {
+    if (!chat) agentBefore.current = agent;
+    setChat(true);
+    setRefusal(undefined);
+    setProject(undefined);
+    setAgent(MOSS_CODE);
+    if (here !== undefined) setEnvironment(here);
+  };
+  const startChat = () => { beChat(); p.onChat?.(true); };
+  // The window's switch: to a chat, or back to a session in the folder that was chosen. (A chat runs on this environment, which is known a moment later.)
+  useEffect(() => { if (p.initialChat === true) beChat(); else if (p.initialChat === false) leaveChat(); }, [p.initialChat, here]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The menus. Each section is there only when it leads somewhere.
   const folderItem = (f: StartFolder, id: string): MenuItem => ({
-    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined ? { value: f.branch } : {}), checked: f.name === folder?.name && id.startsWith("recent"), onPick: () => choose(f, on),
+    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined ? { value: f.branch } : {}), checked: f.name === folder?.name && !chat && id.startsWith("recent"), onPick: () => take(f, on),
   });
   const repositoryItem = (r: Repository): MenuItem => ({
     id: `repo-${r.repo}`, label: r.repo, ...(r.folder !== undefined ? { tag: S.cloned } : r.private ? { tag: S.privateRepository } : {}), action: true,
-    onPick: () => (r.folder !== undefined ? choose(r.folder, on) : startClone(r.repo)),
+    onPick: () => (r.folder !== undefined ? take(r.folder, on) : startClone(r.repo)),
   });
   const folderSections = (): MenuSection[] => {
     const home = lists.home;
@@ -332,6 +369,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     const typed = repositoryOf(inner);
     const found = (repositories?.repositories ?? []).filter((r) => has(r.repo, inner)).slice(0, FOUND);
     return [
+      ...(wide && here !== undefined && choices?.some((c) => c.id === MOSS_CODE && c.installed) ? [{ items: [{ id: "chat", label: S.chat, detail: S.chatDetail, icon: <MossIcon name="chat" size={16} />, checked: chat, onPick: startChat }] }] : []),
       ...((home?.recent?.length ?? 0) > 0 ? [{ title: S.recentFolders, items: home!.recent!.slice(0, 6).map((f) => folderItem(f, `recent-${f.token}`)) }] : []),
       {
         items: [
@@ -345,7 +383,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
                   // One level below the home folder there is no token for the one above: the home's own list again.
                   { id: "up", label: S.upOne, icon: <MossIcon name="arrow-up" size={16} />, action: true, stays: true, onPick: () => { setInner(""); void source.folders(on, at.up).then((l) => setLists((was) => (l.home === true ? { home: l } : { ...was, at: l })), refuse); } },
                 ] }] : []),
-                { items: inside.length > 0 ? inside.map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); choose(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
+                { items: inside.length > 0 ? inside.map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); take(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
               ],
             },
           },
@@ -363,7 +401,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ],
             },
           }] : []),
-          ...(on === undefined || on === here ? [{ id: "open", label: S.openFolder, icon: <MossIcon name="folder-open" size={16} />, action: true, onPick: () => { void source.dialog().then((f) => { if (f !== undefined) choose(f, on); }, refuse); } }] : []),
+          ...(on === undefined || on === here ? [{ id: "open", label: S.openFolder, icon: <MossIcon name="folder-open" size={16} />, action: true, onPick: () => { void source.dialog().then((f) => { if (f !== undefined) take(f, on); }, refuse); } }] : []),
         ],
       },
     ].filter((s) => s.items.length > 0);
@@ -389,7 +427,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const drawn: Record<StartMenu, { label: string; side: "start" | "end"; sections: MenuSection[]; keys?: boolean; find?: boolean }> = {
     add: { label: S.add, side: "start", sections: [{ items: [
       ...(wide ? [{ id: "files", label: S.addFiles, icon: <MossIcon name="paperclip" size={16} />, action: true, onPick: () => files.current?.click() }] : []),
-      { id: "project", label: project === undefined ? S.asProject : S.noProject, ...(project === undefined ? { detail: S.asProjectDetail } : {}), icon: <MossIcon name="project" size={16} />, action: true, onPick: () => setProject(project === undefined ? "" : undefined) },
+      ...(chat ? [] : [{ id: "project", label: project === undefined ? S.asProject : S.noProject, ...(project === undefined ? { detail: S.asProjectDetail } : {}), icon: <MossIcon name="project" size={16} />, action: true, onPick: () => setProject(project === undefined ? "" : undefined) }]),
     ] }] },
     folder: { label: S.folderMenu, side: "start", sections: menu === "folder" ? folderSections() : [], find: true },
     where: { label: S.whereMenu, side: "start", sections: [
@@ -435,10 +473,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
   );
 
   return (
-    <section className="cv-start" data-compose={compose || undefined} aria-label={S.newSession} onKeyDown={compose ? (e) => { if (e.key.toLowerCase() === "u" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); files.current?.click(); } } : undefined} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
+    <section className="cv-start" data-compose={compose || undefined} aria-label={chat ? S.untitledChat : S.newSession} onKeyDown={compose ? (e) => { if (e.key.toLowerCase() === "u" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); files.current?.click(); } } : undefined} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
       <div className="cv-start__page">
-        {!compose && <div className="cv-start__head">
-          <h1 className="cv-start__title">{p.greeting ?? greetingOf(new Date().getDate())}</h1>
+        {!compose && <div className="cv-start__head" data-chat={chat || undefined}>
+          <h1 className="cv-start__title">{chat ? S.chatGreeting(p.hour ?? new Date().getHours(), p.personName?.trim().split(/\s+/)[0] || undefined) : p.greeting ?? greetingOf(new Date().getDate())}</h1>
           <span className="cv-start__shard"><SessionShard size={34} mood={busy ? "working" : "idle"} /></span>
         </div>}
         <div className="cv-start__box">
@@ -459,12 +497,12 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ))}
             </ul>
           )}
-          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={compose ? S.write : S.task} aria-label={compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : compose ? S.write : S.task} aria-label={chat ? S.chatTask : compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
           <div className="cv-start__row">
             {compose ? (
               <>
                 <button type="button" className="cv-start__icon" aria-label={S.addFiles} title={S.addFiles} disabled={busy || !wide} onClick={() => files.current?.click()}><MossIcon name="paperclip" size={18} /></button>
-                {folder !== undefined && <span className="cv-start__in">{S.startsIn(folder.name, environment !== here && environment !== "" ? environment : undefined)}</span>}
+                {chat ? <span className="cv-start__in">{S.untitledChat}</span> : folder !== undefined && <span className="cv-start__in">{S.startsIn(folder.name, environment !== here && environment !== "" ? environment : undefined)}</span>}
               </>
             ) : <span className="cv-start__at">
               <button ref={pills.add} type="button" className="cv-start__icon" aria-label={S.add} title={S.add} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={busy} onClick={toggle("add")}><MossIcon name="plus" size={18} /></button>
@@ -472,23 +510,24 @@ export function NewSessionPage(p: NewSessionPageProps) {
             </span>}
             <input ref={files} type="file" hidden multiple onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
             {p.mic !== undefined && <span className="cv-start__mic">{p.mic(insert)}</span>}
-            {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
+            {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : chat ? S.startChat : S.startSession} title={unsent !== undefined ? S.sendMessage : chat ? S.startChat : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>
         </div>
-        {compose && lists.home !== undefined && folder === undefined && refusal === undefined && (
+        {compose && !chat && lists.home !== undefined && folder === undefined && refusal === undefined && (
           <p className="cv-start__line" role="status"><span>{S.needsFolder}</span><button type="button" className="cv-start__act" onClick={p.compose!.onPage}>{S.pickFolder}</button></p>
         )}
         {!compose && <div className="cv-start__under">
-          {pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
-          {git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
-          {environments.length > 0 && (wide
+          {chat ? pill("folder", S.chat, <><MossIcon name="chat" size={16} /><span className="cv-start__word">{S.chat}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
+          {!chat && git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
+          {!chat && environments.length > 0 && (wide
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")
             : <span className="cv-start__pill" data-still="" aria-label={S.environmentPill(here ?? "")}><MossIcon name="laptop" size={16} /><span className="cv-start__word">{here}</span></span>)}
           <span className="cv-start__push" />
-          {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
+          {!chat && chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label?.replace(/^Claude (?=\S)/, "") ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
         </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
+        {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">
             <span>{S.cloning(cloning.repo, cloning.step, cloning.percent)}</span>

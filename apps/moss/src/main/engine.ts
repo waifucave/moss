@@ -1582,7 +1582,7 @@ export class MossEngine {
         if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
         const { scope: _scope, options, choices, title, description, ...rest } = s;
         // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
-        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}`) : undefined;
+        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}@${bot}`) : undefined;
         if (named !== undefined) {
           out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
           continue;
@@ -1597,12 +1597,12 @@ export class MossEngine {
   }
 
   /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
-  private async pluginChoices(list: string): Promise<{ value: string; title: string }[] | undefined> {
+  private async pluginChoices(list: string): Promise<NonNullable<BotSetting["options"]> | undefined> {
     const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
     const computer = listed?.computers.find((c) => c.self)?.computer;
     if (computer === undefined) return undefined;
-    const r = await this.ask<{ choices: { value: unknown; title: string }[] }>("settings.choices", { computer, list });
-    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title }] : []));
+    const r = await this.ask<{ choices: { value: unknown; title: string; detail?: string; help?: string }[] }>("settings.choices", { computer, list });
+    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title, ...(c.detail !== undefined ? { detail: c.detail } : {}), ...(c.help !== undefined ? { help: c.help } : {}) }] : []));
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {

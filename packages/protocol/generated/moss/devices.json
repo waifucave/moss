@@ -2893,7 +2893,9 @@
               "session.act",
               "session.told",
               "session.begin",
-              "session.file"
+              "session.file",
+              "session.made",
+              "session.delete"
             ]
           },
           "params": {

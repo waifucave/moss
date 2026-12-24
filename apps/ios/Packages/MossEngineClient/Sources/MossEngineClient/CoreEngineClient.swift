@@ -589,6 +589,7 @@ public actor CoreEngineClient: EngineClient {
             if note.role == .thinking && botSession { return nil }
             var out = role(note, botSession: botSession)
             if out.role == .user { out.delivery = marks.mark(item.seq) }
+            if out.delivery == .takenBack { return nil }
             if let q = out.question, let state = questionStates[q.callId] { out.question?.state = state }
             return out
         }
@@ -1277,6 +1278,12 @@ public actor CoreEngineClient: EngineClient {
     // MARK: Sending
 
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: false)
+    }
+    public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, wait: true)
+    }
+    private func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws {
         let c = try await link()
         // The engine takes an attachment only where its token is in the text (`[Image #n]`, `[File #n]`); the core signs
         // the text as sent, tokens included.
@@ -1285,7 +1292,50 @@ public actor CoreEngineClient: EngineClient {
         for n in files.indices where !body.contains("[File #\(n + 1)]") { body += " [File #\(n + 1)]" }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
-        _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files)
+        _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)
+    }
+
+    // MARK: The message box
+
+    private func boxCall(_ method: String, _ params: [String: Any], _ c: ConnectionLink) async throws -> Data {
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do { return Data(try await c.hostCall(method: method, params: body).utf8) } catch let e as LinkError where e.isNotOffered { throw MessageBoxNotOffered() }
+    }
+
+    public func messageBox(session: String) async throws -> MessageBox {
+        struct Context: Decodable { let used: Double? }
+        let c = try await link()
+        var box = try JSONDecoder().decode(MessageBox.self, from: try await boxCall("session.offers", ["id": session], c))
+        // Only for the hint that there is little room left: without it the box is whole.
+        if box.compacts, let full = try? await boxCall("session.context", ["id": session], c) { box.used = (try? JSONDecoder().decode(Context?.self, from: full))??.used }
+        return box
+    }
+
+    @discardableResult
+    public func act(session: String, _ act: BoxAct) async throws -> String? {
+        struct Answer: Decodable { let text: String?; let id: String? }
+        let c = try await link()
+        // A side chat whose answer never came is looked for among the session's own: never begun twice.
+        func beside() async throws -> [String] { try await c.sessions().filter { $0.sideOf == session }.map(\.id) }
+        let before = act == .sideChat ? try await beside() : []
+        let method: String, more: [String: Any]
+        switch act {
+        case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
+        case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
+        case .compact: (method, more) = ("session.compact", [:])
+        case .sideChat: (method, more) = ("session.sideChat", [:])
+        }
+        let data: Data
+        do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        catch LinkError.timeout(let why) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            if act == .compact { return nil }
+            let made = act == .sideChat ? try await beside().filter { !before.contains($0) } : []
+            if made.count == 1 { return made[0] }
+            throw LinkError.timeout(why)
+        }
+        let answer = try JSONDecoder().decode(Answer.self, from: data)
+        return answer.text ?? answer.id
     }
 
     public func stop(session: String) async throws { try await link().stop(session: session) }

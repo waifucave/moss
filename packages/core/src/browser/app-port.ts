@@ -69,7 +69,7 @@ export function browserAppHandlers(
     const mine = conn.role === "app" && (owner(conn) || (giveBack !== undefined && mayGiveBack(conn, giveBack.tab)));
     if (!mine) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, giveBack !== undefined ? "only the program that runs the browser's pages, or a window that shows the tab, holds it" : "only the program that runs the browser's pages reports them");
     const s = getService();
-    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
+    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet", { code: "not_yet" });
     return s;
   };
   return {
