@@ -643,9 +643,9 @@ struct ComposerView: View {
             .buttonStyle(.plain)
             .hoverEffect(.highlight)
             .accessibilityLabel("Stop")
-        } else if isStreaming, twoRow || text.isEmpty {
+        } else if isStreaming, twoRow || !hasContent {
             stopButton(quiet: false)
-        } else if !text.isEmpty || (twoRow && hasContent) {
+        } else if hasContent {
             Button(action: { send() }) { sendGlyph }
                 .buttonStyle(.plain)
                 .hoverEffect(.lift)

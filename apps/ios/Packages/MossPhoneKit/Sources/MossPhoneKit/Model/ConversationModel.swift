@@ -178,7 +178,9 @@ public final class ConversationModel {
     public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
     /// What a press that didn't go says under the conversation.
     public static let pressNotSent = "Your choice wasn't sent."
-    public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Words, or a picture or a file without any. A message written anew has none of those, and a quote alone is no answer.
+    public var canSend: Bool { hasWords || (anew == nil && reply == nil && (!staged.isEmpty || !stagedFiles.isEmpty)) }
+    private var hasWords: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
         case .bot(let b): return "Message \(b.name)"
@@ -549,7 +551,7 @@ public final class ConversationModel {
     @discardableResult
     public func send(queue: Bool = false) async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, !gone else { return false }
+        guard canSend, !gone else { return false }
         if let anew { return await send(body, inPlaceOf: anew) }
         var waits = queue && isRunning && box != nil
         if reply == nil, let (command, rest) = SlashCommands.meant(body, in: commands) {

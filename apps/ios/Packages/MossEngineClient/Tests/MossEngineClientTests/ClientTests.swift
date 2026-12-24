@@ -942,6 +942,8 @@ final class ClientTests: XCTestCase {
         let (c, _) = client(conn)
         try await c.send(session: "s1", text: "Look", clientMessageId: "m1", images: ["staged/1.png"], files: ["bots/a/f.pdf"])
         XCTAssertEqual(conn.sent.first?.1, "Look [Image #1] [File #1]")
+        try await c.send(session: "s1", text: "", clientMessageId: "m2", images: ["staged/2.png"], files: [])
+        XCTAssertEqual(conn.sent.last?.1, "[Image #1]", "a picture without a word")
     }
 
     func testUnpairForgetsEveryComputerAndWipesTheStore() async throws {
