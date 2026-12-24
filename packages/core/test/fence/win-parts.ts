@@ -29,7 +29,7 @@ export const FENCE_FILES: readonly FenceFile[] = [
   // Lane PW: no placeholder folders in the home (srt-win patch 0006), first in its part, on the home as setup left it.
   { path: e2e("win-no-placeholders"), marker: "no-placeholders", timeoutMs: HALF_HOUR, fails: "the home's no-placeholder rows failed", slices: [{ part: "home" }] },
   // Lane PW: a folder made in the home after the engine started is readable to the next command (srt-win patch 0008).
-  { path: e2e("win-new-folders"), marker: "new-folders", timeoutMs: HALF_HOUR, fails: "the new-folder rows failed", slices: [{ part: "home" }] },
+  { path: e2e("win-new-folders"), marker: "new-folders", timeoutMs: HALF_HOUR, fails: "the new-folder rows failed", slices: [{ part: "folders" }] },
   // Lane PW: a bot's Bash at the fully automatic level, on the account as it is.
   { path: e2e("win-automatic-level"), marker: "automatic-level", timeoutMs: HALF_HOUR, fails: "a bot's Bash at the fully automatic level failed", slices: [{ part: "home" }] },
   // Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session.
@@ -39,7 +39,7 @@ export const FENCE_FILES: readonly FenceFile[] = [
   // Lane M16: a bot's command the person allowed, run by MOSS in the background, writes in the bot's folder and is refused outside its reach.
   { path: "test/fence/approved-run-fence.test.ts", marker: "approved-run", timeoutMs: HALF_HOUR, fails: "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach,", slices: [{ part: "bots" }] },
   // Lane PW2: a pool account's loopback.
-  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "bots" }] },
+  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "folders" }] },
   // Lane PW: a fenced command's PATH and tools, and the write roots' run-later folders, links and forgets.
   { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [
     { part: "path" },
@@ -56,6 +56,7 @@ export const FENCE_FILES: readonly FenceFile[] = [
   { path: e2e("win-fenced"), marker: "win-fenced", timeoutMs: 900_000, fails: "the fenced suite failed", slices: [
     { part: "suite-a" },
     { from: "the heal's mechanics on a real runner", part: "suite-b" },
+    { from: "two pool accounts stand on the same denied path", part: "suite-c" },
   ] },
 ];
 
