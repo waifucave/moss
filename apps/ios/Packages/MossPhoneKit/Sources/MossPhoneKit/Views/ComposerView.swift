@@ -222,7 +222,7 @@ struct ComposerView: View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
         // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
         let resting: CGFloat = 46
-        return Group {
+        return ZStack(alignment: .top) {
             if let asking, let cards {
                 PermissionBox(card: asking, cards: cards, accent: accent, covered: showPhotos || showFiles || showCamera || shown != nil)
                     .id(asking.id).transition(.opacity)
@@ -232,6 +232,8 @@ struct ComposerView: View {
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
                maxHeight: asking != nil || tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
+        // While the box folds back, the card that leaves is cut to it.
+        .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.

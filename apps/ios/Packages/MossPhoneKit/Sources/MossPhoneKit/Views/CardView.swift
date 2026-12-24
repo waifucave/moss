@@ -53,7 +53,8 @@ public struct CardView: View {
     public init(card: Card, in model: CardsModel, accent: String? = nil) {
         self.init(card: card, busy: model.answering.contains(card.id), note: model.note(for: card), ready: { model.mayAnswer(card, with: $0) },
                   opened: model.opened[card.id] ?? [], onOpen: { model.open($0, of: card) },
-                  waitReason: model.waitReason(card), onSighted: { model.sighted(card, on: $0) }, onReadEnd: { model.readEnd($0, of: card, on: $1) },
+                  // An answered card on its way out says no more what it waits for.
+                  waitReason: model.cards.contains { $0.id == card.id } ? model.waitReason(card) : nil, onSighted: { model.sighted(card, on: $0) }, onReadEnd: { model.readEnd($0, of: card, on: $1) },
                   onAnswer: { o in Task { await model.answer(card, with: o) } },
                   onSettle: { model.note(for: card) == .failed ? model.clearFailure(card) : model.dismiss(card) })
         self.ticked = { model.isTicked($0, of: card) }
