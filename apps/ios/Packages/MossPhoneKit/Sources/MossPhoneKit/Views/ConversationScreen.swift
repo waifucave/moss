@@ -1086,9 +1086,10 @@ struct ReplyFilesRow: View {
                         HStack(spacing: 8) {
                             MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(f.name).font(.subheadline).fadesWhenLong(wrapLines: 1)
-                                if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
+                                Text(f.name).font(.subheadline).fadesWhenLong(wrapLines: 2)
+                                if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                             }
+                            .multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
                             if getting { ProgressView().frame(width: 23, height: 23) }
                             else if !shut, f.file.map(kept.here.contains) != true { MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary) }
