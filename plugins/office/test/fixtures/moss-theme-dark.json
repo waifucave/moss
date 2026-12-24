@@ -36,6 +36,7 @@
     "surface.chrome": "#242424",
     "surface.control": "#2A2A2A",
     "surface.sunken": "#202020",
+    "text.on_inverse": "#F2F2F2",
     "line.border": "#2B2B2B",
     "line.divider": "#2B2B2B",
     "line.control_edge": "#373737",
@@ -55,6 +56,7 @@
     "status.warn.bg": "#242424",
     "status.warn.border": "#FAB41B",
     "status.info.bg": "#242424",
-    "status.info.border": "#373737"
+    "status.info.border": "#373737",
+    "surface.inverse": "#242424"
   }
 }

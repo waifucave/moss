@@ -72,6 +72,9 @@ Cancel could not be read.
 `libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
 lies on paper in its preview, as its ink is black.
 
+`libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
+Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
@@ -422,8 +425,10 @@ in, lines of words with their boxes back, "stop" at Cancel), and the plugin's ha
 (`plugins/creative/host/read.ts`; on a Mac Vision, `mac/read-page.swift`). Where a computer has none, Recognize Text is not offered
 (`quiet::left_out`). "In multiple files" is never offered (the panel reads only the document that is open), and "Correct recognized
 text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
-owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it,
+owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it, find the sheet,
 its edges, its paper, its specks, write it), so the card moves and Cancel takes hold also within one large page.
+What lies around the sheet, a table or a copier's border, is found first (`crates/engine/src/camera_clean/around.rs`) and stays as it
+is; before that, the clean-up took it for shadowed paper and drew stripes and white corners into it.
 The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
 `crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
