@@ -223,6 +223,13 @@ test("opened at a message that isn't there, the session stands at its end", asyn
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
 });
 
+/** Until the reader's place is kept for the next window, or (`at` false) isn't any more, as at the end: told a moment after they stand still, however long that takes here. */
+const kept = async (at: boolean) => {
+  const has = () => Object.keys({ ...sessionStorage }).some((k) => k.startsWith("moss.kept:") && k.includes(":place:"));
+  for (let i = 0; i < 200 && has() !== at; i++) await beat();
+  expect(has()).toBe(at);
+};
+
 test("a window that loads anew has the reader where they were, far back too; one who was at the end stands at the end", async () => {
   // The page goes and another takes its place, as when a plugin is installed: nothing unmounts, and what was kept is there for the new one.
   const anew = async () => { const kept = Object.entries({ ...sessionStorage }); cleanup(); for (const [k, v] of kept) sessionStorage.setItem(k, v as string); scrolled = 0; await open(300); };
@@ -231,12 +238,12 @@ test("a window that loads anew has the reader where they were, far back too; one
   await scrollTo(700);
   const at = parts().find((el) => /question \d+\./.test(el.textContent ?? "") && (el as HTMLElement).getBoundingClientRect().bottom > 0)!;
   const words = /question \d+\./.exec(at.textContent!)![0], top = placeOf(words);
-  await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+  await kept(true);
   await anew();
   await beat();
   expect([words, rowOf(words) !== undefined && placeOf(words)]).toEqual([words, top]);
   await scrollTo(whole());
-  await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+  await kept(false);
   await anew();
   expect(viewportOf().scrollTop).toBe(whole() - SIGHT);
 });
