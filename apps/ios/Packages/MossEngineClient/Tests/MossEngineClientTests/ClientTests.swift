@@ -533,6 +533,26 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
     }
 
+    /// A bot's message corrected and taken back while its conversation is open: the screens hear both at once.
+    func testABotsMessageIsCorrectedAndTakenBackLive() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.bots()
+        conn.push(.up)
+        conn.push(.sessionItem(session: "s1", seq: 5, item: .message(ChatMessage(id: "s1#5", role: .agent, text: "It leaves at 9:14.", at: 1))))
+        conn.push(.sessionItem(session: "s1", seq: 6, item: .corrected(of: 5, text: "It leaves at 9:40.")))
+        conn.push(.sessionItem(session: "s1", seq: 7, item: .delivery(messages: [5], change: .takenBack, why: nil)))
+        conn.push(.sessionItem(session: "s1", seq: 8, item: .message(ChatMessage(id: "s1#8", role: .note, text: "The end", at: 2))))
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        func ended() -> Bool { seen.contains { if case .message(_, let m) = $0 { return m.id == "s1#8" }; return false } }
+        while !ended(), let e = await it.next() { seen.append(e) }
+        XCTAssertTrue(seen.contains(.corrected(subject: "s1", id: "s1#5", text: "It leaves at 9:40.")))
+        XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .takenBack)))
+    }
+
     /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
     func testTheMessageBoxIsReadAndPressed() async throws {
         let conn = FakeConnection()

@@ -575,6 +575,7 @@ class CoreEngineClient(
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
+        (i.kind as? ItemKind.MessageChanged)?.let { events.tryEmit(EngineEvent.Corrected(i.session, "${i.session}#${it.of}", it.text)) }
         (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first)) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
@@ -606,7 +607,7 @@ class CoreEngineClient(
     private fun observe(i: SessionItem): List<MarkChange> {
         questions.note(i)
         val t = tracker(i.session)
-        synchronized(t) { return Typed.observe(i, t) }
+        synchronized(t) { return Typed.observe(i, t, isBot(i.session)) }
     }
 
     private fun message(i: SessionItem): ChatMessage? {

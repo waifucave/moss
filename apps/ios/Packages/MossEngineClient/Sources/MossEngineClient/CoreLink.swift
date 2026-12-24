@@ -78,6 +78,8 @@ public enum LinkItem: Sendable, Equatable {
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).
     case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
+    /// A bot corrected the message shown under `of` (`message_changed`).
+    case corrected(of: UInt64, text: String)
     /// A question closed, and how (`question_resolved`).
     /// `answers`: what the person gave, when the answer went to the bot as their message.
     case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)

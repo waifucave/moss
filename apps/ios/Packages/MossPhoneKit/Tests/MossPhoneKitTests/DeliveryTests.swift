@@ -142,6 +142,11 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(m.messages.first { $0.id == "d3" }?.delivery, .queued)
         m.apply(.delivered(subject: "s_alpha", id: "d3", mark: nil))
         XCTAssertNil(m.messages.first { $0.id == "d3" }?.delivery)
+        let words = m.messages.first { $0.role == .bot }!
+        m.apply(.corrected(subject: "s_alpha", id: words.id, text: "It leaves at 9:40."))
+        XCTAssertEqual(m.messages.first { $0.id == words.id }?.text, "It leaves at 9:40.")
+        m.apply(.delivered(subject: "s_alpha", id: words.id, mark: .takenBack))
+        XCTAssertNil(m.messages.first { $0.id == words.id })
         XCTAssertEqual(m.messages.first { $0.id == "d4" }?.delivery?.label, "Not delivered: its turn failed")
         XCTAssertEqual(m.messages.first { $0.id == "d5" }?.delivery?.label, "Not run: you pressed Stop before it ran")
     }

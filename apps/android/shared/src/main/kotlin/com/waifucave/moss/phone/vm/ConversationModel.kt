@@ -354,7 +354,7 @@ class ConversationModel(
                 }
             }
             !pace.isEmpty && (event is EngineEvent.StatusLine && event.subject == sessionID || event is EngineEvent.TurnStep && event.subject == sessionID ||
-                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
+                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.Corrected && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
             else -> { if (event is EngineEvent.EventsMissed) flush(); apply(event); return@withLock }
         }
         nudge.trySend(Unit)
@@ -405,6 +405,7 @@ class ConversationModel(
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
                 refreshBox()
             }
+            is EngineEvent.Corrected -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.corrected(event.text) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }

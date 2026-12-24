@@ -196,6 +196,11 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The person sent it from this phone, just now.
     var sent = false
 
+    /// A bot corrected it: its words, or the line over files it sent without any.
+    mutating func correct(_ words: String) {
+        if text.isEmpty && !files.isEmpty { replyCaption = words } else { text = words }
+    }
+
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
@@ -417,6 +422,8 @@ public enum EngineEvent: Hashable, Sendable {
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
+    /// A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any.
+    case corrected(subject: String, id: String, text: String)
     case sessionChanged(SessionRow)
     case sessionLink(SessionConnection)
     case cardRequested(Card)

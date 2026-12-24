@@ -197,6 +197,9 @@ data class ChatMessage(
 ) {
     val rowId: String get() = row ?: id
 
+    /** As a bot corrected it: its words, or the line over files it sent without any. */
+    fun corrected(words: String): ChatMessage = if (text.isEmpty() && files.isNotEmpty()) copy(replyCaption = words) else copy(text = words)
+
     companion object {
         fun report(id: String, title: String, text: String, at: Long) =
             ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
@@ -518,6 +521,8 @@ sealed class EngineEvent {
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
+    /** A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any. */
+    data class Corrected(val subject: String, val id: String, val text: String) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()

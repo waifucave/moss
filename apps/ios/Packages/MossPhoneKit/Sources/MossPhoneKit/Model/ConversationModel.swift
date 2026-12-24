@@ -252,6 +252,7 @@ public final class ConversationModel {
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
         case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
+             .corrected(let subject, _, _) where subject == sessionID,
              .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
             if pace.isEmpty { apply(event); return }
             pace.come(event, letters: 0, at: now)
@@ -321,6 +322,9 @@ public final class ConversationModel {
             if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
                 heardWhileRereading[i].delivery = mark
             }
+        case .corrected(let subject, let id, let text) where subject == sessionID:
+            if let i = held.firstIndex(where: { $0.id == id }) { held[i].correct(text) }
+            if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].correct(text) }
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
             if let icon { toolMarks.append((callId, icon)) }

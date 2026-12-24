@@ -540,6 +540,8 @@ public actor CoreEngineClient: EngineClient {
             emit(.message(subject: session, note))
         case .delivery(let seqs, let change, let why):
             emitDelivered(session) { $0.delivery(seqs, change, why: why, at: seq) }
+        case .corrected(let of, let text):
+            emit(.corrected(subject: session, id: "\(session)#\(of)", text: text))
         case .questionResolved(let callId, let state, let answers):
             noteQuestion(callId, state)
             if let answers { given[callId] = answers }
@@ -572,6 +574,8 @@ public actor CoreEngineClient: EngineClient {
     /// A person's own message with its mark now: noted as it arrived (queued or not), and read back from the tracker (a
     /// change read before it may already have settled it).
     private func withMark(_ m: ChatMessage, seq: UInt64, session: String) -> ChatMessage {
+        // A bot's own message is noted too: it can take it back.
+        if m.role == .bot { _ = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: false) }
         guard m.role == .user else { return m }
         var out = m
         out.delivery = trackers[session, default: DeliveryTracker()].message(seq: seq, queued: m.delivery == .queued)
@@ -594,7 +598,7 @@ public actor CoreEngineClient: EngineClient {
         var marks = trackers[p.session] ?? DeliveryTracker()
         for i in p.items {
             switch i.item {
-            case .message(let m) where m.role == .user: marks.message(seq: i.seq, queued: m.delivery == .queued)
+            case .message(let m) where m.role == .user || botSession && m.role == .agent: marks.message(seq: i.seq, queued: m.delivery == .queued)
             case .turnStarted(let seqs): _ = marks.turnStarted(seqs, at: i.seq)
             case .delivery(let seqs, let change, let why): _ = marks.delivery(seqs, change, why: why, at: i.seq)
             default: break

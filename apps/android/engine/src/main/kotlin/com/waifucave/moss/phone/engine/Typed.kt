@@ -180,8 +180,9 @@ object Typed {
     /** A user message's seq as the delivery events name it, and whether it arrived queued. `null`: not a user message. */
     fun queuedUser(i: SessionItem): Boolean? = (i.kind as? ItemKind.User)?.let { it.disposition is CDisposition.Queued }
 
-    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled); a `turn_started` or `message_delivery` changes the marks. */
-    fun observe(i: SessionItem, t: DeliveryTracker): List<MarkChange> {
+    /** An item's part in the delivery marks: a user message is noted as it arrived (read again, it keeps what newer events settled), and a bot's own, which it can take back; a `turn_started` or `message_delivery` changes the marks. */
+    fun observe(i: SessionItem, t: DeliveryTracker, bot: Boolean = false): List<MarkChange> {
+        if (bot && (i.kind is ItemKind.Assistant || i.kind is ItemKind.ReplyFiles)) t.message(i.seq.toLong(), false)
         queuedUser(i)?.let { t.message(i.seq.toLong(), it); return emptyList() }
         return deliveryChanges(i, t)
     }

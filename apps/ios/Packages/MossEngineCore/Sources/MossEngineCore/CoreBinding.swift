@@ -224,8 +224,9 @@ enum Records {
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
                                         thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
-        // A bot's message corrected, reacted to or taken back: what the conversation's new screens draw (`SessionItem.note` has the same on a page).
-        case .messageChanged, .messageReaction, .messageGone: return .other
+        case .messageChanged(_, let of, let text): return .corrected(of: of, text: text)
+        // Reactions, and where a message stood that was taken back: for the conversation's new screens (`SessionItem.note` has them on a page).
+        case .messageReaction, .messageGone: return .other
         case .other: return .other
         }
     }

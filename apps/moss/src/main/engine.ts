@@ -275,7 +275,9 @@ export class DeliveryLog {
   /** A message corrected or reacted to. */
   private became(e: Record<string, unknown>): Message[] {
     const at = typeof e.of === "number" ? this.shown.get(e.of) : undefined;
-    const m = at?.message === e.message ? at : [...this.shown.values()].find((x) => x.message !== undefined && x.message === e.message);
+    // By its id where it stands at another place here; the files sent with it have the same one, and it is never they that change.
+    const same = at?.message === e.message ? [] : [...this.shown.values()].filter((x) => x.message !== undefined && x.message === e.message);
+    const m = at?.message === e.message ? at : same.find((x) => x.text !== "") ?? same[0];
     if (m?.seq === undefined || m.takenBack === true) return [];
     let next: Message;
     if (e.type === "message_changed") {

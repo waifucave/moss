@@ -57,6 +57,12 @@ class DeliveryMappingTest {
         assertEquals("Not run: you pressed Stop before it ran", t.mark(1)!!.label)
     }
 
+    @Test fun aBotsOwnMessageItTookBackLeaves() {
+        val t = DeliveryTracker()
+        Typed.observe(item(1, ItemKind.Assistant("From platform 3.", emptyList())), t, bot = true)
+        assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), Typed.observe(delivery(2, 1, DeliveryState.TAKEN_BACK), t, bot = true))
+    }
+
     @Test fun aMessageTakenBackIsMarkedSo() {
         val t = DeliveryTracker()
         assertEquals(listOf(MarkChange(1, Delivery.TakenBack)), feed(t, user(1, Disposition.Queued), delivery(2, 1, DeliveryState.TAKEN_BACK, "you took it back")))
