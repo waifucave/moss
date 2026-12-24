@@ -4189,6 +4189,51 @@ jobs:
         working-directory: apple/Cowork/WinterCoworkLibkrun
         run: python3 -I -B tests/test_queue_guards.py
 
+  # A TRIAL (the owner, 2026-12-24: main doesn't test the same content twice): says for a landing which run has already tested exactly this content, the
+  # whole of it and green, or why there is no such proof (scripts/ci/proven.ts), and names the last run of the kinds the gate doesn't ask for (the phones,
+  # the Windows acceptance and the rest) with what was red. Everything runs all the same: no job and no gate reads this one.
+  # The scripts are main's own copy, never the landing's; what they judge is fetched beside it (commits and trees, nothing run from it).
+  already-tested:
+    name: already tested? (a trial, nothing is skipped)
+    if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15 # not measured: new with this trial
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      HEAD_SHA: ${{ github.sha }}
+      BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+      EVENT: ${{ github.event_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Whether main's copy has the trial's scripts yet
+        id: copy
+        run: |
+          if [ -f scripts/ci/proven.ts ]; then echo "there=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice title=already tested::main has no copy of scripts/ci/proven.ts yet: nothing can be said before the next landing"; fi
+
+      - name: A run that tested exactly this
+        if: steps.copy.outputs.there == 'true'
+        run: |
+          git fetch -q --no-tags --depth=1 origin "$HEAD_SHA"
+          git fetch -q --no-tags --depth=600 --filter=tree:0 origin "+refs/heads/lane-int/moss:refs/remotes/origin/lane-int/moss"
+          bun scripts/ci/proven.ts --repo "$REPO" --head "$HEAD_SHA" --base "$BASE_SHA" --event "$EVENT"
+
+      - name: The last run of what the gate doesn't ask for
+        if: ${{ !cancelled() && steps.copy.outputs.there == 'true' }}
+        run: bun scripts/ci/reds.ts --repo "$REPO" --unasked --summary "$GITHUB_STEP_SUMMARY"
+
   # The one check branch protection needs: it passes when every job above passed or was skipped because this change
   # does not touch its inputs, and fails when any failed or was cancelled.
   # computers-windows and computers-windows-packaged are among them: two engines on one Windows runner, whose rows also hold how long an engine's main

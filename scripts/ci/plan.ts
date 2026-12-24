@@ -156,7 +156,9 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
       // in an own run the Windows consumers can request just the two unit runners.
       const fence = id === "windows-fence-guard" ? { only: "e2e", skipE2e: false }
         : id === "windows-fence" ? { only: areas.windows_suite === false ? "unit" : "", skipE2e: String(ctx.areas.fenceguard) === "true" } : undefined;
-      const rows = Object.values(called.jobs).filter((j) => legsIn === "" || !(j.if ?? "").includes(`inputs.legs != '${legsIn}'`)).filter((j) => fence === undefined || fenceJobRuns(j.if ?? "", fence));
+      const rows = Object.values(called.jobs).filter((j) => legsIn === "" || !(j.if ?? "").includes(`inputs.legs != '${legsIn}'`)).filter((j) => fence === undefined || fenceJobRuns(j.if ?? "", fence))
+        // (parity's rows on Windows' fence start on a push to a rows branch alone, never when ci.yml calls it)
+        .filter((j) => !(j.if ?? "").includes("github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/"));
       const n = rows.reduce((sum, j) => sum + legs(j, units).length, 0);
       const win = rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
       jobs.push({ id, checks: n, macos: rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("macos")).length, windows: win || legsIn === "mac" ? win : Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });

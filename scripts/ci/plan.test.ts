@@ -208,9 +208,9 @@ describe("own: a lane's own checks", () => {
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
-    // twenty-two more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
+    // twenty-one more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
     // Windows fence's rows are shared out over more runners (win-parts.ts).
-    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(71);
+    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(70);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
