@@ -1044,7 +1044,8 @@ button.cl-conv-working__beside:hover {
   padding: 11px 5px 6px;
   font-size: var(--moss-font-size-control);
   line-height: 20px;
-  border: 1px solid var(--moss-color-hairline-raised);
+  /* A step stronger than a menu's rim in dark, as measured. */
+  border: 1px solid light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-composer-background)));
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
 }
@@ -1342,7 +1343,8 @@ button.cl-conv-working__beside:hover {
    stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
-  border-color: var(--moss-color-hairline);
+  /* Hardly there, as the frames of the steps are. */
+  border-color: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 7%, var(--moss-color-surface)));
   background: var(--moss-color-surface);
 }
 
@@ -1448,7 +1450,8 @@ button.cl-conv-working__beside:hover {
 
 /* The files a stretch of steps changed: one box over the column's width, on the page's own ground (the owner's picture of 2026-12-23). */
 .cl-conv-edits {
-  border: 1px solid var(--moss-color-hairline);
+  --cl-edits-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9.5%, var(--moss-color-surface)), var(--moss-color-hairline));
+  border: 1px solid var(--cl-edits-line);
   border-radius: 12px;
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
@@ -1461,7 +1464,7 @@ button.cl-conv-working__beside:hover {
   gap: 8px;
   min-height: 38px;
   padding: 0 8px 0 17px;
-  border-bottom: 1px solid var(--moss-color-hairline);
+  border-bottom: 1px solid var(--cl-edits-line);
 }
 
 .cl-conv-edits__title {
