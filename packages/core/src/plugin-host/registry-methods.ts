@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
-import type { PluginHost } from "../contracts/plugin-host";
+import { isCrashStop, type PluginHost } from "../contracts/plugin-host";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
@@ -272,7 +272,7 @@ export function partlyRemovedIds(home: string, records: readonly Pick<PluginReco
 
 export function pluginRegistryMethods(o: {
   opened: OpenedRegistry;
-  host: Pick<PluginHost, "restart"> & Partial<Pick<PluginHost, "stop">>;
+  host: Pick<PluginHost, "restart"> & Partial<Pick<PluginHost, "stop" | "status">>;
   home: string;
   /** The user's home (tests pass a temp one): a pasted server's own folders in it are opened to it (`wrap-reads.ts`). */
   userHome?: string;
@@ -432,15 +432,21 @@ export function pluginRegistryMethods(o: {
     const plugin = registry.list().find((r) => r.dev && resolve(r.folder) === resolve(d.path));
     return { path: d.path, addedAt: d.addedAt, expiresAt: d.expiresAt, ...(plugin !== undefined ? { pluginId: plugin.id } : {}), ...(d.lastReloadAt !== undefined ? { lastReloadAt: d.lastReloadAt } : {}) };
   };
+  /** As the Plugins page says it: one whose program the host stopped, after it crashed or didn't come to run, is stopped, and why. Its tools and
+   *  parts stay as the registry has them. */
+  const asItIs = (r: PluginRecord): PluginRecord => {
+    const s = r.state === "running" ? o.host.status?.(r.id) : undefined;
+    return s?.state === "stopped" && isCrashStop(s.reason) ? { ...r, state: "stopped", reason: s.reason! } : r;
+  };
   return {
     [M.pluginList.name]: handler(M.pluginList, () => {
-      const all = registry.list();
+      const all = registry.list().map(asItIs);
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
-      const r = must(id);
+      const r = asItIs(must(id));
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
