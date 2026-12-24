@@ -343,6 +343,7 @@ export type CardMeta = {
   id: string;
   kind: "tool" | "agent-permission" | "plugin-ok" | "change" | "confirm" | "elicitation" | "person-browser";
   computer: string | null;
+  away?: string;
   session?: string;
   bot?: string;
   pluginId?: string;

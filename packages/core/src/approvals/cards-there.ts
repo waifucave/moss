@@ -6,7 +6,8 @@
 //   apps alone: it goes on to no phone and no other environment from here.
 // * **Answered here**: by this computer's own app, with its own key's signature, which goes to that environment as it is (`card.answer`). That one
 //   checks it as it checks every device's, and the first answer closes the card everywhere. Nothing about an answer is decided here.
-// * **Away**: the card stays, and an answer says that its environment can't be reached. Once a link is back the list is read again.
+// * **Away**: the card stays and says that its environment can't be reached (`away`), and so does an answer. Once a link is back the list is read
+//   again.
 import { Card, CardOutcome, type SessionView } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker, ApprovalEvent, CardAnswer, CardRecord } from "../contracts/approval-broker";
@@ -47,6 +48,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   readonly #listeners = new Set<(e: ApprovalEvent) => void>();
   readonly #reading = new Map<string, { again: boolean }>();
   readonly #older = new Set<string>();
+  readonly #marks = new Set<(card: Card) => void>();
   readonly #offs: Unsubscribe[] = [];
   #links: CardLinks | undefined;
   #telling = false;
@@ -75,7 +77,23 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   }
 
   /** A link to `computer` is up: it reads this environment's cards, as this one reads its. */
-  up(computer: string): void { this.#older.delete(key(computer)); void this.#tell(computer); }
+  up(computer: string): void { this.#older.delete(key(computer)); void this.#tell(computer); this.#reached(computer); }
+
+  /** The link to `computer` is down: its cards say so. */
+  down(computer: string): void { this.#reached(computer); }
+
+  #reached(computer: string): void {
+    for (const s of this.#shown.values()) if (s.computer === key(computer)) for (const fn of [...this.#marks]) fn(this.#seen(s));
+  }
+
+  /** A shown card with what is to be said of its environment now. */
+  #seen(s: { card: Card; computer: string }): Card {
+    const card = structuredClone(s.card), there = this.#links?.up().some((c) => key(c) === s.computer) === true ? undefined : this.#links?.host.get(card.session!)?.computer;
+    return there === undefined ? card : { ...card, away: there };
+  }
+
+  /** Hears a shown card again when its environment can't be reached any more, or can again. */
+  watchReached(fn: (card: Card) => void): Unsubscribe { this.#marks.add(fn); return () => void this.#marks.delete(fn); }
 
   /** `computer` says that its cards changed. */
   heard(computer: string): { ok: true } { void this.#read(computer); return { ok: true }; }
@@ -94,7 +112,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       while (now.again) {
         now.again = false;
         const cards = List.parse(await links.call(computer, "card.list", {})).cards.flatMap((c) => {
-          const card = Card.safeParse(c);
+          const card = Card.safeParse({ ...(c as object), away: undefined });
           // (A newer MOSS's: it is answered there.)
           if (!card.success) links.log?.(`cards: one of ${computer}'s can't be shown by this MOSS`);
           return card.success && card.data.session !== undefined ? [card.data] : [];
@@ -120,8 +138,9 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) void this.#close(id, s, paired);
     for (const card of now) {
       if (this.#shown.has(card.id)) continue;
-      this.#shown.set(card.id, { card, computer });
-      this.#emit({ type: "requested", card: structuredClone(card) });
+      const shown = { card, computer };
+      this.#shown.set(card.id, shown);
+      this.#emit({ type: "requested", card: this.#seen(shown) });
     }
   }
 
@@ -140,10 +159,10 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
 
   #emit(e: ApprovalEvent): void { for (const fn of [...this.#listeners]) fn(e); }
 
-  cards(): Card[] { return [...this.o.broker.cards(), ...[...this.#shown.values()].map((s) => structuredClone(s.card))]; }
+  cards(): Card[] { return [...this.o.broker.cards(), ...[...this.#shown.values()].map((s) => this.#seen(s))]; }
   get(id: string): CardRecord | undefined {
     const shown = this.#shown.get(id);
-    return this.o.broker.get(id) ?? structuredClone(shown === undefined ? this.#gone.get(id) : { card: shown.card });
+    return this.o.broker.get(id) ?? structuredClone(shown === undefined ? this.#gone.get(id) : { card: this.#seen(shown) });
   }
   /** Another environment's card is for this computer's own apps alone. */
   answerableBy(id: string, device: string | undefined): boolean {
@@ -174,5 +193,5 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     return () => { off(); this.#listeners.delete(fn); };
   }
 
-  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#links = undefined; }
+  close(): void { for (const off of this.#offs.splice(0)) off(); this.#listeners.clear(); this.#marks.clear(); this.#links = undefined; }
 }

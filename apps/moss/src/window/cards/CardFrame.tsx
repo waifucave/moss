@@ -44,6 +44,7 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} aria-label="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}
+      {props.card.away !== undefined && said === undefined ? <p className="card__said" role="status" data-card-away>{`${props.card.away} can't be reached now. You can answer once it is back.`}</p> : null}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
     </div>
   );

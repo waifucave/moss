@@ -787,6 +787,18 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
+  test("a card whose environment can't be reached says so over its answers, before anyone presses; with it back the card says nothing of it", async () => {
+    const words = async (away: boolean) => {
+      const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING.map((i) => (i.kind === "approval" && away ? { ...i, away: "Laptop" } : i)) });
+      const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, line = card.querySelector(".cl-conv-approval__away"), answers = card.querySelector('[data-kind="deny"], [data-kind="approve"]') ?? card.querySelector(".cl-conv-approval__card")!.lastElementChild!;
+      const got = [line?.textContent, line === null ? undefined : (line.compareDocumentPosition(answers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, framesOf(card, "button")];
+      unmount();
+      return got;
+    };
+    expect(await words(true)).toEqual(["Laptop can't be reached now. You can answer once it is back.", true, ["deny", "allow_once"]]);
+    expect(await words(false)).toEqual([undefined, undefined, ["deny", "allow_once"]]);
+  });
+
   test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
