@@ -14,7 +14,7 @@ import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, BROWSER_CARDS, CHROME_ASKS, CHROME_CARD, CHROME_IN_USE, CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD, CHROME_REFUSED, CHROME_REFUSED_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -385,6 +385,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
   "browser-did-not-load": ".cl-browser__placeholder",
+  "chrome-card": ".cl-conv__unit[data-pending]", "chrome-refused": ".cl-conv__unit[data-pending]", "chrome-permissions": ".cl-conv__unit[data-pending]", "chrome-in-use": ".cl-conv__viewport",
   "browser-servers": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
@@ -947,6 +948,16 @@ export const screenStories: Story[] = [
       render: () => <Screen config={(s.config)} />,
     })),
   ),
+  // The person's own browser as an app: one card for it, the choices when it can't be used, and the line when they are using it themselves.
+  ...([
+    ["chrome-card", "One card for the person's own browser", CHROME_ASKS, CHROME_CARD],
+    ["chrome-refused", "The person refused it: MOSS's browser is a button", CHROME_REFUSED, CHROME_REFUSED_CARD],
+    ["chrome-permissions", "macOS's permissions are missing: the way to them, and MOSS's browser", CHROME_PERMISSIONS, CHROME_PERMISSIONS_CARD],
+    ["chrome-in-use", "The person is using it: one line, and it goes on when they stop", CHROME_IN_USE, undefined],
+  ] as const).map(([id, title, items, waits]) => ({
+    id: `screen/${id}-1024`, title: `${title} (1024 × 700)`, notes: "A coding agent; a bot's card is the same.", width: 1024, height: 700, desktop: true, subject: subjectOf(id),
+    render: () => <Screen config={{ start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: [...items], running: waits !== undefined } }, ...(waits === undefined ? { waiting: { "session-panels": { tasks: 0, children: 0, app: "Chrome" } } } : {}), cards: waits === undefined ? [] : [{ ...waitingCard(waits, "session-panels"), access: "app", options: [...BROWSER_CARDS[waits]!] }] } }} />,
+  })),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
   { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).

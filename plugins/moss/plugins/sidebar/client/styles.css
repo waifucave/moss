@@ -462,7 +462,7 @@
    person stays beside them. */
 .cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-end: 32px; }
 .cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) { --cl-row-end: 58px; }
-.cl-sidebar__agent:not([data-attention]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
+.cl-sidebar__agent:not([data-attention], [data-waits]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
@@ -488,7 +488,8 @@
   min-height: 0;
 }
 
-/* Its environment can't be reached: a quiet mark in the state's place. */
+/* Its environment can't be reached, or it waits for the person to stop using an app: a quiet mark in the state's place. */
+.cl-sidebar__waits,
 .cl-sidebar__offline {
   display: inline-flex;
   flex: none;

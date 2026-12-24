@@ -603,6 +603,9 @@ describe("thinking", () => {
     expect(line()!.querySelector(".cl-conv-dots")).toBeNull();
     rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0 } });
     expect(line()).toBeNull();
+    // It waits for the person to stop using an app: that is said, and nothing "runs".
+    rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0, app: "Chrome" } });
+    expect(line()!.textContent).toBe("Waiting until you stop using Chrome");
   });
 
   test("a step that runs carries the dots and the seconds itself, and there is no second running line", () => {

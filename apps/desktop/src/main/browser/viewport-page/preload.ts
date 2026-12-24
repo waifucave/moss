@@ -7,7 +7,7 @@
 // Main → here:  frame (meta, BGRA pixels), control (bool), cursor (type)
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
-import { pictureOffset } from "../picture-offset";
+import { pictureFit, pictureOffset } from "../picture-offset";
 import { tabChord } from "../../shortcuts";
 
 export {};
@@ -19,18 +19,24 @@ interface Ipc {
 const ipc = (require("electron") as { ipcRenderer: Ipc }).ipcRenderer;
 const CH = "moss-browser-viewport";
 
-interface FrameMeta { seq: number; fullW: number; fullH: number; x: number; y: number; w: number; h: number }
+interface FrameMeta {
+  seq: number; fullW: number; fullH: number; x: number; y: number; w: number; h: number;
+  /** The page's own size, for a picture shown whole in the view (scaled down to fit); points go back in this size. */
+  page?: { w: number; h: number };
+}
 
 let canvas: HTMLCanvasElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;
 let keys: HTMLTextAreaElement | null = null;
 let control = false;
 let composing = false;
+let page: { w: number; h: number } | undefined;
 
-function sizeCanvas(w: number, h: number): void {
-  if (canvas === null || (canvas.width === w && canvas.height === h)) return;
+function sizeCanvas(w: number, h: number, whole?: { w: number; h: number }): void {
+  if (canvas === null || (canvas.width === w && canvas.height === h && page?.w === whole?.w && page?.h === whole?.h)) return;
   canvas.width = w;
   canvas.height = h;
+  page = whole;
   canvas.style.width = `${w}px`;
   canvas.style.height = `${h}px`;
   centre();
@@ -40,6 +46,11 @@ function sizeCanvas(w: number, h: number): void {
  *  in the middle of the view on the page's neutral ground. At the view's own size (a difference of a pixel or two is rounding) it is at 0, 0. */
 function centre(): void {
   if (canvas === null) return;
+  if (page !== undefined) {
+    const at = pictureFit({ w: window.innerWidth, h: window.innerHeight }, page);
+    Object.assign(canvas.style, { width: `${at.w}px`, height: `${at.h}px`, left: `${at.left}px`, top: `${at.top}px` });
+    return;
+  }
   canvas.style.left = `${pictureOffset(window.innerWidth, canvas.width)}px`;
   canvas.style.top = `${pictureOffset(window.innerHeight, canvas.height)}px`;
 }
@@ -47,7 +58,7 @@ function centre(): void {
 // Frames: the changed rectangle in BGRA, drawn where it goes.
 ipc.on(`${CH}:frame`, (_e, meta: FrameMeta, px: Uint8Array) => {
   if (ctx === null) return;
-  sizeCanvas(meta.fullW, meta.fullH);
+  sizeCanvas(meta.fullW, meta.fullH, meta.page);
   const n = meta.w * meta.h;
   if (n > 0 && px.byteLength >= n * 4) {
     const out = new ImageData(meta.w, meta.h);
@@ -109,7 +120,10 @@ function setup(): void {
   canvas = document.getElementById("frame") as HTMLCanvasElement;
   ctx = canvas.getContext("2d", { alpha: false });
   keys = document.getElementById("keys") as HTMLTextAreaElement;
-  const at = (e: MouseEvent): { x: number; y: number } => ({ x: Math.round(e.offsetX), y: Math.round(e.offsetY) });
+  const at = (e: MouseEvent): { x: number; y: number } => {
+    const by = page !== undefined && canvas !== null && canvas.clientWidth > 0 ? page.w / canvas.clientWidth : 1;
+    return { x: Math.round(e.offsetX * by), y: Math.round(e.offsetY * by) };
+  };
   canvas.addEventListener("mousedown", (e) => {
     if (!control) return;
     e.preventDefault();

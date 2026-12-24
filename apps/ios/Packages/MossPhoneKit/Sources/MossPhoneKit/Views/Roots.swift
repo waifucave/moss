@@ -51,6 +51,9 @@ public struct AppLaunch {
             case "wantedBy": l.scenario = .wantedBy
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "browserAsks": l.scenario = .browserAsks
+            case "browserRefused": l.scenario = .browserRefused
+            case "browserPermissions": l.scenario = .browserPermissions
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat

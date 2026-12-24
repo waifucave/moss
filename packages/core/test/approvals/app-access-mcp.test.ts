@@ -26,9 +26,12 @@ const caller = (session: string, bot = session === "s_beta" ? "beta" : "alpha"):
  *  call's own, may use TextEdit. Its own request ids start at 0 and so meet this side's. */
 function skyLike(o: { confirms: boolean; modules?: boolean }) {
   const hellos: unknown[] = [];
+  /** Says something of its own accord, on the channel opened last. */
+  let say: (m: Record<string, unknown>) => void = () => {};
   const open = async (): Promise<McpChannel> => {
     const out = new Listeners<Record<string, unknown>>();
     const reply = (m: Record<string, unknown>) => queueMicrotask(() => out.emit(m));
+    say = reply;
     let next = 0;
     const waiting = new Map<number, (m: Record<string, unknown>) => void>();
     return {
@@ -50,7 +53,7 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
       get closed() { return false; },
     } as unknown as McpChannel;
   };
-  return { open, hellos };
+  return { open, hellos, say: (m: Record<string, unknown>) => say(m) };
 }
 
 const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
@@ -69,10 +72,11 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
   const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
+  const noticed: unknown[] = [];
   const mcp = new PluginMcp({
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
-      meta: ACCESS_META, version: ACCESS_VERSION,
+      meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said),
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
         const phone = attachedPhoneName(book, PHONES, c.session);
@@ -87,15 +91,24 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
     return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js, book };
+  return { mcp, sky, broker, access, server, js, book, noticed };
 }
 
 describe("the question over MCP", () => {
   test("a server of the build's own is told that this side answers; its question reaches the store with the calling session", async () => {
     const w = await world();
-    expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1 } } }]);
+    expect(w.sky.hellos).toEqual([{ experimental: { [ACCESS_META]: { version: 1, blocked: true } } }]);
     expect(await w.js("s_alpha")).toBe("told cancel");
     expect(w.broker.cards().map((c) => [c.session, c.bot, c.access])).toEqual([["s_alpha", "alpha", "app"]]);
+  });
+
+  test("a word of its own accord under that name is heard; any other notification is left alone", async () => {
+    const w = await world();
+    const about = { version: 1, id: "com.google.Chrome", name: "Google Chrome", session: "s_alpha" };
+    w.sky.say({ jsonrpc: "2.0", method: "notifications/opensky/free", params: { _meta: { [ACCESS_META]: about } } });
+    w.sky.say({ jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } });
+    await Bun.sleep(5);
+    expect(w.noticed).toEqual([about]);
   });
 
   test("several calls at once each get their own answer, whatever numbers the server gives its questions", async () => {
