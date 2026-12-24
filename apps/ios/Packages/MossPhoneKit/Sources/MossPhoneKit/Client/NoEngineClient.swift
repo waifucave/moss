@@ -30,7 +30,7 @@ public final class NoEngineClient: EngineClient, @unchecked Sendable {
     public func setModel(session: String, model: String?, effort: String?) async throws { throw NoEngine() }
     public func stageImage(session: String, data: Data) async throws -> String { throw NoEngine() }
     public func stageFile(session: String, name: String, data: Data) async throws -> StagedFile { throw NoEngine() }
-    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data { throw NoEngine() }
+    public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { throw NoEngine() }
     public func newBotOptions() async throws -> NewBotOptions { throw NoEngine() }
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot { throw NoEngine() }
     public func runCommand(session: String, command: String) async throws { throw NoEngine() }

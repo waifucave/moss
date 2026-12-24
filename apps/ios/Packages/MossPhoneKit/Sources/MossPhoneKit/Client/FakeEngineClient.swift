@@ -1188,17 +1188,47 @@ public actor FakeEngineClient: EngineClient {
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]
     public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
-    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
-        try await maybeFail()
-        replyFileRequests.append((session, seq, n))
-        return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
-    }
     public private(set) var attachedRequests: [(session: String, seq: Int64, file: String)] = []
-    public func attachedFile(session: String, seq: Int64, file: String) async throws -> Data {
+    /// What a file of the library's list is; a test stages it. `pieceSize`: how much one answer brings.
+    public var libraryBytes: [String: Data] = [:]
+    public var pieceSize = 512 * 1024
+    public func setPieces(_ size: Int) { pieceSize = size }
+    public func setLibraryBytes(_ id: String, _ data: Data) { libraryBytes[id] = data }
+    /// Tests: every file says it is so large.
+    private var said: Int64?
+    public func setSizes(_ size: Int64?) { said = size }
+    public private(set) var pieces: [(at: FileAt, offset: Int64)] = []
+    public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
-        attachedRequests.append((session, seq, file))
-        if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-        return Data("attached".utf8)
+        pieces.append((at, offset))
+        let data: Data
+        switch at {
+        case .reply(let session, let seq, let n):
+            if offset == 0 { replyFileRequests.append((session, seq, n)) }
+            data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+        case .attached(let session, let seq, let file):
+            if offset == 0 { attachedRequests.append((session, seq, file)) }
+            if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
+            data = Data("attached".utf8)
+        case .library(let id): data = libraryBytes[id] ?? Data("library \(id)".utf8)
+        }
+        let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
+        return FilePiece(size: said ?? Int64(data.count), bytes: data.subdata(in: from..<to), next: to < data.count ? Int64(to) : nil)
+    }
+    public var libraryItems = SampleData.libraryItems
+    public private(set) var removed: [[String]] = []
+    public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+        try await maybeFail()
+        let words = query.lowercased().split(separator: " ")
+        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
+    }
+    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: 2) }
+    public func removeFromLibrary(_ files: [String]) async throws {
+        try await maybeFail()
+        removed.append(files)
+        libraryItems.removeAll { !$0.kept.isEmpty && Set($0.kept).isSubset(of: files) }
+        for f in files { keptStates[f] = KeptFile(id: f, state: .deleted) }
     }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {

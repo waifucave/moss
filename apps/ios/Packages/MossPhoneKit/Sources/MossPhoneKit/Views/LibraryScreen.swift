@@ -1,0 +1,169 @@
+import Observation
+import QuickLook
+import SwiftUI
+
+/// The library's list as the phone shows it, and what is done with a file of it.
+@MainActor @Observable
+final class LibraryModel {
+    @ObservationIgnored private let client: any EngineClient
+    let kept: KeptFiles
+    var query = ""
+    private(set) var items: [LibraryItem] = []
+    private(set) var space: LibrarySpace?
+    private(set) var loaded = false
+    private(set) var failed = false
+    private(set) var errorText: String?
+    /// The one the person is asked about before it is deleted.
+    var deleting: LibraryItem?
+    @ObservationIgnored private var next: String?
+    @ObservationIgnored private var paging = false
+    init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
+
+    func load() async {
+        let asked = query
+        do {
+            let page = try await client.library(asked, cursor: nil)
+            guard asked == query, !Task.isCancelled else { return }
+            items = page.items; next = page.next; failed = false; loaded = true
+        } catch {
+            guard asked == query, !Task.isCancelled else { return }
+            failed = true; loaded = true
+        }
+        if let said = try? await client.librarySpace() { space = said }
+        await kept.ask(items.compactMap(\.kept.first))
+    }
+    /// The last one shown came into view.
+    func more(after item: LibraryItem) async {
+        guard item.id == items.last?.id, let from = next, !paging else { return }
+        paging = true
+        defer { paging = false }
+        let asked = query
+        guard let page = try? await client.library(asked, cursor: from), asked == query else { return }
+        let have = Set(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
+        items += new; next = page.next
+        await kept.ask(new.compactMap(\.kept.first))
+    }
+    func open(_ item: LibraryItem) async -> URL? { await kept.fetch(item.id, id: item.kept.first, name: item.name, at: .library(id: item.id)) }
+    func delete(_ item: LibraryItem) async {
+        errorText = nil
+        do {
+            try await client.removeFromLibrary(item.kept)
+            for id in item.kept { FetchedFiles.drop(id) }
+            items.removeAll { $0.id == item.id }
+            if let said = try? await client.librarySpace() { space = said }
+        } catch { errorText = "It wasn't deleted. Try again." }
+    }
+
+    /// It can't be had now: only on an environment that is off, and not on this phone.
+    func away(_ item: LibraryItem) -> Bool { item.off && item.kept.first.map(kept.here.contains) != true }
+    /// The line under its name.
+    func line(_ item: LibraryItem) -> String {
+        if kept.coming[item.id] != nil || kept.refused[item.id] != nil, let said = kept.line(item.id, id: item.kept.first, size: item.size) { return said }
+        let place = item.kept.first.map(kept.here.contains) == true ? "On this phone" : item.off ? "On \(item.on), which is off" : "On \(item.on)"
+        return [item.attached ? "Sent by you" : item.own ? "Yours" : item.of, place, item.size.map(KeptFiles.words)].compactMap { $0 }.joined(separator: " · ")
+    }
+    var foot: String? {
+        space.map { s in
+            "\(KeptFiles.words(s.bytes)) kept on \(s.on)." + (s.waiting == 0 ? "" : s.waiting == 1 ? " 1 file is still being copied there." : " \(s.waiting) files are still being copied there.")
+        }
+    }
+    static func icon(_ kind: String) -> MossIcon {
+        switch kind {
+        case "page": .globe
+        case "sheet": .table
+        case "slides": .slides
+        case "picture": .image
+        case "video": .video
+        case "sound": .music
+        default: .file
+        }
+    }
+}
+
+/// Every file of the person's: what the bots and agents made and what was sent, wherever it lies. A press gets one and opens it; one the library keeps can be deleted.
+struct LibraryScreen: View {
+    @State private var model: LibraryModel
+    @State private var open: URL?
+    init(client: any EngineClient) { _model = State(initialValue: LibraryModel(client: client)) }
+
+    var body: some View {
+        PhoneList {
+            if let e = model.errorText { Text(e).font(.footnote).foregroundStyle(Theme.subtle) }
+            ForEach(model.items) { item in
+                row(item)
+                    .task { await model.more(after: item) }
+                    .swipeActions(allowsFullSwipe: false) { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
+                    .contextMenu { if !item.kept.isEmpty { Button("Delete", role: .destructive) { model.deleting = item } } }
+            }
+            if let foot = model.foot, !model.items.isEmpty { Text(foot).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("library-space") }
+        }
+        .overlay {
+            if !model.loaded { DaybreakConnecting(loading: "Opening the library", retry: { await model.load() }) }
+            else if model.items.isEmpty {
+                if model.failed { ContentUnavailableView { Label("The library can't be read now", moss: .library, size: 48) } actions: { Button("Try again") { Task { await model.load() } } } }
+                else if !model.query.isEmpty { ContentUnavailableView.search(text: model.query) }
+                else { ContentUnavailableView { Label("What your bots and agents make shows here", moss: .library, size: 48) }.allowsHitTesting(false) }
+            }
+        }
+        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+        .task(id: model.query) {
+            if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            await model.load()
+        }
+        .refreshable { await model.load() }
+        .navigationTitle("All files").navigationBarTitleDisplayMode(.inline)
+        .quickLookPreview($open)
+        .modifier(AsksBeforeLarge(kept: model.kept))
+        .alert(model.deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }), presenting: model.deleting) { item in
+            Button("Delete", role: .destructive) { Task { await model.delete(item) } }
+            Button("Keep it", role: .cancel) {}
+        } message: { item in Text("It goes from the library on \(model.space?.on ?? item.on), for all your devices. Its messages can't open it any more.") }
+    }
+
+    private func row(_ item: LibraryItem) -> some View {
+        let away = model.away(item), coming = model.kept.coming[item.id]
+        return Button {
+            if coming != nil { model.kept.stop(item.id) } else if !away { Task { open = await model.open(item) } }
+        } label: {
+            HStack(spacing: 12) {
+                MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).font(.subheadline).fadesWhenLong(wrapLines: 1)
+                    Text(model.line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                }
+                Spacer(minLength: 8)
+                if let coming { FetchRing(coming: coming) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).allowsHitTesting(!away)
+        .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityRemoveTraits(away ? .isButton : [])
+        .accessibilityIdentifier("library-" + item.name)
+    }
+}
+
+/// How far a file is that is on its way, with the mark that stops it.
+struct FetchRing: View {
+    let coming: KeptFiles.Coming
+    private var part: Double { coming.size.map { $0 == 0 ? 1 : Double(coming.got) / Double($0) } ?? 0 }
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.15), lineWidth: 2)
+            Circle().trim(from: 0, to: max(0.03, part)).stroke(Color.primary, style: StrokeStyle(lineWidth: 2, lineCap: .round)).rotationEffect(.degrees(-90))
+            RoundedRectangle(cornerRadius: 1.5).fill(Color.primary).frame(width: 8, height: 8)
+        }
+        .frame(width: 23, height: 23).accessibilityHidden(true)
+    }
+}
+
+/// Before a very large file comes over mobile data, the person is asked once.
+struct AsksBeforeLarge: ViewModifier {
+    let kept: KeptFiles
+    func body(content: Content) -> some View {
+        content.alert("Get it on mobile data?", isPresented: Binding(get: { kept.asks != nil }, set: { if !$0, kept.asks != nil { kept.decide(false) } }), presenting: kept.asks) { _ in
+            Button("Get it") { kept.decide(true) }
+            Button("Not now", role: .cancel) { kept.decide(false) }
+        } message: { Text("\($0.name) is \(KeptFiles.words($0.size)).") }
+    }
+}

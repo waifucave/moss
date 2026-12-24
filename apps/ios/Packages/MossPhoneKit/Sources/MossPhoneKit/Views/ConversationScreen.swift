@@ -500,6 +500,7 @@ public struct ConversationScreen: View {
             }
         }
         .quickLookPreview($openFile)
+        .modifier(AsksBeforeLarge(kept: model.keptFiles))
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
         .overlay(alignment: .top) { if FrameTimes.shared.enabled { FrameTimesReport() } }
@@ -1070,19 +1071,19 @@ struct ReplyFilesRow: View {
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(message.files, id: \.n) { f in
-                let shut = kept.shut(f), getting = kept.isGetting(f, in: message), line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
+                let shut = kept.shut(f), key = KeptFiles.key(f, message), coming = kept.coming[key], line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
                 if let img = image(f) {
-                    Button { onOpen?(f) } label: {
+                    Button { if coming != nil { kept.stop(key) } else { onOpen?(f) } } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
-                                .overlay { if getting { ProgressView().padding(12).background(.regularMaterial, in: Circle()) } }
-                            if let word = kept.word(f) ?? kept.refused[KeptFiles.key(f, message)] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
+                                .overlay { if let coming { FetchRing(coming: coming).padding(12).background(.regularMaterial, in: Circle()) } }
+                            if let word = kept.word(f) ?? kept.refused[key] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
                         }
                     }
-                    .disabled(shut || getting)
-                    .accessibilityLabel("Picture: \(said)")
+                    .disabled(shut)
+                    .accessibilityLabel((coming == nil ? "Picture: " : "Stop getting ") + said)
                 } else {
-                    Button { if !shut { onOpen?(f) } } label: {
+                    Button { if coming != nil { kept.stop(key) } else if !shut { onOpen?(f) } } label: {
                         HStack(spacing: 8) {
                             MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
                             VStack(alignment: .leading, spacing: 2) {
@@ -1090,7 +1091,7 @@ struct ReplyFilesRow: View {
                                 if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
                             }
                             Spacer(minLength: 8)
-                            if getting { ProgressView().frame(width: 23, height: 23) }
+                            if let coming { FetchRing(coming: coming) }
                             else if !shut, f.file.map(kept.here.contains) != true { MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary) }
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
@@ -1098,8 +1099,8 @@ struct ReplyFilesRow: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
                     }
                     // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
-                    .disabled(f.state == "too_large" || getting).allowsHitTesting(!shut)
-                    .accessibilityLabel("File: \(said)").accessibilityRemoveTraits(shut ? .isButton : [])
+                    .disabled(f.state == "too_large" && shut).allowsHitTesting(!shut || coming != nil)
+                    .accessibilityLabel((coming == nil ? "File: " : "Stop getting ") + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
                 }
             }
         }

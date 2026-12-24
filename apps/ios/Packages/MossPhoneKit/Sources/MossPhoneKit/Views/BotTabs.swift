@@ -58,7 +58,6 @@ private struct BotFiles: View {
     @State private var scanned = false
     @State private var open: URL?
     @State private var failed = false
-    @State private var fetching = false
     @State private var paging = false
 
     nonisolated private static func carriesFiles(_ message: ChatMessage) -> Bool {
@@ -96,27 +95,23 @@ private struct BotFiles: View {
         let replies = self.replies
         PhoneList {
             EnvironmentScreenRow()
+            NavigationLink { LibraryScreen(client: client) } label: { Label("All files", moss: .library).frame(minHeight: 44) }
+                .accessibilityIdentifier("all-files")
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
-                    guard !fetching else { return }
-                    fetching = true
-                    Task {
-                        defer { fetching = false }
-                        // (One that didn't come says why on its card.)
-                        open = await model.fetchReplyFile(file, in: message)
-                    }
+                    // (One that didn't come says why on its card.)
+                    Task { open = await model.fetchReplyFile(file, in: message) }
                 }
                 .buttonStyle(.plain)
-                .disabled(fetching)
             }
             if cursor != nil || (!scanned && model.hasEarlier) {
                 Button("Look for older files") { Task { await scan() } }
-                    .disabled(paging || fetching)
+                    .disabled(paging)
             }
         }
         .overlay {
             if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
-            else if fetching || paging { ProgressView() }
+            else if paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
                 ContentUnavailableView { Label(model.errorText ?? "No files", moss: .folder, size: 48) }
                     .allowsHitTesting(false)
@@ -130,6 +125,7 @@ private struct BotFiles: View {
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($open)
+        .modifier(AsksBeforeLarge(kept: model.keptFiles))
         .alert("Couldn’t load files", isPresented: $failed) { Button("OK") {} }
     }
 }
