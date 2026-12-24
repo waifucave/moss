@@ -147,9 +147,9 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
   const set = (value: SettingInput): void => change.run(() => (asks ? door.setField(field![1]!, field![2]!, value) : door.set(computer, entry.id, value)), value);
   const value = change.state.value !== undefined ? change.state.value : entry.value;
   const busy = change.state.busy === true;
-  const row = (control: ReactNode, stacked = false) => (
+  const row = (control: ReactNode, stacked = false, wraps = false) => (
     <Saves.Provider value={change.saves}>
-      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
+      <Row label={title} {...(entry.help ? { help: entry.help } : {})} {...(change.state.note ?? (!open ? entry.hereLine : undefined) ? { detail: (change.state.note ?? entry.hereLine)! } : {})} mark={marks(item, entry.id)} stacked={stacked} wraps={wraps} {...(entry.id.startsWith(APP_ENTRY) ? { icon: <AppMark door={door} computer={computer} id={entry.id} name={title} /> } : {})}>{control}</Row>
     </Saves.Provider>
   );
   const failed = change.state.failed ? <span className="cl-settings__save-failed" role="alert">{S.choiceFailed(title)}</span> : null;
@@ -171,7 +171,7 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
             {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
               ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
               : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
-          </>);
+          </>, false, true);
       }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
