@@ -36,6 +36,8 @@ struct MoveSheet: View {
         }
         .tint(.primary)
         .presentationDetents([.medium, .large])
+        // Its words stand over a conversation: a bright bubble doesn't shine through them.
+        .presentationBackground(Color(uiColor: .secondarySystemBackground))
         .task { await model.load() }
         .task(id: model.stand?.underWay == true) { await model.follow() }
         .accessibilityIdentifier("move-sheet")
