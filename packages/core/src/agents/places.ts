@@ -19,6 +19,7 @@ import type { StageImageMediaType } from "../agent/stage-image";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
+import { NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
@@ -330,7 +331,7 @@ export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
-  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
+  kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
   /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
   projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   /** The same for the coding routines this computer runs (code-routines/service.ts). */
@@ -353,8 +354,6 @@ export interface PlaceAgents {
 }
 
 /** Each question answered by the environment it is about. */
-/** That computer's MOSS doesn't know the question yet. */
-export class OlderPlace extends ContractError {}
 const NOT_ASKED = "not a question about where a session starts";
 
 export class AnyPlace {
@@ -379,7 +378,7 @@ export class AnyPlace {
       return r?.result as T;
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
-      if (err instanceof ContractError && err.code === "invalid" && err.message.endsWith(NOT_ASKED)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
+      if (err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED))) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && ["offline", "timeout", "closed"].includes(err.code)) throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" });
       throw err;
     }
@@ -449,7 +448,7 @@ export class AnyPlace {
       case "list.changed":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params, from) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);

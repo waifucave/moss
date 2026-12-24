@@ -9,7 +9,7 @@ import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
 import type { AgentManager } from "./manager";
 import { Moved, MOVES_KEPT } from "../sessions/named-files";
-import { OlderPlace } from "./places";
+import { OlderPlace } from "./older-place";
 import { HandedRecord } from "./records";
 
 const upTo = (max: number) => z.string().max(max).optional();

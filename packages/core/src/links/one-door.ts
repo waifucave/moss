@@ -12,6 +12,8 @@
 // Only the person's own call is carried: a plugin's, a bot's or a paired computer's runs here, under its own rules.
 import { carried, MOSS_METHODS, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { z } from "zod";
+import { OlderPlace } from "../agents/older-place";
+import { ContractError } from "../contracts/common";
 import { toMethodError } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 import { offersFromThere } from "../sessions/composer-offers";
@@ -93,8 +95,9 @@ export class OneDoor {
       const answer = await there.act(keeper, asked(method, params, caller), lives.of);
       return SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
     } catch (err) {
-      // Away or older: what is known here.
-      if (lives.elseHere === true) return here();
+      // Away or older: what is known here. A refusal is that environment's answer, and stands.
+      const older = err instanceof OlderPlace;
+      if ((lives.elseHere === true && (older || !(err instanceof ContractError && err.code === "refused"))) || (lives.older !== undefined && older)) return here();
       throw toMethodError(err);
     }
   }

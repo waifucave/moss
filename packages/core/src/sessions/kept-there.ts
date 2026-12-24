@@ -15,7 +15,7 @@ import { composerModes, type ComposerOffersDeps } from "./composer-offers";
 import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
 import { besideCall, isBesideCall, type Besides } from "../agents/beside";
 import { Meta as HandedMetaShape } from "../agents/hand-over";
-import { OlderPlace } from "../agents/places";
+import { NOT_CARRIED, OlderPlace } from "../agents/older-place";
 import { putThere, type PutFile } from "../agents/sent-files";
 import type { StageImageMediaType } from "../agent/stage-image";
 import type { UserInput } from "../contracts/session-host";
@@ -144,7 +144,7 @@ export class KeptThere {
 export const ListChanged = z.object({ type: z.literal("routines_changed"), bot: z.string().max(128).optional() });
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
   if (isMoveCall(method) && phone === undefined) {
@@ -158,16 +158,17 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     return besideCall(besides, method, params);
   }
   const lives = carried(method), id = lives?.of === "session" && lives.all === undefined ? params[lives.key] : undefined;
-  if (lives === undefined || (lives.of === "session" && lives.all === undefined && typeof id !== "string")) throw new ContractError("invalid", "not something done to a session kept elsewhere");
+  if (lives === undefined || (lives.of === "session" && lives.all === undefined && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", "That session isn't here.");
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
   const modes = typeof id === "string" && phone === true && o.models !== undefined ? composerModes((await o.models(id)).options) : [];
   if (phone === true && method === M.sessionSetConfig.name && !modes.some((m) => m.option === params["option"] && m.id === params["value"])) throw new ContractError("refused", "this mode isn't offered");
   const run = o.method(method);
-  if (run === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+  // (Still starting: as one that can't be reached yet.)
+  if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.");
   try {
-    const out = await run(params, { caller: { kind: "user", client: "app" } });
+    const out = await run(params, { caller: { kind: "user", client: "app" }, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }) });
     return method === M.sessionComposerOffers.name && modes.length > 0 ? { ...(out as object), modes } : out;
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;

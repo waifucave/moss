@@ -25,7 +25,7 @@ describe("where a call's thing lives", () => {
   // The ways beside the door, by how many calls each still has: a number here goes down, and a way goes with its last one.
   test("no call takes a way beside the door that isn't counted here", () => {
     const n: Record<string, number> = {};
-    for (const l of LIVES.values()) if (l.by !== undefined) n[l.by] = (n[l.by] ?? 0) + 1;
+    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) n[way] = (n[way] ?? 0) + 1; }
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {
@@ -47,6 +47,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(27);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(45);
   });
 });

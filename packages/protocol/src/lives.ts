@@ -15,7 +15,7 @@ export const OTHER_WAYS = {
   told: "Changed on whichever environment the person is at and told to the others: the newest change wins, also when one was off.",
   message: "The person's message, peer.session.send, shared with the bots' conversations. Step 2.",
   end: "The session store's own way, link.session.stop. Step 2.",
-  work: "The folder and the tasks of a session, link.session.work. Step 2.",
+  work: "The folder and the tasks of a session, link.session.work: only to a MOSS that is older, and for an agent that runs there for a session kept here (step 8).",
   files: "A picture or a file taken to the session first, picture.put and file.put, or read from there, session.file. Step 2.",
   library: "The library's own index of what sessions made, session.made. Step 2.",
   start: "What a start needs from an environment and the start itself, link.agent.place. Step 3.",
@@ -35,6 +35,8 @@ export interface Lives {
   /** The param that names it. */
   key?: string;
   by?: OtherWay;
+  /** The way of its own that an environment whose MOSS is older still answers, until two released versions know the door: the handler here takes it then. */
+  older?: OtherWay;
   /** A list: every environment that can be asked now is asked, and their answers are one list (`links/one-door.ts` joins them). */
   all?: true;
   /** What a phone must be paired with an answer key for, in words: held to before the call goes anywhere. */
@@ -57,7 +59,9 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "message" }, "session.send"],
   [{ of: "session", by: "message" }, "user.send"],
   [{ of: "session", key: "id", by: "end" }, "session.stop"],
-  [{ of: "session", key: "id", by: "work" }, "session.diff session.diffLines session.turnChanges session.markSeen session.changes session.branches session.switchBranch session.points session.pointLook session.goBack session.createPr session.tasks session.taskSteps session.taskOutput session.servers session.openPage session.stopTask session.clearTasks"],
+  // (A read of one that is away answers from here with why.)
+  [{ of: "session", key: "id", older: "work", elseHere: true }, "session.diff session.turnChanges session.changes session.branches session.points session.tasks session.taskSteps session.taskOutput session.servers"],
+  [{ of: "session", key: "id", older: "work" }, "session.diffLines session.markSeen session.switchBranch session.pointLook session.goBack session.createPr session.openPage session.stopTask session.clearTasks"],
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
   [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
   [{ of: "session", by: "library" }, "library.list library.place library.own"],
