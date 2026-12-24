@@ -521,7 +521,7 @@ describe("the conversation entry", () => {
 
   test("a card that waits comes with its conversation, never alone before it is read", async () => {
     let read!: (page: { events: CoreEvent[]; hasMore: boolean }) => void;
-    const cards = { list: [card("card_here", { kind: "tool", session: "s_alpha", bot: "alpha", issuedAt: 5_000 })] as CardMeta[], listeners: new Set<() => void>() };
+    const cards = { list: [card("card_waits", { kind: "tool", session: "s_alpha", bot: "alpha", issuedAt: 5_000 })] as CardMeta[], listeners: new Set<() => void>() };
     mount({ cards, liveHistory: () => new Promise((r) => { read = r as typeof read; }) });
     await act(() => settle());
     act(() => { for (const l of cards.listeners) l(); });
