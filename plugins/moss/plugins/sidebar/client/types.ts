@@ -1,6 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
-import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import type { AgentMarkProps, ProjectColour, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -104,6 +104,12 @@ export interface SidebarSession {
   transcript?: TranscriptView;
   /** Its approval level, by its name. */
   level?: string;
+  /** The main conversation of a project: its icon and colour. The row stands for the whole project. */
+  mark?: { icon?: string; colour?: ProjectColour };
+  /** That project's other sessions: the row is the chosen one while one of them shows. */
+  of?: readonly string[];
+  /** Its conversation isn't kept on this environment yet: opening the row brings it here. */
+  away?: true;
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
@@ -132,8 +138,8 @@ export interface OutsideRow {
 
 export interface SidebarProject {
   outside?: OutsideRow[];
-  /** Named projects own their sessions across folders. */
-  lead?: string;
+  /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
+  routine?: true;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -190,6 +196,8 @@ export interface SidebarProps {
   /** Plugins and themes. */
   onPlugins?: () => void;
   onMore?: () => void;
+  /** Offers the Projects and the Routines page. */
+  projectsPage?: boolean;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;
   /** Close a finished agent's or session's tab. */

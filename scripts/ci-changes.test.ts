@@ -6,7 +6,7 @@ import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
 import { TARGETS } from "./ci/full-run";
-import { fullInclude, planForFiles } from "./ci/plan";
+import { fullInclude, planForFiles, planForOwn } from "./ci/plan";
 import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
@@ -445,6 +445,14 @@ describe("CI for the lanes", () => {
     expect(windowsUnitsFor(["plugins/moss/plugins/base-theme/theme.css"])).toEqual(["moss"]);
     expect(windowsUnitsFor(["plugins/moss/plugins/shell/test/tab-pill.test.tsx", "plugins/moss/plugins/shell/gallery/screens.tsx", "packages/core/src/a.ts"])).toEqual([]);
     expect(windowsUnitsFor(undefined)).toEqual([]);
+  });
+
+  test("the OpenSky plugins and the engine's cards about apps start the browser unit, on Windows too; their tests do not", () => {
+    for (const f of ["plugins/moss/plugins/opensky/moss.build.json", "plugins/moss/plugins/opensky-browser/moss.build.json", "packages/core/src/approvals/app-access.ts", "packages/core/src/approvals/app-access-link.ts",
+      "packages/core/src/approvals/browser-choice.ts", "packages/protocol/src/access-card.ts"]) {
+      expect([f, planForOwn([f]).own.units, windowsUnitsFor([f])]).toEqual([f, ["browser"], ["browser"]]);
+    }
+    for (const f of ["plugins/moss/plugins/opensky/test/app-access.test.ts", "packages/core/test/approvals/browser-choice.test.ts", "packages/core/src/approvals/broker.ts"]) expect([f, planForOwn([f]).own.units, windowsUnitsFor([f])]).toEqual([f, [], []]);
   });
 
   test("the lane gate is the gate without the Windows jobs, plus the acceptance run and the fence's guard", () => {

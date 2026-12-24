@@ -163,7 +163,7 @@ describe("the agent methods, mounted late", () => {
   test("are refused while no agents run; a contract's failure becomes its JSON-RPC code", async () => {
     let agents: RunningAgents | undefined;
     const m = lateAgentMethods(() => agents, { localDevice: () => "a".repeat(32), definitions: () => [{ id: "reviewer", name: "Reviewer", pluginId: "acme", backend: "fake" }] });
-    expect(Object.keys(m).sort()).toEqual(["agent.adoptOutside", "agent.backends", "agent.definitions", "agent.finishProject", "agent.listOutside", "agent.start"]);
+    expect(Object.keys(m).sort()).toEqual(["agent.adoptOutside", "agent.backends", "agent.definitions", "agent.finishProject", "agent.listOutside", "agent.start", "projects.create"]);
     const user = { caller: { kind: "user", client: "app" } as Caller };
     expect(await errorOf(m["agent.definitions"]!({}, user))).toMatchObject({ code: ERR.RETRY, message: expect.stringContaining("aren't running on this environment") });
 

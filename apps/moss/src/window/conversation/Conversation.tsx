@@ -27,6 +27,7 @@ import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useC
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
+import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
 import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
@@ -41,6 +42,8 @@ import { ThinkingLine } from "./thinkingLine";
 import { BubblePace } from "./bubblePace";
 import { shine, writing, written, writtenWidth } from "./writtenStep";
 
+/** What stays where it is while someone is at it: an open question, and a card that waits for them. */
+const HELD = '[data-kind="question"][data-state="pending"], [data-card]';
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
@@ -81,9 +84,12 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
   /** Such a change is on its way: its place is taken right before it is drawn (`take`), so a scroll made until then isn't undone by it. */
   const keeps = useRef(false);
+  /** A question or a card someone is at stays where it is (card-hold.ts); the end is followed again once they left or answered it. */
+  const hold = useCardHold(scroller, HELD, () => followEnd());
   const followEnd = useCallback(() => {
     const el = scroller.current;
-    if (el && following.current) {
+    if (el && hold.keep()) lastTop.current = el.scrollTop;
+    else if (el && following.current) {
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     }
@@ -184,7 +190,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       // note would slide down once the bubble goes, and a press on its Try again would land where the button had just been.
       else if (m.failed === true) think.current((line, now) => line.said(now));
       const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
-      if (sent) leaving.current--;
+      if (sent) { leaving.current--; hold.drop(); }
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
       // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
       setMessages((now) => {
@@ -260,7 +266,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
     if (bottom) following.current = true;
-    else if (el.scrollTop < lastTop.current) { following.current = false; showAll.current(); }
+    // Beside a held card nothing but the reader scrolls: down is theirs as well.
+    else if (el.scrollTop < lastTop.current || (el.scrollTop !== lastTop.current && hold.holds())) { following.current = false; showAll.current(); }
+    hold.scrolled();
     lastTop.current = el.scrollTop;
     if (el.scrollTop < OLDER_AT) void loadOlder();
   };
