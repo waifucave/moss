@@ -422,6 +422,7 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
   tellPerson?: AgentsOptions["tellPerson"];
+  suggest?: AgentsOptions["suggest"];
   memoryFolder?: AgentsOptions["memoryFolder"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
   branchPrefix?: () => string;
@@ -896,6 +897,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
+            ...(a.suggest ? { suggest: a.suggest } : {}),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),
