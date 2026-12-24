@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel, without the screen's own checks"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window. Both without the screen's own checks"
         type: string
         default: ""
 
@@ -77,20 +77,27 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - name: The sessions of another environment and their cards in the window
+        if: ${{ inputs.only != 'page' }}
+        timeout-minutes: 15
+        run: |
+          mkdir -p /private/tmp/ss && export TMPDIR=/private/tmp/ss JOINED_LOGS="$RUNNER_TEMP/joined-sessions-logs"
+          bun scripts/acceptance/screen-joined.ts --sessions --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: A page of another environment in the browser panel
+        if: ${{ inputs.only != 'sessions' }}
         timeout-minutes: 15
         run: |
           mkdir -p /private/tmp/sp && export TMPDIR=/private/tmp/sp JOINED_LOGS="$RUNNER_TEMP/joined-page-logs"
           bun scripts/acceptance/screen-joined.ts --page --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: Watch and drive the runner's screen from the panel
-        if: ${{ inputs.only != 'page' }}
+        if: ${{ inputs.only == '' }}
         timeout-minutes: 15
         run: |
           # A short folder: an engine's socket path has a limit.
           mkdir -p /private/tmp/sj && export TMPDIR=/private/tmp/sj JOINED_LOGS="$RUNNER_TEMP/joined-logs"
           bun scripts/acceptance/screen-joined.ts --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: The same through the relay, with no direct way
-        if: ${{ inputs.only != 'page' }}
+        if: ${{ inputs.only == '' }}
         timeout-minutes: 12
         run: |
           mkdir -p /private/tmp/sr && export TMPDIR=/private/tmp/sr JOINED_LOGS="$RUNNER_TEMP/joined-relay-logs"
@@ -106,7 +113,7 @@ jobs:
 
   away:
     name: nobody at the Mac · macos-26
-    if: ${{ inputs.only != 'page' }}
+    if: ${{ inputs.only == '' }}
     runs-on: macos-26
     timeout-minutes: 25
     env:
