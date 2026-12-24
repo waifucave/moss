@@ -51,17 +51,19 @@ class PermissionBoxTest {
     private val second = SampleData.kindCards.getValue("file").copy(issuedAt = SampleData.now - 30_000)
     private lateinit var model: ConversationModel
     private lateinit var cards: CardsModel
+    /** The model's own clock, which holds a card back for a moment as it comes. */
+    private var clock = 0L
 
     private fun open(vararg waiting: com.waifucave.moss.phone.model.Card, dark: Boolean = false) {
         waiting.forEach(fake::raise)
         model = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), fake)
-        cards = CardsModel(fake, PhoneApp.moss) { SampleData.now }
+        cards = CardsModel(fake, PhoneApp.moss, { SampleData.now }, { clock })
         runBlocking { cards.load() }
         compose.setContent { MossTheme(dark) { CompositionLocalProvider(LocalNow provides SampleData.now, LocalStill provides true) { ConversationScreen(model, cards, onBack = {}) } } }
         compose.waitUntil(10_000) { model.messages.isNotEmpty() }
         settle()
     }
-    private fun settle() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+    private fun settle() { compose.waitForIdle(); clock += 1_000; compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
 
     @Test fun theOldestStandsInTheBoxAndTheNextComesOnceItIsAnswered() {
         open(second, first)

@@ -185,8 +185,8 @@ val PICTURES = listOf(
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
-    moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
-    Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "bot-top-face", path = listOf("routine-morning")),
+    moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
+    Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "Routines", path = listOf("routine-morning")),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -703,7 +703,7 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
     val me = MessageRole.user; val bot = MessageRole.bot
     when {
         name.startsWith("moss-chat-ember") -> {
-            fake.setFace("ember", BotFaceSpec(shape = "loaf", color = "violet", eyes = "round"))
+            fake.setFace("ember", BotFaceSpec(shape = "tile", color = "violet", eyes = "round"))
             say("s_ember", bot to "Booked: the 9:40, coach 4, seats 31 and 32.", bot to "Your dentist can also see you on Tuesday at 11.", me to "Is one of the two by the window?",
                 bot to "Both are now: I changed them to seats 35 and 36.", me to "Tuesday works, thanks!", bot to "It's in your calendar.", bot to "The 9:40 leaves from platform 3, not 5.", me to "Tell the dentist", bot to "I have the reply ready.")
             if (name == "moss-chat-ember-card") fake.raise(SampleData.kindCards.getValue("mail").copy(bot = "ember", session = "s_ember"))

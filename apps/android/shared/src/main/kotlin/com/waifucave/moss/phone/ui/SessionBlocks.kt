@@ -53,9 +53,9 @@ internal fun SessionBlocks(items: List<BasicItem>) {
     BlockColumn { for (item in items) key(item.session) { SessionBlock(item, known) } }
 }
 
-/** Blocks one under the other, all as wide as a bubble of plain words gets. */
+/** Blocks one under the other, all as wide as a bubble of plain words gets; the largest letters get the whole width, for a name's two lines. */
 @Composable
-internal fun BlockColumn(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.widthIn(max = 280.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
+internal fun BlockColumn(content: @Composable ColumnScope.() -> Unit) = Column(Modifier.widthIn(max = if (largeText()) 420.dp else 280.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp), content = content)
 
 /** A web page a bot points to, drawn as a session is: a globe, its title, and what the bot says of it, or the site where it says nothing. */
 @Composable

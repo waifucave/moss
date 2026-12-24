@@ -49,7 +49,11 @@ fun RoundButton(icon: ImageVector, label: String, badge: Int = 0, /** Something 
     val c = MossTheme.colors
     FilledTonalIconButton(onClick = onClick, modifier = Modifier.size(48.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = c.softButton)) {
-        BadgedBox(badge = { if (dot) Badge(Modifier.size(8.dp), containerColor = c.waiting) else if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
+        if (dot) Box {
+            Icon(icon, label, tint = c.text)
+            // On the sign's shoulder, not over it.
+            Box(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp).size(8.dp).background(c.waiting, androidx.compose.foundation.shape.CircleShape))
+        } else BadgedBox(badge = { if (badge > 0) Badge(containerColor = c.waiting) { Text(badge.toString()) } }) {
             Icon(icon, label, tint = c.text)
         }
     }

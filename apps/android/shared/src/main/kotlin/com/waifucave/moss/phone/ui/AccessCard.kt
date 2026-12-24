@@ -64,12 +64,12 @@ fun Card.about(): AccessAbout? {
     val line = say?.line
     val acts = if (line == null) emptyList() else say?.acts.orEmpty()
     val lines = buildList {
-        if ("reason" !in acts) words("reason")?.let(::add)
+        if ("reason" !in acts) words("reason")?.let { add(it) }
         // Whatever else the engine sent and didn't say yet, under its own heading.
         if (say != null && line != null) for (name in fields.keys.sorted()) if (name !in say.said && name !in acts && name !in setOf("title", "what", "computer", "source", "reason"))
             words(name)?.let { t -> add(say.labels[name]?.let { "$it: $t" } ?: t) }
-        say?.always?.ifBlank { null }?.let(::add)
-        if (line != null) say?.words?.ifBlank { null }?.let(::add)
+        say?.always?.ifBlank { null }?.let { add(it) }
+        if (line != null) say?.words?.ifBlank { null }?.let { add(it) }
     }
     return AccessAbout(say?.title ?: question, lines, appMarkOf(accessRow, access), if (" to use " in question) appLetterOf(question.substringAfterLast(" to use ")) else "",
         does = line ?: words("what"), open = acts.mapNotNull(::words))
@@ -119,7 +119,7 @@ internal fun AccessCard(
         val press = { if (armed && card.away == null) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(accent, quiet)) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed && card.away == null, colors = answerColours(accent, quiet)) { Text(label, style = MossType.chat) }
     }
 
     Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

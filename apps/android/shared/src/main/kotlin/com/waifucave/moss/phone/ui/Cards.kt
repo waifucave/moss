@@ -319,7 +319,7 @@ fun CardView(
             val open = name in expanded || name !in cut
             Labelled(if (headed) Sealed.visible(card.fieldLabel(name)) else null) {
                 // Each value in a visible box of its own: a line in a value can never read as one of the app's labels.
-                Box(Modifier.fillMaxWidth().background(c.text.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("card-value:$name")) {
+                Box(Modifier.fillMaxWidth().background(if (c.dark) c.cardGround else c.text.copy(alpha = 0.05f), RoundedCornerShape(10.dp)).padding(10.dp).testTag("card-value:$name")) {
                     Value(name, card.fieldLabel(name), value, open) { openField(name) }
                 }
             }
@@ -464,9 +464,9 @@ fun CardView(
                     },
                     // An answer of a kind of its own waits like an approval, and claims no colour.
                     colors = answerColours(accent, quiet = option.kind != CardOption.Kind.approve),
-                ) { Text(Sealed.visible(option.label), color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
+                ) { Text(Sealed.visible(option.label), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
             }
-            if (options.size > 2 || always != null || large) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (options.size > 2 || always != null || large) Column {
                 options.forEach { buttons(it, Modifier.fillMaxWidth()) }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { buttons(it, Modifier.weight(1f)) }
@@ -480,7 +480,7 @@ fun CardView(
 @Composable
 private fun DetailsPill(open: Boolean, press: () -> Unit) {
     val c = MossTheme.colors
-    Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(c.text.copy(alpha = if (c.dark) 0.12f else 0.07f))
+    Row(Modifier.clip(androidx.compose.foundation.shape.CircleShape).background(if (c.dark) c.softButton else c.text.copy(alpha = 0.05f))
         .clickable(role = Role.Button, onClick = press).semantics { stateDescription = if (open) "Open" else "Closed" }.testTag("details")
         .heightIn(min = 32.dp).padding(start = 12.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Details", style = MossType.line, color = c.quiet)
