@@ -341,7 +341,7 @@ describe("the sessions area's methods", () => {
     b.host.open({ id: "s_code", kind: "coding", computer: "Studio" }, d);
     await call(M.sessionSend, { id: "s_code", message: { text: "the history", clientMessageId: "h" } });
     await flush();
-    const attach = async (caller: typeof theUser) => {
+    const attach = async (caller: Caller) => {
       const got: WireEvent[] = [];
       await call(M.sessionAttach, { id: "s_code" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
       return got;
@@ -353,7 +353,7 @@ describe("the sessions area's methods", () => {
     say("A helper's own words.", "call_1");
     say("opened");
     await flush();
-    const late = await attach(theUser), page = await attach(aPlugin as typeof theUser);
+    const late = await attach(theUser), page = await attach(aPlugin);
     say(" in May.");
     await flush();
     expect(words(early).filter(([type]) => type === "reply_bubble")).toEqual([]);
@@ -371,7 +371,7 @@ describe("the sessions area's methods", () => {
     piece("Year two. The ");
     piece("second shop");
     await flush();
-    const inPieces = await attach(aPlugin as typeof theUser);
+    const inPieces = await attach(aPlugin);
     piece(" too.");
     await flush();
     expect(words(inPieces)).toEqual([["reply_bubble", "Year two. The second shop"], ["assistant_delta", " too."]]);

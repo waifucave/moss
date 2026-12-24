@@ -36,6 +36,7 @@ import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResu
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
+import { EngineAway } from "./engine-away";
 import { Pair, type PairState } from "./pair/pair";
 import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
@@ -2736,6 +2737,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  if (gate.apply && engineAway.takeBack()) runtime.engineBack();
   if (settings.success) {
     // An engine that has just come up hears again what was said before it.
     if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
@@ -2814,6 +2816,7 @@ const pageDeps = {
   environment: () => hostname().split(".")[0],
   unverified: () => pair.state.kind === "unverified",
   daemonDown: () => pair.stuck !== undefined || pair.state.kind === "unavailable" || pair.state.kind === "unverified",
+  engineAway: () => engineAway.away,
   releaseNotice,
   // "Switch now" restarts the engine under a panel that holds unsaved work: the same one question first; a press is a fresh ask.
   switchNow: () => void (async () => { updateConsent.fresh(); if (await updateConsent.mayGo()) await bringWatch.switchNow(); })(),
@@ -2865,6 +2868,12 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
   await openPage("welcome");
 }
 
+/** The engine went while a window was showing: said over it once it lasts, and the windows are drawn anew by the next one (`loadRegistry`). */
+const engineAway = new EngineAway({
+  later: (fn, ms) => { const t = setTimeout(fn, ms); return () => clearTimeout(t); },
+  changed: () => { for (const w of appWindows()) runtime.rootMessage(w.id, { type: "respot" }); },
+});
+
 function stateChanged(s: PairState): void {
   // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
   // engine swap comes through the last two), a later start asks the OS afresh.
@@ -2873,6 +2882,7 @@ function stateChanged(s: PairState): void {
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
+  engineAway.said(s.kind);
   if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {

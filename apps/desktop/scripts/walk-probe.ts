@@ -16,7 +16,7 @@ import type { MossClient } from "../../../scripts/acceptance/client";
 import type { FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
 import { startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
 
-interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<Cdp> }
+interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> }
 interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; again: Again }
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -548,7 +548,7 @@ export async function run(ctx: Ctx): Promise<void> {
       if (!went) finding("C quit", "the app did not go within 20 s of Quit");
       const t0 = Date.now();
       seam("MOSS_TEST_QUIT_FILE", "");
-      cdp = await ctx.again.openApp(); treeSession = undefined;
+      ({ cdp, rpc } = await ctx.again.openApp()); treeSession = undefined;
       for (let i = 1; i <= 8; i++) { await picture(`${letter}${n}-opening-${i}`).catch(() => undefined); await sleep(350); }
       await tree(); say(`the window drew ${Date.now() - t0} ms after it was started`);
       seam("MOSS_TEST_WINDOW_SIZE_FILE", "1440x900 "); await sleep(3500);

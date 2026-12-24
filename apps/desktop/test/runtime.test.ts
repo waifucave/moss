@@ -1268,6 +1268,32 @@ describe("the E-M1 review's fixes", () => {
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
   });
 
+  test("another engine answers: the window's document loads again, once; one with work that isn't saved keeps its document until it lets go, a draft doesn't hold it", () => {
+    const s = setup([]);
+    const shell = mountShell(s);
+    const loads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+    const bind = () => {
+      const url = (s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url;
+      const token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("moss", token);
+      const at = frame(url, s.rootFrame);
+      s.rt.describe(at, WIN, token);
+      return at;
+    };
+    s.rt.holdAwake(shell.shellFrame, true, true);
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    // On its way already: not twice.
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    const at = bind();
+    s.rt.holdAwake(at, true);
+    s.rt.engineBack();
+    expect(loads()).toBe(1);
+    s.rt.holdAwake(at, false);
+    expect(loads()).toBe(2);
+  });
+
   test("a window's old document is replaced once the new one says it has drawn; a second load before that changes the window once, within the first one's time; one that never says so takes the place all the same, and the log says it", () => {
     const later: { fn: () => void; ms: number }[] = [], lines: string[] = [];
     const s = setup([], { later: (fn, ms) => later.push({ fn, ms }), log: (l) => lines.push(l) });

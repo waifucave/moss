@@ -112,7 +112,13 @@ async function main(): Promise<void> {
     },
     /** Ends the app as `quit` asks it to (a file the app watches, a signal), and says whether it went by itself. */
     async closeApp(quit: (p: ChildProcess) => void): Promise<boolean> { quit(app); const went = await over(app, 20_000); if (!went) { try { process.kill(-app.pid!, "SIGKILL"); } catch { /* gone */ } } cdp.close(); return went; },
-    async openApp(): Promise<Cdp> { cdp = await startApp(); return cdp; },
+    /** The app opened again. The engine stops with the app that quits; the app would start it anew, here the harness does (the app's own engine is a stub). */
+    async openApp(): Promise<{ cdp: Cdp; rpc: MossClient }> {
+      const gone = await over(daemon, 10_000);
+      const engine = gone ? again.startEngine() : connect();
+      cdp = await startApp();
+      return { cdp, rpc: await engine };
+    },
   };
   const script = process.argv[2]!;
   const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess; again: typeof again }): Promise<void> };
