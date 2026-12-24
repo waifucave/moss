@@ -2724,7 +2724,13 @@ export class DurableSessionHost implements SessionHost {
     // What is shown changes only with the runs, the late copies here and the deliveries this log has taken: not with each
     // record the log gains (a streamed reply's), so a live read costs a key, never the files again.
     const late = this.#lateOf(s);
-    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}`;
+    // What came in and isn't on the drive yet can't be shown: until it can, its message is shown as it waited.
+    const log = this.#logOf(s), told = log.told;
+    const coming: LateHeld = { seen: new Set(), origins: new Set() };
+    if (told < log.length) for (const r of log.read(told, log.length)) holdLate(coming, r);
+    const here = (origin: string): boolean => late.origins.has(origin) && !coming.origins.has(origin);
+    const taken = (d: string): boolean => { const at = seenDelivery(s.deliveryIds, d); return at !== undefined && at.seq < told; };
+    const key = `${list.map((e) => e.id).join(",")}\u0000${late.origins.size}\u0000${s.deliveryIds.size}\u0000${told < log.length ? `${told}-${log.length}` : ""}`;
     if (s.shown !== undefined && s.shown.key === key) return s.shown;
     const files = (s.earlierFiles ??= new Map());
     const computer = this.#computer ?? "this environment";
@@ -2747,14 +2753,14 @@ export class DurableSessionHost implements SessionHost {
         const seq = base + 1 + Math.min(EARLIER_SHOWN_SPAN - 2, Math.max(0, r.seq - e.fromSeq));
         seqOf.set(originKey(first), seq);
         // Its late copy is here, or the computer running it had this very message already: shown as that.
-        if (late.origins.has(originKey(first))) continue;
+        if (here(originKey(first))) continue;
         const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
-        if (d !== undefined && seenDelivery(s.deliveryIds, d) !== undefined) continue;
+        if (d !== undefined && taken(d)) continue;
         const own = (r as { lateFrom?: unknown }).lateFrom;
         run.push({ ...structuredClone(r), seq, sessionId: s.meta.id, late: true, lateFrom: own ?? { computer, seq: r.seq, ts: r.ts } } as unknown as SessionRecord);
       }
       if (run.length === 0 || onlyOpening(run)) return;
-      if (!late.origins.has(originKey({ seq: -1, ts: 0, note: `e:${e.id}` }))) {
+      if (!here(originKey({ seq: -1, ts: 0, note: `e:${e.id}` }))) {
         records.push({ type: "input", disposition: "note", input: earlierNote(computer), seq: base, sessionId: s.meta.id, ts: e.at, late: true } as unknown as SessionRecord);
       }
       records.push(...run);
