@@ -436,9 +436,13 @@ async function main(): Promise<void> {
           took.push(`${name} ${shown ? "shown" : "hidden"} ${width}x${height}: ${said === "" ? `${Date.now() - at} ms` : said}`);
         }
       }
+      // Shown again, it stands in its own window as before.
+      appWindow.showInactive();
+      const back = await evalIn(h, t.id, "innerWidth + 'x' + innerHeight");
+      if (back !== "390x667") { ok = false; took.push(`${name} back in its window: ${back}`); }
+      if (name === "reader" && !appWindow.contentView.children.some((v) => (v as unknown as { webContents?: { getURL(): string } }).webContents?.getURL().endsWith("/still") === true)) { ok = false; took.push("the view didn't come back to its window"); }
       await h.command(t.id, { kind: "close" });
     }
-    appWindow.showInactive();
     return { ok, detail: took };
   });
 
