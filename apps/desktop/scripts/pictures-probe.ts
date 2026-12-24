@@ -202,6 +202,13 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       directive: calls([{ tool: "Bash", input: { command: "touch ~/permission-card-test.txt && ls -l ~/permission-card-test.txt", description: "Create an empty test file in your home folder" } }]),
       reply: "Creating an empty test file in your home folder. It’s outside this session’s folder, so it should ask you first.",
     },
+    // A connector its agent proposes: the tool is looked for first, as an agent does.
+    { phrase: SUGGEST_FIRST, title: "Fix the login", directive: calls([{ tool: "Glossary", input: { load: "Suggest" } }]), reply: "I’ll see what I have for that.", afterTools: "I can’t read your issues yet. Shall I look for a way?" },
+    {
+      phrase: SUGGEST, title: "Fix the login",
+      directive: calls([{ tool: "Suggest", input: { id: "linear", why: "To read the issue you named, with what your customers wrote under it." } }]),
+      reply: "Linear has its own service for that.", afterTools: "I asked you on a card whether to connect Linear. With it I could read the issue itself.",
+    },
     { phrase: LOOK_HELPER, title: "Check the menus", reply: "The answer is with the release notes now." },
     // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
     { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
@@ -218,6 +225,8 @@ const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one 
 const LOOK_NEXT = "Looks good, build it";
 const LOOK_CARD_FIRST = "Have a look around the folder first";
 const LOOK_CARD = "Do something that needs my permission, please";
+const SUGGEST_FIRST = "Fix the login the way the issue in Linear says";
+const SUGGEST = "Yes, find something that can read it";
 const LOOK_REPORT = "I went through every screen of the mobile app";
 const LOOK_HELPER = "Check which screens still have the old menu and tell the release notes session";
 const LOOK_MESSAGE = [
@@ -1337,6 +1346,25 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     await islandWith("06", "island-approval-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the approval card was not answered: ${why(e)}`));
+  });
+
+  // A connector: the one an agent proposes, one the person adds that MOSS knows, and one at an address it doesn't know.
+  await scene(cdp, "05", "a connector's OK card", 6 * 60_000, async () => {
+    const id = await start(web, SUGGEST_FIRST);
+    await openSession(id);
+    await until("the first answer", 120_000, async () => ((await rpc.request<{ session: { status?: string } }>("session.get", { id })).session.status === "idle" ? true : undefined));
+    await rpc.request("session.send", { id, message: { text: SUGGEST, clientMessageId: crypto.randomUUID() } });
+    const pictured = async (name: string, card: CardRow) => {
+      await sleep(2_500);
+      await shoot(cdp, "05", name);
+      await islandWith("06", `island-${name}`, card.id);
+      await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
+    };
+    await pictured("suggest-card", await cardFor((c) => c.pluginId === "mcp-linear", 120_000));
+    for (const [name, value] of [["connector-card", "https://mcp.notion.com/mcp"], ["unknown-connector-card", "https://mcp.tracker.example/mcp"]] as const) {
+      const made = await rpc.request<{ id: string }>("plugin.install", { source: { from: "wrap", kind: "mcp-url", value } }, 60_000);
+      await pictured(name, await cardFor((c) => c.pluginId === made.id, 30_000));
+    }
   });
 
   await scene(cdp, "05", "a plugin's OK card", 4 * 60_000, async () => {

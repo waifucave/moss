@@ -169,23 +169,26 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
 
   test("the bot proposes one with Suggest: the person's card says who wanted it, and their no leaves nothing of it", async () => {
     await say("Glossary", { load: "Suggest" });
-    expect(await say("Suggest", { id: "linear" })).toContain("The user is asked on a card whether to add it");
+    expect(await say("Suggest", { id: "linear", why: "To read your issues" })).toContain("The user is asked on a card whether to add it");
     const card = await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok"));
     expect(JSON.stringify(card.fields)).toContain("mcp.linear.app");
     expect(JSON.stringify(card.fields)).toContain("Wanted by");
+    expect(card.fields.title).toEqual({ type: "text", text: "Connect Linear?" });
+    expect(JSON.stringify(card.fields.reason)).toMatch(/The bot .+To read your issues/);
+    expect(JSON.stringify(card.fields)).not.toContain("You added it");
     const added = async () => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === "mcp-linear");
     expect(await added()).toBe(true);
     await press(card, "deny");
     await until("it gone again", async () => !(await added()));
-    expect(await say("Suggest", { id: "linear" })).toContain("The user said no to this one in this session");
+    expect(await say("Suggest", { id: "linear", why: "To read your issues" })).toContain("The user said no to this one in this session");
     expect((await cards()).filter((c) => c.kind === "plugin-ok")).toEqual([]);
   }, 120_000);
 
   test("the no, and a proposal that waits, outlast an engine that starts again; once that one is answered the bot may propose the next", async () => {
-    await say("Suggest", { id: "notion" });
+    await say("Suggest", { id: "notion", why: "To read your issues" });
     await restart();
     await until("the bot again", async () => ((await app.request("bot.records").catch(() => ({ bots: [] }))) as { bots: { mainSession: string }[] }).bots[0]?.mainSession === session);
-    const last = async (id: string) => { const was = (await say("Glossary", { load: "Suggest" })).length; return (await say("Suggest", { id })).slice(was); };
+    const last = async (id: string) => { const was = (await say("Glossary", { load: "Suggest" })).length; return (await say("Suggest", { id, why: "To read your issues" })).slice(was); };
     expect(await last("linear")).toContain("The user said no to this one in this session");
     expect(await last("sentry")).toContain("One proposal of this session waits");
     const has = async (plugin: string) => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === plugin);

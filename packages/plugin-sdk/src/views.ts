@@ -295,6 +295,12 @@ export type PluginDetail = {
       name: string;
       version: string;
     };
+    wanted?: {
+      by: string;
+      why?: string;
+      about?: string[];
+      asked?: true;
+    };
   };
   capabilities: string[];
   networkHosts: string[];

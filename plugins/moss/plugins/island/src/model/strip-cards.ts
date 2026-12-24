@@ -56,6 +56,6 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
       ...options,
     };
     if (c.kind === "elicitation") return { ...base, kind: "link" as const };
-    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "change" && (c.subject === "local-model" || c.subject === "default-model") ? { titled: true as const } : {}), ...(c.access !== undefined ? { access: c.access } : {}) };
+    return { ...base, kind: "approval" as const, ...(c.kind === "tool" || c.kind === "agent-permission" ? { tool: true } : {}), ...(c.kind === "plugin-ok" || (c.kind === "change" && (c.subject === "local-model" || c.subject === "default-model")) ? { titled: true as const } : {}), ...(c.access !== undefined ? { access: c.access } : {}) };
   });
 }
