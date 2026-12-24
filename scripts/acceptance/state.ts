@@ -47,11 +47,18 @@ export interface KeptState {
   /** The second engine the run paired with (the old build's own engine, on its own home under the state dir): how to
    *  start it again (its daemon script and the tree it is in), each engine's loopback link port, and the file on its disk
    *  the bot read through the link, with its text. */
-  peer?: { user: string; home: string; daemon: string; cwd: string; alphaPort: string; betaPort: string; file: string; text: string; self?: string };
+  peer?: { user: string; home: string; daemon: string; cwd: string; alphaPort: string; betaPort: string; file: string; text: string; self?: string;
+    /** The link program the old build's engines ran on: the peer, still on the old build, runs on it again. */ link?: string };
+  /** The person's own chat in MOSS Code, and the tag its reply carries. */
+  chat?: { id: string; tag: string };
+  /** The tools OpenSky's server listed on the old build. */
+  opensky?: string[];
   /** Why the run left no memory note, routine or pairing (the old half's row's own words). */
   memoryMissing?: string;
   routineMissing?: string;
   peerMissing?: string;
+  chatMissing?: string;
+  openskyMissing?: string;
 }
 
 /** Where the kept things live under the state dir. A state the old install's own run left (the build before the
@@ -138,7 +145,9 @@ export function readState(dir: string): KeptState {
   if (s.memory !== undefined && !strings(s.memory, ["bot", "file", "text"])) throw new Error(`${file}'s memory isn't { bot, file, text }`);
   if (s.routine !== undefined && !strings(s.routine, ["id", "bot", "name", "schedule", "tag"])) throw new Error(`${file}'s routine isn't { id, bot, name, schedule, tag }`);
   if (s.peer !== undefined && !strings(s.peer, ["user", "home", "daemon", "cwd", "alphaPort", "betaPort", "file", "text"])) throw new Error(`${file}'s peer isn't { user, home, daemon, cwd, alphaPort, betaPort, file, text }`);
-  for (const k of ["memoryMissing", "routineMissing", "peerMissing"] as const) if (s[k] !== undefined && typeof s[k] !== "string") throw new Error(`${file}'s ${k} isn't a string`);
+  if (s.chat !== undefined && !strings(s.chat, ["id", "tag"])) throw new Error(`${file}'s chat isn't { id, tag }`);
+  if (s.opensky !== undefined && !(Array.isArray(s.opensky) && s.opensky.every((t) => typeof t === "string"))) throw new Error(`${file}'s opensky isn't a list of names`);
+  for (const k of ["memoryMissing", "routineMissing", "peerMissing", "chatMissing", "openskyMissing"] as const) if (s[k] !== undefined && typeof s[k] !== "string") throw new Error(`${file}'s ${k} isn't a string`);
   // An old install's state: its home and keychain file are there; this build's home is made fresh.
   const paths = statePaths(dir);
   const missing = (paths.oldHome === undefined ? [paths.home, paths.user, paths.keychain] : [paths.oldHome, paths.user, paths.keychain]).filter((p) => !existsSync(p));
@@ -182,7 +191,9 @@ export type KeptThing =
   | "setting" // notifications.needsYou as the Settings page flipped it
   | "memory" // a bot's memory note (upgrade-kept-step.ts)
   | "routine" // a routine on a schedule
-  | "peer"; // a pairing with a second engine
+  | "peer" // a pairing with a second engine
+  | "chat" // a chat of the person's own
+  | "opensky"; // computer use's tools, as listed
 
 /** THE list of what the upgrade pair's old half (`--keep-state`) runs: only the rows that make state the new half reads,
  *  in the full run's order, each with what it makes and why it is here. Nothing else runs in the old half (run.ts): a
@@ -201,6 +212,8 @@ export const OLD_HALF_PLAN: readonly { step: string; makes: readonly KeptThing[]
   { step: KEEP_STEPS[0]!, makes: ["memory"], why: "the memory note the new build must keep byte for byte" },
   { step: KEEP_STEPS[1]!, makes: ["routine"], why: "the scheduled routine the new build must list and fire" },
   { step: KEEP_STEPS[2]!, makes: ["peer"], why: "the pairing the new build must keep with no new card" },
+  { step: KEEP_STEPS[3]!, makes: ["chat"], why: "the chat the new build must list and go on with" },
+  { step: KEEP_STEPS[4]!, makes: ["opensky"], why: "computer use, which must still be there after the update" },
 ];
 
 /** What each row of the upgrade's new half (steps.ts UPGRADE_STEPS, by name) reads of the old half's state. A unit row
@@ -221,6 +234,8 @@ export const UPGRADE_READS: Readonly<Record<string, readonly KeptThing[]>> = {
   [UPGRADE_KEPT_NAMES[0]!]: ["memory", "session"],
   [UPGRADE_KEPT_NAMES[1]!]: ["routine"],
   [UPGRADE_KEPT_NAMES[2]!]: ["peer"],
+  [UPGRADE_KEPT_NAMES[3]!]: ["chat"],
+  [UPGRADE_KEPT_NAMES[4]!]: ["opensky"],
 };
 
 /** The full run's steps the upgrade's old half must pass: OLD_HALF_PLAN's, whose state the new half reads. */

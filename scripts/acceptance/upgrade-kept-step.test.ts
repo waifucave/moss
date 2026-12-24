@@ -4,7 +4,7 @@ import { OLD_HALF_STATE_STEPS, oldHalfRow } from "./state";
 import { units, unitOf } from "./shards";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KEEP_STEPS, NO_LINK_SEAM, UPGRADE_KEPT_STEPS, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
+import { KEEP_STEPS, NO_LINK_SEAM, UPGRADE_KEPT_STEPS, keptPairGate, keptRoutineTag, keptRoutineWrong, linkSeamProblem, memoryNote, openSkyListed, pairingCards, type ListedRoutine } from "./upgrade-kept-step";
 
 describe("the upgrade's kept-state rows: their places in the tables", () => {
   test("the old half's rows come just before the idle row, which stays last; the new half's after the eleven rows before them", () => {
@@ -27,6 +27,13 @@ describe("the upgrade's kept-state rows: their places in the tables", () => {
     const chain = units().find((u) => u.id === "chain")!.rows;
     expect(chain.slice(-KEEP_STEPS.length)).toEqual([...KEEP_STEPS]);
   });
+});
+
+test("OpenSky's tools are the ones its server listed last; a listing that failed is none", () => {
+  const failed = "[plugins] plugin MCP moss/opensky/opensky: its tools couldn't be listed: the plugin's MCP channel closed during the call; trying again in 5 s\n";
+  expect(openSkyListed(failed)).toBeUndefined();
+  expect(openSkyListed(`${failed}[plugins] plugin MCP moss/web/web: listed 2 tool(s): WebSearch, WebFetch\n`)).toBeUndefined();
+  expect(openSkyListed(`${failed}[plugins] plugin MCP moss/opensky/opensky: listed 2 tool(s): js, js_reset (after 1 try)\n`)).toEqual(["js", "js_reset"]);
 });
 
 describe("the kept routine", () => {
