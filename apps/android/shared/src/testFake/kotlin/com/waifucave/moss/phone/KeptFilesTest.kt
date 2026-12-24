@@ -5,6 +5,7 @@ import com.waifucave.moss.phone.client.FetchedFiles
 import com.waifucave.moss.phone.client.KeptFileSamples
 import com.waifucave.moss.phone.model.FileAt
 import com.waifucave.moss.phone.model.KeptFile
+import com.waifucave.moss.phone.model.byteCount
 import com.waifucave.moss.phone.model.wordsAlone
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.KeptFiles
@@ -75,6 +76,12 @@ class KeptFilesTest {
         kept.ask(ids)
         assertEquals("Deleted from the library", kept.line(file, message))
         assertEquals(false, got?.exists())
+    }
+
+    /** One file has one size, on both phones and on a Mac: counted in thousands. */
+    @Test fun aSizeIsWrittenAsOnTheIPhone() {
+        assertEquals(listOf("0 bytes", "999 bytes", "18 KB", "2.3 MB", "48 MB", "1 MB", "1.24 GB", "52.4 MB"),
+            listOf(0L, 999, 18_400, 2_310_000, 48_000_000, 999_960, 1_240_000_000, 52_428_800).map(::byteCount))
     }
 
     /** What the person attached is fetched by its id; their words stand without its place in them. */

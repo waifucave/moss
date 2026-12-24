@@ -1126,7 +1126,8 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        NameText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text)
+                        // (A second line at a large text, so its ending stays readable.)
+                        FadingText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, maxLines = 2)
                         line?.let { Text(it, style = MossType.footnote, color = c.secondary) }
                     }
                     Spacer(Modifier.width(20.dp))
