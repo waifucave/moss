@@ -474,7 +474,8 @@ pub enum ItemKind {
     /// `answers_question` is the `callId` of a bot's open question this message answers or skips (`answersQuestion`):
     /// the conversation draws it as that question's answer, from the question's own record, never from these words.
     /// `disposition` is what the engine did with it when it arrived (`queued`: it waits for the next turn).
-    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition> },
+    /// `files`: what they attached, drawn as a reply's files are, with the state `attached`; fetched by `file` (`attached_file`).
+    User { text: String, device: Option<String>, answers_question: Option<String>, disposition: Option<Disposition>, files: Vec<ReplyFile> },
     /// The bot's or the agent's reply (`assistant_message`), with the pictures its Markdown images named.
     Assistant { text: String, files: Vec<ReplyFile> },
     /// The files one `send_file` call showed (`reply_files`), at the call's place.
@@ -535,7 +536,7 @@ pub struct ReplyFile {
     pub n: u32,
     pub name: String,
     pub picture: bool,
-    /// `ok`, `too_large` or `unchecked` as the engine recorded it.
+    /// `ok`, `too_large` or `unchecked` as the engine recorded it; `attached`: the person's own.
     pub state: String,
     pub size: Option<u64>,
     /// Base64 JPEG, at most the engine's preview cap; `None` draws a card.
@@ -555,8 +556,9 @@ fn kept_file_id(id: &str) -> bool {
 pub struct KeptFile {
     pub id: String,
     pub state: String,
-    /// The environment it lies on, when that isn't the one that was asked.
+    /// The environment it lies on; an older MOSS says it only of one that is `away`.
     pub on: Option<String>,
+    pub size: Option<u64>,
 }
 
 /// The most ids one `library.files` takes.
@@ -575,9 +577,21 @@ pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<Kept
         .filter_map(|f| {
             let id = raw_str(f, "id").filter(|i| ids.iter().any(|a| a == i))?.to_string();
             let state = raw_str(f, "state").filter(|s| ["ready", "away", "deleted"].contains(s)).unwrap_or("none").to_string();
-            Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()) })
+            Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
         })
         .collect())
+}
+
+/// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
+fn attached(v: &Value) -> Vec<ReplyFile> {
+    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((text(f, "path", 255).filter(|t| !t.trim().is_empty())?, picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
+    of("images", true)
+        .into_iter()
+        .chain(of("files", false))
+        .take(20)
+        .zip(1..)
+        .map(|((name, picture, file), n)| ReplyFile { n, name, picture, state: "attached".into(), size: None, preview: None, file })
+        .collect()
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -908,7 +922,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
     let seq = get(v, "seq").and_then(Value::as_u64)?;
     let msg = |k: &str| text(v, k, MESSAGE_MAX);
     let kind = match kind_name {
-        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v) },
+        "user_message" => ItemKind::User { text: msg("text")?, device: value(v, "device", 64), answers_question: call_id(v, "answersQuestion", 200), disposition: disposition(v), files: attached(v) },
         "assistant_message" => ItemKind::Assistant { text: msg("text")?, files: reply_files(v) },
         "reply_files" => {
             let files = reply_files(v);
@@ -2438,8 +2452,8 @@ impl AskQuestion {
 impl SessionItem {
     pub fn size(&self) -> usize {
         let kind = match &self.kind {
-            ItemKind::User { text, device, answers_question, disposition } =>
-                text.len() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
+            ItemKind::User { text, device, answers_question, disposition, files } =>
+                text.len() + files.iter().map(|f| f.name.len()).sum::<usize>() + opt(device) + opt(answers_question) + if let Some(Disposition::Other { value }) = disposition { value.len() } else { 0 },
             ItemKind::Assistant { text, .. } | ItemKind::FromPlugin { text } | ItemKind::TurnError { text } => text.len(),
             ItemKind::ReplyFiles { files, .. } => files.iter().map(|f| f.name.len() + f.preview.as_ref().map_or(0, String::len)).sum::<usize>(),
             ItemKind::FromSession { session, text } => opt(session) + text.len(),

@@ -187,6 +187,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
+    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
@@ -326,6 +327,7 @@ public protocol CoreLink: AnyObject, Sendable {
 
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
     func reach() -> LinkReach { state() == .up ? .up : .trying }

@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 enum BotTab { case chat, routines, files }
@@ -55,13 +56,13 @@ private struct BotFiles: View {
     @State private var older = [ChatMessage]()
     @State private var cursor: Int64?
     @State private var scanned = false
-    @State private var share: ShareFile?
+    @State private var open: URL?
     @State private var failed = false
     @State private var fetching = false
     @State private var paging = false
 
     nonisolated private static func carriesFiles(_ message: ChatMessage) -> Bool {
-        (message.role == .bot || message.role == .agent) && !message.files.isEmpty
+        [.bot, .agent, .user].contains(message.role) && !message.files.isEmpty
     }
 
     private var replies: [ChatMessage] {
@@ -101,8 +102,8 @@ private struct BotFiles: View {
                     fetching = true
                     Task {
                         defer { fetching = false }
-                        guard let url = await model.fetchReplyFile(file, in: message) else { failed = true; return }
-                        share = ShareFile(url: url)
+                        // (One that didn't come says why on its card.)
+                        open = await model.fetchReplyFile(file, in: message)
                     }
                 }
                 .buttonStyle(.plain)
@@ -128,7 +129,7 @@ private struct BotFiles: View {
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .navigationTitle("Files")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $share) { ShareSheet(url: $0.url) }
+        .quickLookPreview($open)
         .alert("Couldn’t load files", isPresented: $failed) { Button("OK") {} }
     }
 }

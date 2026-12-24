@@ -108,6 +108,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
+    /// `session.replyFile` for what the person attached to their message at `seq`, by its id in the library.
+    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
@@ -304,6 +306,7 @@ public extension EngineClient {
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data { throw NotAvailableYet("session.replyFile") }
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }
         return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]

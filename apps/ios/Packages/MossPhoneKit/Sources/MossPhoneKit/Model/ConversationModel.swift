@@ -166,21 +166,30 @@ public final class ConversationModel {
         loaded = true
     }
 
-    /// Fetches a file a reply listed, to a temp file for the share sheet: only a file an entry in this
-    /// conversation lists (by the message's own `seq` and the entry's `n`); the computer checks it again.
+    /// Fetches a file of a message, to open it: one a reply listed (by the message's own `seq` and the entry's `n`), or one the person attached
+    /// (by its id in the library); the computer checks it again. One the library keeps is got once.
     public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
         guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
         guard !keptFiles.isGetting(file, in: message) else { return nil }
+        if let copy = keptFiles.copy(file) { return copy }
         keptFiles.gets(file, in: message, true)
         defer { keptFiles.gets(file, in: message, false) }
-        guard let data = try? await client.replyFile(session: sessionID, seq: seq, n: file.n) else {
+        do {
+            let data: Data
+            if file.state == "attached" {
+                guard let id = file.file else { return nil }
+                data = try await client.attachedFile(session: sessionID, seq: seq, file: id)
+            } else { data = try await client.replyFile(session: sessionID, seq: seq, n: file.n) }
+            if let kept = try keptFiles.keep(data, file) { return kept }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(FetchedFiles.safe(file.name))
+            try data.write(to: url, options: .atomic)
+            return url
+        } catch {
+            keptFiles.refuse(file, in: message, (error as? EnvironmentRefused)?.words ?? "Couldn't get it. Press to try again.")
             // Its card says why, when the library knows: its environment went off, or the person deleted it.
             await keptFiles.ask([file.file].compactMap { $0 })
             return nil
         }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
-        do { try data.write(to: url, options: .atomic) } catch { return nil }
-        return url
     }
 
     /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.

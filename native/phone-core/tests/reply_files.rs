@@ -102,3 +102,17 @@ async fn a_kept_file_is_asked_after_by_its_id_and_an_unknown_state_is_opened_as_
     assert!(engine::library_files(&c, vec![]).await.unwrap().is_empty());
     assert_eq!(c.0.lock().unwrap().len(), 1, "nothing to ask, nothing asked");
 }
+
+#[test]
+fn what_the_person_attached_comes_with_their_message() {
+    let id = format!("file_{}", "a".repeat(32));
+    let v = json!({
+        "type": "user_message", "seq": 4, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "Look at [Image #1] and [File #1] [File #2]",
+        "images": [{ "n": 1, "path": "cat.png", "file": id }],
+        "files": [{ "n": 1, "path": "report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }]
+    });
+    let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
+    let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file };
+    // One whose id isn't one is shown by its name; one without a name isn't shown.
+    assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None)]);
+}

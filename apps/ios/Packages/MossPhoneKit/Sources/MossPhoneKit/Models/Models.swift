@@ -138,7 +138,7 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var n: Int
     public var name: String
     public var picture: Bool
-    /// `ok`, `too_large` or `unchecked`, as the engine recorded it.
+    /// `ok`, `too_large` or `unchecked`, as the engine recorded it; `attached`: the person's own.
     public var state: String
     public var size: Int64?
     public var preview: String?
@@ -146,6 +146,14 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var file: String?
     public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
         self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    }
+}
+
+public extension ChatMessage {
+    /// The person's words without the places of what they attached (`[File #1]`): the cards under them show those.
+    var wordsAlone: String {
+        guard role == .user, !files.isEmpty else { return text }
+        return text.replacingOccurrences(of: #"[ \t]*\[(?:Image|File) #[0-9]{1,3}\]"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

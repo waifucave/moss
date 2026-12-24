@@ -1193,6 +1193,13 @@ public actor FakeEngineClient: EngineClient {
         replyFileRequests.append((session, seq, n))
         return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
     }
+    public private(set) var attachedRequests: [(session: String, seq: Int64, file: String)] = []
+    public func attachedFile(session: String, seq: Int64, file: String) async throws -> Data {
+        try await maybeFail()
+        attachedRequests.append((session, seq, file))
+        if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
+        return Data("attached".utf8)
+    }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
         try await maybeFail()

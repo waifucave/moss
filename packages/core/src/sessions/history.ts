@@ -245,7 +245,8 @@ function capEventInner(event: SessionEvent, outputCap: number = DEFAULT_OUTPUT_C
 
 /** What the phone is shown of an attachment's path: its last component, never a `/` (a bare `/` reads "file"). */
 export function phoneAttachmentName(path: string): string {
-  const name = path.split("/").filter((part) => part.length > 0).pop() ?? "";
+  // (A Windows path is told by its drive or its share; elsewhere a backslash may be part of a name.)
+  const name = path.split(/^(?:[A-Za-z]:|\\\\)/.test(path) ? /[\\/]/ : "/").filter((part) => part.length > 0).pop() ?? "";
   return name.length > 0 ? name : "file";
 }
 

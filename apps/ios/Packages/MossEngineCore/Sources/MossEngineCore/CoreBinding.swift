@@ -160,10 +160,10 @@ enum Records {
             text.isEmpty ? .other : .message(ChatMessage(id: i.id, role: role, text: text, at: i.at))
         }
         switch i.kind {
-        case .user(let text, _, let answers, let disposition):
-            guard !text.isEmpty else { return .other }
+        case .user(let text, _, let answers, let disposition, let files):
+            guard !text.isEmpty || !files.isEmpty else { return .other }
             // A message that arrived `queued` waits for the next turn; later events change that (the client's `DeliveryTracker`).
-            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil))
+            return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers, delivery: disposition == .queued ? .queued : nil, files: files.map(replyFile)))
         case .assistant(let text, let files):
             let mapped = files.map(replyFile)
             if text.isEmpty && mapped.isEmpty { return .other }
@@ -425,7 +425,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
     }
     func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
-        try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on) } }
+        try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
+    }
+    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data {
+        try await mapped { try await c.attachedFile(session: session, seq: seq, file: file) }
     }
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
