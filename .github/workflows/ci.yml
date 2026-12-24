@@ -1501,7 +1501,7 @@ jobs:
 
       - name: An agent backend's bare command on PATH (its .exe or .cmd on Windows)
         working-directory: packages/core
-        run: bun test --timeout 30000 src/agents/tests/windows-path.test.ts
+        run: bun test --timeout 30000 src/agents/tests/windows-path.test.ts src/agents/tests/typed-windows.test.ts
 
       # The secrets file on Windows (lane SF, spec §9.1): the real Credential Manager holds the file's key (a throwaway
       # service the test makes and removes), the file's ACL is read back from icacls, and the writers of several processes
