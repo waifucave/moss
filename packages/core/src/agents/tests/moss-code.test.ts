@@ -112,8 +112,8 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(opened).toEqual([true, false, true]);
   });
 
-  /** A session, its next messages, and what the runtime was started with each time. */
-  async function sizes(window: (model: string) => number = () => 1_000_000, over: (q: ReturnType<typeof sdkQuery>) => object = () => ({}), durableHost = true) {
+  /** A session, its next messages, and what the runtime was started with each time. Its window is the catalog's: the runtime says none here. */
+  async function sizes(window: (model: string) => number = () => 1_000_000, over: (q: ReturnType<typeof sdkQuery>) => object = () => ({ contextUsage: async () => null }), durableHost = true) {
     const opened: (number | undefined)[] = [];
     const w = make(spawn, { ...(durableHost ? { durableHost } : {}), contextWindowOf: window, query: (args) => { opened.push(args.options.compactionThreshold); const q = sdkQuery(args); return Object.assign(q, over(q)); } });
     const { sessionId } = await w.manager.start({

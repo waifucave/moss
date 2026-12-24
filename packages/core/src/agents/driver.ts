@@ -17,7 +17,7 @@
 //   session's log through the agent's own words or a tool call's input.
 import type { PromptPicture } from "./acp/session";
 import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
-import { CONTEXT_EVENT, fillOf } from "../sessions/context-kept";
+import { CONTEXT_EVENT } from "../sessions/context-kept";
 import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
@@ -69,6 +69,9 @@ export interface AgentDriverOptions {
   /** A turn failed and the agent's process was stopped, but the session stays open: revoke the token, stop watching,
    *  clear what belonged to that process. The next turn's `start()` brings a new one. */
   released?(): void;
+  /** The model the session runs on now, its default for one with none of its own; and what fills its context, each time the agent says it. */
+  runsOn?(): string | undefined;
+  filled?(fill: SessionContextFill): void;
   /** How long text may wait before it is recorded. */
   coalesceMs?: number;
   /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
@@ -158,13 +161,13 @@ export function usageOf(end: AgentTurnEnd): { usage?: { inputTokens: number; out
 const CONTEXT_MS = 3_000;
 
 /** What fills the agent's context now; null where it can't say, undefined for an agent that never does. */
-async function contextOf(session: AgentSession): Promise<SessionContextFill | null | undefined> {
+async function contextOf(session: AgentSession, model: string | undefined): Promise<SessionContextFill | null | undefined> {
   if (session.contextUsage === undefined) return undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), CONTEXT_MS); });
   try {
-    const usage = await Promise.race([session.contextUsage(), late]);
-    return usage === null ? null : fillOf(usage);
+    const fill = await Promise.race([session.contextUsage(), late]);
+    return fill === null || model === undefined ? fill : { ...fill, model };
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
@@ -198,13 +201,19 @@ export class AgentDriver implements SessionDriver {
       const session = await this.#ensure();
       if (signal.aborted || session.compact === undefined) return { compacted: false };
       const done = await session.compact(signal);
-      const fill = done.compacted ? await contextOf(session) : undefined;
+      const fill = done.compacted ? await this.#context(session) : undefined;
       return fill === undefined ? done : { ...done, fill };
     };
   }
 
   /** There only for an agent whose conversation MOSS can compact: the session host reads its presence. */
   readonly compact?: NonNullable<SessionDriver["compact"]>;
+
+  async #context(session: AgentSession): Promise<SessionContextFill | null | undefined> {
+    const fill = await contextOf(session, this.#opts.runsOn?.());
+    if (fill) this.#opts.filled?.(fill);
+    return fill;
+  }
 
   get session(): AgentSession | undefined {
     return this.#session;
@@ -436,7 +445,7 @@ export class AgentDriver implements SessionDriver {
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
-      const fill = await contextOf(session);
+      const fill = await this.#context(session);
       if (fill !== undefined) this.#record(ctl, { type: CONTEXT_EVENT, fill });
       switch (end.stopReason) {
         case "cancelled":

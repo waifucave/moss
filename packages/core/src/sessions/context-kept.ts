@@ -37,6 +37,13 @@ export function keepContext(home: string, session: string, said: unknown, at: nu
   writeJsonAtomic(file(home, session), { at, fill: fill.data }, { mode: 0o600 });
 }
 
+/** A session's window, wherever it is asked: what its runtime said, while it runs on the model that was said of (or here nobody knows which);
+ *  before that, and for another model, what the catalog says. */
+export function windowOf(said: Pick<SessionContextFill, "model" | "window"> | undefined, model: string | undefined, catalog?: (model: string) => number | undefined): number | undefined {
+  if (said !== undefined && (model === undefined || said.model === undefined || said.model === model)) return said.window;
+  return model === undefined ? undefined : catalog?.(model);
+}
+
 export function keptContext(home: string, session: string): KeptContext | undefined {
   try {
     const kept = JSON.parse(readFileSync(file(home, session), "utf8")) as { at?: unknown; fill?: unknown };

@@ -9,7 +9,7 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
 import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
 import { personGit } from "../work/git";
-import { keepContext } from "../context-kept";
+import { keepContext, windowOf } from "../context-kept";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
@@ -301,6 +301,29 @@ describe("the session panels' reads", () => {
     expect(((await m["session.diff"]!({ id: "s_code" }, as("moss/panel-diff"))) as { files: unknown[] }).files.length).toBe(4);
     // The user's own clients are as they were.
     expect(((await m["session.diff"]!({ id: "s_code" }, USER)) as { files: unknown[] }).files.length).toBe(4);
+  });
+
+  test("a session's window is what its runtime said of the model it runs on, else the catalog's", () => {
+    const catalog = (m: string) => (m === "a/known" ? 1_000_000 : undefined);
+    expect(windowOf({ model: "a/known", window: 200_000 }, "a/known", catalog)).toBe(200_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf({ model: "a/other", window: 200_000 }, "a/new", catalog)).toBeUndefined();
+    // On another environment by its own default: only what was said is known.
+    expect(windowOf({ model: "a/other", window: 200_000 }, undefined, catalog)).toBe(200_000);
+    expect(windowOf(undefined, "a/known", catalog)).toBe(1_000_000);
+    expect(windowOf(undefined, undefined, catalog)).toBeUndefined();
+  });
+
+  test("session.context of a session another environment keeps is that one's answer; with that one away, what is known here", async () => {
+    const there = { used: 0.5, tokens: 100_000, window: 200_000, place: { limit: 200_000, room: 16_000 } };
+    const asked: unknown[] = [];
+    const read = (answer: () => Promise<unknown>) => sessionPanelMethods({
+      home: temp("home"), view: () => view(), history: () => [turn(1, 50_000)], length: () => 1, localFolder: () => ({ reason: "" }), contextWindowOf: () => 1_000_000,
+      contextThere: (v, parts) => { asked.push([v.id, parts]); return answer(); },
+    })["session.context"]!({ id: "s_code", parts: true }, USER);
+    expect(await read(async () => there)).toEqual(there);
+    expect(await read(async () => { throw new Error("away"); })).toMatchObject({ tokens: 50_000, window: 1_000_000 });
+    expect(asked).toEqual([["s_code", true], ["s_code", true]]);
   });
 
   test("session.connectors: the counts the daemon gives", async () => {

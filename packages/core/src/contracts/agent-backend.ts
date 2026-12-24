@@ -18,8 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
-import type { ContextUsage } from "@waifucave/clover-agent-sdk";
-import type { BackendMark, FileEdit, Os } from "@waifucave/moss-protocol";
+import type { BackendMark, FileEdit, Os, SessionContextFill } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
 import type { SandboxPolicy } from "./fence";
@@ -290,7 +289,7 @@ export interface AgentSession {
   /** Compacts the idle conversation (a backend with `compacts`). */
   compact?(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
   /** What fills its context now, part by part; null where nothing is known yet. Absent: it never says. */
-  contextUsage?(): Promise<ContextUsage | null>;
+  contextUsage?(): Promise<SessionContextFill | null>;
   /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
@@ -313,6 +312,8 @@ export interface AgentBackend {
   readonly compacts?: true;
   /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
   readonly compactsAt?: number;
+  /** The model a session with none of its own runs on now. */
+  defaultModel?(): string;
   detect(): Promise<AgentDetection>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {

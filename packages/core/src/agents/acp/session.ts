@@ -29,8 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
-import type { ContextUsage } from "@waifucave/clover-agent-sdk";
-import type { FileEdit, Level } from "@waifucave/moss-protocol";
+import type { FileEdit, Level, SessionContextFill } from "@waifucave/moss-protocol";
 import type {
   AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
 } from "../../contracts/agent-backend";
@@ -191,7 +190,7 @@ export interface InProcessAgent {
   canSteer(): boolean;
   steer(text: string): Promise<SteerOutcome>;
   compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
-  contextUsage(): Promise<ContextUsage | null>;
+  contextUsage(): Promise<SessionContextFill | null>;
 }
 
 /** The request agents take a message mid-turn by; one that has it says so at `initialize`. */
@@ -578,7 +577,7 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** What fills its context (MOSS's own agent's alone). */
-  get contextUsage(): (() => Promise<ContextUsage | null>) | undefined {
+  get contextUsage(): (() => Promise<SessionContextFill | null>) | undefined {
     const own = this.#inProcess;
     return own === undefined ? undefined : () => own.contextUsage();
   }

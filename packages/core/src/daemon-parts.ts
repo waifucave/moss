@@ -1088,12 +1088,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
+          contextThere: (v, parts) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionContext.name, params: { id: v.id, ...(parts ? { parts } : {}) } })),
+          agentWindowOf: (id) => agents?.manager.windowOf(id),
           compactPlaceOf: (id) => agents?.manager.compactPlace(id), compactingOf: (id) => s.host.compactingOf(id),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
           connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
         };
         const panels = sessionPanelMethods(panelDeps, wired.service);
-        sessionMethods = { ...made, [SESSIONS_METHODS.sessionConnectors.name]: panels[SESSIONS_METHODS.sessionConnectors.name]! };
+        sessionMethods = { ...made, ...Object.fromEntries([SESSIONS_METHODS.sessionConnectors.name, SESSIONS_METHODS.sessionContext.name].map((name) => [name, panels[name]!])) };
         Object.assign(input.handlers, laneMethodHandlers(panels));
         closers.push(() => wired.close());
         wired.start();

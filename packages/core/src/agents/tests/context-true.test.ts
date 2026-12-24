@@ -40,12 +40,13 @@ afterEach(async () => {
 });
 
 describeWithEmbeddedRuntime("the context card's numbers, from the real runtime", (spawn) => {
-  async function session() {
+  /** `catalog`: the window the catalog gives a model; `own`: the session has a model of its own, or goes by the default. */
+  async function session({ catalog = () => WINDOW, own = true, prompt = PLAIN }: { catalog?: (model: string) => number | undefined; own?: boolean; prompt?: string } = {}) {
     let w!: World;
     const server = fake = startFakeAnthropic({ key: KEY, writePath: "/nowhere", writeContent: "x", slowHoldMs: 2_000 });
     let provider: ReturnType<typeof botProviderFill>;
     w = world = new World({
-      durableHost: true, contextWindowOf: () => WINDOW,
+      durableHost: true, contextWindowOf: catalog,
       extraBackends: (wire, self) => {
         const secrets = new FileSecretStore(join(self.mossHome, "secrets.json"));
         provider = botProviderFill({
@@ -62,15 +63,16 @@ describeWithEmbeddedRuntime("the context card's numbers, from the real runtime",
     });
     await writeCredentialMaterial(new FileSecretStore(join(w.mossHome, "secrets.json")), MOSS_CREDENTIAL_INVENTORY.find((x) => x.provider === "anthropic")!.secretName, { kind: "api-key", key: KEY });
     const { sessionId } = await w.manager.start({
-      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: PLAIN, model: MODEL,
+      caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt, ...(own ? { model: MODEL } : {}),
     });
     const ends = () => w.host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
     const send = (text: string) => w.host.sendUser(sessionId, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
     const ended = (n: number, what: string) => waitFor(() => ends().length === n && w.host.get(sessionId)?.status === "idle", what, 60_000);
     const say = async (text: string) => { const n = ends().length + 1; await send(text); await ended(n, text.slice(0, 60)); };
-    await ended(1, "the first turn");
+    if (prompt !== "") await ended(1, "the first turn");
     const fill = () => keptContext(w.mossHome, sessionId)!.fill;
-    return { w, sessionId, say, send, ends, ended, fill, host: w.host as unknown as DurableSessionHost };
+    const places = async () => (await w.manager.offers(sessionId)).compactAt;
+    return { w, sessionId, say, send, ends, ended, fill, places, host: w.host as unknown as DurableSessionHost };
   }
 
   const whole = (f: SessionContextFill): void => { expect(sum(f)).toBe(f.tokens); expect(Math.min(...Object.values(f.parts))).toBeGreaterThanOrEqual(0); };
@@ -132,6 +134,35 @@ describeWithEmbeddedRuntime("the context card's numbers, from the real runtime",
     expect(await asked).toBe("compacted");
     expect([s.host.compactingOf(s.sessionId), s.ends().slice(turns)]).toEqual([undefined, ["end_turn"]]);
     await short();
+  });
+
+  test("a session has its sizes whatever its model is called: from the catalog before its first turn, on the default model too, and from what the runtime said after one", async () => {
+    // The default model, known to the catalog: nothing was said yet.
+    const waiting = await session({ own: false, prompt: "", catalog: (m) => (m === MODEL ? WINDOW : undefined) });
+    expect((await waiting.places())?.sizes.map((p) => p.limit)).toEqual([200_000, 150_000, 120_000, 100_000, 80_000]);
+    expect(waiting.w.manager.compactPlace(waiting.sessionId)).toEqual((await waiting.places())!.auto);
+    await waiting.w.close();
+    fake!.close();
+
+    // A model the catalog has under another name.
+    const s = await session({ own: false, catalog: () => undefined });
+    expect(s.fill()).toMatchObject({ model: MODEL, window: WINDOW });
+    expect([s.w.manager.windowOf(s.sessionId), (await s.places())?.auto.limit]).toEqual([WINDOW, WINDOW]);
+    await s.w.manager.setCompactAt(s.sessionId, 80_000);
+    expect(s.w.manager.compactPlace(s.sessionId)).toEqual({ limit: 80_000, room: 13_334 });
+    // It says it of that model alone: another one's window is not known before that one ran.
+    await s.w.manager.setModel(s.sessionId, "anthropic/claude-haiku-5-5");
+    expect([s.w.manager.windowOf(s.sessionId), await s.places()]).toEqual([undefined, undefined]);
+    await s.w.manager.setModel(s.sessionId, MODEL);
+
+    // Stopped, the session is the person's to go on with: its card and its size stay.
+    await s.w.host.stop(s.sessionId);
+    const rest = await s.w.manager.offers(s.sessionId);
+    expect([rest.compacts, rest.compactAt?.size]).toEqual([true, 80_000]);
+    await s.w.manager.setCompactAt(s.sessionId, 100_000);
+    expect(s.w.manager.compactPlace(s.sessionId)?.limit).toBe(100_000);
+    await s.say(PLAIN);
+    expect((await s.places())?.size).toBe(100_000);
   });
 
   test("at the size the person chose it is made short by itself: not before, and no request is larger than that size", async () => {

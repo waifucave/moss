@@ -19,7 +19,7 @@ import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
 import { osOpen } from "./reply-file-door";
-import { keptContext } from "./context-kept";
+import { keptContext, windowOf } from "./context-kept";
 import type { SessionRecord } from "../contracts/session-host";
 import type { NextMessages } from "./next-messages";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
@@ -50,6 +50,10 @@ export interface SessionPanelDeps {
   contextWindowOf?(model: string): number | undefined;
   /** Where a coding session's conversation is made short, where its agent takes a place for it (`AgentManager.compactPlace`). */
   compactPlaceOf?(id: string): SessionCompactPlace | undefined;
+  /** The window of an agent's session (`AgentManager.windowOf`). */
+  agentWindowOf?(id: string): number | undefined;
+  /** The same read on the computer that keeps the session; none: it is kept here. */
+  contextThere?(view: SessionView, parts: boolean): Promise<unknown> | undefined;
   /** Whether it is being made short now, or will be as its turn ends. */
   compactingOf?(id: string): "now" | "waits" | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
@@ -154,8 +158,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       // An agent's context is what its agent reports: one that reports none is said to, whatever its model's window.
       const agent = v.kind === "coding" || v.kind === "agent";
       const unknown = agent ? { reported: false as const } : null;
+      // Away or older: what this environment knows.
+      const there = agent ? await deps.contextThere?.(v, parts === true)?.catch(() => undefined) : undefined;
+      if (there !== undefined) return there as { reported: false };
       const kept = agent ? keptContext(deps.home, id) : undefined;
-      const window = kept?.fill.window ?? (v.model === undefined ? undefined : deps.contextWindowOf?.(v.model));
+      const window = agent && deps.agentWindowOf !== undefined ? deps.agentWindowOf(id) : windowOf(kept?.fill, v.model, deps.contextWindowOf);
       if (window === undefined || window <= 0) return unknown;
       const compacting = agent ? deps.compactingOf?.(id) : undefined;
       const place = agent ? deps.compactPlaceOf?.(id) : undefined;

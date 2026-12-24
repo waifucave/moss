@@ -517,6 +517,8 @@ export type SessionContextItem = z.infer<typeof SessionContextItem>;
 const ContextItems = z.array(SessionContextItem).max(1_000);
 /** What fills a coding session's context, part by part, as its agent said it. The parts together are `tokens`. */
 export const SessionContextFill = z.object({
+  /** The model it was said of, as the session names it: its `window` holds for that one. */
+  model: utf16(256, 1).optional(),
   window: z.number().int().positive(), tokens: Tokens,
   /** Counted by the model's provider, but for what came after its last count; false: all of it about, as after the conversation was made short
    *  and until its next turn. */
