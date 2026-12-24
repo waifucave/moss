@@ -904,18 +904,33 @@ async function wordsFrom(file: string): Promise<{ word: string; from: number }[]
 }
 
 /** A page of the PDF in sight, in points of the window: `at(x, y)` is a place on it by shares of its width and height. */
-async function pagePlace(ctx: ExampleCtx): Promise<{ session: string; at(x: number, y: number): { x: number; y: number } }> {
-  return until("the page in sight", 30_000, async () => {
-    const said = (await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.state" })).text;
+async function pagePlace(ctx: ExampleCtx): Promise<{ session: string; canvas: string; at(x: number, y: number): { x: number; y: number } }> {
+  // Asked in the page itself, once the canvas has kept its size: while a tool's card is open a panel that fills a narrow window steps
+  // back beside the conversation, so what a tool says of the page's place holds only until its card closes.
+  let canvas = "";
+  let since = Date.now();
+  return until("the page in sight, the panel at rest", 30_000, async () => {
+    const now = await canvasPlace(ctx);
+    if (now === undefined) return undefined;
+    if (now.value !== canvas) [canvas, since] = [now.value, Date.now()];
+    if (Date.now() - since < 1_500) return undefined;
+    // The editor answers on a frame, and draws one when the pointer moves.
+    const said = String(await ctx.cdp.evaluate(now.session, `(async () => {
+      const c = document.querySelector('${PDF.root} canvas'), r = c.getBoundingClientRect();
+      const wake = setInterval(() => c.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.x + 5, clientY: r.y + 5, pointerType: "mouse" })), 50);
+      try { return JSON.stringify(await Promise.race([window.pdfcraft.request("ui.state"), new Promise((_, no) => setTimeout(() => no(new Error("no answer")), 5000))])); } finally { clearInterval(wake); }
+    })()`).catch(() => ""));
     const page = /"pages_on_screen":\s*\[\s*\{[^}]*?"rect":\s*\[([^\]]+)\]/.exec(said)?.[1]?.split(",").map(Number);
     if (page?.length !== 4 || page[2]! - page[0]! < 200) return undefined;
-    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
-      const box = (await ctx.cdp.evaluate(d.session, `(() => { const r = document.querySelector('${PDF.root} canvas')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y } : null; })()`).catch(() => null)) as { x: number; y: number } | null;
-      if (box !== null) return { session: d.session, at: (x: number, y: number) => ({ x: box.x + page[0]! + (page[2]! - page[0]!) * x, y: box.y + page[1]! + (page[3]! - page[1]!) * y }) };
-    }
-    return undefined;
+    if ((await canvasPlace(ctx))?.value !== canvas) return undefined;
+    const [x0, y0] = canvas.split(" ").map(Number) as [number, number];
+    return { session: now.session, canvas, at: (x: number, y: number) => ({ x: x0 + page[0]! + (page[2]! - page[0]!) * x, y: y0 + page[1]! + (page[3]! - page[1]!) * y }) };
   });
 }
+
+/** Where the PDF canvas is: left, top, width and height. */
+const canvasPlace = (ctx: ExampleCtx): Promise<{ session: string; value: string } | undefined> =>
+  inLayer<string>(ctx, `(() => { const r = document.querySelector('${PDF.root} canvas')?.getBoundingClientRect(); return r && r.width > 0 ? [r.x, r.y, r.width, r.height].join(" ") : ""; })()`);
 
 /** What a PDF reader that isn't the editor's finds as text in a file: macOS's own on a Mac, Mozilla's elsewhere. */
 async function readsAsText(file: string): Promise<string> {
@@ -977,6 +992,8 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     }
     await sleep(200);
     await mouse("mouseReleased", end.x, end.y, 0);
+    const after = (await canvasPlace(ctx))?.value;
+    if (after !== page.canvas) fail(`the panel changed its place during the drag: ${page.canvas}, then ${after}`);
     // As a person does: once the selection is seen.
     await sleep(1_000);
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.highlight" });
