@@ -199,6 +199,8 @@ struct SessionsSidebar: View {
                             Label("Library", moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
+                        // (The chats' heading is as tall as its button, and brings the room itself.)
+                        .padding(.bottom, ordinary.first?.pinned != true && projects.isEmpty && !chats.isEmpty ? 0 : 14)
                         .sheet(isPresented: $showLibrary) {
                             NavigationStack { LibraryScreen(client: client).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } } }
                         }
@@ -252,7 +254,10 @@ struct SessionsSidebar: View {
         .scrollDismissesKeyboard(.interactively)
         // Attach the system edge directly to the scrolling content, before
         // search and navigation can introduce another scroll container.
-        .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { composer } }
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            // The conversation's message field, and named as it is.
+            PhoneBar { composer.accessibilityElement(children: .contain).contentShape(.accessibility, Rectangle()).accessibilityIdentifier("chrome-composer") }
+        }
         .scrollEdgeEffectStyle(.soft, for: .bottom)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .launchScroll()
