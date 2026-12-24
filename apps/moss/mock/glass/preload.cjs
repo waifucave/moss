@@ -5,7 +5,7 @@ const over = process.argv.includes("--over");
 const box = () => document.querySelector(".composer__box");
 const bot = () => document.querySelector('[data-bot-row][aria-current], [data-bot-row][aria-pressed="true"], [data-bot-row][aria-selected="true"], [data-bot-row].is-on')?.getAttribute("data-bot-row");
 // A dialog, a menu or another page lies over the box: the page draws its own box again until it is free.
-const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const away = on === null || !b.contains(on) || b.hasAttribute("data-asking"); document.documentElement.toggleAttribute("data-glass", !away); return away; };
+const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const away = on === null || !b.contains(on); document.documentElement.toggleAttribute("data-glass", !away); return away; };
 let last = "", smallBox = false;
 const look = () => {
   const b = box();
@@ -14,7 +14,7 @@ const look = () => {
     const small = over ? smallBox : b.closest(".composer")?.hasAttribute("data-small") === true;
     // The view over the glass wears the page's size.
     if (over) b.closest(".composer")?.toggleAttribute("data-small", smallBox);
-    const said = over ? { height: (small && b.querySelector("textarea")?.value === "" ? 40 : Math.max(small ? 40 : 46, b.querySelector("textarea")?.offsetHeight ?? 46)) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), small, answers: b.closest(".composer")?.dataset.answers, about: small ? document.querySelector(".top-tab[data-front]")?.getAttribute("data-file") ?? undefined : undefined, away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
+    const card = b.querySelector(".box-card"), said = over ? { height: card ? card.offsetHeight : (small && b.querySelector("textarea")?.value === "" ? 40 : Math.max(small ? 40 : 46, b.querySelector("textarea")?.offsetHeight ?? 46)) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), small, answers: b.closest(".composer")?.dataset.answers, about: small ? document.querySelector(".top-tab[data-front]")?.getAttribute("data-file") ?? undefined : undefined, away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }
@@ -97,6 +97,8 @@ window.addEventListener("keydown", (e) => {
   ipcRenderer.send(to, { key: e.key, code: e.code, meta: e.metaKey, alt: e.altKey });
 }, true);
 ipcRenderer.on("bot", (_e, id) => { const go = () => { const row = document.querySelector(`[data-bot-row="${id}"]`); if (row) row.click(); else setTimeout(go, 100); }; go(); });
+// How high the page is: a card in the box takes a part of it at most.
+ipcRenderer.on("room", (_e, high) => { document.documentElement.dataset.room = high; });
 // On a file's page: the box is small, and what is written there goes with that file.
 ipcRenderer.on("small", (_e, on, about) => {
   smallBox = on;

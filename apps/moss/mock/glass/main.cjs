@@ -19,10 +19,11 @@ app.whenReady().then(async () => {
   // The bell, the sidebar's button and the bot's name: glass with the page's own icon or words drawn on it.
   const tops = {};
   ipcMain.on("top", (_e, t) => { tops[t.id] = t; t.said = place(win.getNativeWindowHandle(), t.x, t.y, Math.max(1, t.w), Math.max(1, t.h), t.h / 2, clear, t.away ? 0 : 1, t.id, t.png ? Buffer.from(t.png, "base64") : none); });
-  let at, told = "";
+  let at, told = "", room = 0;
   const lay = () => {
     if (!at) return;
     const c = win.getContentBounds();
+    if (room !== c.height) over.webContents.send("room", room = c.height);
     const said = place(win.getNativeWindowHandle(), at.x, at.y, Math.max(1, at.w), Math.max(1, at.h), Math.min(23, at.h / 2), clear, at.away ? 0 : 1, 0, none);
     if (said !== told) { told = said; console.log(said); }
     if (at.away) { over.hide(); return; }
@@ -84,7 +85,7 @@ app.whenReady().then(async () => {
   const hides = [[win, "[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .conversation[data-floating] > .composer[data-small] .composer__box { background: color-mix(in srgb, var(--bot-bg) 90%, transparent) !important } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 } [data-on-glass] { background: none !important; backdrop-filter: none !important; box-shadow: none !important } [data-on-glass] > * { visibility: hidden } .round-button[data-on-glass]:hover { background: var(--hover) !important }"], [over, "html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }"]];
   for (const [view, css] of hides) view.webContents.on("dom-ready", () => void view.webContents.insertCSS(css));
   // A reloaded page says again where its box stands; the small view goes to the open bot again.
-  over.webContents.on("did-finish-load", () => { if (bot) over.webContents.send("bot", bot); lay(); });
+  over.webContents.on("did-finish-load", () => { room = 0; if (bot) over.webContents.send("bot", bot); lay(); });
   await Promise.all([win.loadURL(page), over.loadURL(page)]);
   // It never takes the keyboard from what the person is doing; --front is for when they asked to see it.
   if (process.argv.includes("--front")) { win.show(); app.focus({ steal: true }); } else win.showInactive();
