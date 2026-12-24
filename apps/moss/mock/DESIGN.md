@@ -74,6 +74,14 @@ The same bubble and rows as a question card: the rim, rows 6 apart and 6 inside 
 
 Each link of a links form is a block of its own and looks as a coding session does: the bubble's grey, corner and rim, 4 apart (as sessions), 340 wide on the Mac and as wide as a session on the iPad and the iPhone. A grey globe, the title, one line under it, the arrow at the end. The line is what the bot says of the page; the site's name stands there only when it says nothing (on the Mac a hover names the address too).
 
+## A map in a reply (the owner's word, 2026-12-24)
+
+The map (224 high on the Mac, 236 on the iPad and the iPhone) with a message's corner and the rim, and under it a block for each place, 4 apart and as wide as the map: the same block as a link, 340 on the Mac. In the globe's place the place's number in a circle, in the bot's colour for the one the map stands on. A press on the block brings the map to the place; the arrow opens it in Apple Maps (OpenStreetMap where there is none). There is no "Show all places". On the Mac "Explore in Apple Maps" and "Show streets" are small buttons in the map's lower left corner.
+
+## Photos in a reply (the owner's word, 2026-12-24)
+
+Side by side, 12 apart, each in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone) with a message's corner and the rim, and no ground beside it. One wider than 88 % of the strip, or narrower than 140, is cut to that. The strip is at most 540 wide.
+
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
 The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.

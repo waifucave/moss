@@ -796,7 +796,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .bubble-row { --bubble-y: 13px; --bubble-x: 16px; max-width: min(571px, 78%); margin-top: 0; }
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
-.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .basic-reply[data-part="choices"], .reply-files__img) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+.conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .basic-reply[data-part="choices"], .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }
 /* A quote ends where its words do. */
 .conversation[data-floating] .bubble blockquote > :last-child { margin-bottom: 0; }

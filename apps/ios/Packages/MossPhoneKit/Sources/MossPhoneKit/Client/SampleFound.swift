@@ -3,7 +3,7 @@ import UIKit
 /// Pictures, files and links in the sample conversations, for looking at the search's tabs.
 extension SampleData {
     /// A small drawn landscape, as the engine sends a picture's preview (base64 JPEG).
-    private static func picture(_ hue: CGFloat, night: Bool = false, tall: Bool = false) -> String {
+    static func picture(_ hue: CGFloat, night: Bool = false, tall: Bool = false) -> String {
         let size = tall ? CGSize(width: 240, height: 320) : CGSize(width: 320, height: 240)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { c in

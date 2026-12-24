@@ -17,7 +17,7 @@ function Places({ places }: { places: Place[] }) {
   const [loading, wait] = useState(false);
   const serial = useRef(0);
   const [nativeFailed, nativeFailure] = useState(false);
-  const mac = navigator.platform?.startsWith("Mac") && !!bridge().showPlaces;
+  const native = navigator.platform?.startsWith("Mac") && !!bridge().showPlaces && !nativeFailed;
   const center = project(places[picked]!, zoom);
   center.x %= 2 ** zoom;
   const move = (index: number, level: number, load = requested) => {
@@ -46,17 +46,27 @@ function Places({ places }: { places: Place[] }) {
         <button type="button" aria-label="Zoom in" disabled={zoom === 18} onClick={() => move(picked, zoom + 1)}><MossIcon name="plus" size={18} /></button>
         <button type="button" aria-label="Zoom out" disabled={zoom === 1} onClick={() => move(picked, zoom - 1)}><MossIcon name="minus" size={18} /></button>
       </div>
+      <div className="basic-map__more">
+        {native && <button type="button" onClick={async e => {
+          if (e.nativeEvent.isTrusted && !await bridge().showPlaces?.(places).catch(() => false)) nativeFailure(true);
+        }}>Explore in Apple Maps <MossIcon name="open" size={14} /></button>}
+        {!Object.keys(tiles).length && <button type="button" data-load-streets="" disabled={loading} onClick={() => move(picked, zoom, true)}>
+          {loading ? "Loading streets" : requested ? "Streets unavailable · Try again" : "Show streets"}
+        </button>}
+      </div>
       {Object.keys(tiles).length > 0 && <button className="basic-map__source" type="button" onClick={() => void bridge().openLink("https://www.openstreetmap.org/copyright")}>© OpenStreetMap contributors</button>}
     </div>
-    {mac && !nativeFailed && <button className="basic-map__native" type="button" onClick={async e => {
-      if (e.nativeEvent.isTrusted && !await bridge().showPlaces?.(places).catch(() => false)) nativeFailure(true);
-    }}>Explore in Apple Maps <MossIcon name="open" size={14} /></button>}
-    {!Object.keys(tiles).length && <button type="button" className="text-button" data-load-streets="" disabled={loading} onClick={() => move(picked, zoom, true)}>
-      {loading ? "Loading streets" : requested ? "Streets unavailable · Try again" : "Show streets with OpenStreetMap"}
-    </button>}
-    {places.map((p,i) => <button key={i} type="button" className="basic-row" aria-pressed={i === picked} onClick={() => move(i, zoom)}>
-      <b>{i + 1}</b><span>{p.title}{p.caption && <small>{p.caption}</small>}</span>
-    </button>)}
+    {places.map((p,i) => <div key={i} className="basic-session basic-place" data-picked={i === picked || undefined}>
+      <button type="button" className="basic-place__go" aria-pressed={i === picked} onClick={() => move(i, zoom)}>
+        <span className="basic-place__number">{i + 1}</span>
+        <span className="basic-session__words"><span className="basic-session__name">{p.title}</span>{p.caption && <small><span className="basic-session__name">{p.caption}</span></small>}</span>
+      </button>
+      <button type="button" className="basic-place__open" aria-label={`Open ${p.title} in ${native ? "Apple Maps" : "OpenStreetMap"}`} title={native ? "Open in Apple Maps" : "Open in OpenStreetMap"} onClick={async e => {
+        if (!e.nativeEvent.isTrusted) return;
+        if (native && await bridge().showPlaces?.([p]).catch(() => false)) return;
+        void bridge().openLink(`https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=16/${p.lat}/${p.lon}`);
+      }}><MossIcon name="open" size={16} /></button>
+    </div>)}
   </div>;
 }
 
@@ -68,24 +78,28 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   const file = message.files?.find(f => f.n === photo.file && f.kind === "image");
   const title = photo.title ?? file?.name ?? "Photo";
   const strip = useRef<HTMLDivElement>(null);
+  /** The strip moves to a photo the buttons chose: what passes on the way isn't chosen. */
+  const going = useRef(false);
   const go = (n: number) => {
     const next = (n + photos.length) % photos.length;
     setMissing(false); setIndex(next);
     const el = strip.current;
     const slide = el?.children[next] as HTMLElement | undefined;
-    if (el && slide && el.scrollTo) el.scrollTo({ left: slide.offsetLeft - (el.clientWidth - slide.clientWidth) / 2 });
+    if (!el || !slide || !el.scrollTo) return;
+    const left = Math.min(el.scrollWidth - el.clientWidth, Math.max(0, slide.offsetLeft - (el.clientWidth - slide.clientWidth) / 2));
+    going.current = Math.abs(left - el.scrollLeft) > 1;
+    el.scrollTo({ left });
   };
   return <div className="basic-photos" role="group" aria-label="Photos" onKeyDown={e => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); go(i + (e.key === "ArrowRight" ? 1 : -1)); }
   }}>
-    <div className="basic-photos__track" ref={strip} onScroll={e => {
-      const el = e.currentTarget;
-      const first = el.firstElementChild as HTMLElement | null;
-      const step = (el.children[1] as HTMLElement | undefined)?.offsetLeft;
-      if (!first || !step) return;
-      const offset = (el.clientWidth - first.clientWidth) / 2;
-      const next = Math.min(photos.length - 1, Math.max(0, Math.round((el.scrollLeft + offset) / step)));
-      if (next !== i) { setMissing(false); setIndex(next); }
+    <div className="basic-photos__track" ref={strip} onScrollEnd={() => { going.current = false; }} onScroll={e => {
+      const el = e.currentTarget, room = el.scrollWidth - el.clientWidth;
+      if (going.current || room <= 0) return;
+      // The photos have widths of their own: the point that is looked at runs from the strip's start to its end as it is scrolled.
+      const at = el.scrollLeft + el.clientWidth * Math.min(1, Math.max(0, el.scrollLeft / room));
+      const next = [...el.children].findLastIndex((c) => (c as HTMLElement).offsetLeft <= at);
+      if (next >= 0 && next !== i) { setMissing(false); setIndex(next); }
     }}>
       {photos.map((item, n) => {
         const image = message.files?.find(f => f.n === item.file && f.kind === "image");

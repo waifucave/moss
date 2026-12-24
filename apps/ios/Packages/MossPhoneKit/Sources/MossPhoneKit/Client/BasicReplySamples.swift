@@ -83,11 +83,11 @@ enum BasicReplySamples {
             prompt = "Open the session for the settings changes."
             data = #"{"type":"session","id":"c2","title":"Move the settings page"}"#
         case "basic-photos":
-            prompt = "Show me the icon options."
-            data = #"{"type":"photos","items":[{"file":1,"title":"Ball","caption":"The original expression"},{"file":2,"title":"Wink","caption":"One eye closed"}]}"#
-            files = [1,2].map { i in
-                ChatReplyFile(n: i, name: "Icon \(i)", picture: true, state: "ok",
-                              preview: UIImage(named: "AppIconPreview\(i)")?.pngData()?.base64EncodedString())
+            prompt = "Which places have a view of the water?"
+            data = #"{"type":"photos","items":[{"file":1,"title":"Harbour house","caption":"Two rooms, right at the water"},{"file":2,"title":"Lighthouse room","caption":"One bed, high up"},{"file":3,"title":"Dune cabin"}]}"#
+            // One of them stands upright: each keeps its shape.
+            files = [("Harbour house.jpg", 0.54, false), ("Lighthouse room.jpg", 0.62, true), ("Dune cabin.jpg", 0.08, false)].enumerated().map { i, p in
+                ChatReplyFile(n: i + 1, name: p.0, picture: true, state: "ok", preview: SampleData.picture(p.1, night: p.2, tall: p.2))
             }
         case "basic-map":
             prompt = "Show me a few stops for a walk in Lisbon."
