@@ -56,16 +56,18 @@ export interface MovesHost {
   handing(id: string): SessionHanding | undefined;
   setHanding(id: string, handing: SessionHanding | undefined): void;
   handOver(id: string, root: string): void;
-  duplicate(id: string, as: string, title: string): void;
+  duplicate(id: string, as: string, title: string, o?: { root?: string }): void;
   addMoved(id: string, moved: Moved): void;
   organize(id: string, edit: { archived: boolean; why?: string }): void;
+  /** The other versions of a chat that this computer has. */
+  versionsOf(id: string): string[];
 }
 
 export interface MovesOptions {
   host: MovesHost;
   ask<T>(computer: string, call: AgentPlaceCall, params: Record<string, unknown>): Promise<T>;
-  /** The agent's own session, and whether this agent can be moved. */
-  agent(id: string): { agentSession?: string; movable: boolean; name: string } | undefined;
+  /** The agent's own session, and whether this agent can be moved. `folders`: those the person added to it, which stay. */
+  agent(id: string): { agentSession?: string; movable: boolean; name: string; folders?: readonly string[] } | undefined;
   /** The switch (`AgentManager.moveSession`): the session's agent runs at `root` on `computer` from now on, or everything is as before. */
   switchTo(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void>;
   /** This computer's name. */
@@ -74,7 +76,9 @@ export interface MovesOptions {
     handedRecord(id: string): HandedRecord | undefined;
     dropRecord(id: string): void;
     reopen(id: string): boolean;
-    copyRecord(id: string, as: string, agentSessionId: string | undefined): void;
+    copyRecord(id: string, as: string, agentSessionId: string | undefined, o?: { root?: string; first?: string }): void;
+    /** A folder of its own for the copy of a chat. */
+    chatBeside(root: string, as: string, how: "branch"): Promise<{ root?: string; first?: string; drop(): Promise<void> }>;
     newSessionId(): string;
   };
   /** A copy of the agent's saved session, under an id of its own. */
@@ -93,6 +97,8 @@ export interface MovesOptions {
 interface Move {
   from: string; to: string; root: string; state: MoveState; stop: AbortController;
   packed?: Packed; looked?: Looked; length?: number;
+  /** Of a chat, whose versions go one after another: what went before, and all of it. */
+  whole?: { before: number; all: number };
 }
 
 const CALLS = {
@@ -287,18 +293,27 @@ export class SessionMoves {
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined) return "A project's sessions can't be moved yet.";
-    if (v.chat !== undefined) return "A chat can't be moved yet.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
-    if (v.status === "stopped" || v.status === "failed") return "This session has ended. Send it a message first, then move it.";
-    if (idle && v.status !== "idle") return "This session is working. Move it when it is done, or stop it first.";
+    // (A chat's agent isn't asked anything, and one that has ended goes over as it is.)
+    if (v.chat === undefined && (v.status === "stopped" || v.status === "failed")) return "This session has ended. Send it a message first, then move it.";
+    if (idle && v.status !== "idle" && v.status !== "stopped" && v.status !== "failed") return "This session is working. Move it when it is done, or stop it first.";
     if (idle && (v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) > 0) return "Something still runs in this session. Stop it first, then move it.";
+    return undefined;
+  }
+
+  /** A chat's versions that are kept here, the shown one last: they go together. */
+  #versions(id: string): string[] { return [...this.o.host.versionsOf(id).filter((v) => this.o.host.keptHere(v)), id]; }
+  #cannotAny(id: string): string | undefined {
+    for (const v of this.#versions(id)) { const why = this.#cannot(this.o.host.get(v)!); if (why !== undefined) return v === id ? why : "Another version of this chat is still at work. Move it when that is done."; }
     return undefined;
   }
 
   start(id: string, to: string, ask: boolean): void {
     const v = this.o.host.get(id);
     if (v === undefined) throw new ContractError("not_found", "That session isn't here.");
-    const why = this.#cannot(v, !ask) ?? (v.status !== "idle" ? "This session is working. Move it when it is done, or stop it first." : undefined);
+    // A chat's agent isn't asked: its folder goes whole.
+    if (v.chat !== undefined) ask = false;
+    const why = (v.chat !== undefined ? this.#cannotAny(id) : undefined) ?? this.#cannot(v, !ask) ?? (v.status !== "idle" && v.chat === undefined ? "This session is working. Move it when it is done, or stop it first." : undefined);
     if (why !== undefined) throw refuse(why);
     if (v.computer.toLowerCase() === to.toLowerCase()) throw refuse(`This session is on ${v.computer} already.`);
     const running = this.#moves.get(id)?.state.state;
@@ -314,7 +329,18 @@ export class SessionMoves {
     const offered = new Set(m.state.things.map((t) => t.id));
     if (take.some((t) => !offered.has(t))) throw refuse("One of these wasn't offered.");
     m.state = { state: "moving", computer: m.to, step: "reading" };
-    void this.#move(id, m, take).catch((err: unknown) => this.#failed(m, err));
+    void (this.o.host.get(id)?.chat === undefined ? this.#move(id, m, take) : this.#moveChat(id, m)).catch((err: unknown) => this.#failed(m, err));
+  }
+
+  /** All versions of a chat, the shown one last. One that broke off leaves those that went where they are: asked again, the rest follow. */
+  async #moveChat(id: string, m: Move): Promise<void> {
+    const why = this.#cannotAny(id);
+    if (why !== undefined) throw refuse(why);
+    m.whole = { before: 0, all: m.looked!.size };
+    for (const v of this.#versions(id)) {
+      await this.#move(v, { ...m, root: this.o.host.get(v)!.root!, get state() { return m.state; }, set state(s) { m.state = s; } }, []);
+      if (v !== id && this.o.host.handing(v) !== undefined) throw refuse(`${m.to} can't be reached now.`);
+    }
   }
 
   #failed(m: Move, err: unknown): void {
@@ -324,7 +350,18 @@ export class SessionMoves {
     m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} The session wasn't moved; it goes on on ${m.from}.` };
   }
 
+  async #prepareChat(id: string, m: Move): Promise<void> {
+    const at = await this.o.ask<{ place: string; free: number; chat?: true }>(m.to, "move.plan", { name: id, chat: true });
+    if (at.chat !== true) throw refuse(`MOSS on ${m.to} is too old to take a chat. Update it there first.`);
+    let size = 0;
+    for (const v of this.#versions(id)) size += (await this.o.ask<Looked>(m.from, "move.look", { chat: true, session: v })).size;
+    m.stop.signal.throwIfAborted();
+    m.looked = { items: [], ignored: [], name: id, size };
+    m.state = { state: "ready", computer: m.to, agent: "unasked", place: at.place, worktree: false, size, free: at.free, things: [] };
+  }
+
   async #prepare(id: string, m: Move, ask: boolean): Promise<void> {
+    if (this.o.host.get(id)?.chat !== undefined) return this.#prepareChat(id, m);
     const agent = this.o.agent(id)!;
     const where = { root: m.root, session: id, ...(agent.agentSession === undefined ? {} : { agentSession: agent.agentSession }) };
     // Both are asked first: an environment that is off, or too old for this, is said before the agent is put to work.
@@ -387,10 +424,11 @@ export class SessionMoves {
     try {
       const scratch = m.looked!.scratch;
       const left = scratch === undefined ? [] : (m.packed?.leave ?? []).filter((p) => p.startsWith(scratch));
-      pack = await this.o.ask<PackedHalf>(m.from, "move.pack", { root: m.root, session: id, ...(sid === undefined ? {} : { agentSession: sid }), take, scratchLeft: left });
+      const chat = v!.chat !== undefined;
+      pack = await this.o.ask<PackedHalf>(m.from, "move.pack", chat ? { chat: true, session: id, ...(sid === undefined ? {} : { agentSession: sid }) } : { root: m.root, session: id, ...(sid === undefined ? {} : { agentSession: sid }), take, scratchLeft: left });
       if (!pack.spoke && this.#hasMemory(id)) throw refuse("Its agent's memory wasn't found.");
       signal.throwIfAborted();
-      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: id, carried: pack.carried, files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke && sid !== undefined ? { agentSession: sid } : {}) }));
+      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: id, ...(chat ? { chat: true } : { carried: pack.carried }), files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke && sid !== undefined ? { agentSession: sid } : {}) }));
       await this.#carry(m, pack, move);
       m.state = { state: "moving", computer: m.to, step: "placing" };
       const there = await this.o.ask<Awaited<ReturnType<MoveHalves["place"]>>>(m.to, "move.place", { move });
@@ -399,7 +437,7 @@ export class SessionMoves {
       signal.throwIfAborted();
       const now = host.get(id);
       if (now === undefined || host.length(id) !== length || this.#cannot(now) !== undefined) throw refuse("It went on working while it was copied.");
-      const heard = { label: `Moved to ${m.to}`, text: arrivedWords(m, pack, there, take) };
+      const heard = { label: `Moved to ${m.to}`, ...(chat ? { text: chatArrivedWords(m, there, agent!.folders ?? []), later: true as const } : { text: arrivedWords(m, pack, there, take) }) };
       if (m.to.toLowerCase() !== this.o.self().toLowerCase()) {
         const its = move;
         move = undefined;
@@ -425,25 +463,28 @@ export class SessionMoves {
   async #carry(m: Move, pack: Pick<PackedHalf, "pack" | "files" | "total">, move: string, before?: () => Promise<void>): Promise<void> {
     let next: { file: number; at: number } | undefined = pack.files.length === 0 ? undefined : { file: 0, at: 0 };
     let sent = 0;
+    const { before: gone, all } = m.whole ?? { before: 0, all: pack.total };
+    const share = (n: number) => (all <= 0 ? 0 : Math.min(100, Math.floor(((gone + n) / all) * 100)));
     while (next !== undefined) {
       await before?.();
-      m.state = { state: "moving", computer: m.to, step: "copying", percent: pack.total === 0 ? 0 : Math.min(100, Math.floor((sent / pack.total) * 100)) };
+      m.state = { state: "moving", computer: m.to, step: "copying", percent: share(sent) };
       const got: { pieces: Piece[]; next?: { file: number; at: number } } = await this.o.ask(m.from, "move.read", { pack: pack.pack, ...next });
       await this.o.ask(m.to, "move.write", { move, pieces: got.pieces });
       sent += got.pieces.reduce((n, p) => n + Buffer.byteLength(p.data, "base64"), 0);
       next = got.next;
       m.stop.signal.throwIfAborted();
     }
+    if (m.whole !== undefined) m.whole.before += pack.total;
   }
 
   /** `heard`: what its agent is told there first; without it, it is told nothing and rests as it did. */
-  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string } | undefined, spoke: boolean, sent = -1, moved?: Moved): Promise<void> {
+  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string; later?: true } | undefined, spoke: boolean, sent = -1, moved?: Moved): Promise<void> {
     const { host, record } = this.o;
     const its = record.handedRecord(id);
     if (its === undefined) { await this.o.ask(m.to, "move.drop", { move }).catch(() => {}); throw refuse("The session's record can't be read."); }
     if (!spoke) delete its.agentSessionId;
     // (A reason a message may start it again after: if it stays, a message reopens it here.)
-    const ended = host.get(id)?.status === "stopped";
+    const ended = ["stopped", "failed"].includes(host.get(id)?.status ?? "");
     if (!ended) await host.stop(id, "stopped");
     host.setHanding(id, { to: m.to, move, ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}), ...(moved === undefined ? {} : { moved }) });
     let why: unknown;
@@ -525,9 +566,13 @@ export class SessionMoves {
     if (h.copy !== undefined) return h.copy;
     const its = record.handedRecord(id);
     const as = record.newSessionId();
-    const title = host.get(id)?.title;
-    record.copyRecord(id, as, its?.agentSessionId === undefined || !this.#hasMemory(id) ? undefined : await this.o.fork(its.agentSessionId));
-    host.duplicate(id, as, `${title === undefined ? "Session" : title.slice(0, 150)} (copy on ${this.o.self()})`);
+    const { title, chat, root } = host.get(id)!;
+    // A chat has a folder of its own, so its copy gets one too.
+    const own = chat === undefined ? undefined : await record.chatBeside(root!, as, "branch");
+    try {
+      record.copyRecord(id, as, its?.agentSessionId === undefined || !this.#hasMemory(id) ? undefined : await this.o.fork(its.agentSessionId), { ...(own?.root === undefined ? {} : { root: own.root }), ...(own?.first === undefined ? {} : { first: own.first }) });
+      host.duplicate(id, as, `${title === undefined ? (chat === undefined ? "Session" : "Chat") : title.slice(0, 150)} (copy on ${this.o.self()})`, { ...(own?.root === undefined ? {} : { root: own.root }) });
+    } catch (err) { await own?.drop().catch(() => {}); throw err; }
     host.setHanding(id, { ...h, copy: as });
     return as;
   }
@@ -549,6 +594,15 @@ function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outsid
       ...(there.files === undefined ? [] : pack.outside.slice(0, 1_000).map((f) => ({ was: f.path, now: [there.files, ...f.rel.split("/")].join(sep) }))),
     ],
   };
+}
+
+/** What a chat's agent is told with the person's next message there. */
+export function chatArrivedWords(m: { from: string; to: string }, there: { path: string; scratch?: string }, added: readonly string[]): string {
+  return [
+    `[The user moved this chat from ${m.from} to ${m.to}. You run on ${m.to} now, and paths from before are ${m.from}'s. Your folder is now ${there.path}, with everything that was in it at the same place inside.`,
+    ...(there.scratch === undefined ? [] : [`Your scratch folder is now ${there.scratch}.`]),
+    ...(added.length === 0 ? [] : [`The folders the user had added stayed on ${m.from}, and you can't reach them from here: ${added.slice(0, 20).join(", ")}.`]),
+  ].join(" ") + "]";
 }
 
 /** What the agent reads first on the other side: where each thing lies now, what stayed, and its own note. */
