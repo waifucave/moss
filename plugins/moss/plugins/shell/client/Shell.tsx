@@ -35,7 +35,7 @@ import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { PanelFloat, SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { FloatingNow } from "@waifucave/moss-plugin-sdk/ui";
-import { useLiveList } from "./data";
+import { KnownSessions, useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
@@ -1381,6 +1381,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   return (
     <OverStateContext.Provider value={overState}>
+    <KnownSessions.Provider value={sessions}>
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
     <Window
       translucent={props.translucent}
@@ -1455,6 +1456,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       </div>
     )}
     </ShardProvider>
+    </KnownSessions.Provider>
     </OverStateContext.Provider>
   );
 }
