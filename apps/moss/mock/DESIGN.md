@@ -1,6 +1,36 @@
-# MOSS on the Mac and the iPad: the approved design
+# MOSS on the Mac, the iPad and the iPhone: the approved design
 
-Written part by part as the owner approves it. What is not here is still open. Sizes are in points.
+The owner, 2026-12-24: "ok we are done with moss bot apps for now. can you get back to the controller to implement it". So all of what follows is approved for building; what is still open is listed first. Written part by part; a later part wins over an earlier one. Sizes are in points.
+
+## For whoever builds it
+
+**What this branch is.** Not drawings: the look is made in the real code. The iPhone and the iPad are the real app on sample data (`MossPhoneKit`, `FakeEngineClient`), the Mac is the real window (`apps/moss/src/window`) with a sample bridge (`apps/moss/mock`). Building it means joining this branch with the integration branch and giving it the engine's side, not writing the look again. Where the code and this page differ, the code on this branch is what the owner looked at.
+
+**To see it.** Mac: `bun run mock/serve.ts` in `apps/moss`, then `http://127.0.0.1:4178`. iPhone and iPad: the MOSS scheme in the simulator with `-screen conversation -open ember` (replies, reactions), `-open luna` (every reply component), `-open alpha -scenario cardKinds` (all permission cards), `-withNotices` (the bell).
+
+**The order that makes sense**
+
+1. Join with the integration branch. At the hand-over it was far behind it, with clashes in 16 files, most of them the phone's conversation, message box, tabs and Settings, and on the Mac `Conversation.tsx` and `BotPanel.tsx`.
+2. The parts that need nothing from the engine: they work once joined.
+3. The engine's side, each under "To build" in its part: replies, reactions, corrections and take-backs; the words of permission cards, and the Mac's sealed page (its Details, its pills, a page of its own in the message box and behind the bell, glass behind it); what only the bot is told, stopped at its source, and a started agent's card; pictures of attached and sent files; a file handed from one bot to another, opened and dragged out; a request's short title for the Mac's bell.
+4. The tests that look for the old words and places.
+
+**Only in the mockup, not to be shipped:** `apps/moss/mock`, the sample marks (`Message.replyTo`, `reaction`, `edited`, `takenBack` as `world.ts` fills them), `CardKinds.swift` and the scenarios, the Electron test window (`mock/glass`). That window shows how Apple's glass can stand under the message box, the bell and the name; the app itself has no such add-on yet.
+
+**Also changed by it:** MOSS Code on the iPhone and the iPad, which shares the conversation, the message box, file cards, permission cards and Settings. It was not looked at with these changes, except its question card. MOSS Code on the desktop keeps its own look.
+
+**Open, for the owner** (with what this session would do)
+
+- The bright orange answers ("Just this file", "Always allow" on an app's card): dark like the others.
+- A bot's own settings on the Mac: the same cards as Settings.
+- "Codex wasn't started: …" in the chat: hidden too, the bot says it.
+- The iPad and the iPhone show nothing of a sent message's pictures and files, and need words to send them: show them, and send without words, as the Mac.
+- The iPad's window dots, the right sidebar in a small iPad window, heads of long tables, shortcuts for Routines and Library.
+- Windows and Linux: no top bar and no file tabs yet, not designed. Android: has none of this.
+
+**Told as done, not answered by the owner:** the words on the answers (Allow and Deny, else the act itself), and what "Always" keeps in the details.
+
+**Not looked at:** full screen on the Mac; very long threads; sending in a thread on the iPhone; removing a reaction and pasting on the iPhone and the iPad; the small card about an app being answered in the message box; a half-written message kept while a card stands in the box; larger text sizes and a screen reader with any of the new parts. No test suite and no CI ran while the design was open.
 
 ## The Mac's top bar (approved 2026-12-23)
 
@@ -232,6 +262,8 @@ Its ground is the sidebar's colour on all devices (`--list-bg`, `Theme.drawer`; 
 
 On the Mac another bot's request no longer stands as a strip over the conversation: it is behind the bell, and its bot wears the orange dot.
 
+The notifications panel on the iPhone and the iPad closes with a cross at its left, as Settings does, no "Done".
+
 To build: the Mac's window doesn't know a request's words (they live in the sealed page). Its line needs a short title from the main process (`CardRow.title`), or says "Alpha needs you"; and the sealed page needs a form without its title and ground. MOSS Code's list on the iPad and iPhone stays as it was.
 
 ## Holding a message (all devices, the owner's word and picture, 2026-12-24)
@@ -295,11 +327,7 @@ Questions stay in the chat. In MOSS Code on the iPhone and the iPad (the same sc
 
 To build: on the Mac the card is the engine's sealed page, whose press check reads what lies round it (`press.ts`): a frame under a filter reads as hidden there, so the glass must lie behind the frame and not on what holds it (Apple's own glass, as in the test window, does), and only the frame's height moves; the card's page says its own title in the box (in the mockup it asks where it stands). A card can stand in the box and behind the bell at once: two pages, each with its own height (`cardFrame(id, "box")`, `onCardHeight(…, "box")` in `view.ts`; the engine and the main process know one). Moving between bots with a card waiting grows the box again. While a card that holds nobody up waits, nothing can be written to that bot until it is answered: meant so (the owner: "command cards are meant to be answered"). No X and no way to put it aside: who doesn't want it presses Deny. Tests that look for a card in the chat.
 
-## A file's name (all devices, the owner's word, 2026-12-24)
-
-Where a file's type stands under its name (the cards in the chat, the Library) the name goes without it: "Release notes" over "PDF". Its whole name stays where the type isn't said: too large, not found, the message box with its size, the file's own page in the sidebar. Tests that look for "Release notes.pdf" on a card.
-
-What a card shows (the owner, 2026-12-24): its question, the sentence, and a "Details" pill (a soft grey capsule with an arrow, 30 high, 28 on the Mac) that opens the rest in place: whom to, the subject, the risk, the environment, how long it stands. The same behind the bell. Two things stay out of it: the command to run and the one file or folder to change (without them the sentence says too little to answer), and a plugin's checkboxes, which are part of the answer. A card with something cut short, which has to be read before Allow, opens with its details shown. The small card about an app has none. The kinds, one after the other: the iPhone's `-scenario cardKinds` (`-kind N` one alone), in the engine's own words. To build: the Mac's sealed page; the words, below.
+What a card shows (the owner, 2026-12-24): its question, the sentence, and a "Details" pill (a soft grey capsule with an arrow, 30 high, 28 on the Mac) that opens the rest in place: whom to, the subject, the risk, the environment, how long it stands. The same behind the bell. Two things stay out of it: the command to run and the one file or folder to change (without them the sentence says too little to answer), and a plugin's checkboxes, which are part of the answer. A card with something cut short, which has to be read before Allow, opens with its details shown. The small card about an app has none. The kinds, one after the other: the iPhone's `-scenario cardKinds` (`-kind N` one alone): the engine's own cards with the words below. To build: the Mac's sealed page; the words, below.
 
 The words of every card (the owner: "the title line is something short, the next line in text size says what will it do"): a title of two to five words that ends with a question mark, and one sentence that begins with who asks, says what will happen and names the thing. No path, no fine print and no "the one named below" in either. What "Always" would keep, warnings and the long explanations stand in the details; on the small card about an app, with its other answers. The answers: Allow, Always allow, Deny for a permission; for anything else the act itself (Send, Delete, Remove, Change, Make, Turn on) and its refusal (Keep, Don't). Not said by the owner in so many words, told as done: the answers, and "Always" in the details.
 
@@ -324,6 +352,8 @@ The words of every card (the owner: "the title line is something short, the next
 
 To build: `approvals/card-words.ts` and each card's own maker (70 in `test/approvals/engine-cards.json`). What a command, a file change or a tool call is for comes from the bot itself (its call's own description): the card has to show that it is the bot's word, and the command, the file or the address stands under it as it is, whatever the sentence says; with no description the engine's own sentence ("Alpha wants to run this command on Studio.").
 
-The notifications panel on the iPhone and the iPad closes with a cross at its left, as Settings does, no "Done".
-
 Every pill on a permission card (the answers, Details) is Apple's continuous one: the system's own on the iPhone and the iPad (measured), the outline of a one-line message on the Mac (`outline` in `conversation/corners.ts`). To build: the engine's sealed page needs that outline too.
+
+## A file's name (all devices, the owner's word, 2026-12-24)
+
+Where a file's type stands under its name (the cards in the chat, the Library) the name goes without it: "Release notes" over "PDF". Its whole name stays where the type isn't said: too large, not found, the message box with its size, the file's own page in the sidebar. Tests that look for "Release notes.pdf" on a card.
