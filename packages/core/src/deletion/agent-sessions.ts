@@ -14,7 +14,7 @@ import { dirname, join, sep } from "node:path";
 import { BOT_ARCHIVE_DIR } from "@waifucave/moss-protocol";
 import { sessionScratchDir } from "../bots/paths";
 import { chatFolderOf } from "../bots/staged-files";
-import { beganSessions, readAgentRecord } from "../agents/records";
+import { beganSessions, readAgentRecord, removeBegan } from "../agents/records";
 import { storeHomeFor } from "../agent/paths";
 import { buildCoreBrand } from "../runtime-sdk/brand";
 import { runtimeSessionTemp } from "../fence/runtime-sockets";
@@ -86,6 +86,35 @@ export async function agentSessionsOf(home: string, gone: readonly { id: string;
   }
   for (const f of from) out.set(f.id, [...new Set([...f.own, ...f.kept, ...f.copied.filter((id) => !named.has(id))])].filter((id) => SAVED_ID.test(id) && !stays.has(id)));
   return out;
+}
+
+/** The sessions among these whose agent another computer runs for this one, which keeps them (`agent.open`): what that agent's runtime keeps lies
+ *  there. A copy of a session that another computer keeps isn't one: it is deleted there, by the person. */
+export async function placedOf(home: string, gone: readonly { id: string; bot?: string }[], self: string): Promise<{ id: string; computer: string }[]> {
+  const out: { id: string; computer: string }[] = [];
+  for (const s of gone) {
+    const log = await logOf(home, s);
+    try {
+      const meta = JSON.parse(await text(log.replace(/\.ndjson$/, ".meta.json"))) as { kind?: unknown; computer?: unknown; kept?: { by?: unknown } };
+      if (meta.kind === "bot" || typeof meta.computer !== "string" || meta.computer.toLowerCase() === self.toLowerCase()) continue;
+      const first = JSON.parse((await text(log)).split("\n", 1)[0]!) as { copiedFrom?: unknown };
+      if (first.copiedFrom === undefined || meta.kept?.by === self) out.push({ id: s.id, computer: meta.computer });
+    } catch { /* no record to say so */ }
+  }
+  return out;
+}
+
+/** For another of the person's computers, which has deleted a session whose agent ran here (`agent.forget`): what the runtime keeps of that agent
+ *  goes. `saved` are the ids that computer wrote down for it; those written down here count as well. False when some of it is still there. */
+export async function forgetPlaced(home: string, id: string, saved: readonly string[]): Promise<boolean> {
+  const stays = await kept(home, (other) => other === id);
+  let whole = true;
+  for (const s of new Set([...beganSessions(home, id), ...saved])) {
+    if (!SAVED_ID.test(s) || stays.has(s)) continue;
+    await removeSavedSession(home, s).catch(() => { whole = false; });
+  }
+  if (whole) removeBegan(home, id);
+  return whole;
 }
 
 /** Removes a saved session whole: every `<id>.*` and `<id>/` beside it in the store, and its temp folder. Throws when any of it is still there. */

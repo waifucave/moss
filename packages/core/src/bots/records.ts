@@ -658,7 +658,7 @@ export class BotRecordStore implements BotRecords {
   async deleteArchived(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]> {
     const mark = this.#archive.get(id);
     if (!mark) throw new ContractError("not_found", `no archived bot ${id}`);
-    const sessions = this.#archivedSessionIds(id);
+    const sessions = this.archivedSessionIds(id);
     // The caller journals what is kept beside its sessions first, so a stop from here on loses none of it.
     await before?.(sessions);
     writeJsonAtomic(this.#markPath(id), { ...mark, state: "deleting" } satisfies ArchiveMark);
@@ -673,7 +673,7 @@ export class BotRecordStore implements BotRecords {
   }
 
   /** The ids of an archived bot's sessions, from the metas in its archived transcripts. */
-  #archivedSessionIds(id: string): string[] {
+  archivedSessionIds(id: string): string[] {
     const dir = join(archiveDir(this.#home, id), "transcripts");
     const out: string[] = [];
     let names: string[] = [];

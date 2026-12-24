@@ -8,11 +8,12 @@
 import { BOTS_METHODS, ERR } from "@waifucave/moss-protocol";
 import { handler, MethodError, type CardOpener, type MethodHandler } from "../devices/rpc";
 import { byThePerson } from "./person";
-import { AGENT_KEEPS, ONLY_HERE } from "./session-rpc";
+import { AGENT_KEEPS, ONLY_HERE, placedRows } from "./session-rpc";
 import { mainSessionIdFor } from "../sessions/ids";
 import { tombstoneBot, tombstoneConversation, tombstoneSessions } from "./tombstones";
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, type SessionFileDeps } from "./session-files";
-import { agentSessionsOf } from "./agent-sessions";
+import { agentSessionsOf, placedOf } from "./agent-sessions";
+import { orderThere, settleThere, type PlacedDeps } from "./placed";
 
 export interface BotDeletionMethodsDeps {
   home: string;
@@ -21,7 +22,11 @@ export interface BotDeletionMethodsDeps {
     nameOf(id: string): string | undefined;
     deleteBot(id: string, before?: (sessions: string[]) => void | Promise<void>): Promise<string[]>;
     sessionRemoved(id: string): void;
+    /** The ids of the bot's sessions, listed or archived. */
+    sessionsOf?(id: string): string[];
   };
+  /** The computers that run the bot's agents. */
+  placed?: PlacedDeps;
   openCard: CardOpener;
   files?: Omit<SessionFileDeps, "home">;
   now?(): number;
@@ -40,6 +45,7 @@ export async function deleteBot(deps: BotDeletionMethodsDeps, id: string): Promi
     tombstoneSessions(deps.home, ids.filter((s) => s !== mainSessionIdFor(id)), at);
     const saved = await agentSessionsOf(deps.home, as(ids));
     journalSessionDeletion(deps.home, as(ids).map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
+    if (deps.placed !== undefined) orderThere(deps.home, (await placedOf(deps.home, as(ids), deps.placed.self())).map((p) => ({ ...p, saved: saved.get(p.id) ?? [] })));
   });
   let left: LeftBehind | undefined;
   await removeSessionFiles(filesOf(deps), as(sessions)).catch((err: unknown) => { if (!(err instanceof LeftBehind)) throw err; left = err; });
@@ -57,7 +63,8 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
       if (name === undefined) throw new MethodError(ERR.NOT_FOUND, `no bot ${p.id} to delete (a bot a plugin brings goes with its plugin)`);
       /** It is deleted, and some of its conversations' files are still there. */
       let left: LeftBehind | undefined;
-      const ask = (): ReturnType<typeof byThePerson<object>> => byThePerson(ctx, {
+      const placed = deps.placed === undefined ? [] : await placedOf(deps.home, (deps.bots.sessionsOf?.(p.id) ?? []).map((s) => ({ id: s, bot: p.id })), deps.placed.self());
+      const ask = (): ReturnType<typeof byThePerson<{ later?: string[] }>> => byThePerson(ctx, {
         what: "delete a bot", confirm: p.confirm, openCard: deps.openCard,
         card: {
           change: "bot-delete",
@@ -69,13 +76,15 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
             { label: "Its id", value: p.id },
             { label: "Deleted", value: "its instructions and settings, its conversation and side threads, its memory, its scratch files, its agents' transcripts, its routines, your changes to it, and the rules you saved for it" },
             { label: "Stays", value: `files it wrote in your folders, other bots, and ${AGENT_KEEPS}` },
+            ...placedRows(deps, placed.map((s) => s.computer)),
             { label: "Your other environments", value: ONLY_HERE },
           ],
         },
         run: async () => {
           if (left !== undefined) await removeWhatIsLeft(filesOf(deps), left.sessions);
           else await deleteBot(deps, p.id);
-          return {};
+          const later = deps.placed === undefined || placed.length === 0 ? [] : (await settleThere(deps.home, deps.placed, undefined, deps.log)).filter((c) => placed.some((s) => s.computer === c));
+          return later.length === 0 ? {} : { later };
         },
         onError: (err) => {
           if (err instanceof LeftBehind) {
@@ -87,7 +96,7 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
         },
       });
       const res = await ask();
-      return res.applied ? { applied: true as const } : res;
+      return res;
     }),
   };
 }

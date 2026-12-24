@@ -655,7 +655,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({
         home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),
-        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id) },
+        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id), sessionsOf: (id) => bots.sessionIdsOf(id) },
+        ...(deps.deletion?.placed === undefined ? {} : { placed: deps.deletion.placed }),
       }),
       };
     },

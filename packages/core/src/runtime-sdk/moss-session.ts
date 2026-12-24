@@ -99,7 +99,7 @@ import { canonicalMcpServerUrl } from "@waifucave/clover-agent-runtime/mcp-auth"
 import type { NewSessionEvent, SessionEvent, UserMessageFileRef, UserMessageImageRef } from "@waifucave/moss-protocol";
 import { modelTextOf } from "../sessions/model-text";
 import { MAIN_THREAD, ProjectorRefusedError, classifyThrown, type ProjectedBatch, type Projector, type ProtocolSdkMessage } from "../projector";
-import { earlyReason, NotOpenedAgain } from "../projector/errors";
+import { earlyReason, RuntimeNeverUp } from "../projector/errors";
 import { PROJECTOR_PASSTHROUGH_CLIENT } from "../projector/index";
 import { asAssistantFrame, asInitFrame, asResultFrame } from "../projector/conversation";
 import { ALLOWED_TRANSITIONS, type RuntimeSessionState } from "../runtime-state/records";
@@ -1277,7 +1277,7 @@ class MossSessionImpl implements MossSession {
         // The child never reached init (a bad resume, a spawn refused before the first frame). No
         // turn can be open, so nothing is owed to the projector; the log carries the class.
         this.log(`the winter child for ${this.sessionId} exited before init (${(err as Error).name}${earlyReason(err)})`);
-        if (this.inFlight > 0) this.emit(inc.projector.acceptError(inc.resume && (err as Error).name === "CLIConnectionError" ? new NotOpenedAgain() : err));
+        if (this.inFlight > 0) this.emit(inc.projector.acceptError((err as Error).name === "CLIConnectionError" ? new RuntimeNeverUp(inc.resume) : err));
       } else {
         this.emit(inc.projector.acceptError(err));
         const cls = classifyThrown(err);

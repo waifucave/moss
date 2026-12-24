@@ -25,13 +25,49 @@ export function heardInLog(records: readonly SessionRecord[], id: string): boole
   return !named && said;
 }
 
-export { NOT_OPENED_AGAIN } from "../projector/errors";
+export { NOT_OPENED_AGAIN, NOT_STARTED } from "../projector/errors";
 
 const KEPT_CHARS = 60_000, MESSAGE_CHARS = 8_000;
 
-/** The conversation as MOSS keeps it, for an agent whose own saved session is gone: its last messages, as many as fit. Undefined: none. */
-export function keptConversation(records: readonly SessionRecord[]): string | undefined {
-  const all = earlierMessages(records as never);
+const startOf = (r: SessionRecord): string | undefined => {
+  const e = r.type === "driver" ? r.event as { type: string; agentSessionId?: unknown } : undefined;
+  return e?.type === "agent_started" && typeof e.agentSessionId === "string" ? e.agentSessionId : undefined;
+};
+
+/** The saved session the conversation was on before `current` took its place, empty and unsaid: until 2026-12-24 an engine that couldn't open one
+ *  again began another. Undefined: none did. Only the session's own record counts (a copy's names the first one's), and one that took its place
+ *  with the person told, and the conversation handed over (`MEMORY_GONE`), is where it goes on. */
+export function placeTaken(records: readonly SessionRecord[], current: string): string | undefined {
+  let before: string | undefined, running: string | undefined, named = false;
+  for (const r of records) {
+    if (r.type !== "driver") continue;
+    const e = r.event as { type: string; text?: unknown };
+    const id = startOf(r);
+    if (id !== undefined) {
+      running = typeof (r as { copiedFrom?: unknown }).copiedFrom === "string" ? undefined : id;
+      if (running === current) named = true;
+    } else if (e.type === "agent_notice" && (e.text === MEMORY_GONE || e.text === MEMORY_GONE_EMPTY)) before = undefined;
+    else if (SAID.has(e.type) && running !== undefined && running !== current) before ??= running;
+    else if (SAID.has(e.type) && running === current && before === undefined) return undefined; // it was there first
+  }
+  return named ? before : undefined;
+}
+
+/** The records from the first message that the saved session `id` didn't get, after the last thing said on it. */
+function since(records: readonly SessionRecord[], id: string): readonly SessionRecord[] {
+  let running: string | undefined, last = -1;
+  for (const [i, r] of records.entries()) {
+    running = startOf(r) ?? running;
+    if (running === id && r.type === "driver" && SAID.has(r.event.type)) last = i;
+  }
+  const end = records.findIndex((r, i) => i > last && r.type === "turn_ended");
+  return end < 0 ? [] : records.slice(end + 1);
+}
+
+/** The conversation as MOSS keeps it, for an agent whose own saved session is gone: its last messages, as many as fit. With `after`, only what
+ *  was said since that saved session of its own ends. Undefined: none. */
+export function keptConversation(records: readonly SessionRecord[], after?: string): string | undefined {
+  const all = earlierMessages((after === undefined ? records : since(records, after)) as never);
   const last: string[] = [];
   let room = KEPT_CHARS;
   for (const m of [...all].reverse()) {
@@ -41,11 +77,12 @@ export function keptConversation(records: readonly SessionRecord[]): string | un
     last.unshift(line);
   }
   if (last.length === 0) return undefined;
-  return [`You are going on with an earlier conversation. Your own record of it is gone; this is what was said in it${last.length < all.length ? `, its last ${last.length} messages` : ""}, without the tools you used:`, ...last, "The user's new message:"].join("\n\n");
+  return [`${after === undefined ? "You are going on with an earlier conversation. Your own record of it is gone; this is what was said in it" : "Your record of this conversation ends before the conversation does; this is what was said since"}${last.length < all.length ? `, its last ${last.length} messages` : ""}, without the tools you used:`, ...last, "The user's new message:"].join("\n\n");
 }
 
 /** What the person reads when the agent goes on without its own record of the conversation. */
 export const MEMORY_GONE = "The agent's own memory of this conversation is gone, so it goes on from what was said here.";
+export const MEMORY_BACK = "The agent has its own memory of this conversation back, and was told what was said since.";
 export const MEMORY_GONE_EMPTY = "The agent's own memory of this conversation is gone, so it begins without it.";
 
 /** A start that failed at opening the saved session. What says itself what to do (signed out, a folder that isn't there, a model the agent

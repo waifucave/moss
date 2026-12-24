@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -1560,7 +1560,7 @@ export const SESSIONS_METHODS = {
     name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
-    result: ChangeResult,
+    result: DeletionResult,
     doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
   }),
 } as const;

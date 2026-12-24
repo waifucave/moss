@@ -76,9 +76,10 @@ export async function runDelete(argv: readonly string[], env: DeleteCliEnv): Pro
     return 1;
   }
   try {
-    const r = (await env.request(plan.method, { ...plan.params, confirm: true, ...(plan.method === "account.delete" ? { typed: DELETE_WORD } : {}) })) as { applied?: boolean; pending?: string[] };
+    const r = (await env.request(plan.method, { ...plan.params, confirm: true, ...(plan.method === "account.delete" ? { typed: DELETE_WORD } : {}) })) as { applied?: boolean; pending?: string[]; later?: string[] };
     if (r.applied !== true) { env.err("Deletion was not confirmed by MOSS."); return 1; }
     const pending = r.pending ?? [];
+    for (const c of r.later ?? []) env.out(`What its agents kept on ${c} is still there: MOSS deletes it once ${c} can be reached.`);
     env.out(pending.length > 0 ? `Deleted. waifucave is still confirming: ${pending.join(", ")}; it keeps trying until each one does.` : "Deleted.");
     return 0;
   } catch (err) {

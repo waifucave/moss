@@ -367,11 +367,14 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
 /** What the person reads when a saved conversation couldn't be opened again. It is kept, and tried again at their next message. */
 export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again; your next message tries once more.";
 
-/** A runtime that was to go on with a saved conversation and ended before its first word. */
-export class NotOpenedAgain extends Error {
-  constructor() {
-    super(NOT_OPENED_AGAIN);
-    this.name = "NotOpenedAgain";
+/** The same for one that was to begin a conversation. The runtime's own reason stays in the engine's log. */
+export const NOT_STARTED = "The agent couldn't start; your next message tries once more.";
+
+/** A runtime that ended before its first word: it was to go on with a saved conversation (`resumed`), or to begin one. */
+export class RuntimeNeverUp extends Error {
+  constructor(resumed: boolean) {
+    super(resumed ? NOT_OPENED_AGAIN : NOT_STARTED);
+    this.name = "RuntimeNeverUp";
   }
 }
 
@@ -394,7 +397,7 @@ export function earlyReason(err: unknown): string {
  */
 export function classifyThrown(err: unknown): ClassifiedError {
   const name = err instanceof Error ? err.name : "";
-  if (name === "NotOpenedAgain") return { code: "process_death", message: NOT_OPENED_AGAIN };
+  if (name === "RuntimeNeverUp") return { code: "process_death", message: (err as Error).message };
   const detail = sanitizeDetail(err instanceof Error ? err.message : undefined);
   switch (name) {
     case "AbortError": return compose("aborted", detail);

@@ -9,11 +9,12 @@ import { FakeSessionHost } from "../../contracts/fakes/session-host";
 import type { AgentBackend } from "../../contracts/agent-backend";
 import type { SessionRecord } from "../../contracts/session-host";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { storeHomeFor } from "../../agent/paths";
 import { holdSession } from "../../../test/helpers/held-session";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
-import { failedToOpen, heardInLog, keptConversation, MEMORY_GONE, NOT_OPENED_AGAIN } from "../heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, NOT_OPENED_AGAIN, placeTaken } from "../heard";
 import { AgentManager, BridgeTokens, bridgeCommand, StallWatchdog } from "../index";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { agentRecordPath, readAgentRecord } from "../records";
@@ -67,6 +68,7 @@ const cantReopen = (w: World, on: boolean) => {
   const { cantReopen: _was, ...cfg } = JSON.parse(readFileSync(w.agent.config, "utf8")) as Record<string, unknown>;
   writeFileSync(w.agent.config, JSON.stringify(on ? { ...cfg, cantReopen: true } : cfg));
 };
+const notices = (host: World["host"], id: string) => host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_notice" ? [(r.event as { text?: string }).text] : []));
 const opened = (w: World) => w.report("session").map((r) => r["how"]);
 
 describe("an agent's conversation that can't be opened again", () => {
@@ -110,6 +112,26 @@ describe("an agent's conversation that can't be opened again", () => {
     expect(opened(w).filter((h) => h === "new")).toHaveLength(1);
   });
 
+  test("another maker's agent that can't open it at the next message either: it begins another, given the conversation as MOSS keeps it, and the person is told", async () => {
+    const w = (world = new World({ script: [[{ say: "noted" }], [{ say: "of course" }]] }));
+    const id = await start(w, "my project is Harbour");
+    await waitFor(() => ends(w.host, id).length === 1, "the first turn");
+    cantReopen(w, true);
+    const { host } = await restarted(w, id, scripted(w), w.host.history(id));
+    const n = ends(host, id).length;
+    for (const text of ["what is it called?", "please", "thanks"]) {
+      const before = ends(host, id).length;
+      await send(host, id, text);
+      await waitFor(() => ends(host, id).length === before + 1, text);
+    }
+    expect(ends(host, id).slice(n).map((e) => e.reason)).toEqual(["failed", "end_turn", "end_turn"]);
+    expect(ends(host, id)[n]!.text).toBe(NOT_OPENED_AGAIN);
+    expect(notices(host, id)).toEqual([NOT_OPENED_AGAIN, MEMORY_GONE]);
+    const prompts = w.report("prompt").map((r) => String(r["text"]));
+    expect(prompts.filter((p) => p.includes("User: my project is Harbour") && p.includes("please"))).toHaveLength(1);
+    expect(prompts.at(-1)).not.toContain("Harbour");
+  });
+
   test("an agent that never said a word begins afresh", async () => {
     const w = (world = new World({ script: [[{ say: "one" }]] }));
     const id = await start(w, "");
@@ -124,12 +146,18 @@ describe("an agent's conversation that can't be opened again", () => {
   });
 });
 
+const rec = (event: { type: string; [k: string]: unknown }) => ({ type: "driver", event } as unknown as SessionRecord);
+const up = (agentSessionId: string) => rec({ type: "agent_started", agentSessionId });
+
 describe("the conversation as MOSS keeps it", () => {
   const turn = (user: string, agent: string) => [{ type: "input", input: { from: "user", text: user } }, { type: "driver", event: { type: "agent_text", text: agent } }, { type: "turn_ended", end: { reason: "end_turn" } }] as unknown as SessionRecord[];
   test("is given whole where it fits, else its last messages; none is none", () => {
     expect(keptConversation([])).toBeUndefined();
     const short = keptConversation([...turn("my project is Harbour", "noted"), ...turn("go on", "done")])!;
     expect(short.split("\n\n").slice(1)).toEqual(["User: my project is Harbour", "You: noted", "User: go on", "You: done", "The user's new message:"]);
+    const hit = [...turn("my project is Harbour", "noted")]; // on a, then what an empty one heard
+    const records = [hit[0]!, up("a"), ...hit.slice(1), turn("what is it?", "x")[0]!, up("b"), ...turn("", "I don't know").slice(1), ...turn("Harbour!", "ah")];
+    expect(keptConversation(records, "a")!.split("\n\n").slice(1)).toEqual(["User: what is it?", "You: I don't know", "User: Harbour!", "You: ah", "The user's new message:"]);
     const long = keptConversation(Array.from({ length: 40 }, (_, n) => turn(`question ${n}`, "x".repeat(9_000))).flat())!;
     expect(long.length).toBeLessThan(62_000);
     expect(long).toContain("its last 14 messages");
@@ -138,8 +166,6 @@ describe("the conversation as MOSS keeps it", () => {
 });
 
 describe("whether the agent has spoken on a saved session, by the session's record", () => {
-  const rec = (event: { type: string; [k: string]: unknown }) => ({ type: "driver", event } as unknown as SessionRecord);
-  const up = (agentSessionId: string) => rec({ type: "agent_started", agentSessionId });
   const said = rec({ type: "agent_text", text: "one" });
   test("its own words count, another saved session's don't, and one the record never names counts by any words in it", () => {
     expect(heardInLog([up("a"), said], "a")).toBe(true);
@@ -148,6 +174,17 @@ describe("whether the agent has spoken on a saved session, by the session's reco
     expect(heardInLog([up("a")], "a")).toBe(false);
     expect(heardInLog([up("a"), said], "copied")).toBe(true);
     expect(heardInLog([], "a")).toBe(false);
+  });
+  test("the place an empty one took is found; one begun with the person told, one copied, or one it is on from the first isn't", () => {
+    const gone = rec({ type: "agent_notice", text: MEMORY_GONE }), other = (r: SessionRecord) => ({ ...r, copiedFrom: "Laptop" }) as SessionRecord;
+    expect(placeTaken([up("a"), said, up("b"), said], "b")).toBe("a");
+    expect(placeTaken([up("a"), said, up("b"), said, up("c")], "c")).toBe("a");
+    expect(placeTaken([up("a"), said, up("b"), said, up("a"), said], "a")).toBeUndefined();
+    expect(placeTaken([up("a"), up("b"), said], "b")).toBeUndefined(); // the first said nothing
+    expect(placeTaken([up("a"), said, up("b"), gone, said], "b")).toBeUndefined();
+    expect(placeTaken([up("a"), said, up("b"), gone, said, up("c"), said], "c")).toBe("b");
+    expect(placeTaken([other(up("a")), other(said), up("b"), said], "b")).toBeUndefined();
+    expect(placeTaken([up("a"), said], "b")).toBeUndefined();
   });
   test("a failure that says itself what to do keeps its words", () => {
     expect(failedToOpen(new ContractError("closed", "the agent's process exited"))).toBe(true);
@@ -163,7 +200,7 @@ describeWithEmbeddedRuntime("MOSS's coding agent whose saved session another liv
     clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
     baseOptions: (x): Options => ({
       brand: buildCoreBrand(undefined, w().mossHome), model: x.model, cwd: x.cwd, spawnClaudeCodeProcess: spawn, settingSources: [],
-      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", MOSS_HOME: w().mossHome, WINTER_TEST_PROVIDER: "calls" },
+      env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin", MOSS_HOME: storeHomeFor(w().mossHome), WINTER_TEST_PROVIDER: "calls" },
     }),
   }) as unknown as AgentBackend;
 
@@ -210,10 +247,37 @@ describeWithEmbeddedRuntime("MOSS's coding agent whose saved session another liv
     await send(host, id, "thanks");
     await waitFor(() => ends(host, id).length === base + 2, "the turn after it");
     expect(ends(host, id).slice(base).map((e) => e.reason)).toEqual(["end_turn", "end_turn"]);
-    const notices = host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_notice" ? [(r.event as { text?: string }).text] : []));
-    expect(notices).toEqual([MEMORY_GONE]);
+    expect(notices(host, id)).toEqual([MEMORY_GONE]);
     const transcript = readFileSync(kept()[0]!, "utf8");
     expect(transcript.split("User: my project is Harbour")).toHaveLength(2);
     expect(readAgentRecord(w.mossHome, id)!.first).toBeUndefined();
+  });
+
+  test("a session an empty one took the place of: at the next start it goes back by itself and hears what was said since, once", async () => {
+    const w: World = (world = new World({ bridgeServerName: "moss_testbridge", extraBackends: (wire) => [code(() => w)(wire as never)] }));
+    const id = await start(w, "my project is Harbour", MOSS_CODE_ID, MODEL);
+    await waitFor(() => ends(w.host, id).length === 1, "the first turn");
+    const first = readAgentRecord(w.mossHome, id)!;
+    // As the engine did until now: the second message went to an empty session, whose id was written over the first one's.
+    const other = await start(w, "what is it called?", MOSS_CODE_ID, MODEL);
+    await waitFor(() => ends(w.host, other).length === 1, "the empty one's turn");
+    const empty = readAgentRecord(w.mossHome, other)!.agentSessionId!;
+    writeFileSync(agentRecordPath(w.mossHome, id), JSON.stringify({ ...first, agentSessionId: empty }));
+    const history = [...w.host.history(id), ...w.host.history(other).filter((r) => r.type !== "status")];
+    const { host } = await restarted(w, id, code(() => w), history);
+    const base = ends(host, id).length;
+    for (const [n, text] of ["go on", "thanks"].entries()) {
+      await send(host, id, text);
+      await waitFor(() => ends(host, id).length === base + n + 1, text);
+    }
+    expect(ends(host, id).slice(base).map((e) => e.reason)).toEqual(["end_turn", "end_turn"]);
+    expect(notices(host, id)).toEqual([MEMORY_BACK]);
+    expect(readAgentRecord(w.mossHome, id)).toMatchObject({ agentSessionId: first.agentSessionId, heard: true });
+    const file = (readdirSync(w.mossHome, { recursive: true }) as string[]).find((f) => f.endsWith(`${first.agentSessionId}.jsonl`))!;
+    const transcript = readFileSync(join(w.mossHome, file), "utf8");
+    expect(transcript).toContain("my project is Harbour");
+    expect(transcript.split("User: what is it called?")).toHaveLength(2);
+    // The next start finds nothing to go back to.
+    expect(placeTaken(host.history(id), first.agentSessionId!)).toBeUndefined();
   });
 });

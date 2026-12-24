@@ -4,6 +4,8 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { MEMORY_GONE } from "../../src/agents/heard";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
 import { botPaths } from "../../src/bots/paths";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
@@ -26,24 +28,26 @@ function home(): string {
 }
 const transcripts = (moss: string) => (readdirSync(moss, { recursive: true }) as string[]).filter((f) => /[\\/]projects[\\/].*[0-9a-f-]{36}\.jsonl$/.test(`/${f}`)).map((f) => join(moss, f));
 
+/** A driver over `moss`, as an engine that has just started makes one. */
+function make(spawn: SpawnClaudeCodeProcess, moss: string, log: string[] = [], kept?: () => string | undefined) {
+  const paths = botPaths(moss, "luna");
+  mkdirSync(paths.scratch, { recursive: true });
+  mkdirSync(paths.root, { recursive: true });
+  const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
+  const ctx = {
+    bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Studio", paths, level: "automatic",
+    caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
+    current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+  } as unknown as BotSessionContext & { bot: EffectiveBot };
+  const d = new BotSessionDriver(ctx, { home: moss, spawn: spawn as never, stopGraceMs: 5_000, log: (l: string) => log.push(l), canUseTool: () => async () => ({ behavior: "deny", message: "no" }), ...(kept === undefined ? {} : { kept }) } as never);
+  const events: { type: string; message?: string }[] = [];
+  const ctl: TurnControl = { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: (e) => void events.push(e as never) };
+  const say = (text: string) => d.turn({ from: "user", text, device: "d_1", clientMessageId: crypto.randomUUID(), sentAt: 1 } satisfies TurnInput, ctl);
+  return { d, say, events };
+}
+
 describeWithEmbeddedRuntime("a bot's conversation held by another live process", (spawn) => {
-  /** A driver over `moss`, as an engine that has just started makes one. */
-  function driver(moss: string, log: string[] = []) {
-    const paths = botPaths(moss, "luna");
-    mkdirSync(paths.scratch, { recursive: true });
-    mkdirSync(paths.root, { recursive: true });
-    const bot: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
-    const ctx = {
-      bot, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Studio", paths, level: "automatic",
-      caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
-      current: () => bot, memoryBlock: () => "<memory>\nnothing yet\n</memory>", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
-    } as unknown as BotSessionContext & { bot: EffectiveBot };
-    const d = new BotSessionDriver(ctx, { home: moss, spawn: spawn as never, stopGraceMs: 5_000, log: (l: string) => log.push(l), canUseTool: () => async () => ({ behavior: "deny", message: "no" }) } as never);
-    const events: { type: string; message?: string }[] = [];
-    const ctl: TurnControl = { origin: "user", signal: new AbortController().signal, onFold: () => () => {}, record: (e) => void events.push(e as never) };
-    const say = (text: string) => d.turn({ from: "user", text, device: "d_1", clientMessageId: crypto.randomUUID(), sentAt: 1 } satisfies TurnInput, ctl);
-    return { d, say, events };
-  }
+  const driver = (moss: string, log: string[] = []) => make(spawn, moss, log);
 
   test("the message then ends in plain words, and once that process has ended the next goes on in the same conversation", async () => {
     const moss = home();
@@ -68,6 +72,31 @@ describeWithEmbeddedRuntime("a bot's conversation held by another live process",
     expect(transcripts(moss)).toEqual([kept!]);
     const text = readFileSync(kept!, "utf8");
     expect([text.includes("hello"), text.includes("and now?")]).toEqual([true, true]);
+  });
+});
+
+describeWithEmbeddedRuntime("a bot whose runtime has no record of a conversation that has been going on", (spawn) => {
+  const KEPT = "You are going on with an earlier conversation.\n\nUser: my project is Harbour\n\nThe user's new message:";
+  test("its own is gone: the person is told once, and it is given the conversation MOSS keeps, once; a new conversation is given nothing", async () => {
+    const moss = home();
+    const first = make(spawn, moss, [], () => undefined);
+    await first.say("my project is Harbour");
+    await first.d.stop();
+    expect(first.events.filter((e) => e.type === "continuity_warning")).toEqual([]);
+    for (const f of transcripts(moss)) rmSync(f);
+    const again = make(spawn, moss, [], () => KEPT);
+    for (const text of ["what is it called?", "thanks"]) expect((await again.say(text)).reason).toBe("end_turn");
+    await again.d.stop();
+    expect(again.events.filter((e) => e.type === "continuity_warning")).toEqual([expect.objectContaining({ warning: "memory_gone", text: MEMORY_GONE })]);
+    expect(readFileSync(transcripts(moss)[0]!, "utf8").split("User: my project is Harbour")).toHaveLength(2);
+  });
+  test("it never ran here (the conversation came from another computer): it is given it, and nobody is told of a loss", async () => {
+    const moss = home();
+    const bot = make(spawn, moss, [], () => KEPT);
+    expect((await bot.say("what is it called?")).reason).toBe("end_turn");
+    await bot.d.stop();
+    expect(bot.events.filter((e) => e.type === "continuity_warning")).toEqual([]);
+    expect(readFileSync(transcripts(moss)[0]!, "utf8")).toContain("User: my project is Harbour");
   });
 });
 

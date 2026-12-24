@@ -44,6 +44,8 @@ import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentOffers, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { servesNo } from "../links/bot-relay";
+import { forgetPlaced } from "../deletion/agent-sessions";
+import { openerOf } from "./records";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 import { blocking } from "../loop-watch";
 import { EDIT_LINES_EVENT } from "../diffs/edit-lines";
@@ -95,6 +97,8 @@ const OpenParams = z.object({
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** With `reattach`: the agent has said something on that saved session, so it is never replaced by an empty one. */
   heard: z.boolean().optional(),
+  /** An older saved session of it to go back to first (`placeTaken`). */
+  back: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
   /** What the person gave the session, which its opener keeps: more folders there, an answer style, where its conversation is made short. */
@@ -105,6 +109,10 @@ export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fe
 /** A asks before a bot's start is put to the person: is this agent here, and may it work in this folder (none: the bot's own work
  *  folder here). Read-only but for making that work folder; it opens nothing. */
 const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
+/** B asks A, which keeps the session, for the conversation as A keeps it: for an agent that goes on without its own record of it. */
+const KeptParams = z.object({ id: AgentId, after: z.string().min(1).max(256).optional(), ...Fence });
+/** A has deleted the session whose agent ran here: what the runtime keeps of that agent goes too. */
+const ForgetParams = z.object({ id: AgentId, saved: z.array(z.string().min(1).max(256)).max(1_000), ...Fence });
 const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
 const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
 /** How long A waits for either: an agent's own list command may run there. */
@@ -406,6 +414,19 @@ export class AgentPeers {
       await e.driver.stop();
       return { ok: true };
     }));
+    this.#offs.push(t.handle("agent.forget", async (raw, from) => {
+      guard(from);
+      const p = parse(ForgetParams, raw, "agent.forget");
+      checkActFence(o.fence, p.fence, "agent.forget", from);
+      this.#heard(from);
+      const e = this.#manager.peerHosted(p.id);
+      const opener = e?.peer.device ?? openerOf(o.home, p.id);
+      // After a takeover the session is the new main's: only the one that opened its agent last deletes it.
+      if (opener !== undefined && opener !== from) throw new ContractError("refused", "only the environment that opened this agent last may delete it");
+      this.#lastEnd.delete(p.id);
+      await e?.driver.stop();
+      return { ok: true, whole: await forgetPlaced(o.home, p.id, p.saved) };
+    }));
     this.#offs.push(t.handle("agent.setModel", async (raw, from) => {
       guard(from);
       const p = parse(ModelParams, raw, "agent.setModel");
@@ -504,6 +525,13 @@ export class AgentPeers {
       return { paused: this.#pausedFor(from), epoch: this.epochFor(from) };
     }));
     // ---- A: agents this computer placed elsewhere ----
+    this.#offs.push(t.handle("agent.kept", async (raw, from) => {
+      guard(from);
+      const p = parse(KeptParams, raw, "agent.kept");
+      if (!this.#driverFrom(p.id, from)) throw new ContractError("not_found", `no agent ${p.id} of yours runs there`);
+      const text = this.#manager.keptOf(p.id, p.after);
+      return text === undefined ? {} : { text };
+    }));
     this.#offs.push(t.handle("agent.message", async (raw, from) => {
       guard(from);
       const p = parse(MessageParams, raw, "agent.message");
@@ -1007,6 +1035,24 @@ export class AgentPeers {
     this.#notify(device, "agent.late", { id });
   }
 
+  /** The conversation as the computer that keeps the session has it; undefined when it has none, or can't say (an older MOSS). */
+  async kept(device: string, id: string, after?: string): Promise<string | undefined> {
+    const r = await this.request<{ text?: unknown }>(device, "agent.kept", { id, ...(after === undefined ? {} : { after }) }).catch(() => undefined);
+    return typeof r?.text === "string" ? r.text.slice(0, MAX_PROMPT / 2) : undefined;
+  }
+
+  /** Has `computer` delete what the runtime keeps there of an agent this one placed there (`agent.forget`). */
+  async forgetThere(o: { id: string; computer: string; saved: readonly string[] }): Promise<boolean> {
+    const there = this.#o.computer(o.computer);
+    if (there === undefined) throw new ContractError("computer_offline", `${o.computer} isn't paired here`);
+    try {
+      return (await this.request<{ whole?: unknown }>(there.device, "agent.forget", { id: o.id, saved: o.saved.slice(0, 1_000) }, undefined, 60_000))?.whole === true;
+    } catch (err) {
+      if (servesNo(err, "agent.forget")) throw new ContractError("refused", `${o.computer}'s MOSS is older; it goes once it is updated`);
+      throw err;
+    }
+  }
+
   #owes(device: string): boolean {
     return this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
   }
@@ -1271,6 +1317,7 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId, heard: e.heard() === true }),
+      ...((back) => (back === undefined ? {} : { back }))(e.back()),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
       ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }), ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }), ...(e.daemon.compactSize === undefined ? {} : { compactSize: e.daemon.compactSize }),
     });

@@ -7,7 +7,8 @@ import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
 import { byThePerson } from "./person";
 import { tombstoneConversation, tombstoneSessions } from "./tombstones";
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, unjournalSessions, type SessionFileDeps } from "./session-files";
-import { agentSessionsOf } from "./agent-sessions";
+import { agentSessionsOf, placedOf } from "./agent-sessions";
+import { orderThere, settleThere, unorderThere, type PlacedDeps } from "./placed";
 import { MOSS_CODE_ID } from "../agents/moss-code/backend";
 import { IN_PROCESS_BACKEND_ID } from "../runtime-sdk/turn-loop/subagent-backend";
 
@@ -40,6 +41,8 @@ export interface SessionDeletionMethodsDeps {
   /** A coding session another environment keeps, deleted there (the link's `session.delete`): `up` whether that one can be reached
    *  now, `delete` deletes it; one that isn't there any more is fine. */
   there?: { up(computer: string): boolean; delete(computer: string, id: string): Promise<void> };
+  /** The computers that run agents for sessions kept here. */
+  placed?: PlacedDeps;
   /** What was deleted, for whoever keeps a list of sessions' files. */
   gone?(ids: readonly string[]): void;
   now?(): number;
@@ -73,12 +76,15 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
   const saved = await agentSessionsOf(deps.home, going);
   journalSessionDeletion(deps.home, going.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
+  if (deps.placed !== undefined) orderThere(deps.home, (await placedOf(deps.home, going, deps.placed.self())).map((p) => ({ ...p, saved: saved.get(p.id) ?? [] })));
   let removed: { id: string; bot?: string; kind: string }[];
   try {
     removed = await deps.host.remove(id);
   } catch (err) {
     // Those still there are off the journal, so a start never removes a live session's files.
-    unjournalSessions(deps.home, going.map((s) => s.id).filter((s) => deps.host.get(s) !== undefined));
+    const stays = going.map((s) => s.id).filter((s) => deps.host.get(s) !== undefined);
+    unjournalSessions(deps.home, stays);
+    unorderThere(deps.home, stays);
     throw err;
   }
   tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
@@ -98,6 +104,11 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   deps.gone?.(ids);
   if (left !== undefined) throw left;
   return ids;
+}
+
+/** What is said of the computers that ran agents of the deleted sessions, before and after: one that can't be reached now is told when it is back. */
+export function placedRows(deps: { placed?: PlacedDeps }, computers: readonly string[]): { label: string; value: string }[] {
+  return [...new Set(computers)].map((c) => ({ label: `On ${c}`, value: deps.placed?.up(c) === true ? "what its agents kept there is deleted too" : "it can't be reached now; what its agents kept there is deleted once it is back" }));
 }
 
 const filesOf = (deps: Pick<SessionDeletionMethodsDeps, "home" | "files" | "log">): SessionFileDeps => ({ home: deps.home, ...(deps.files ?? {}), ...(deps.log ? { log: deps.log } : {}) });
@@ -131,6 +142,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       let goneThere = false;
       /** It is deleted, and some of its files are still there. */
       let left: LeftBehind | undefined;
+      const placed = deps.placed === undefined || kept !== undefined ? [] : await placedOf(deps.home, deps.host.goesWith(p.id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }) })), deps.placed.self());
       const others = deps.host.goesWith(p.id).some((s) => s.backend !== undefined && !keptByMoss.has(s.backend));
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
@@ -142,7 +154,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       }
       const name = (v.title ?? "").trim() || (main ? (v.bot ?? p.id) : p.id);
       /** `why`: it was asked before, and the environment that has the session didn't delete it. */
-      const ask = (why?: string): ReturnType<typeof byThePerson<object>> => byThePerson(ctx, {
+      const ask = (why?: string): ReturnType<typeof byThePerson<{ later?: string[] }>> => byThePerson(ctx, {
         what: "delete a session", confirm: p.confirm, openCard: deps.openCard,
         card: {
           change: "session-delete",
@@ -156,6 +168,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
             ...((n) => (n.length === 0 ? [] : [{ label: n.length === 1 ? "Its side chat" : `Its ${n.length} side chats`, value: n.slice(0, 20).map((s) => (s.title ?? "").trim() || "Side chat").join(", ") }]))(deps.host.sideChats?.(p.id) ?? []),
             { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started with their transcripts, and its runtime state and logs" },
             { label: "Stays", value: `${main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to"}${others ? `; ${AGENT_KEEPS}` : ""}` },
+            ...placedRows(deps, placed.map((s) => s.computer)),
             { label: "Your other environments", value: ONLY_HERE },
           ],
         },
@@ -163,7 +176,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           if (kept !== undefined && !goneThere) { await deps.there!.delete(kept, p.id); goneThere = true; }
           if (left !== undefined) await removeWhatIsLeft(filesOf(deps), left.sessions);
           else await deleteSession(deps, p.id);
-          return {};
+          const later = deps.placed === undefined || placed.length === 0 ? [] : (await settleThere(deps.home, deps.placed, undefined, deps.log)).filter((c) => placed.some((s) => s.computer === c));
+          return later.length === 0 ? {} : { later };
         },
         onError: (err) => {
           if (err instanceof LeftBehind) {
@@ -180,7 +194,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         },
       });
       const res = await ask();
-      return res.applied ? { applied: true as const } : res;
+      return res;
     }),
   };
 }

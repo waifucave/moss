@@ -1140,6 +1140,12 @@ export class BotService {
     return [...new Set([...live, ...archived])];
   }
 
+  /** The ids of a bot's sessions here, listed or archived. */
+  sessionIdsOf(id: string): string[] {
+    const store = this.#records;
+    return [...new Set([...this.#o.host.list({ bot: id }).map((s) => s.id), ...(store?.archived().some((a) => a.id === id) ? store.archivedSessionIds(id) : [])])];
+  }
+
   /** The name of a bot `deleteBot` can delete (a record, listed or archived), as the person sees it; undefined if none. */
   deletableName(id: string): string | undefined {
     const store = this.#records;

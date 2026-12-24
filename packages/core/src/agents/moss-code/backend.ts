@@ -162,6 +162,8 @@ export interface MossCodeDeps {
     withoutInternet(model: string, o: { session: string; asks: boolean }): Promise<"local" | "wait" | undefined>;
     /** The last messages of the session, for a runtime of the local model that just started. */
     earlier(sessionId: string): string | undefined;
+    /** The whole conversation as MOSS keeps it, for the session's own model when it first answers one the local model began. */
+    kept?(sessionId: string): string | undefined;
     meanwhile(sessionId: string): Meanwhile;
   };
   /** The delegating bot's pause switch (lane D's gate), the one the manager holds ACP agents with. */
@@ -353,6 +355,8 @@ export class MossCodeBackend implements AgentBackend {
     let ownId = spec.reattach?.agentSessionId;
     let full = false;
     let fresh = on === "local";
+    /** The session's own model has just begun one that the local model answered until now. */
+    let begun = false;
     /** The default was refused and another may be by now: the next turn starts on what the default is then. */
     let refused = false;
     /** The person's stop while a turn isn't at the runtime yet (its files read, the runtime started again): the turn ends there. */
@@ -383,7 +387,10 @@ export class MossCodeBackend implements AgentBackend {
       on = to;
       full = false;
       fresh = to === "local";
-      if (to === "own") ownId = next.agentSessionId;
+      if (to === "own") {
+        begun ||= ownId === undefined;
+        ownId = next.agentSessionId;
+      }
       attach(next);
       for (const [key, redo] of applied) {
         // A model, an effort or an option is the person's own model's: the local one takes none.
@@ -437,7 +444,13 @@ export class MossCodeBackend implements AgentBackend {
       if (own === undefined) return onOwn(input);
       const kept = own.meanwhile(spec.sessionId);
       if (on === "own") {
-        const end = await onOwn({ ...input, text: caughtUp(kept.list(), input.text) });
+        const whole = begun ? own.kept?.(spec.sessionId) : undefined;
+        const end = await onOwn({ ...input, text: whole === undefined ? caughtUp(kept.list(), input.text) : `${whole}\n\n${input.text}` });
+        // Until it has answered, the saved session is the local model's, which holds more.
+        if (begun && end.stopReason === "end_turn") {
+          begun = false;
+          spec.goesOnWith?.(ownId!);
+        }
         if (end.stopReason === "end_turn") kept.clear();
         return end;
       }
@@ -455,7 +468,7 @@ export class MossCodeBackend implements AgentBackend {
         if (prop === "prompt") return prompt;
         if (prop === "cancel") return () => { stopped = true; return current.cancel(); };
         // The one id the session is known by, whichever runtime answers now.
-        if (prop === "agentSessionId") return reportedId;
+        if (prop === "agentSessionId") return ownId ?? reportedId;
         if (prop === "onPermission") return (fn: Parameters<AcpAgentSession["onPermission"]>[0]) => { permission = fn; current.onPermission(fn); };
         if (prop === "onEvent") {
           return (fn: Parameters<AcpAgentSession["onEvent"]>[0]) => {
