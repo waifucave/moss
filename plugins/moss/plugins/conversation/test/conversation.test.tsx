@@ -713,7 +713,7 @@ describe("tool runs", () => {
       ev({ type: "tool_result", callId: "c", output: "1 fail\n[exit 1]", isError: true }),
     ]).items;
     rerenderWith({ items: more });
-    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file and ran a command, 1 failed");
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file, ran a command, 1 failed");
     fireEvent.click(summary());
     expect([...container.querySelectorAll(".cl-conv-call__toggle")].map((e) => e.textContent)).toEqual(["Readcart.ts", "Run the testsFailed"]);
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);

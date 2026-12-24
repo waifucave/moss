@@ -948,39 +948,28 @@
   vertical-align: -2px;
 }
 
-/* The plan's line: the box's width and corners on the page's own ground, its sign over the box's +. */
+/* The plan's card: the box's width and corners on the page's own ground, its sign over the box's +. */
 .cl-composer__plan {
   box-sizing: border-box;
   display: flex;
   align-items: center;
+  gap: 9px;
   min-height: 48px;
-  margin-bottom: 4px;
-  padding: 0 8px 0 0;
+  margin-bottom: 8px;
+  padding: 0 9px 0 16px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-composer-radius);
   background: var(--moss-color-surface);
-}
-
-.cl-composer__plan-open {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 9px;
-  align-items: center;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0 0 0 16px;
-  border: none;
-  background: transparent;
   color: var(--moss-color-text);
-  text-align: left;
-  cursor: pointer;
 }
 
-.cl-composer__plan-open:disabled {
-  cursor: default;
+.cl-composer__plan > svg {
+  flex: none;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-composer__plan-words {
+  flex: 1 1 auto;
   min-width: 0;
   padding: 6px 0;
   overflow-wrap: anywhere;
@@ -989,6 +978,23 @@
 .cl-composer__plan-more {
   margin-left: 6px;
   color: var(--moss-color-text-muted);
+}
+
+.cl-composer__plan-open {
+  flex: none;
+  min-height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface));
+  color: var(--moss-color-text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cl-composer__plan-open:hover {
+  background: color-mix(in srgb, var(--moss-color-text) 14%, var(--moss-color-surface));
 }
 
 .cl-composer__plan-away {

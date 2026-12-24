@@ -329,7 +329,7 @@ export const stories: Story[] = [
     title: "The plan of the session's agent runs out early",
     notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
     height: 220,
-    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "near", window: "weekly", used: 92, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
   },
   {
     id: "composer/talk-button",

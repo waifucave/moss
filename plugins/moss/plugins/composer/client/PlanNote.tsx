@@ -1,17 +1,21 @@
-// The line over the box when the plan of the session's agent runs out early (plan-note.ts): a press opens Usage, the cross puts it away.
+// The card over the box when the plan of the session's agent runs out early (plan-note.ts): what it is, when the plan begins anew, a button to Usage,
+// and the cross that puts it away.
 import { IconCross, IconGauge } from "./icons";
 import { S } from "./strings";
 import type { ComposerPlanNote } from "./types";
 
-const when = (at: number): string => new Date(at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** The hour alone on the same day; the day with it otherwise. */
+export function resetsWhen(at: number, now: number): string {
+  const d = new Date(at), hour = d.toLocaleString("en-US", { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date(now).toDateString() ? hour : `${d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" })}, ${hour}`;
+}
 
 export function PlanNote({ note, onOpen, onAway }: ComposerPlanNote) {
   return (
-    <div className="cl-composer__plan" role="status">
-      <button type="button" className="cl-composer__plan-open" disabled={onOpen === undefined} onClick={onOpen}>
-        <IconGauge />
-        <span className="cl-composer__plan-words"><span>{S.plan[note.state](S.planWindow[note.window])}</span> <span className="cl-composer__plan-more">{S.planMore(note.used, when(note.resetsAt))}</span></span>
-      </button>
+    <div className="cl-composer__plan" role="status" title={S.planUsed(note.used)}>
+      <IconGauge />
+      <span className="cl-composer__plan-words"><span>{S.plan[note.state](S.planWindow[note.window])}</span> <span className="cl-composer__plan-more">{S.planResets(resetsWhen(note.resetsAt, Date.now()))}</span></span>
+      {onOpen !== undefined && <button type="button" className="cl-composer__plan-open" onClick={onOpen}>{S.planOpen}</button>}
       <button type="button" className="cl-composer__plan-away" aria-label={S.dismiss} title={S.dismiss} onClick={onAway}><IconCross /></button>
     </div>
   );

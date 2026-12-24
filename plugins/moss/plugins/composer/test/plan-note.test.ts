@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { isAway, planNote, type PlanReading } from "../client/plan-note";
+import { resetsWhen } from "../client/PlanNote";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 23, 18);
@@ -31,4 +32,10 @@ test("put away, it stays away for its period unless it gets worse", () => {
   expect(isAway({ ...n, state: "near" }, "claude-code", away)).toBe(false);
   expect(isAway({ ...n, resetsAt: n.resetsAt + 7 * DAY }, "claude-code", away)).toBe(false);
   expect(isAway(n, "codex", away)).toBe(false);
+});
+
+test("it says the hour when the plan begins anew today, and the day with it otherwise", () => {
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
+  expect(resetsWhen(at(24, 23), at(24, 9)).replace(/\s/g, " ")).toBe("11:00 PM");
+  expect(resetsWhen(at(29, 18), at(24, 9)).replace(/\s/g, " ")).toBe("Tue, Dec 29, 6:00 PM");
 });
