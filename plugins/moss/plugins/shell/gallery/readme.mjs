@@ -1,5 +1,6 @@
 // The README's picture of MOSS Code (the gallery's `screen/readme`), light and dark, at double pixels: `node readme.mjs <site> <out>`. CI only, on a Mac,
-// so the window's letters are the ones the app has there. Fails when the page logs an error.
+// so the window's letters are the ones the app has there. Fails when the page logs an error. With MOSS_README_PAGE (an address), the README as GitHub
+// draws it there too, light and dark, on a wide screen and on a phone.
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,6 +25,19 @@ for (const theme of ["light", "dark"]) {
   await page.waitForTimeout(500);
   await page.locator(`[data-story="${STORY}"] .g-frame`).screenshot({ path: join(out, `code-${theme}.png`), caret: "hide", animations: "disabled" });
   await page.close();
+}
+if (process.env.MOSS_README_PAGE) {
+  for (const theme of ["light", "dark"]) for (const [size, width, scale] of [["wide", 1280, 1], ["phone", 390, 2]]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: scale, locale: "en-US", colorScheme: theme });
+    await page.goto(process.env.MOSS_README_PAGE, { waitUntil: "load" });
+    const body = page.locator("article.markdown-body").first();
+    await body.waitFor({ timeout: 30_000 });
+    // Pictures are read as they come near the window: go down the page once.
+    for (let y = 0; y < await page.evaluate(() => document.body.scrollHeight); y += 600) { await page.evaluate((to) => scrollTo(0, to), y); await page.waitForTimeout(200); }
+    await page.waitForFunction(() => [...document.querySelectorAll("article.markdown-body img")].every((i) => i.complete && i.naturalWidth > 0), undefined, { timeout: 30_000 }).catch(() => problems.push(`${theme} ${size}: a picture of the README did not load`));
+    await body.screenshot({ path: join(out, `page-${size}-${theme}.png`) });
+    await page.close();
+  }
 }
 await browser.close();
 for (const p of problems) console.error(p);
