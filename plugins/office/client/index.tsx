@@ -26,7 +26,7 @@ export function OfficePanel({ aside, save, app, documentId, usedLast, session, e
   const ctl = useMemo(() => {
     const find = bundle === null ? undefined : bundle ?? (app.bundled !== undefined ? () => findBundled(app, pluginId) : undefined);
     return new PanelController({
-      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const } : {}), editor: ed,
+      api, app, documentId, ...(session !== undefined ? { session } : {}), ...(aside !== undefined ? { aside: true as const, onRenamed: (path: string) => aside.place.renamed(path) } : {}), editor: ed,
       // The editor's own title row, File tab and ribbon never show: the strip names the file, and the bar's More has the rest.
       ...(find !== undefined ? { bundle: find, beforeStart: async () => ed.setChrome?.("none") } : {}),
     });

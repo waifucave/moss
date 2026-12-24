@@ -19,7 +19,7 @@ import { downloadNameFolder } from "../../packages/core/src/plugin-downloads/pat
 import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
-import { showsInLibrary } from "./library-step";
+import { renamesInLibrary, showsInLibrary } from "./library-step";
 import { pressSaveKey, savedByKey } from "./save-key";
 
 export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
@@ -48,7 +48,8 @@ export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup wri
 export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_LIBRARY_NAME_STEP = "creative: a .pdf of the person's own, open beside the library's list with a change that isn't saved, gets another name in its editor: the page, the list, the disk and a later opening go by it, the change stays and is saved there; a name that is taken is said and changes nothing";
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_LIBRARY_NAME_STEP, CREATIVE_READ_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -665,6 +666,22 @@ export async function creativeViewStep(ctx: ExampleCtx): Promise<string> {
       { name: "Made-plan.pdf", bytes: onePagePdf("LIBRARY PDF"), view: "[data-creative-view=pdfcraft]" },
       { name: "Made-mark.eps", bytes: smallEps(), view: "[data-creative-view=vectorcraft]" },
     ]);
+    out(`library ${said}`);
+    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    return `creative ${osName()}: ${said}`;
+  })();
+}
+
+/** A PDF of the person's own renamed in its editor on the library's page. */
+export async function creativeLibraryNameStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("library-name", async () => {
+    need();
+    const session = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    const said = await renamesInLibrary(ctx, {
+      plugin: PLUGIN_ID, app: "pdfcraft", name: "Plan one", to: "Plan für alle", taken: "Plan taken", ext: "pdf", bytes: onePagePdf("LIBRARY NAME"),
+      edit: 'window.pdfcraft.execute("page.insert_blank", {})', has: (b) => new TextDecoder("latin1").decode(b.subarray(0, 5)) === "%PDF-",
+    });
     out(`library ${said}`);
     await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
     return `creative ${osName()}: ${said}`;

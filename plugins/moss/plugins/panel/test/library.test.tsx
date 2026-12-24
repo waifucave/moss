@@ -22,14 +22,15 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
 /** The conversation's Markdown, as a stand-in. */
 const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
 
-/** An editor: a press changes the document, another saves it, first asking where. */
-function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void } }) {
+/** An editor: a press changes the document, another saves it, first asking where, and one gives its file another name. */
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void; onRenamed(id: string, path: string): void } }) {
   const at = p.path ?? p.place?.path;
   // Save, pressed outside: through once the page has answered where, saved if it had a place.
   useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
   useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
-  useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
-  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  useEffect(() => { if (p.place?.ask === 7 && p.place.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
+  const [written, setWritten] = useState("");
+  return <div data-editor={at ?? "new"}><button onClick={() => { setWritten("written"); p.onState(p.id, { dirty: true }); }}>Write in it</button><output>{written}</output><button onClick={() => p.onRenamed(p.id, at!.replace(/[^/]+$/, "Costs.xlsx"))}>Rename it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
@@ -180,6 +181,48 @@ describe("the library", () => {
     await press("Show in folder");
     await press("Start a session with it");
     expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
+  });
+
+  test("a file renamed in its editor: the page, the list and what is opened later go by the new name, and what isn't saved in it stays", async () => {
+    const sheet = (name: string) => item(1, name, { id: `p.Studio/${name}`, kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: `home/Studio/MOSS/Library/${name}` } });
+    // The engine's list comes to know it later.
+    let name = "Budget.xlsx";
+    const w = mount({ "library.list": () => ({ items: [sheet(name), item(2, "plan.md")], more: false, asking: false }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    await ready();
+    const editor = () => document.querySelector("[data-editor]")!, beside = () => document.querySelector(".cl-library__beside-name")!.textContent, here = editor();
+    await press("Write in it");
+    await press("Rename it");
+    const now = [beside(), names(), editor() === here, editor().getAttribute("data-editor"), document.querySelector("output")!.textContent];
+    expect(now).toEqual(["Costs.xlsx", ["Costs.xlsx", "plan.md"], true, "home/Studio/MOSS/Library/Costs.xlsx", "written"]);
+    await press("Show in folder");
+    expect(w.of("library.open")).toEqual([{ id: "p.Studio/Costs.xlsx", action: "reveal" }]);
+    // It is asked about before another file is picked, by its new name.
+    await press(/^plan\.md/);
+    expect(screen.getByRole("alertdialog").textContent).toContain("Costs.xlsx has changes that aren't saved.");
+    await press("Leave without saving");
+    expect([beside(), names()]).toEqual(["plan.md", ["Costs.xlsx", "plan.md"]]);
+    await press(/^Costs\.xlsx/);
+    expect([beside(), editor().getAttribute("data-editor")]).toEqual(["Costs.xlsx", "home/Studio/MOSS/Library/Costs.xlsx"]);
+    // Another page still asks for it by the name it had, and the engine lists the new one by now.
+    cleanup();
+    name = "Costs.xlsx";
+    mount({ "library.list": () => ({ items: [sheet(name)], more: false, asking: false }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    await ready();
+    expect([beside(), names()]).toEqual(["Costs.xlsx", ["Costs.xlsx"]]);
+  });
+
+  test("a new file saved and renamed frees its first name for the next one", async () => {
+    const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
+    const files: string[] = [];
+    const w = mount({ "library.list": () => ({ items: files.map((name, n) => item(n, name, { id: `p.Studio/${name}`, session: undefined, title: undefined, own: { folder: "MOSS/Library", path: at(name).path } })), more: false, asking: false }), "library.place": () => { files.push("Untitled sheet.xlsx"); return at("Untitled sheet.xlsx"); } }, {}, true);
+    await ready();
+    const make = async () => { await press("New"); await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" }))); await ready(); await press("Save it"); await ready(); };
+    await make();
+    files[0] = "Costs.xlsx";
+    await press("Rename it");
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, names()]).toEqual(["Costs.xlsx", ["Costs.xlsx"]]);
+    await make();
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, names(), w.of("library.place").length]).toEqual(["Untitled sheet.xlsx", ["Costs.xlsx", "Untitled sheet.xlsx"], 2]);
   });
 
   test("the coloured tiles make new files too, and lead to the plugins that make more; they go while something is looked for or shown", async () => {

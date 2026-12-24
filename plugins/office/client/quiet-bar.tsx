@@ -69,12 +69,11 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         kind="office"
         data={{ "data-office-strip": "" }}
         name={name}
-        title={view.target?.kind === "path" ? view.target.path : name}
+        title={view.target?.path ?? name}
         dirty={view.dirty}
         ready={view.editor === "ready" && view.busy === undefined}
         state={state}
-        // The page of a file of the person's own keeps its place itself and would go on under the old name.
-        {...(view.target?.kind === "path" && view.aside !== true ? { rename: (name: string) => act.rename(name) } : {})}
+        {...(view.target?.path !== undefined ? { rename: (name: string) => act.rename(name) } : {})}
         menu={[
           [
             ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => act.open() }]),

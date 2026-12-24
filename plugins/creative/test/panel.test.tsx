@@ -415,23 +415,22 @@ describe("Save pressed outside the editor of a file of the person's own (the lib
     override async copy(format = "", name = "") { return this.#file(format, name); }
     override async saved() { this.dirty = false; this.tell(); }
   }
-  test("its menu saves it; another file is opened from the library, not here, and its name stays the library's", () => {
+  test("its menu saves it; another file is opened from the library, not here", () => {
     const rows = (id: "vectorcraft" | "figcraft") => {
       const app = appById(id)!;
       render(<CreativeToolbar app={app} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true, target: { kind: "path", path: `home/S/MOSS/Library/Plan.${app.inPlace[0] ?? "svg"}` } }} ctl={{ open() {}, save() {}, saveAs() {}, rename() {}, history() {} }} />);
       fireEvent.click(document.querySelector("[data-quiet-file]")!);
       const all = screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent);
       cleanup();
-      expect(all).not.toContain("Rename…");
-      return all.slice(0, 2);
+      return all.slice(0, all.indexOf("Rename…") + 1);
     };
-    expect([rows("vectorcraft"), rows("figcraft")]).toEqual([["Save", "Document setup…"], ["Save", "Save as…"]]);
+    expect([rows("vectorcraft"), rows("figcraft")]).toEqual([["Save", "Rename…"], ["Save", "Save as…", "Export…", "Rename…"]]);
   });
 
   for (const [id, ext] of [["vectorcraft", "svg"], ["figcraft", "figcraft"]] as const) {
-    test(`.${ext}: written where the page says and told as saved; without a place, or when the write fails, told as not saved`, async () => {
-      const app = appById(id)!, editor = new Drawing(app), fs = disk({}), told: { dirty: boolean; saved?: number }[] = [];
-      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>(() => undefined)) as unknown as typeof fetch);
+    test(`.${ext}: written where the page says and told as saved; without a place, or when the write fails, told as not saved; under another name it goes on there`, async () => {
+      const app = appById(id)!, editor = new Drawing(app), fs = disk({}), told: { dirty: boolean; saved?: number }[] = [], names: string[] = [];
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((async () => Response.json({ editor: app.id, version: app.version, boot: "moss-boot.js", glue: "editor.js", wasm: "editor.wasm" })) as unknown as typeof fetch);
       let broken = false, connected = false, at: string | undefined, press!: () => void;
       const files = { ...fs, writeBegin: ((...a: Parameters<typeof fs.writeBegin>) => { if (broken) throw new Error("the disk is full"); return fs.writeBegin(...a); }) as typeof fs.writeBegin };
       const a = api(app, { state: "ready", size: 1, base: `/_x/creative/${id}/` }, undefined, (ch) => { connected = true; servePanel(ch, () => files); });
@@ -439,7 +438,7 @@ describe("Save pressed outside the editor of a file of the person's own (the lib
         const [save, setSave] = useState<number | undefined>(undefined);
         const [place, setPlace] = useState<{ ask: number; path?: string } | undefined>(undefined);
         press = () => setSave((n) => (n ?? 0) + 1);
-        return <CreativeEdit app={app} editor={editor} props={{ id: "new", extension: ext, ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is) }} />;
+        return <CreativeEdit app={app} editor={editor} props={{ id: "new", extension: ext, ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is), onRenamed: (_id, path) => names.push(path) }} />;
       }
       const wait = async (is: () => boolean) => { for (let i = 0; i < 60 && !is(); i++) await act(() => settle()); expect(is()).toBe(true); };
       const save = async (n: number) => { await act(async () => press()); await wait(() => told.some((x) => x.saved === n)); return told.find((x) => x.saved === n); };
@@ -457,6 +456,24 @@ describe("Save pressed outside the editor of a file of the person's own (the lib
         // Changed again: the same file, the new drawing.
         await act(async () => editor.draw("two"));
         expect([await save(4), onDisk()?.includes("two"), fs.store.size]).toEqual([{ dirty: false, saved: 4 }, true, 1]);
+        // Another name, while a change isn't saved: the change stays, the page is told, and the next save goes to the file under its new name.
+        const rename = async (to: string) => {
+          await act(async () => { fireEvent.click(document.querySelector("[data-quiet-file]")!); await settle(); });
+          await act(async () => { fireEvent.click(document.querySelector("[data-quiet-rename]")!); await settle(); });
+          const field = document.querySelector<HTMLInputElement>("input")!;
+          await act(async () => { fireEvent.change(field, { target: { value: to } }); fireEvent.keyDown(field, { key: "Enter" }); await settle(); });
+        };
+        await act(async () => editor.draw("three"));
+        await rename("Mark");
+        const other = `home/S/MOSS/Library/Mark.${ext}`;
+        await wait(() => names.length === 1);
+        expect([names, [...fs.store.keys()], editor.dirty, editor.drawn]).toEqual([[other], [other], true, "three"]);
+        expect([await save(5), textOf(fs.store.get(other))?.includes("three"), fs.store.size]).toEqual([{ dirty: false, saved: 5 }, true, 1]);
+        // A name that is taken is said, and nothing moves.
+        fs.store.set(path, new Uint8Array([1]));
+        await rename("Logo");
+        await wait(() => document.body.textContent!.includes(`Not renamed: there is already a Logo.${ext} here`));
+        expect([names.length, fs.store.size, fs.store.get(path)!.length]).toEqual([1, 2, 1]);
       } finally { manifest.mockRestore(); }
     });
   }

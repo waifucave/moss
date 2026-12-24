@@ -42,6 +42,8 @@ export interface ControllerOptions {
   view?: true;
   /** A file of the person's own outside a session: no bot's call goes to it (`Frames`). */
   aside?: true;
+  /** The document's file has another name since Rename…: where it lies now. */
+  onRenamed?: (path: string) => void;
   api: Api;
   app: OfficeApp;
   session?: string;
@@ -498,7 +500,7 @@ export class PanelController {
     return this.#whileChecking(() => this.#serial(async () => {
       const t = this.view.target;
       const ch = this.#channel;
-      if (t?.kind !== "path") return false;
+      if (t?.path === undefined) return false;
       try {
         const to = renamedPath(t.path, typed);
         if (to === t.path) return true;
@@ -506,7 +508,8 @@ export class PanelController {
         await this.#ensureChecked();
         await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
         this.#o.editor.renamed(baseName(to));
-        this.#update({ target: { kind: "path", path: to }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        this.#update({ target: t.kind === "path" ? { kind: "path", path: to } : { ...t, token: to, path: to, name: baseName(to) }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        this.#o.onRenamed?.(to);
         return true;
       } catch (e) {
         this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
@@ -611,7 +614,8 @@ export class PanelController {
       const own = wasDirty && this.view.target !== undefined && extOf(this.view.name ?? "") === f.format;
       const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name, false, wasDirty);
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
-      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
+      const { path } = g as { path?: string };
+      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
       await this.#write(target, r.bytes);
       this.#unwritten = false;
       this.#blocked = undefined;

@@ -122,3 +122,83 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
   if (readFileSync(file).subarray(0, 2).toString() !== "PK") fail("what was saved isn't a workbook");
   return `New: Sheets saved ${readFileSync(file).length} bytes as "Untitled sheet.xlsx" in the person's own folder, made at that save, and the library lists it`;
 }
+
+export interface Renamed {
+  plugin: "office" | "creative"; /** The editor's id. */ app: string;
+  /** The file, the name typed for it, and one that is taken; each with the ending `ext`. */
+  name: string; to: string; taken: string; ext: string; bytes: Uint8Array;
+  /** A change made in the open editor, as a statement in its page. */
+  edit: string;
+  /** Whether the saved file has the change. */
+  has(bytes: Uint8Array): boolean;
+}
+
+/** A file of the person's own, renamed in its editor beside the library's list while a change in it isn't saved: the page, the list, the disk and a
+ *  later opening go by the new name, the change stays and is saved there; a taken name is said and changes nothing. */
+export async function renamesInLibrary(ctx: ExampleCtx, r: Renamed): Promise<string> {
+  const own = join(ctx.userHome, "MOSS", "Library"), at = (stem: string) => join(own, `${stem}.${r.ext}`);
+  const hash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  mkdirSync(own, { recursive: true });
+  writeFileSync(at(r.name), r.bytes);
+  writeFileSync(at(r.taken), r.bytes);
+  const before = hash(at(r.name)), root = `[data-${r.plugin}-panel=${r.app}]`;
+  const shell = async <T>(js: string): Promise<T | undefined> => {
+    for (const d of await treeDocs(ctx.cdp)) { const v = await ctx.cdp.evaluate(d.session, `document.querySelector('.cl-library') ? (${js}) : null`).catch(() => null); if (v !== null && v !== undefined) return v as T; }
+    return undefined;
+  };
+  const page = async () => ({ beside: await shell<string>("document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? ''"), list: await shell<string[]>("[...document.querySelectorAll('.cl-library__name')].map((e) => e.textContent)") });
+  const saying = async () => JSON.stringify(await page());
+  /** The editor once it shows the file of that name. */
+  const editorOf = (name: string) => until(`${name} open in its editor`, 240_000, async () => {
+    for (const d of await layerDocs(ctx.cdp, r.plugin)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector('${root}[data-${r.plugin}-state=ready] [data-quiet-main]:not([disabled])') && document.querySelector('${root} .${r.plugin}__name')?.textContent === ${JSON.stringify(name)}`).catch(() => false)) === true) return d.session;
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  const inEditor = (session: string, js: string) => ctx.cdp.evaluate(session, js).catch(() => undefined);
+  const pressIn = async (session: string, what: string, selector: string) => {
+    const c = await until(what, 30_000, () => ctx.cdp.centerOf(session, selector).catch(() => undefined));
+    await ctx.cdp.click(session, c.x, c.y);
+  };
+  const rename = async (session: string, to: string) => {
+    await pressIn(session, "the file's name over the page", `${root} [data-quiet-file]`);
+    await pressIn(session, "Rename…", `${root} [data-quiet-rename]`);
+    await until("the name to write in", 10_000, async () => ((await inEditor(session, `document.activeElement instanceof HTMLInputElement && !!document.activeElement.closest('${root}')`)) === true ? true : undefined));
+    // The name is selected without its ending: typing replaces it.
+    await ctx.cdp.send("Input.insertText", { text: to }, session);
+    for (const type of ["keyDown", "keyUp"]) await ctx.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, session);
+  };
+  const dirty = async (session: string) => (await inEditor(session, `!!document.querySelector('${root} [data-${r.plugin}-dirty]')`)) === true;
+  const [was, now, other] = [`${r.name}.${r.ext}`, `${r.to}.${r.ext}`, `${r.taken}.${r.ext}`];
+
+  await press(ctx, "the sidebar's Library", ".cl-sidebar__action", "=Library");
+  await press(ctx, `${was} in the list`, ".cl-library__file", was);
+  const editor = await editorOf(was);
+  await ctx.cdp.evaluate(editor, `(void ${r.edit}, true)`);
+  await until("the unsaved mark after the change", 30_000, async () => ((await dirty(editor)) ? true : undefined));
+
+  await rename(editor, r.taken);
+  const refused = await until("what is said of the taken name", 30_000, async () => { const s = await inEditor(editor, `(document.querySelector('${root} [data-${r.plugin}-note]') || {}).textContent || ''`); return typeof s === "string" && s.includes("Not renamed") ? s : undefined; });
+  if (!refused.includes(`there is already a ${other}`)) fail(`of the taken name it says: ${refused}`);
+  if (hash(at(r.name)) !== before || hash(at(r.taken)) !== before) fail("a refused rename changed a file");
+
+  await rename(editor, r.to);
+  await until(`the page and its list with ${now}`, 30_000, async () => { const p = await page(); return p.beside === now && p.list?.includes(now) === true && !p.list.includes(was) ? true : undefined; }, saying);
+  if ((await editorOf(now)) !== editor) fail("the editor was started again by the rename");
+  if (!(await dirty(editor))) fail("the change that wasn't saved is gone after the rename");
+  if (existsSync(at(r.name)) || !existsSync(at(r.to))) fail(`on disk ${was} is ${existsSync(at(r.name)) ? "still there" : "gone"} and ${now} ${existsSync(at(r.to)) ? "there" : "missing"}`);
+  if (hash(at(r.to)) !== before) fail("the rename wrote the change that wasn't saved");
+  await shot(ctx, `library-renamed-${r.app}`);
+
+  await pressIn(editor, "the file's name over the page", `${root} [data-quiet-file]`);
+  await pressIn(editor, "Save in its menu", `[data-${r.plugin}-save]`);
+  await until(`the change in ${now}`, 60_000, async () => (hash(at(r.to)) !== before && r.has(readFileSync(at(r.to))) && !(await dirty(editor)) ? true : undefined), async () => String(await inEditor(editor, "document.body.innerText.slice(0, 300)")));
+  if (existsSync(at(r.name))) fail(`the save wrote ${was} again`);
+
+  // Left and opened again from the list, long enough for the engine to have looked at the folder.
+  await press(ctx, `${other} in the list`, ".cl-library__file", other);
+  await editorOf(other);
+  await press(ctx, `${now} in the list`, ".cl-library__file", now);
+  await editorOf(now);
+  const end = await page();
+  if (end.beside !== now || end.list?.includes(was) !== false || end.list.filter((n) => n === now).length !== 1) fail(`at the end the page says ${JSON.stringify(end)}`);
+  return `${was}, changed and not saved, renamed in its editor: "${refused.trim()}" for a taken name, then ${now} on the page, in the list and on disk with the change kept, saved there and opened again from the list`;
+}

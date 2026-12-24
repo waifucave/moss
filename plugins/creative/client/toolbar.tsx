@@ -64,12 +64,11 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
   return <QuietTop
     data={{ "data-creative-toolbar": "" }}
     name={name}
-    title={view.target?.kind === "path" ? view.target.path : name}
+    title={view.target?.path ?? name}
     dirty={view.dirty}
     ready={view.editor === "ready" && view.busy === undefined && view.sheet === undefined}
     state={state}
-    // The page of a file of the person's own keeps its place itself and would go on under the old name.
-    {...(view.target?.kind === "path" && view.aside !== true ? { rename: (name: string) => ctl.rename(name) } : {})}
+    {...(view.target?.path !== undefined ? { rename: (name: string) => ctl.rename(name) } : {})}
     menu={[
       [
         ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => ctl.open(), data: command("open") }]),
