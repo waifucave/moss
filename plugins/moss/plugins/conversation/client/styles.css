@@ -59,7 +59,7 @@
   gap: var(--moss-space-l);
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
+  padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) var(--cl-conv-edge, 36px) calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
 /* Every waiting card, in order, is one stack at the conversation's end, after the step that waits. Read back further up it stays at the view's
@@ -321,7 +321,7 @@
   box-sizing: border-box;
   max-width: calc(var(--cl-reading-width, 728px) + 72px);
   margin: 0 auto;
-  padding: var(--moss-space-xs) 36px;
+  padding: var(--moss-space-xs) var(--cl-conv-edge, 36px);
   color: var(--moss-color-danger);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
