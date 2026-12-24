@@ -99,13 +99,26 @@ export const NAMED_BLOCK_CEILING_S = 32;
 export const MAIN_THREAD_GOAL_S = 1;
 /** The engine's records line (loop-watch.ts `recordsLine`). */
 const RECORDS = /\[loop\] the longest block (?:so far|in this run): (.*?); the most a block had with no named step: ([\d.]+) s; the longest named step: (none|([\d.]+) s \((.*)\))\s*$/;
-/** What the engine's witness thread saw of a block (loop-witness.ts): how long, how much of it unnamed, how much of it the witness lost. */
-const WITNESS = /\[loop\] the witness of a block of ([\d.]+) s with ([\d.]+) s unnamed: it lost ([\d.]+) s\s*$/;
+/** What the engine's witness thread saw of a block (loop-witness.ts): how long, how much of it unnamed, how much of it the witness lost; and where the
+ *  system says it, how long the main thread was ready to run and how long it had a processor, how busy all processors were and this engine's part of that. */
+const WITNESS = /\[loop\] the witness of a block of ([\d.]+) s with ([\d.]+) s unnamed: it lost ([\d.]+) s(?:; the main thread was ready to run for ([\d.]+) s of it and had a processor for ([\d.]+) s)?(?:; the processors were (\d+)% busy, (\d+)% of that this process)?\s*$/;
+/** All processors are full from here on; and the engine didn't fill them itself while its part of that is no more than this. */
+export const FULL_PERCENT = 90;
+export const OWN_PERCENT_MAX = 50;
+export interface Witnessed { block: number; unnamed: number; lost: number; ready?: number; had?: number; busy?: number; own?: number }
+/** How long of a block the machine kept a processor from the engine's main thread: it was ready to run, had none, and others had filled them
+ *  all. 0 wherever the record doesn't show each of the three: a thread that waits for something, or works, is held by the engine. */
+export function keptFrom(w: Witnessed): number {
+  if (w.ready === undefined || w.had === undefined || w.busy === undefined || w.own === undefined) return 0;
+  return w.busy >= FULL_PERCENT && w.own <= OWN_PERCENT_MAX ? Math.max(0, w.ready - w.had) : 0;
+}
 /** Where to look first for a held main thread. It stands beside the problem and changes nothing of it. */
-export function witnessWords(blockS: number, lostS: number): string {
-  const of = `${lostS.toFixed(1)} s of ${blockS.toFixed(1)} s`;
-  if (lostS >= 0.8 * blockS) return `the machine gave nobody a turn: the witness lost ${of}`;
-  return lostS <= 0.2 * blockS ? `the engine was blocked: the witness was on time (it lost ${of})` : `the machine was full for a part of it: the witness lost ${of}`;
+export function witnessWords(w: Witnessed): string {
+  const of = `${w.lost.toFixed(1)} s of ${w.block.toFixed(1)} s`;
+  const late = w.lost >= 0.8 * w.block ? `the machine gave nobody a turn: the witness lost ${of}`
+    : w.lost <= 0.2 * w.block ? `the engine was blocked: the witness was on time (it lost ${of})` : `the machine was full for a part of it: the witness lost ${of}`;
+  if (w.ready === undefined || w.had === undefined) return late;
+  return `${late}; the main thread worked ${w.had.toFixed(1)} s, was ready without a processor ${Math.max(0, w.ready - w.had).toFixed(1)} s, and waited for something in the engine ${Math.max(0, w.block - w.ready).toFixed(1)} s${w.busy === undefined ? "" : ` (the processors ${w.busy}% busy, ${w.own ?? 0}% of that this engine)`}`;
 }
 const ENGINE_LOG = /(^|[\\/])daemon[^\\/]*\.log(\.\d+)?$/;
 
@@ -228,10 +241,16 @@ export function engineBlocks(logs: readonly { file: string; text: string }[], mi
     let lastText = "";
     let unnamed = 0;
     let named: { s: number; name: string } | undefined;
-    let seen: { block: number; unnamed: number; lost: number } | undefined;
+    let seen: Witnessed | undefined;
+    const witnessed: Witnessed[] = [];
     for (const l of f.text.split(/\r?\n/)) {
       const w = WITNESS.exec(l);
-      if (w !== null && (seen === undefined || Number(w[2]) > seen.unnamed)) seen = { block: Number(w[1]), unnamed: Number(w[2]), lost: Number(w[3]) };
+      if (w !== null) {
+        const num = (k: number) => (w[k] === undefined ? {} : { [["ready", "had", "busy", "own"][k - 4]!]: Number(w[k]) });
+        const one: Witnessed = { block: Number(w[1]), unnamed: Number(w[2]), lost: Number(w[3]), ...num(4), ...num(5), ...num(6), ...num(7) };
+        witnessed.push(one);
+        if (seen === undefined || one.unnamed > seen.unnamed) seen = one;
+      }
       const m = RECORDS.exec(l);
       if (m === null) continue;
       last = m;
@@ -244,7 +263,14 @@ export function engineBlocks(logs: readonly { file: string; text: string }[], mi
     lines.push(`${f.file}: the longest block ${last[1]}; the most a block had with no named step ${unnamed.toFixed(1)} s; the longest named step ${named === undefined ? "none" : `${named.s.toFixed(1)} s (${named.name})`}${atEnd}`);
     const s = Number(/^([\d.]+) s/.exec(last[1]!)?.[1] ?? 0);
     if (worst === undefined || s > worst.s) worst = { s, file: f.file, what: last[1]! };
-    if (unnamed > UNNAMED_BLOCK_LIMIT_S) problems.push(`${f.file}: the engine's main thread was held ${unnamed.toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}${seen === undefined ? "" : `; ${witnessWords(seen.block, seen.lost)}`}`);
+    if (unnamed > UNNAMED_BLOCK_LIMIT_S) {
+      // Each long block is judged by its own record; one with none (the longest isn't among them) counts whole.
+      const long = witnessed.filter((w) => w.unnamed > UNNAMED_BLOCK_LIMIT_S);
+      const known = long.some((w) => Math.abs(w.unnamed - unnamed) < 0.05);
+      const held = known ? long.filter((w) => w.unnamed - keptFrom(w) > UNNAMED_BLOCK_LIMIT_S).sort((a, b) => b.unnamed - a.unnamed)[0] : seen;
+      if (!known || held !== undefined) problems.push(`${f.file}: the engine's main thread was held ${(known ? held!.unnamed : unnamed).toFixed(1)} s with no named step (more than ${UNNAMED_BLOCK_LIMIT_S} s); its records: the longest block ${last[1]!.slice(0, 200)}${held === undefined ? "" : `; ${witnessWords(held)}`}`);
+      else for (const w of long.slice(0, 5)) lines.push(`${f.file}: a block of ${w.block.toFixed(1)} s with ${w.unnamed.toFixed(1)} s unnamed was the machine's, not the engine's: ${witnessWords(w)}`);
+    }
     if (named !== undefined && named.s > NAMED_BLOCK_CEILING_S) problems.push(`${f.file}: the named step "${named.name.slice(0, 120)}" held the engine's main thread ${named.s.toFixed(1)} s, over the ceiling of ${NAMED_BLOCK_CEILING_S} s (scripts/ci/acceptance-unit.ts NAMED_BLOCK_CEILING_S, which only goes down)`);
   }
   if (worst !== undefined) lines.unshift(`the longest main-thread block of the run's engines: ${worst.what.slice(0, 200)} (${worst.file}); the goal is ${MAIN_THREAD_GOAL_S} s`);
