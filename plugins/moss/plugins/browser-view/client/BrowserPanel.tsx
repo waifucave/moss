@@ -31,7 +31,7 @@ import { readSteps, type Steps } from "./history";
 import { useLiveView } from "./live-view";
 import { usePresenting } from "./presenting";
 import type { Found, FoundServer } from "./Servers";
-import { around, cutOut, openReading, pointed, type Area } from "./point";
+import { around, cutOut, pointed, type Area, type PageReading, type PartWords } from "./point";
 import { S } from "./strings";
 import type { BrowserApi, BrowserEntryProps, BrowserTab, TabOwner, TabView, Viewport } from "./types";
 import { normalizeAddress, tabName } from "./url";
@@ -89,7 +89,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // The live view's place: the host draws the browser's native view over this frame (lane E's `useViewFrame`).
   const viewFrame = useViewFrame(VIEW);
   // The person points at a part of the page: the picture they choose in stands in the frame, and the live view has no place there meanwhile.
-  const [pointing, setPointing] = useState<{ tab: string; url: string; picture: string; reading: Awaited<ReturnType<typeof openReading>> } | undefined>(undefined);
+  const [pointing, setPointing] = useState<{ tab: string; url: string; picture: string; page: PageReading } | undefined>(undefined);
   const frameRef = useCallback((el: HTMLDivElement | null) => {
     setFrame(el);
   }, []);
@@ -431,16 +431,16 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   // Pointing: the picture and the places of its parts are read together, and the person chooses in the picture. The page gets no press,
   // so nothing is taken over and nobody is told. Another page, another tab or another size ends it.
   const onPointed = props?.onPointed;
-  const pointable = api !== undefined && onPointed !== undefined && active !== undefined && active.place === "shown" && !away && !active.loading && failed === undefined && active.url !== "" && active.url !== "about:blank";
+  const pointable = api?.point !== undefined && onPointed !== undefined && active !== undefined && active.place === "shown" && !away && !active.loading && failed === undefined && active.url !== "" && active.url !== "about:blank";
   const pointAt = pointing !== undefined && pointing.tab === active?.id && pointing.url === active.url ? pointing : undefined;
   useEffect(() => { if (pointing !== undefined && pointAt === undefined) setPointing(undefined); }, [pointing, pointAt]);
   useEffect(() => setPointing(undefined), [size?.width, size?.height]);
   const startPointing = async (tab: TabView) => {
     setError(null);
     try {
-      const reading = await openReading(api!, tab.id);
+      const page = (await api!.point!(tab.id)) as PageReading;
       const shot = await api!.screenshot(tab.id, { format: "png" });
-      setPointing({ tab: tab.id, url: tab.url, picture: `data:image/${shot.format};base64,${shot.data}`, reading });
+      setPointing({ tab: tab.id, url: tab.url, picture: `data:image/${shot.format};base64,${shot.data}`, page });
     } catch (e) {
       fail(S.failed.point, e);
     }
@@ -448,8 +448,8 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   const choose = async (now: NonNullable<typeof pointing>, index: number | undefined, marked: Area) => {
     setPointing(undefined);
     try {
-      const { page } = now.reading;
-      const said = await now.reading.words(index ?? marked);
+      const { page } = now;
+      const said = (await api!.point!(now.tab, index ?? marked)) as PartWords;
       const picture = await cutOut(now.picture, index === undefined ? marked : around(marked, page), page);
       if (onPointed?.(pointed(page, index === undefined ? undefined : page.parts[index], marked, said, picture)) !== true) setError(S.failed.pointed);
     } catch (e) {
@@ -496,8 +496,8 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
           onStart: pointable ? () => void startPointing(active!) : undefined,
           onStop: () => setPointing(undefined),
           ...(pointAt !== undefined ? { layer: {
-            picture: pointAt.picture, page: pointAt.reading.page, onCancel: () => setPointing(undefined),
-            onPart: (i: number) => void choose(pointAt, i, pointAt.reading.page.parts[i]!), onArea: (a: Area) => void choose(pointAt, undefined, a),
+            picture: pointAt.picture, page: pointAt.page, onCancel: () => setPointing(undefined),
+            onPart: (i: number) => void choose(pointAt, i, pointAt.page.parts[i]!), onArea: (a: Area) => void choose(pointAt, undefined, a),
           } } : {}),
         }}
         onMore={current !== undefined && current.url !== "" && active !== undefined ? (at) => void more(active, at) : undefined}

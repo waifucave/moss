@@ -5,7 +5,7 @@
 // both on lane/b-m0 until B merges), the way lane F's parts mirror theirs. When B is on main, this half becomes a
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
-import type { PointedPart } from "./point";
+import type { Area, PageReading, PartWords, PointedPart } from "./point";
 import type { PointLayerProps } from "./PointLayer";
 import type { Ref } from "react";
 import type { DeviceChoice, DeviceKind } from "./device";
@@ -72,6 +72,9 @@ export interface BrowserApi {
    *  only then. */
   giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
+  /** What the person points at: the page's parts, or with `of` the words of the one they chose (its place in `parts`, or an area). One press,
+   *  one call. Present only where the plugin API serves it. */
+  point?(tab: string, of?: number | Area): Promise<PageReading | PartWords>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
   watch(listener: (change: BrowserChange) => void): Unsubscribe;

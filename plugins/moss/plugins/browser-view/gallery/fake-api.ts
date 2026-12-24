@@ -121,10 +121,13 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
         const h = history[id] ?? { currentIndex: 0, entries: [{ id: 1, url: find(id).url }] };
         return h as R;
       }
-      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } } as R;
-      if (method === "Page.createIsolatedWorld") return { executionContextId: 7 } as R;
-      if (method === "Runtime.evaluate" && this.page !== undefined) return { result: { value: String(params?.expression).includes("})(null, ") ? this.page.reading : this.page.words } } as R;
       return {} as R;
+    },
+    async point(id, of) {
+      record("point", of === undefined ? [id] : [id, of]);
+      find(id);
+      if (this.page === undefined) throw new Error("The page can't be read.");
+      return of === undefined ? this.page.reading : this.page.words;
     },
     async screenshot(id, opts) {
       record("screenshot", [id, opts]);

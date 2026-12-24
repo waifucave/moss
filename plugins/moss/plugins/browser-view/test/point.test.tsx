@@ -3,7 +3,8 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BrowserPanel } from "../client/BrowserPanel";
-import { areaOf, around, partAt, readPage, wordsFile, type PageReading, type PartWords, type PointedPart } from "../client/point";
+import { readPage } from "../../../../../packages/core/src/browser/point-page";
+import { areaOf, around, partAt, wordsFile, type PageReading, type PartWords, type PointedPart } from "../client/point";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
 import { installResizeObserver, resize } from "./resize";
@@ -101,7 +102,8 @@ describe("choosing it in the panel", () => {
     expect(drawn[0]!.slice(0, 4)).toEqual([216, 456, 288, 128]);
     expect(layer()).toBeNull();
     // Only read: no input, no navigation, not taken out of the view, not given back.
-    expect([...new Set(api.calls.slice(before).map((c) => (c.method === "cdp" ? String(c.args[1]) : c.method)))].sort()).toEqual(["Page.createIsolatedWorld", "Page.getFrameTree", "Runtime.evaluate", "screenshot"]);
+    // Each press of theirs makes one call (the app lets one through for each), and the picture of the shown tab needs none.
+    expect(api.calls.slice(before).map((c) => [c.method, ...c.args.slice(1)])).toEqual([["point"], ["screenshot", { format: "png" }], ["point", 2]]);
   });
 
   test("a drag marks an area; Escape and the button let go without choosing", async () => {
@@ -135,7 +137,7 @@ describe("choosing it in the panel", () => {
     await act(async () => { fireEvent.pointerDown(layer(), { button: 0, clientX: 150, clientY: 250 }); fireEvent.pointerUp(layer(), { button: 0, clientX: 150, clientY: 250 }); });
     await settle(20);
     expect(screen.getByRole("alert").textContent).toContain("It didn't get into your message.");
-    api.failNext("cdp:Page.getFrameTree", "gone");
+    api.failNext("point", "gone");
     await start();
     expect(screen.getByRole("alert").textContent).toBe("This page can't be pointed at now. gone");
     expect(layer()).toBeNull();
