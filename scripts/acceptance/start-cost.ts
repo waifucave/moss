@@ -5,13 +5,13 @@
 //   * no plugin is started but those that say they run by themselves, which share MOSS's own process of plugins;
 //   * nothing of Apple's developer tools runs, and no xcodebuild when a session is begun either.
 //
-//   bun scripts/acceptance/start-cost.ts [--no-app]
+//   bun scripts/acceptance/start-cost.ts [--no-app] [--profile]         --profile: a third start as well, and where the engine itself spends it
 //   bun scripts/acceptance/start-cost.ts --engine <Resources/daemon>     the test-marked engine as the release lays it out (stage-packaged-mac.ts), alone:
 //                                                                       compiled, as a person has it, but with no plugin (their Bun runs only with
 //                                                                       the team's signature, which a runner's build hasn't); only printed
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { cpus, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -60,7 +60,7 @@ const nameOf = (words: string): string => {
 };
 const DEVELOPER_TOOLS = /^(xcodebuild|xcrun|simctl|xcode-select|git|clang|swift|python3)$/;
 
-interface Seen { name: string; parent: string; first: number; from: number; at: { t: number; seconds: number }[]; words: string }
+interface Seen { name: string; parent: string; first: number; from: number; at: { t: number; seconds: number }[]; words: string; /** Its words when it was first seen: Apple's stand-ins become the program they stand in for. */ began: string }
 /** Every process of `roots`, looked at several times a second for as long as asked: what each has used since this began, and when. One that was gone
  *  between two looks isn't in it; what the whole computer was busy with is, beside it. */
 async function watch(roots: Record<string, string>, seconds: number, every: number): Promise<{ seen: Map<string, Seen>; busy: number }> {
@@ -77,7 +77,7 @@ async function watch(roots: Record<string, string>, seconds: number, every: numb
       if (!ours(p)) continue;
       groups.add(p.group);
       let s = seen.get(p.pid);
-      if (s === undefined) seen.set(p.pid, s = { name: "", parent: p.parent, first: t, from: first ? p.seconds : 0, at: [], words: "" });
+      if (s === undefined) seen.set(p.pid, s = { name: "", parent: p.parent, first: t, from: first ? p.seconds : 0, at: [], words: "", began: p.words });
       // (A process that starts another is that one's double for a moment.)
       s.name = roots[p.pid] ?? nameOf(p.words);
       s.words = p.words;
@@ -106,16 +106,16 @@ function say(name: string, { seen, busy }: Awaited<ReturnType<typeof watch>>, se
   for (const s of seen.values()) if (isDeveloperTool(s)) {
     const chain: string[] = [];
     for (let at = seen.get(s.parent); at !== undefined && chain.length < 8; at = seen.get(at.parent)) chain.push(at.name);
-    row(`${name}_developer_tool`, `at ${s.first.toFixed(1)} s for ${((s.at.at(-1)?.t ?? s.first) - s.first).toFixed(1)} s, ${usedBy(s, seconds)} s used: ${s.words.slice(0, 260)} | asked by ${chain.join(" < ") || "one that had gone"}`);
+    row(`${name}_developer_tool`, `at ${s.first.toFixed(1)} s for ${((s.at.at(-1)?.t ?? s.first) - s.first).toFixed(1)} s, ${usedBy(s, seconds)} s used: ${s.words.slice(0, 260)}${s.began === s.words ? "" : ` (first ${s.began.split(" ")[0]})`} | asked by ${chain.join(" < ") || "one that had gone"}`);
   }
 }
 
 /** One start with nobody there; then, if asked, a coding session begun by the person in a folder with a repository. */
-async function one(name: string, seconds: number, session: boolean): Promise<void> {
+async function one(name: string, seconds: number, session: boolean, profile = false): Promise<void> {
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: user, TMPDIR: tmp, LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain };
   const { MOSS_PROFILE: _dev, ...release } = env;
   const engine = ENGINE !== undefined ? start("engine", ENGINE, ["daemon", "run"], { ...release, ...USAGE_INERT_ENV })
-    : start("engine", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
+    : start("engine", process.execPath, [...(profile ? ["--cpu-prof", `--cpu-prof-dir=${join(root, "prof")}`] : []), join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
   const roots: Record<string, string> = { [String(engine.pid)]: "engine" };
   const watching = watch(roots, seconds, 150);
   if (APP) {
@@ -155,6 +155,30 @@ async function one(name: string, seconds: number, session: boolean): Promise<voi
   for (const proc of children.splice(0)) { try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }
 }
 
+interface Profile { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }[]; samples: number[]; timeDeltas: number[] }
+/** Where the engine's own thread was during the start, from its profile: milliseconds by function, itself alone and with all it called. */
+function sayProfile(): void {
+  const dir = join(root, "prof"), files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".cpuprofile")) : [];
+  row("profile_files", files.length);
+  for (const f of files) {
+    const p = JSON.parse(readFileSync(join(dir, f), "utf8")) as Profile, node = new Map(p.nodes.map((n) => [n.id, n])), parent = new Map(p.nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id] as const)));
+    const name = (id: number): string => { const c = node.get(id)!.callFrame; return `${c.functionName || "(anonymous)"} ${c.url.split("/").slice(-3).join("/")}:${c.lineNumber + 1}`; };
+    const self = new Map<string, number>(), within = new Map<string, number>();
+    let all = 0;
+    p.samples.forEach((id, i) => {
+      // (A gap between two looks is time the thread slept, or was held by the system: it counts as one look.)
+      const ms = Math.min(p.timeDeltas[i] ?? 0, 2_000) / 1000;
+      all += ms;
+      self.set(name(id), (self.get(name(id)) ?? 0) + ms);
+      const path = new Set<string>();
+      for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) path.add(name(at));
+      for (const n of path) within.set(n, (within.get(n) ?? 0) + ms);
+    });
+    const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms  ${k}`).join("\n");
+    console.log(`--- profile ${f}: ${all.toFixed(0)} ms in ${p.samples.length} looks\n--- by itself\n${top(self, 60)}\n--- with what it called\n${top(within, 130)}`);
+  }
+}
+
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 const service = `com.waifucave.moss.core.test.start-${randomBytes(4).toString("hex")}`;
 async function main(): Promise<void> {
@@ -171,8 +195,10 @@ async function main(): Promise<void> {
   `], { cwd: REPO, env: { ...process.env, HOME: user, MOSS_HOME: home }, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`the bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   row("cores", cpus().length);
+  row("git_of_the_path", spawnSync("which", ["-a", "git"], { encoding: "utf8" }).stdout.trim().split("\n").join(", "));
   await one("first_start", 45, false);
   await one("next_start", 60, ENGINE === undefined);
+  if (process.argv.includes("--profile")) { await one("profiled_start", 30, false, true); sayProfile(); }
   fake.close();
 }
 
