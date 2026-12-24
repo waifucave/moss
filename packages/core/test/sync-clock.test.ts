@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
+import { createLoopWatch, mossFile, pathKind, setSyncPathKinds } from "../src/loop-watch";
 import { FRAMES_SAMPLED, NOTE_SINK, OS_CALLS, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, coreFileOf, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
@@ -43,6 +43,19 @@ describe("the sync-call clock", () => {
     expect(said.at(-1)).toMatch(/no named step; a sync call was under way in it: readFileSync live folder 3\.0 s at packages\/core\/test\/sync-clock\.test\.ts:\d+/);
     w.stopSummary();
     expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×1 (3.00 s");
+  });
+
+  test("a flush or a write of an open file is told by the file it was opened as, until it is closed", () => {
+    const got: [string, unknown][] = [];
+    let n = 6;
+    const owner: Record<string, unknown> = { openSync: () => ++n, fsyncSync: () => undefined, closeSync: () => undefined };
+    for (const f of Object.keys(owner)) clockFunction(owner, f, f, { sink: (_t, name, arg) => got.push([name, arg]), now: () => 0 });
+    const fs = owner as { openSync(p: string): number; fsyncSync(fd: number): void; closeSync(fd: number): void };
+    const fd = fs.openSync("/m/lease/main.json");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fs.fsyncSync(fd);
+    expect(got).toEqual([["openSync", "/m/lease/main.json"], ["fsyncSync", "/m/lease/main.json"], ["closeSync", "/m/lease/main.json"], ["fsyncSync", fd]]);
   });
 
   test("the totals line is followed by who made the sync calls: the first 20 of each name, by caller, the most time first", () => {
@@ -190,6 +203,21 @@ describe("the path kind a block line names", () => {
     expect(pathKind("/Users/a/.moss/run/core.sock")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home/memory/a.md")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home")).toBe("MOSS home");
+  });
+  test("MOSS's own files by their name in the home; a bot's, a session's and the person's own names are stars", () => {
+    roots();
+    const named = (p: string) => mossFile(`/Users/a/.moss/${p}`);
+    expect([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db-wal", "devices/registry.json.4711-ab.tmp", "devices/.registry.json.x.tmp",
+      "transcripts/luna/b_1234567.ndjson", "transcripts/luna/b_1234567.meta.json", "bots/luna/memory/a birthday.md", "scratch/luna/home/memory/letter to mum.txt",
+      "plugins/tarot/host/index.js", "settings/x/y/z/v/w/u.json",
+    ].map(named)).toEqual([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db.*", "devices/registry.json.*", "devices/registry.json.*",
+      "transcripts/*/*.ndjson", "transcripts/*/*.meta.json", "bots/*/memory/*.md", "scratch/*/home/memory/*",
+      "plugins/*/host/*.js", "settings/*/*/*/*/…/*.json",
+    ]);
+    // Nothing of a path that isn't MOSS's: the person's home, another environment's folder, the home itself, no path.
+    for (const p of ["/Users/a/Documents/taxes.json", "/Users/a/.moss/scratch/bot/home/Studio/x.json", "/Users/a/.moss", 7, undefined]) expect(mossFile(p)).toBeUndefined();
   });
   test("home: under the person's home, outside MOSS's", () => {
     roots();

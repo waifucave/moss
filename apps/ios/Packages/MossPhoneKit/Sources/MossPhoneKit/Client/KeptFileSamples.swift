@@ -11,6 +11,13 @@ extension SampleData {
         LibraryItem(id: "o.c2.Walkthrough.mp4", name: "Walkthrough.mp4", kind: "video", at: now - 2 * 86_400_000, size: 1_400_000_000, on: "Studio", of: "Fix the login"),
         LibraryItem(id: "o.c3.Notes from the call.md", name: "Notes from the call.md", kind: "document", at: now - 9 * 86_400_000, size: 5_200, on: "Laptop", of: "Call with the harbour office"),
     ]
+    /// For pictures and tests (`-libraryMany`): more files than a screen holds.
+    static var libraryShown: [LibraryItem] {
+        guard ProcessInfo.processInfo.arguments.contains("-libraryMany") else { return libraryItems }
+        return libraryItems + (1...30).map {
+            LibraryItem(id: "o.many.\($0)", name: "Report \($0).pdf", kind: "document", at: now - Int64(10 + $0) * 86_400_000, size: 120_000, on: "Studio", of: "Weekly numbers")
+        }
+    }
     static let keptFiles: [KeptFile] = [
         KeptFile(id: "file_" + String(repeating: "a", count: 32), state: .ready, on: "Studio", size: 1_240_000),
         KeptFile(id: "file_" + String(repeating: "b", count: 32), state: .away, on: "Laptop"),

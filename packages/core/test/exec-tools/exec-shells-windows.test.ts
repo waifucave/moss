@@ -75,4 +75,33 @@ describe.skipIf(process.platform !== "win32")("exec_command's shell on Windows",
     expect(r.text).toContain("Process exited with code 0");
     expect(r.text).toContain("edition=Desktop");
   }, 60_000);
+
+  // `exec_command` keeps a command's input open for `write_stdin`.
+  const READS = {
+    powershell: "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; $d = [Console]::In.ReadLine(); Write-Output \"then $d\"; Write-Output ('end=' + ($null -eq [Console]::In.ReadLine()))",
+    bash: "echo 'Which colour?'; read c; echo \"painted it $c\"; read d; echo \"then $d\"; if read e; then echo end=False; else echo end=True; fi",
+  };
+  for (const shell of ["powershell", "bash"] as const) {
+    test(`${shell}: what is written is what the command reads, the first line first; the input closed, it reads the end`, async () => {
+      const t = tools();
+      const s = { id: "s1", folder: dir() };
+      let text = (await t.exec_command(s, { cmd: READS[shell], shell, yield_time_ms: 5_000 }, signal())).text;
+      const id = Number(/session ID (\d+)/.exec(text)?.[1]);
+      const more = async (x: { chars?: string; eof?: boolean }) => { text += (await t.write_stdin(s, { session_id: id, yield_time_ms: 5_000, ...x }, signal())).text; };
+      await more({ chars: "green\n" });
+      await more({ chars: "blue\n", eof: true });
+      console.log(`${shell} reads: ${JSON.stringify(text)}`);
+      expect(text).toContain("painted it green");
+      expect(text).toContain("then blue");
+      expect(text).toContain("end=True");
+      await t.close("s1");
+    }, 60_000);
+
+    test(`${shell}: a command that reads nothing ends while its input is still open`, async () => {
+      const r = await tools().exec_command({ id: "s1", folder: dir() }, { cmd: "echo done", shell, yield_time_ms: 20_000 }, signal());
+      console.log(`${shell} reads nothing: ${JSON.stringify(r.text)}`);
+      expect(r.text).toContain("done");
+      expect(r.text).toContain("Process exited with code 0");
+    }, 60_000);
+  }
 });

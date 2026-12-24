@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runHelper, runProfile } from "../../src/fence/win-profile";
+import { runHelper, runProfile, startBeside } from "../../src/fence/win-profile";
+import { sha256Hex } from "../../src/plugin-host/run-file";
 
 test("the profile worker reports a launch failure without running a different command", async () => {
   const absent = join(import.meta.dir, "absent-profile-launcher.exe");
@@ -53,3 +56,46 @@ test("a helper's end is its own exit: its whole output comes back while another 
   expect(Date.now() - from).toBeLessThan(6_000);
   expect([r.code, r.stdout.length, r.stdout.slice(-3)]).toEqual([3, 300_003, "end"]);
 }, 20_000);
+
+/** A program kept beside the main thread, and all that is told of it, in order. */
+function beside(script: string, o: { cmd?: string; checks?: { path: string; sha256: string }[] } = {}) {
+  const told: string[] = [];
+  let pid = 0;
+  const child = startBeside({ cmd: [o.cmd ?? process.execPath, "-e", script], env: { ...(process.env as Record<string, string>), HOST_WORD: "there" }, checks: o.checks ?? [] }, {
+    pid: (p) => { pid = p; told.push("runs"); }, failed: (why) => told.push(`failed: ${why}`), line: (l) => told.push(l), exited: () => told.push("ended"),
+  });
+  const until = async (word: string) => { for (let i = 0; i < 400 && !told.some((t) => t.startsWith(word)); i++) await Bun.sleep(25); expect(told.map((t) => t.slice(0, word.length))).toContain(word); };
+  return { told, child, until, pid: () => pid };
+}
+
+test("a program kept beside the main thread: it runs, its lines come, one is ended without the other, and its own end is told once", async () => {
+  const a = beside("console.log(`a ${process.env.HOST_WORD} ${process.pid}`); setInterval(() => {}, 1000)");
+  const b = beside("console.log('b'); setInterval(() => {}, 1000)");
+  await Promise.all([a.until("a there"), b.until("b")]);
+  expect(a.told).toEqual(["runs", `a there ${a.pid()}`]);
+  a.child.kill("SIGTERM");
+  await a.until("ended");
+  expect(b.told).toEqual(["runs", "b"]);
+  // Ended before anybody heard that it runs: it goes all the same.
+  const c = beside("setInterval(() => {}, 1000)");
+  c.child.kill("SIGKILL");
+  await c.until("ended");
+  expect(c.told).toEqual(["runs", "ended"]);
+  const d = beside("console.log('last words')");
+  await d.until("ended");
+  await d.until("last words");
+  b.child.kill("SIGTERM");
+  await b.until("ended");
+  expect([a, b, c, d].map((x) => x.told.filter((t) => t === "ended").length)).toEqual([1, 1, 1, 1]);
+}, 40_000);
+
+test("a program that isn't there, and one whose file changed, don't start, and say why", async () => {
+  const none = beside("", { cmd: join(import.meta.dir, "absent-host.exe") });
+  await none.until("failed: ");
+  const file = join(mkdtempSync(join(tmpdir(), "moss-beside-")), "host.js");
+  writeFileSync(file, "changed\n");
+  const other = beside("console.log('ran')", { checks: [{ path: file, sha256: sha256Hex("as written\n") }] });
+  await other.until("failed: the plugin host: ");
+  await Bun.sleep(200);
+  expect([none.told.length, other.told.length]).toEqual([1, 1]);
+}, 40_000);

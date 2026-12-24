@@ -579,7 +579,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     clock: o.clock ?? new SystemClock(),
     computer: o.computer,
     record: (id) => hostedRecordOf(o.registry, o.home, id, o.bundledDigests, currentPlatform(), thisDevice()),
-    connect(process: HostProcess, pluginId: string): RpcPeer {
+    async connect(process: HostProcess, pluginId: string): Promise<RpcPeer> {
       if (closed) throw new ContractError("cancelled", "the plugin host is closing");
       if (process === "own" && o.registry.get(pluginId)?.manifest?.host?.runtime === "node") {
         throw new ContractError("refused", `${pluginId} runs on Node, whose plugin processes this MOSS doesn't start yet`);
@@ -629,6 +629,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
           startedFence.delete(key);
         }
       });
+      // Known from here on (whoever ends it ends it, also before it runs), and served from once it runs.
+      await started.begun;
       return started.peer;
     },
     log: pluginLog,

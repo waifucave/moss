@@ -37,14 +37,14 @@ function Invoke-Limited([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$S
 
 # Runs `exe args` with a time limit like Invoke-Limited, but streams its output into the log as it comes (a long suite is read
 # while it runs) and, when the limit ends it, says so in one plain line (a `^C` or a cancelled step says nothing). Returns the exit
-# code, or 124 when the limit ended it. Counts the rows that had failed (`(fail)` lines) so the line can say "no row failed before it".
+# code, or 124 when the limit ended it; what it printed is left in $script:StreamedText. Counts the rows that had failed (`(fail)` lines) so the line can say "no row failed before it".
 function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$Seconds) {
   Write-Host "== $Name"
   $out = [System.IO.Path]::GetTempFileName(); $err = [System.IO.Path]::GetTempFileName()
   $start = Get-Date
   $p = Start-Process -FilePath $Exe -ArgumentList $ArgList -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
   $pos = @{ $out = 0L; $err = 0L }
-  $state = @{ fails = 0 }
+  $state = @{ fails = 0; text = [Text.StringBuilder]::new() }
   $drain = {
     foreach ($f in @($out, $err)) {
       $fs = [System.IO.File]::Open($f, "Open", "Read", "ReadWrite")
@@ -53,7 +53,7 @@ function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$
         $sr = New-Object System.IO.StreamReader($fs)
         $text = $sr.ReadToEnd()
         $pos[$f] = $fs.Position
-        if ($text -ne "") { Write-Host $text.TrimEnd(); $state.fails += ([regex]::Matches($text, "(?m)^\(fail\) ")).Count }
+        if ($text -ne "") { Write-Host $text.TrimEnd(); $null = $state.text.Append($text); $state.fails += ([regex]::Matches($text, "(?m)^\(fail\) ")).Count }
       } finally { $fs.Dispose() }
     }
   }
@@ -70,6 +70,7 @@ function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$
   $p.WaitForExit()
   & $drain
   $took = [int]((Get-Date) - $start).TotalSeconds
+  $script:StreamedText = $state.text.ToString()
   if ($ended) {
     $rows = if ($state.fails -eq 0) { "no row failed before it" } else { "$($state.fails) row(s) had failed before it" }
     Write-Host "::error::$Name was ended by its time limit after $took s; $rows"
@@ -78,4 +79,26 @@ function Invoke-Streamed([string]$Name, [string]$Exe, [string[]]$ArgList, [int]$
   }
   Write-Host "-- exit: $($p.ExitCode) in $took s"
   return $p.ExitCode
+}
+
+# The files of a part of the fence's rows (packages/core/test/fence/win-parts.ts), each with the rows it must run: "list" for every file, "suite" for
+# the suite's own slice.
+function Get-PartFiles([string]$What, [string]$Part) {
+  $json = & bun (Join-Path $Root "packages/core/test/fence/win-parts.ts") $What $Part
+  if ($LASTEXITCODE -ne 0 -or -not $json) { throw "win-parts.ts gave no files for the part $Part" }
+  return @("$json" | ConvertFrom-Json)
+}
+
+# Every file of the part ran every row it has there, by bun's own count: a part that ran nothing, or fewer rows, is a failure, whatever its exit code.
+function Assert-PartRows([string]$Which, [string]$Text, $Files) {
+  $missing = @()
+  foreach ($f in $Files) {
+    # Each file's own "[rows]" line comes before its count (a file that takes no part of its own prints none: its count is the next after its name).
+    $name = [regex]::Escape(($f.path -split "/")[-1])
+    $m = [regex]::Match($Text, "(?s)${name}:.*?Ran (\d+) tests? across 1 file")
+    $ran = if ($m.Success) { [int]$m.Groups[1].Value } else { 0 }
+    Write-Host "[part-rows] ${Which}: $($f.path): $ran of $($f.rows) row(s) ran"
+    if ($ran -ne $f.rows) { $missing += "$($f.path) ran $ran of its $($f.rows)" }
+  }
+  if ($missing.Count -gt 0) { throw "the part $Which did not run every row it has: $($missing -join '; ')" }
 }
