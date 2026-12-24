@@ -33,11 +33,12 @@ export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again a
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
 export const OFFICE_KEY_STEP = "office: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Documents, Sheets and Slides writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
+export const OFFICE_NAME_STEP = "office: \"Rename…\" in the menu under the document's name gives the open .docx the typed name on disk, in its folder and with its ending, and the old name is gone; a secondary click on Undo lists the last steps, and a press on the third takes three back: saved under the new name, the file holds none of them";
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
 export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_NAME_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -1521,6 +1522,58 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
     holds: async (path) => `marks=${path.endsWith(".csv") ? "none" : ["KEY-ONE", "KEY-HOME", "KEY-TWO"].filter((mark) => xlsxFacts(new Uint8Array(readFileSync(path)), mark).has).join("+") || "none"}`,
   }));
   return `office ${osName()}: ${lines.join("; ")}`;
+}
+
+/** The name's menu and the list on Undo, in Documents: real presses and typing, judged by the file on disk. */
+export async function officeNameStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const [was, now] = ["Name-one.docx", "Name-zwei für alle.docx"];
+  const from = join(run.folder!, was), to = join(run.folder!, now);
+  for (const other of [SHEETS, DECKS]) await closePanel(ctx, other, { dirty: true });
+  writeFileSync(from, docxOf("NAME-BASE"));
+  await editorUp(ctx, DOCS);
+  const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, was), app: "documents", discard: true });
+  if (!opened.text.startsWith("Opened")) fail(`OfficeOpen ${was}: ${opened.text.slice(0, 200)}`);
+  const named = (name: string) => until(`${name} over the page`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined), () => noteOf(ctx, DOCS));
+  await named(was);
+  await pressInLayer(ctx, "the document's name", `${DOCS.root} [data-quiet-file]`);
+  await pressInLayer(ctx, "Rename…", `${DOCS.root} [data-quiet-rename]`);
+  const field = await until("the name to write in", 10_000, () => inLayer<string>(ctx, `document.activeElement instanceof HTMLInputElement && document.activeElement.closest('${DOCS.root}') ? document.activeElement.value : ''`));
+  // The name is selected without its ending: typing replaces it.
+  await ctx.cdp.send("Input.insertText", { text: now.replace(".docx", "") }, field.session);
+  for (const type of ["keyDown", "keyUp"]) await ctx.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, field.session);
+  await named(now);
+  if (existsSync(from) || !existsSync(to)) fail(`after Rename… the old file is ${existsSync(from) ? "still there" : "gone"} and the new one ${existsSync(to) ? "there" : "missing"}`);
+
+  const holds = async (what: string) => {
+    const saved = await tool(ctx, "OfficeSave", { app: "documents" });
+    if (!saved.text.startsWith("Saved")) fail(`OfficeSave ${what}: ${saved.text.slice(0, 200)}`);
+    const bytes = new Uint8Array(readFileSync(to));
+    return ["NAME-BASE", "STEP-ONE", "STEP-TWO"].filter((mark) => zipFacts(bytes, mark, "word/document.xml", DOC_PARTS).has).join("+");
+  };
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: "STEP-ONE " } });
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "format.bold", params: {} });
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: "STEP-TWO " } });
+  const edited = await holds("after three steps");
+  if (edited !== "NAME-BASE+STEP-ONE+STEP-TWO") fail(`after three steps the file holds ${edited || "nothing"}`);
+  const undo = `${DOCS.root} button[aria-label="Undo"]`;
+  const at = await until("the Undo button", 10_000, async () => {
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      const c = await ctx.cdp.centerOf(d.session, undo).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  });
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await ctx.cdp.send("Input.dispatchMouseEvent", { type, x: at.c.x, y: at.c.y, button: "right", clickCount: 1, buttons: type === "mousePressed" ? 2 : 0 }, at.session);
+  const steps = (await until("the list of steps", 10_000, () => inLayer<string[]>(ctx, `(() => { const s = [...document.querySelectorAll('${DOCS.root} [data-quiet-steps] [role=option]')].map((e) => e.textContent); return s.length ? s : ''; })()`))).value;
+  if (steps.length < 3) fail(`Undo lists ${steps.length} steps: ${steps.join(", ")}`);
+  await pressInLayer(ctx, "the third step", `${DOCS.root} [data-quiet-steps] [role=option]:nth-child(3)`);
+  await sleep(1000);
+  const left = await holds("after the undo");
+  if (left !== "NAME-BASE") fail(`after three steps back the file holds ${left || "nothing"} (listed: ${steps.join(", ")})`);
+  if (existsSync(from)) fail(`the save wrote ${was} again`);
+  return `office ${osName()}: ${was} is ${now} on disk after Rename…, the old name gone; Undo listed ${steps.slice(0, 5).join(", ")}; the third took three back: the file held ${edited}, then ${left}`;
 }
 
 function processNames(): string[] {
