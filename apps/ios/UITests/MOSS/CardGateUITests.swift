@@ -312,7 +312,7 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The keyboard opened, and the message field grown, while a card waits at the conversation's end: the card's answers stay over the field.
+    /// The keyboard opened, and a long message written, while a card waits at the conversation's end: the card's answers stay over the field.
     func testAWaitingCardStaysOverTheMessageFieldWhenTheKeyboardOpens() throws {
         let app = launch(["-screen", "conversation", "-open", "alpha", "-measureKeyboard"])
         let deny = app.buttons["Deny"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
@@ -331,7 +331,7 @@ final class CardGateUITests: XCTestCase {
         stands("with the keyboard")
         app.typeText("Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday")
         sleep(1)
-        stands("with a message of several lines")
+        stands("with a long message")
         // How the card's side went with the field on its way: every picture of it, once the keyboard has gone again.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)),
                                                                                    withVelocity: .slow, thenHoldForDuration: 0.1)
@@ -351,11 +351,13 @@ final class CardGateUITests: XCTestCase {
         for _ in 0..<8 { nudge(app, towardsTop: true) }
         let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, top = topBarFrame(app).maxY
         let words = app.staticTexts.allElementsBoundByIndex.first { $0.frame.minY > top + 40 && $0.frame.maxY < app.frame.height * 0.45 && $0.isHittable }
-        let read = try XCTUnwrap(words, "a line in the upper half"), before = read.frame.minY
+        // By its words from now on: its place among the texts changes with the keyboard.
+        let said = try XCTUnwrap(words, "a line in the upper half").label
+        let read = app.staticTexts.matching(NSPredicate(format: "label == %@", said)).firstMatch, before = read.frame.minY
         (bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch).tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         sleep(2)
-        print("IW read \(read.label.prefix(30)): \(before) then \(read.frame.minY)")
+        print("IW read \(said.prefix(30)): \(before) then \(read.frame.minY)")
         XCTAssertEqual(read.frame.minY, before, accuracy: 2)
     }
 
