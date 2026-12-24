@@ -18,15 +18,30 @@ export const MADE_PAGE = `<!doctype html><title>Shop</title><body style="font:20
 })();
 </script></body>`;
 
-async function press(ctx: ExampleCtx, what: string, selector: string, text?: string): Promise<void> {
+/** Pressed once it stands still: at the same place in two looks (a list that has just changed its width moves everything in it). */
+async function press(ctx: ExampleCtx, what: string, selector: string, text?: string): Promise<{ x: number; y: number }> {
+  let last: { x: number; y: number } | undefined;
   const at = await until(what, 60_000, async () => {
     for (const d of await treeDocs(ctx.cdp)) {
       const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
-      if (c !== undefined) return { session: d.session, c };
+      if (c === undefined) continue;
+      const still = last !== undefined && Math.abs(last.x - c.x) < 1 && Math.abs(last.y - c.y) < 1;
+      last = c;
+      return still ? { session: d.session, c } : undefined;
     }
     return undefined;
   }, () => dumpFrames(ctx.cdp));
   await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  return at.c;
+}
+
+/** A file pressed in the list, and there beside it. A press that opens nothing is said as that, with where it went and what stands there now. */
+async function pressFile(ctx: ExampleCtx, session: string, name: string): Promise<void> {
+  const item = `[data-item=${JSON.stringify(`o.${session}.${name}`)}]`;
+  const at = await press(ctx, `${name} in the library`, item);
+  const seen = async (js: string): Promise<string[]> => (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, js).catch(() => "")))).filter((x): x is string => typeof x === "string" && x !== "");
+  await until(`${name} beside the list after a press on it at ${Math.round(at.x)},${Math.round(at.y)}`, 30_000, async () => ((await seen("document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? ''")).includes(name) ? true : undefined),
+    async () => (await seen(`(() => { if (!document.querySelector('.cl-library')) return ''; const r = document.querySelector(${JSON.stringify(item)})?.getBoundingClientRect(), e = document.elementFromPoint(${at.x}, ${at.y}); return "beside: " + (document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? "nothing") + "; the file stands at " + (r ? Math.round(r.top) + ".." + Math.round(r.bottom) : "no place") + "; at the press now: " + (e?.closest('[data-item]')?.getAttribute('data-item') ?? e?.className ?? "nothing"); })()`)).join(" || "));
 }
 
 export interface Shown { name: string; bytes: Uint8Array; /** The viewer's element once the file shows in it. */ view: string }
@@ -40,10 +55,15 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
   await press(ctx, "the sidebar's Library", ".cl-sidebar__action", "=Library");
   const said: string[] = [];
   for (const f of files) {
-    await press(ctx, `${f.name} in the library`, `[data-item=${JSON.stringify(`o.${session}.${f.name}`)}]`);
+    await pressFile(ctx, session, f.name);
     const started = Date.now();
-    await until(`${f.name} in its viewer`, 240_000, async () => {
-      for (const d of await layerDocs(ctx.cdp, plugin)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(`${f.view}[data-shown]`)})`).catch(() => false)) === true) return true;
+    const refused = await until(`${f.name} in its viewer`, 240_000, async () => {
+      for (const d of await layerDocs(ctx.cdp, plugin)) {
+        const is = await ctx.cdp.evaluate(d.session, `(() => { const v = document.querySelector(${JSON.stringify(f.view)}); return v?.hasAttribute("data-shown") ? "shown" : v?.querySelector("[data-view-failed]")?.textContent ?? ""; })()`).catch(() => "");
+        if (is === "shown") return { why: undefined };
+        // What it says to the person is its last word until they press: no use in waiting on.
+        if (typeof is === "string" && is !== "") return { why: is };
+      }
       return undefined;
     }, async () => {
       await shot(ctx, `library-${f.name}`);
@@ -52,12 +72,13 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
       return states.join(" || ");
     });
     await shot(ctx, `library-${f.name}`);
+    if (refused.why !== undefined) fail(`${f.name} in its viewer: ${refused.why}`);
     const now = readFileSync(join(folder, f.name));
     if (createHash("sha256").update(now).digest("hex") !== createHash("sha256").update(f.bytes).digest("hex")) fail(`${f.name} changed on disk while it was looked at`);
     said.push(`${f.name} shown in ${Date.now() - started} ms, unchanged on disk`);
   }
   if (page) {
-    await press(ctx, "shop.html in the library", `[data-item=${JSON.stringify(`o.${session}.shop.html`)}]`);
+    await pressFile(ctx, session, "shop.html");
     const doc = await until("the made page with its script run", 60_000, async () => (await ctx.cdp.documents()).find((d) => d.url.startsWith("moss-app://") && d.text.includes("script=ran")), () => dumpFrames(ctx.cdp));
     if (!doc.text.includes("Made shop") || !/around=blocked net=blocked kept=blocked/.test(doc.text)) fail(`the made page says: ${doc.text.slice(0, 200)}`);
     await shot(ctx, "library-shop");

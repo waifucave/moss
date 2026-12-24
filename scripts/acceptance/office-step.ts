@@ -1650,13 +1650,16 @@ export async function officeHeadlessDocsDeckStep(ctx: ExampleCtx): Promise<strin
 export async function officeLibraryStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (run.session === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
-  const said = await showsInLibrary(ctx, run.session!, PLUGIN_ID, [
+  // Back to the session however it went: the rows after this one begin there.
+  const back = () => toCodingSession(ctx.cdp, run.session!, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  const shows = async () => await showsInLibrary(ctx, run.session!, PLUGIN_ID, [
     { name: "Made-budget.xlsx", bytes: xlsxOf("LIBRARY-SHEET"), view: "[data-office-view=gridcraft]" },
     { name: "Made-report.docx", bytes: docxOf("LIBRARY-DOC"), view: "[data-office-view=wordcraft]" },
     { name: "Made-deck.pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), view: "[data-office-view=deckcraft]" },
   ], true) + `; ${await makesInLibrary(ctx)}`;
+  const said = await shows().catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
   out(`library ${said}`);
-  await toCodingSession(ctx.cdp, run.session!, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  await back();
   return `office ${osName()}: ${said}`;
 }
 
