@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const CARD_ANSWERS_STEP = "a permission card's answers in a coding session: a note written in the card and the key that allows it (Command or Ctrl with Return) run the step and bring the note to the agent; a note whose request is answered in another place is said not to have gone, with its words, and goes when the person sends it; the arrow's menu allows the next one and raises the session's level by one";
+export const CARD_ANSWERS_STEP = "a permission card's answers in a coding session: a note written in the card and the key that allows it (Command or Ctrl with Return) run the step and bring the note to the agent; a note whose request is over before it was answered (the person stopped the turn) is said not to have gone, with its words, and goes when the person sends it; the arrow's menu allows the next one and raises the session's level by one";
 
 interface Card { id: string; kind: string; session?: string }
 interface Said { type?: string; text?: string }
@@ -114,17 +114,18 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     await rested("the first turn's end");
     if ((await told()) !== "nothing") fail(`the note went, and the window says: ${await told()}`);
 
-    // 2. A note whose request is answered in another place: the person is told, with their words, and sends them with one press.
+    // 2. A note whose request is over before it was answered, since the person stopped the turn: they are told, with their words, and send them with one press.
     const left = await ask("left.txt", "Create a file that isn't wanted");
     await writeNote("Leave the tests alone", true);
-    await ctx.denyCard(left.id);
+    await rpc.request("session.interrupt", { id: session });
+    await until("the stopped turn's card gone", 30_000, async () => (!(await waiting()).some((c) => c.id === left.id) ? true : undefined));
     await until("the window says the note didn't go, with its words", 30_000, async () => ((await told()).includes("Leave the tests alone") ? true : undefined), async () => `the window says: ${await told()}; ${lines()}`);
     if (await said("Leave the tests alone")) fail("the note is in the conversation, and the window says it didn't go");
-    await rested("the denied step's turn's end");
+    await rested("the stopped turn's end");
     await press("the notice's Send", "[data-left-note] .cl-answer[data-main]");
     await until("the note as the person's message, sent by itself", 30_000, async () => (await said("Leave the tests alone")) ? true : undefined, async () => `the window says: ${await told()}; ${lines()}`);
     await until("nothing more said of it", 20_000, async () => ((await told()) === "nothing" ? true : undefined), told);
-    done.push("a note whose request was answered in another place was said not to have gone, with its words, and one press sent it");
+    done.push("a note whose request was over with the stopped turn was said not to have gone, with its words, and one press sent it");
     await rested("that message's turn's end");
 
     // 3. The menu: the row that allows this step and raises the level by one.
