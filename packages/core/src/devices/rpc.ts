@@ -347,7 +347,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
 
   /** A change made here: at once from the person's own terminal with none of their apps or phones connected, else once its card is answered. */
-  const confirmed = async (ctx: MethodContext, run: () => Promise<void> | void, card: ApprovalRequest): Promise<ChangeResult> => {
+  const confirmed = async (ctx: MethodContext, run: () => unknown, card: ApprovalRequest): Promise<ChangeResult> => {
     if (inTerminal(ctx) && deps.personAt?.() !== true) {
       await run();
       return { applied: true };

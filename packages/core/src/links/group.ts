@@ -109,6 +109,10 @@ export interface GroupKeeperOptions {
 }
 
 const CARD_TIMEOUT_MS = 5 * 60_000;
+/** A linked member still on another record is asked again after this, then twice as long, up to `APART_TRIES` times: it may have been
+ *  moving itself when asked. After that the links' own `refresh` goes on. */
+const APART_FIRST_MS = 1_000;
+const APART_TRIES = 7;
 
 /** What a device is called, on a card: a row of its own, never a word inside a sentence of the engine's (the add card does the same,
  *  `devices/rpc.ts`), so no character in a name can end or continue what the engine says. Each row is marked as a human name (`name`), so a card draws
@@ -127,6 +131,8 @@ export class GroupKeeper {
   readonly #expected = new Map<string, { group: string; key: string }>();
   /** The keys the user chose to keep in a removal (or that they declined it), by `<group>|<member>`. */
   readonly #keeps = new Map<string, readonly string[] | "declined">();
+  /** Members on another record than this computer's, and how often each was asked again. */
+  readonly #apart = new Map<string, { tries: number; timer?: ReturnType<typeof setTimeout> }>();
   #closed = false;
 
   constructor(o: GroupKeeperOptions) {
@@ -256,6 +262,8 @@ export class GroupKeeper {
 
   close(): void {
     this.#closed = true;
+    for (const a of this.#apart.values()) clearTimeout(a.timer);
+    this.#apart.clear();
     for (const off of this.#offs.splice(0)) off();
   }
 
@@ -277,7 +285,13 @@ export class GroupKeeper {
    *  can't rebind its own key or take another's). Nothing else follows from what a peer says of its group. */
   async #consider(peer: string, theirs: GroupInfo): Promise<void> {
     if (this.#closed || theirs.account || (await this.#o.signedIn())) return;
-    if (this.#o.oneGroup?.member(peer) === true && (await this.#together(peer, theirs))) return;
+    if (this.#o.oneGroup?.member(peer) === true) {
+      try {
+        if (await this.#together(peer, theirs)) return;
+      } finally {
+        this.#stillApart(peer, theirs);
+      }
+    }
     const mine = this.#o.registry.group();
     if (theirs.group === null || mine?.id !== theirs.group || !theirs.key || !theirs.proof) return;
     if (this.#o.oneGroup?.member(peer) === true) await this.#bindPhones(mine, theirs.phones);
@@ -294,6 +308,25 @@ export class GroupKeeper {
     // A member that was dropped at the service and joined again brings a new key; its old one is listed no more.
     if (bound && !members.some((m) => m.key === bound.key)) this.#o.registry.rebindGroupMember(peer, theirs.key);
     else if (!bound) this.#o.registry.addGroupMember(peer, theirs.key);
+  }
+
+  /** Asks a linked member again, soon, while the two are on different records. */
+  #stillApart(peer: string, theirs: GroupInfo): void {
+    const was = this.#apart.get(peer);
+    if (theirs.group === null || this.#o.registry.group()?.id === theirs.group) {
+      clearTimeout(was?.timer);
+      this.#apart.delete(peer);
+      return;
+    }
+    if (this.#closed || was?.timer !== undefined || (was?.tries ?? 0) >= APART_TRIES) return;
+    const tries = (was?.tries ?? 0) + 1;
+    const timer = setTimeout(() => {
+      this.#apart.set(peer, { tries });
+      if (!this.#isMember(peer) || !this.#o.transport.links().some((l) => l.peer === peer && l.up)) return void this.#apart.delete(peer);
+      void this.exchange(peer).catch((e: unknown) => this.#log(`asking ${peer} again: ${errText(e)}`));
+    }, APART_FIRST_MS * 2 ** (tries - 1));
+    (timer as { unref?: () => void }).unref?.();
+    this.#apart.set(peer, { tries, timer });
   }
 
   #phoneKeys(g: GroupRecord | undefined): Record<string, string> {
