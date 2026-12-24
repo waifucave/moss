@@ -172,9 +172,9 @@ const LINES: Lines = [
   // (Whether an agent moves the pointer of the screen this window is on.)
   [{ of: "here" }, "computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
-  // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one, links/as-person.ts; the picture
-  // and the input are link streams.)
-  [{ of: "environment", first: "press", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
+  // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one for its own window, links/as-person.ts,
+  // and carries a phone's call there; the picture and the input are link streams, passed on to the phone by links/through-here.ts.)
+  [{ of: "environment", key: "computer", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
   // (This app's own view of them, drawn here.)
   [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
   [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],

@@ -49,6 +49,7 @@ import type { VisitingSessions } from "./browser/visitors";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
 import { RemoteTake } from "./browser/remote-take";
+import { ThroughHere } from "./links/through-here";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { startBrowserAttach, type BrowserAttachGate } from "./browser/attach";
 import type { BrowserPictureBridge } from "./browser/picture-bridge";
@@ -1303,6 +1304,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let mountedScreen: MountedScreen | undefined;
     let browser: DaemonBrowser | undefined;
     const browserIn = input.browser;
+    // The person's phones see a page or a screen of another environment through the one they are linked to, and that one through theirs.
+    const live = links ? new ThroughHere({ transport: links.transport, phone: (device) => { const d = links.registry.get(device); return d !== undefined && d.revokedAt === undefined && !d.runsCore; }, log: (line) => log(`[links] ${line}`) }) : undefined;
+    const nameNow = () => node?.registry.self().name ?? computer ?? "this-computer";
     if (browserIn !== false && browserIn !== undefined) blocking("parts: the browser made", () => {
       const o = browserIn;
       const here = o.computer ?? computer ?? "this-computer";
@@ -1310,7 +1314,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // tab there, and that computer's browser answers under its own rules and level. Only a paired computer that runs a core calls here.
       const nd = node;
       const browserPeers = links && nd ? {
-        transport: links.transport,
+        transport: live!.transport,
         computer: (name: string) => {
           const c = nd.registry.get(name);
           return c === undefined || c.device === undefined ? undefined : { device: c.device, online: c.state === "online" };
@@ -1339,7 +1343,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({
           transport: browserPeers.transport, computer: browserPeers.computer, log: (line) => log(`[browser] ${line}`),
-          call: personThere(browserPeers.transport, (name) => browserPeers.computer(name)?.device),
+          call: personThere(links!.transport, (name) => browserPeers.computer(name)?.device),
           open: async (session, page) => {
             if (openPage === undefined) throw new ContractError("refused", "Coding sessions aren't up yet.");
             return openPage(session, page);
@@ -1378,18 +1382,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
       if (links) {
-        br.service.serveStreams({ transport: links.transport, devices: links.registry });
+        br.service.serveStreams({ transport: live!.transport, devices: links.registry });
         // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
         // Only a phone that serves its browser (the iPhone app; Android has none) is a place, and an environment agents can attach to.
         br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined && d.os !== "android").map((d) => ({ device: d.id, name: d.name, ...(d.os === "ios" ? { os: "ios" as const } : {}) })), log: (line) => log(line) });
         phoneEnvironments = () => br.service.phoneEnvironments();
-        const take = new RemoteTake({ service: br.service, transport: links.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        const take = new RemoteTake({ service: br.service, transport: live!.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
-        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take }));
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take, self: nameNow }));
       }
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
-      Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
+      Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service, self: nameNow, ...(live === undefined ? {} : { relayed: (viewer, on) => live.relayed(viewer, on) }) })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
       // The built-in browser attach for OpenSky (the owner's one-browser ruling): the broker connects
       // into the plugin process's listener in its data folder and serves this same service's tabs, so
       // the panel, the phone and the hand-back read them exactly as the Browser tool's.
@@ -1420,7 +1424,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const coreEvent = input.coreEvent;
       const screenOf = (name: string) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id;
       mountedScreen = mountScreen({
-        transport: links.transport,
+        transport: live!.transport, self: nameNow, relayed: (viewer, on) => live!.relayed(viewer, on),
         devices: links.registry,
         ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),

@@ -3,15 +3,20 @@
 // macOS grants of the helper: `screen.permissions` (reads, never prompts) and `screen.ask` (the person's own press). The server applies the
 // allow list and `noSessions` before a handler runs; here the device is taken from the authenticated
 // link the call came on, never from the params, and a call that didn't come on a device's link is refused.
-import { ERR, MOSS_ERR, SCREEN_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { ERR, MOSS_ERR, SCREEN_METHODS } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { awayReader } from "./away";
+import { onlyHere, viewerOf } from "../links/through-here";
 import { ScreenError, type ScreenErrorCode, type ScreenHost } from "./host";
 
 export interface ScreenMethodOptions {
   host: ScreenHost;
-  /** The device a call came on, from the authenticated link. A phone's (a user client's) or a peer's own device by default. */
+  /** This environment's name now. */
+  self?: () => string;
+  /** Who watches, from the authenticated link (`viewerOf` by default). */
   deviceOf?: (ctx: MethodContext) => string | undefined;
+  /** A viewer behind another environment is linked to that one through a relay, or isn't (`ThroughHere.relayed`). */
+  relayed?: (viewer: string, on: boolean) => void;
   /** What can't be done from elsewhere while no one is here (`away.ts`). */
   away?: () => Promise<string[]>;
 }
@@ -45,19 +50,22 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
   const M = SCREEN_METHODS;
   const away = o.away ?? awayReader(host.os);
   const deviceOf = (ctx: MethodContext): string => {
-    const c = ctx.caller as Caller;
-    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? viewerOf(ctx);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a screen goes to a device: this call didn't come on a device's link");
     return device;
   };
+  const asked = (p: { computer?: string }): void => { try { onlyHere(p.computer, o.self?.()); } catch (e) { throw new MethodError(ERR.INVALID_REQUEST, (e as Error).message, { code: "refused" }); } };
   return {
-    [M.screenDisplays.name]: handler(M.screenDisplays, async (_p, ctx) => {
+    [M.screenDisplays.name]: handler(M.screenDisplays, async (p, ctx) => {
       deviceOf(ctx);
+      asked(p);
       const [out, lines] = await Promise.all([host.displays(), away()]);
-      return { displays: out.displays, ...(out.reason !== undefined ? { reason: out.reason.slice(0, 256) } : {}), os: host.os, ...(out.displays.length > 0 && lines.length > 0 ? { away: lines } : {}) };
+      return { ...(o.self === undefined ? {} : { computer: o.self() }), displays: out.displays, ...(out.reason !== undefined ? { reason: out.reason.slice(0, 256) } : {}), os: host.os, ...(out.displays.length > 0 && lines.length > 0 ? { away: lines } : {}) };
     }),
     [M.screenWatch.name]: handler(M.screenWatch, async (p, ctx) => {
       const device = deviceOf(ctx);
+      asked(p);
+      o.relayed?.(device, p.relayed === true && ctx.from !== undefined);
       return run(() => host.watch({ device, display: p.display, ...(p.preview ? { preview: true } : {}), ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }));
     }),
     [M.screenPermissions.name]: handler(M.screenPermissions, async (p) => withReason(await host.permissions({ kept: p.fresh !== true }))),
@@ -68,6 +76,7 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
     }),
     [M.screenStop.name]: handler(M.screenStop, async (p, ctx) => {
       const device = deviceOf(ctx);
+      asked(p);
       return run(() => {
         host.stop({ device, stream: p.stream });
         return { ok: true as const };

@@ -15,6 +15,7 @@ import { decodeStrictBase64 } from "../agent/stage-image";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 import { MAX_VIEWPORT_PIXELS, type AppTabEvent, type StreamChunk } from "./contract";
+import { onlyHere, viewerOf } from "../links/through-here";
 import { BrowserError, type BrowserErrorCode } from "./policy";
 import type { RemoteTake } from "./remote-take";
 import { browserCallerOf, type BrowserCaller, type BrowserService, type ProtocolCaller } from "./service";
@@ -24,9 +25,12 @@ export interface BrowserMethodOptions {
   /** The session a plugin is serving a tool call for, when the call is one (R7): the core binds it from the tool
    *  call's own context, never from anything the plugin says. */
   servingToolCall?: (ctx: MethodContext) => Extract<ProtocolCaller, { kind: "session" | "peer" }> | undefined;
-  /** The device a `browser.stream` call came on, from the authenticated link (never from the params). A peer's, or a user
-   *  client's (a phone's, a web page's), own device by default. */
+  /** Who a `browser.stream` goes to, from the authenticated link, never from the params (`viewerOf` by default). */
   deviceOf?: (ctx: MethodContext) => string | undefined;
+  /** This environment's name now. */
+  self?: () => string;
+  /** A viewer behind another environment is linked to that one through a relay, or isn't (`ThroughHere.relayed`). */
+  relayed?: (viewer: string, on: boolean) => void;
 }
 
 const NOT_FOUND: ReadonlySet<BrowserErrorCode> = new Set(["no_tab", "tab_closed"]);
@@ -46,6 +50,8 @@ async function run<T>(work: () => Promise<T> | T): Promise<T> {
     return failure(e);
   }
 }
+
+const asked = (o: Pick<BrowserMethodOptions, "self">, p: { computer?: string }): void => { try { onlyHere(p.computer, o.self?.()); } catch (e) { throw new MethodError(ERR.INVALID_REQUEST, (e as Error).message, { code: "refused" }); } };
 
 export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const { service } = o;
@@ -82,11 +88,12 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   }));
   add(M.browserScreenshot.name, handler(M.browserScreenshot, async (p, ctx) => run(() => service.screenshot(caller(ctx), p.id, { ...(p.format !== undefined ? { format: p.format } : {}), ...(p.quality !== undefined ? { quality: p.quality } : {}) }))));
   add(M.browserCdp.name, handler(M.browserCdp, async (p, ctx) => ({ result: await run(() => service.cdp(caller(ctx), p.id, p.method, p.params, p.viewport !== undefined ? { viewport: p.viewport } : {})) })));
-  add(M.browserWatchable.name, handler(M.browserWatchable, async (_p, ctx) => ({ tabs: service.tabs(viewer(ctx)) })));
+  add(M.browserWatchable.name, handler(M.browserWatchable, async (p, ctx) => { asked(o, p); return { tabs: service.tabs(viewer(ctx)), ...(o.self === undefined ? {} : { computer: o.self() }) }; }));
   add(M.browserStream.name, handler(M.browserStream, async (p, ctx) => {
-    const c = ctx.caller as Caller;
-    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? viewerOf(ctx);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a stream goes to a device: this call didn't come on a device's link");
+    asked(o, p);
+    if (p.on) o.relayed?.(device, p.relayed === true && ctx.from !== undefined);
     return run(() => service.stream(viewer(ctx), p.id, { on: p.on, ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.codecs !== undefined ? { codecs: p.codecs } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }, device));
   }));
   add(M.browserReport.name, handler(M.browserReport, async (p, ctx) => {
@@ -112,24 +119,26 @@ export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, M
  *  tab they are watching, and gives it back. Only the person's own call: a session's, a plugin's or the core's (here, or on the
  *  calling computer) is refused, and the device is the one the authenticated link says, never a param. `giveBack` is also the
  *  layer's (`rpc-handlers.ts`), which hands every other role to this one. */
-export function browserTakeHandlers(o: { take: RemoteTake; deviceOf?: BrowserMethodOptions["deviceOf"] }): Record<"browser.take" | "browser.giveBack", MethodHandler> {
+export function browserTakeHandlers(o: { take: RemoteTake } & Pick<BrowserMethodOptions, "deviceOf" | "self">): Record<"browser.take" | "browser.giveBack", MethodHandler> {
   const M = BROWSER_METHODS;
   const person = (ctx: MethodContext): string => {
     const c = ctx.caller as Caller;
     const own = c.kind === "user" || (c.kind === "peer" && c.asKind === "user" && c.sessionId === undefined);
     if (!own) throw new MethodError(MOSS_ERR.NOT_THE_USER, "taking over a tab is the person's own");
-    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? viewerOf(ctx);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a take comes from a device: this call didn't come on a device's link");
     return device;
   };
   return {
     [M.browserTake.name]: handler(M.browserTake, async (p, ctx) => {
       const device = person(ctx);
+      asked(o, p);
       await run(() => o.take.take(device, p.id, p.stream));
       return { ok: true as const };
     }),
     [M.browserGiveBack.name]: handler(M.browserGiveBack, async (p, ctx) => {
       const device = person(ctx);
+      asked(o, p);
       await run(() => o.take.giveBack(device, p.id));
       return { ok: true as const };
     }),

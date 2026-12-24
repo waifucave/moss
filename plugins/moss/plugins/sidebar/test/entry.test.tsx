@@ -568,7 +568,7 @@ describe("the sidebar entry", () => {
     const task = s("agent-1", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "Fix the dates", root: "home/Studio/projects/moss" });
     const seen: unknown[] = [];
     for (const [own, view] of [["Studio", task], ["Laptop", { ...task, listed: true }]] as const) {
-      await mount(undefined, { list: async () => [SESSIONS[1]!, view as SessionView], computers: ["Studio", "Laptop"].map((n) => computerView(n, { device: n, level: "ask", link: n === own ? "self" : "up" })) as never });
+      await mount(undefined, { list: async () => [SESSIONS[1]!, view as SessionView], computers: ["Studio", "Laptop"].map((n) => computerView(n, { device: n, level: "ask", link: n === own ? "self" : "direct" })) as never });
       seen.push([...document.querySelectorAll("[data-session]")].map((r) => [r.getAttribute("data-session"), r.closest("section, [data-project]")?.querySelector("h2, h3, button")?.textContent?.includes("moss")]));
       cleanup();
     }
