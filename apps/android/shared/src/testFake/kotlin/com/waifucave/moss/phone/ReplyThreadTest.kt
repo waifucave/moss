@@ -83,7 +83,7 @@ val far = ChatMessage("b", MessageRole.bot, "Yes.", 2, replyTo = "a", thread = "
         settle()
         assertEquals("ember-9", model.messages.last().replyTo)
         compose.onNodeWithTag("reply-thread").assertIsDisplayed()
-        compose.runOnIdle { model.apply(EngineEvent.Message("s_ember", ChatMessage("ember-20", MessageRole.bot, "By the way, it rains on Friday.", SampleData.now + 5_000))) }
+        runBlocking { model.apply(EngineEvent.Message("s_ember", ChatMessage("ember-20", MessageRole.bot, "By the way, it rains on Friday.", SampleData.now + 5_000))) }
         settle()
         compose.onNodeWithTag("reply-thread").assertDoesNotExist()
         assertNull(model.openThread)
