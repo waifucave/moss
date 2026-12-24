@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail, layerDocs, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames } from "./ui-steps";
 import { shot } from "./window-open";
 
@@ -44,9 +44,18 @@ async function press(ctx: ExampleCtx, what: string, selector: string, text?: str
   return at.c;
 }
 
+/** Back to the list where the page is too narrow for both and the file covers it: closed, as a person does. */
+async function toList(ctx: ExampleCtx): Promise<void> {
+  for (const d of await treeDocs(ctx.cdp)) {
+    const covered = await ctx.cdp.evaluate(d.session, "!!document.querySelector('.cl-library__beside') && !!document.querySelector('.cl-library__files') && document.querySelector('.cl-library__files').getClientRects().length === 0").catch(() => false);
+    if (covered === true) return void (await press(ctx, "the file's Close, over the list", ".cl-library__close"));
+  }
+}
+
 /** A file pressed in the list, and there beside it. A press that opens nothing is said as that, with where it went and what stands there now. */
 async function pressFile(ctx: ExampleCtx, session: string, name: string): Promise<void> {
   const item = `[data-item=${JSON.stringify(`o.${session}.${name}`)}]`;
+  await toList(ctx);
   const at = await press(ctx, `${name} in the library`, item);
   const seen = async (js: string): Promise<string[]> => (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, js).catch(() => "")))).filter((x): x is string => typeof x === "string" && x !== "");
   await until(`${name} beside the list after a press on it at ${Math.round(at.x)},${Math.round(at.y)}`, 30_000, async () => ((await seen("document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? ''")).includes(name) ? true : undefined),
@@ -127,6 +136,10 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
     await ctx.cdp.click(editor, at.x, at.y);
   }
   await until("the saved sheet on disk", 60_000, async () => (existsSync(file) ? true : undefined), async () => String(await ctx.cdp.evaluate(editor, "document.body.innerText.slice(0, 300)").catch(() => "no answer")));
+  await until("the new sheet without its unsaved mark", 30_000, async () => ((await ctx.cdp.evaluate(editor, "!document.querySelector('[data-office-dirty]')").catch(() => false)) === true ? true : undefined));
+  // The page hears of the save a moment later: closed before that, it would ask about it.
+  await sleep(1_000);
+  await toList(ctx);
   await press(ctx, "the saved sheet in the list", ".cl-library__file", "Untitled sheet.xlsx");
   if (readFileSync(file).subarray(0, 2).toString() !== "PK") fail("what was saved isn't a workbook");
   return `New: Sheets saved ${readFileSync(file).length} bytes as "Untitled sheet.xlsx" in the person's own folder, made at that save, and the library lists it`;
@@ -202,9 +215,12 @@ export async function renamesInLibrary(ctx: ExampleCtx, r: Renamed): Promise<str
   await until(`the change in ${now}`, 60_000, async () => (hash(at(r.to)) !== before && r.has(readFileSync(at(r.to))) && !(await dirty(editor)) ? true : undefined), async () => String(await inEditor(editor, "document.body.innerText.slice(0, 300)")));
   if (existsSync(at(r.name))) fail(`the save wrote ${was} again`);
 
-  // Left and opened again from the list, long enough for the engine to have looked at the folder.
+  // Left and opened again from the list, long enough for the engine to have looked at the folder. (The page hears of the save a moment later.)
+  await sleep(1_000);
+  await toList(ctx);
   await press(ctx, `${other} in the list`, ".cl-library__file", other);
   await editorOf(other);
+  await toList(ctx);
   await press(ctx, `${now} in the list`, ".cl-library__file", now);
   await editorOf(now);
   const end = await page();

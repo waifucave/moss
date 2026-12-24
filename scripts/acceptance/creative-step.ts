@@ -662,12 +662,14 @@ export async function creativeViewStep(ctx: ExampleCtx): Promise<string> {
   return guard("view", async () => {
     need();
     const session = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    // Back to the session however it went: the rows after this one begin there.
+    const back = () => toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
     const said = await showsInLibrary(ctx, session, PLUGIN_ID, [
       { name: "Made-plan.pdf", bytes: onePagePdf("LIBRARY PDF"), view: "[data-creative-view=pdfcraft]" },
       { name: "Made-mark.eps", bytes: smallEps(), view: "[data-creative-view=vectorcraft]" },
-    ]);
+    ]).catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
     out(`library ${said}`);
-    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await back();
     return `creative ${osName()}: ${said}`;
   })();
 }
@@ -678,12 +680,14 @@ export async function creativeLibraryNameStep(ctx: ExampleCtx): Promise<string> 
   return guard("library-name", async () => {
     need();
     const session = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("no coding session");
+    // Back to the session however it went: the rows after this one begin there.
+    const back = () => toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
     const said = await renamesInLibrary(ctx, {
       plugin: PLUGIN_ID, app: "pdfcraft", name: "Plan one", to: "Plan für alle", taken: "Plan taken", ext: "pdf", bytes: onePagePdf("LIBRARY NAME"),
       edit: 'window.pdfcraft.execute("page.insert_blank", {})', has: (b) => new TextDecoder("latin1").decode(b.subarray(0, 5)) === "%PDF-",
-    });
+    }).catch(async (e: unknown) => { await back().catch(() => undefined); throw e; });
     out(`library ${said}`);
-    await toCodingSession(ctx.cdp, session, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+    await back();
     return `creative ${osName()}: ${said}`;
   })();
 }
