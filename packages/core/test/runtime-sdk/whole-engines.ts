@@ -49,10 +49,11 @@ export interface Asked { body: { system?: unknown; tools?: { name: string; defer
 export type Answer = { say: string } | { call: string; input: Record<string, unknown> };
 
 /** Anthropic's address: each request that carries `mark` gets the next of its answers, in order; "ok" when they are used up. */
-export function anthropic(): { url: string; asked: Asked[]; answer(mark: string, ...answers: Answer[]): void } {
+export function anthropic(): { url: string; asked: Asked[]; answer(mark: string, ...answers: Answer[]): void; /** What the safety reviewer's model says; none: "ok", which is no verdict. */ verdict?: "safe" | "unsafe" } {
   const asked: Asked[] = [];
   const scripts = new Map<string, Answer[]>();
   let n = 0;
+  const api: ReturnType<typeof anthropic> = { url: "", asked, answer: (mark, ...answers) => void scripts.set(mark, answers) };
   server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
@@ -60,7 +61,8 @@ export function anthropic(): { url: string; asked: Asked[]; answer(mark: string,
       const body = JSON.parse(text) as Asked["body"] & { model: string };
       asked.push({ body, text });
       const script = [...scripts].filter(([mark]) => text.includes(mark) && body.tools !== undefined).at(-1)?.[1];
-      const a: Answer = script?.shift() ?? { say: "ok" };
+      const judged = api.verdict !== undefined && body.tools === undefined && text.includes("You are a security reviewer");
+      const a: Answer = script?.shift() ?? { say: judged ? JSON.stringify({ verdict: api.verdict, reason: "an ordinary file" }) : "ok" };
       const events: [string, object][] = [
         ["message_start", { message: { id: `msg_${++n}`, type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5, output_tokens: 1 } } }],
         ["content_block_start", { index: 0, content_block: "call" in a ? { type: "tool_use", id: `toolu_${n}`, name: a.call, input: {} } : { type: "text", text: "" } }],
@@ -73,7 +75,8 @@ export function anthropic(): { url: string; asked: Asked[]; answer(mark: string,
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}`, asked, answer: (mark, ...answers) => void scripts.set(mark, answers) };
+  api.url = `http://127.0.0.1:${server.port}`;
+  return api;
 }
 
 /** An environment on a home of its own; the answer starts its engine, again after each stop. */
