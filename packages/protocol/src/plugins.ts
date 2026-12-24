@@ -66,6 +66,7 @@ export const PluginProvenance = z.object({
 export type PluginProvenance = z.infer<typeof PluginProvenance>;
 
 /** A connector MOSS knows by itself (`plugin.connector.list`): a maker's own MCP server on the web. */
+const SmallPng = utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
 export const KnownConnector = z.object({
   id: utf16(64, 1), name: utf16(80, 1),
   /** The maker's own address, as `plugin.install` takes it. */
@@ -80,6 +81,8 @@ export const KnownConnector = z.object({
   docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** The plugin it is already added as, whatever its state. */
   plugin: AnyPluginId.optional(),
+  /** Its maker's logo, a small PNG in base64; without one its first letter stands for it. */
+  picture: SmallPng.optional(),
 });
 export type KnownConnector = z.infer<typeof KnownConnector>;
 
@@ -93,6 +96,8 @@ export const KnownPart = z.object({
   plugin: AnyPluginId, on: z.boolean(),
   /** The person has something to do first: its own page says what (the manifest's `guide`), and it is switched on there. */
   setUp: z.literal(true).optional(),
+  /** Its picture, as a `KnownConnector`'s. */
+  picture: SmallPng.optional(),
 });
 export type KnownPart = z.infer<typeof KnownPart>;
 

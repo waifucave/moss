@@ -149,7 +149,7 @@ export function connectCardsAt(now: number): Card[] {
   return [
     card("juniper", partCard("moss/mac-calendar", "Studio", by("juniper", "Juniper", "To find an evening when you are free."))),
     card("kite", partCard("moss/mac-message-history", "Studio", by("kite", "Kite", "To see what Lin wrote about Friday."))),
-    card("cobalt", connectCard({ row: "connector:linear", name: "Linear", does: "connect Linear, so all your bots and sessions can use it", before: "You sign in at Linear next.", more: "Finds, writes and updates your Linear issues, projects and comments." }, by("cobalt", "Cobalt", "To read the issue you named."))),
+    card("cobalt", connectCard({ row: "connector:linear", name: "Linear", does: "connect Linear, so all your bots and sessions can use it", before: "You sign in at Linear next.", more: "Finds, writes and updates your Linear issues, projects and comments." }, by("cobalt", "Cobalt", "To read the issue you named."), undefined, "Studio")),
   ];
 }
 

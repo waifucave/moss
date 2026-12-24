@@ -35,9 +35,13 @@ Nothing but a person can answer macOS's question, so this is pressed once on an 
 
 ## Services MOSS signs in to by itself
 
-Fastmail, Calendly, Cal.com, TickTick, Any.do, Evernote, Granola, Readwise and Raindrop: the maker's page says any app may connect, and the server's sign-in
-service registers an app by itself. Nobody has begun such a sign-in from MOSS yet, and the list says so at each (`everyday`). Whoever has, takes that
-sentence out.
+Fastmail, Cal.com, TickTick, Any.do, Evernote, Granola, Readwise and Raindrop: the maker's page says any app may connect, and the server's sign-in service takes MOSS in
+by itself. Each sign-in was begun once on 2026-12-24 from a CI machine, with nobody's account, and reached the maker's own page (Fastmail's and Raindrop's need a real browser to
+draw it). Nobody has signed in through MOSS yet. A new one is begun the same way before it is in the list: `packages/core/scripts/connector-sign-ins.ts <id>`, or the
+workflow "connector sign-ins".
+
+What the maker's page calls the app comes from the agent SDK, not from here, and is one of MOSS's earlier names: one where the service reads the app's published description
+(seen at Cal.com), another where it registers the app.
 
 ## Set up once by the person: Google and GitHub
 
@@ -61,6 +65,7 @@ tools need. Its server takes only apps with a secret, and Slack's pages name `lo
 * **Google for everyone** (Gmail, Calendar, Drive, and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
 * **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server; the Marketplace asks for at least 10 active workspaces and 20 people a month.
 * **GitHub, signed in to without a token**: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md. It takes a registered app; its device sign-in needs the public id alone.
+* **Calendly**: only apps whose way back is an https address (https://developer.calendly.com/calendly-mcp-server); beginning it from MOSS on 2026-12-24 was refused for that.
 * **Zapier**: only the apps Zapier names sign in; any other needs a token from its page (https://docs.zapier.com/mcp/overview/how-connections-work). What is asked and answered passes through Zapier.
 * **Canva**: needs an app of its own with a secret and Canva's check (https://www.canva.dev/docs/apps/mcp/access/). **Dropbox**: only the apps it names.
 
@@ -76,3 +81,8 @@ A bot offers these in the person's own signed-in browser instead, and looks for 
 
 * **WhatsApp**: Meta's server is for businesses. **Outlook** with a personal account: Microsoft's server signs in work and school accounts. **Discord**: a server answers at mcp.discord.com, but no page of Discord's says who may use it.
 * **Telegram** (https://telegram.org/tos/content-licensing) and **Spotify** forbid giving what comes through their interfaces to language models.
+
+## Pictures
+
+A service is shown with its maker's own small logo where the maker's page allows it for this use, else with its first letter: the files, their sources and what each page says are in
+`packages/core/src/registry/connector-pictures/THIRD-PARTY.md`.

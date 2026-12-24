@@ -337,6 +337,9 @@ data class SessionRow(
     val codingProject: CodingProject? = null,
     /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
     val sideOf: String? = null,
+    /** The person put it somewhere in their list: under the session [under] names, or at the top level with none. Else it stands where it came from. */
+    val placed: Boolean = false,
+    val under: String? = null,
     /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
     val seen: Long? = null,
     /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
@@ -349,6 +352,10 @@ data class SessionRow(
     /** What stands beside its environment: its folder, or that it is a chat. */
     val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
+    /** The session it stands under: where the person put it, else the one it came from. */
+    val standsUnder: String? get() = if (placed) under else parent
+    /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
+    val isListed: Boolean get() = bot == null && (parent == null || placed)
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The working folder's last component, independent of membership in a named project. A chat has none. */
     val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""

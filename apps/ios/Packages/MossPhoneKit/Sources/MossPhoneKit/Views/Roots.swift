@@ -51,6 +51,8 @@ public struct AppLaunch {
             case "wantedBy": l.scenario = .wantedBy
             case "proposal": l.scenario = .proposal
             case "connect": l.scenario = .connect
+            case "connectHistory": l.scenario = .connectHistory
+            case "connectService": l.scenario = .connectService
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
@@ -94,6 +96,8 @@ public struct AppLaunch {
             case "multiHost": l.scenario = .multiHost
             case "threeHosts": l.scenario = .threeHosts
             case "keptFiles": l.scenario = .keptFiles
+            case "readme": l.scenario = .readme
+            case "readmeCard": l.scenario = .readmeCard
             case "joinedHosts": l.scenario = .joinedHosts
             default: break
             }

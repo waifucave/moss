@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { nested, parentsIn, topOf, underLabels } from "../client/nest";
+import { nested, parentsIn, placesFor, topOf, underLabels } from "../client/nest";
 import type { SidebarSession } from "../client/types";
 
 const s = (id: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, root: "home/Studio/moss", ...more });
@@ -8,6 +8,25 @@ const row = (id: string): SidebarSession => ({ id, title: id, status: "idle" });
 const drawn = (rows: readonly SidebarSession[]) => rows.map((r) => `${"  ".repeat(r.depth ?? 0)}${r.heading ? "# " : ""}${r.title}`);
 
 describe("which session stands under which", () => {
+  test("where the person put it comes before where it came from; put at the top, or under one that is gone, it stands there", () => {
+    const list = [s("lead"), s("other"), s("moved", { parent: "lead", under: "other" }), s("top", { parent: "lead", under: null }), s("lost", { parent: "lead", under: "gone" }), s("child", { parent: "lead" })];
+    expect([...parentsIn(list)]).toEqual([["moved", "other"], ["child", "lead"]]);
+  });
+
+  test("a round that two environments made between them is broken: every one of it is drawn, once", () => {
+    const list = [s("a", { under: "b" }), s("b", { under: "a" }), s("c", { under: "a" })];
+    const parents = parentsIn(list);
+    expect(topOf("c", parents)).toBe("b");
+    expect(drawn(nested(list.map((x) => row(x.id)), parents))).toEqual(["b", "  a", "    c"]);
+    expect(placesFor("c", list).map((x) => x.id).sort()).toEqual(["a", "b"]);
+  });
+
+  test("it can stand under any other coding session but those below it, the last used first", () => {
+    const list = [s("a", { updatedAt: 1 }), s("b", { under: "a", updatedAt: 9 }), s("c", { parent: "b", updatedAt: 8 }), s("d", { updatedAt: 3 }), s("e", { updatedAt: 5 }), s("chat", { chat: {} as never }), s("put", { archived: true })];
+    expect(placesFor("a", list).map((x) => x.id)).toEqual(["e", "d"]);
+    expect(placesFor("c", list).map((x) => x.id)).toEqual(["b", "e", "d", "a"]);
+  });
+
   test("one another session's agent started stands under it, over several levels, wherever its own folder is", () => {
     const list = [s("deep", { parent: "child" }), s("lead"), s("child", { startedBy: { kind: "session", session: "lead" }, root: "home/Studio/worktree" }), s("alone")];
     const parents = parentsIn(list);

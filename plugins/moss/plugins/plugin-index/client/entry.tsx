@@ -97,6 +97,9 @@ const PROVENANCE: Record<PluginDetail["provenance"]["by"], string> = {
 /** MOSS's own tree, whose notices are the app's: never muted (a bundled bot such as `alpha` is, like any plugin). */
 const MOSS_TREE = "moss";
 
+/** A connector's own small picture, as the engine sends it. */
+const pictureOf = (png: string | undefined): { icon?: string } => (png === undefined ? {} : { icon: `data:image/png;base64,${png}` });
+
 /** A picture's URL on the app's image-only route (`/_t/<id>/<path>`): a file of the plugin's own, never a remote one. */
 export function iconUrl(id: string, path: string): string | undefined {
   if (path === "" || path.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.split("/").some((p) => p === ".." || p === "")) return undefined;
@@ -517,7 +520,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
 
   const failedAt = (id: string) => (connectFailed[id] !== undefined ? { failed: connectFailed[id]! } : {});
   // The person's own apps on a Mac: calendar, mail and messages stand first, the rest after the makers' services.
-  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: p.asks, plugin: p.plugin, ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
+  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: p.asks, plugin: p.plugin, ...pictureOf(p.picture), ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
   const services = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
     const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
@@ -527,7 +530,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
       id: c.id, name: c.name, about: c.about, site: `${S.popularKind} · ${new URL(c.address).host}`,
-      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : {}), ...(step !== undefined ? { step } : {}),
+      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : pictureOf(c.picture)), ...(step !== undefined ? { step } : {}),
       ...failedAt(c.id),
     };
   });

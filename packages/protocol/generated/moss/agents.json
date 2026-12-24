@@ -320,7 +320,7 @@
       }
     },
     "agent.listOutside": {
-      "doc": "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+      "doc": "List saved conversations reported by one installed local coding agent, or by all of them. Only the engine holds their ACP ids.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -338,9 +338,6 @@
             "maxLength": 128
           }
         },
-        "required": [
-          "backend"
-        ],
         "additionalProperties": false
       },
       "result": {
@@ -369,6 +366,11 @@
                 },
                 "updatedAt": {
                   "type": "number"
+                },
+                "backend": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
                 }
               },
               "required": [
@@ -377,6 +379,14 @@
                 "title"
               ],
               "additionalProperties": false
+            }
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
             }
           }
         },
@@ -1723,6 +1733,19 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 40
+                },
+                "under": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "transcript": {
                   "type": "string",

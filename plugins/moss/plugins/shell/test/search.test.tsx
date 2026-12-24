@@ -31,7 +31,10 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Shell: Shell as EntryComponent,
   Sidebar: ({ props }) => {
     const places = props.places as { back?: () => void; forward?: () => void } | undefined;
+    const finds = props.onFinds as (find: (() => void) | undefined) => void;
     return <nav>
+      <button type="button" onClick={() => finds(() => looked.push("outside"))}>an agent can be asked</button>
+      <button type="button" onClick={() => finds(undefined)}>no agent can be asked</button>
       <button type="button" onClick={props.onSearch as () => void}>sidebar search</button>
       <button type="button" disabled={places?.back === undefined} onClick={places?.back}>sidebar back</button>
       <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "plugins", params: {} })}>go plugins</button>
@@ -107,6 +110,20 @@ describe("the search window", () => {
     await key("Enter");
     expect(box()).toBeNull();
     expect(shows()).toBe("agent:tides");
+  });
+
+  test("it finds the way to the sessions agents had outside MOSS, while the sidebar has one", async () => {
+    await mount();
+    const listed = async () => { await key("k", mod()); await type("other sessions"); return rows().filter((r) => r === "Find other sessions"); };
+    expect(await listed()).toEqual([]);
+    await key("Escape");
+    fireEvent.click(screen.getByText("an agent can be asked"));
+    expect(await listed()).toEqual(["Find other sessions"]);
+    expect(marked()).toBe("Find other sessions");
+    await key("Enter");
+    expect([box(), looked]).toEqual([null, ["outside"]]);
+    fireEvent.click(screen.getByText("no agent can be asked"));
+    expect(await listed()).toEqual([]);
   });
 
   test("a slash in the empty field lists what to narrow by; one taken stands before the field, and Backspace takes it off", async () => {

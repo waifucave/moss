@@ -30,3 +30,10 @@ export async function partPicture(plugin: string, icons: IconStore, apps = "/Sys
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** The picture it has now; one that isn't made yet is made for the next time it is asked. */
+export function pictureNow(plugin: string, icons: IconStore): string | undefined {
+  const id = macPart(plugin)?.id, png = id === undefined ? null : icons.read(`${CONNECTOR_ROW}${id}`);
+  if (png === null) void partPicture(plugin, icons);
+  return png ?? undefined;
+}
