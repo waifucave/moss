@@ -114,7 +114,7 @@ import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-gra
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
-import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -177,6 +177,7 @@ import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
 import { answerKeyMethods, brokerCardOpener } from "./devices/rpc";
+import { proposalMethods, SessionProposals } from "./sessions/proposals";
 import { mayStartSessions } from "./contracts/device-registry";
 import type { FileDeviceRegistry } from "./devices/registry";
 import { PeerFilesKeeper } from "./bots/peer-files";
@@ -225,6 +226,10 @@ import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./co
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { OneDoor } from "./links/one-door";
+import { SESSIONS_CALLS } from "./agents/bridge/sessions";
+import { ROUTINES_CALLS } from "./agents/bridge/routines";
+import type { SessionTurn } from "./agents/manager";
+import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
 import { readJsonFile, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
@@ -4344,6 +4349,26 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
+  /** What MOSS's window keeps itself, one of them set first; undefined while it is closed. */
+  const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
+    const app = mossServer?.connections().find((c) => c.role === "app" && c.program === "moss");
+    if (!app) return undefined;
+    const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+    return r.success ? r.data.settings : undefined;
+  };
+  /** What a coding session's agent reaches of the settings, and its cards for them. */
+  const agentSettings = (session: string, { origin, started }: SessionTurn): SettingsTools | undefined => {
+    const broker = daemonParts?.broker, bots = daemonParts?.bots;
+    return broker === undefined ? undefined : {
+      session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
+      nameOf: (kind, id) => {
+        const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
+        return typeof n === "string" ? n.trim() || undefined : n?.en;
+      },
+      list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+      request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
+    };
+  };
   const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
@@ -4684,6 +4709,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
+  // The sessions agents propose: started as the person's own, on the environment that keeps the session they were proposed in.
+  const proposals = new SessionProposals({
+    host: () => daemonParts?.bots?.host,
+    start: ({ title, ...params }, task) => agentCalls["agent.start"]!({ ...params, prompt: task }, { caller: { kind: "user", client: "app" }, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(proposalMethods(proposals, (device) => mayStartSessions(ownDevices?.get(device)))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
@@ -6218,7 +6249,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
-          const deps: SettingsTools = {
+          const deps: SettingsTools & { bot: string } = {
             bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
             nameOf: (kind, id) => {
               const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
@@ -6233,12 +6264,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
-            window: async (set) => {
-              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
-              if (!app) return undefined;
-              const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
-              return r.success ? r.data.settings : undefined;
-            },
+            window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
             prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
@@ -7201,6 +7227,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
+          sessionCalls: async (method, params) => {
+            const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
+            if (!([...SESSIONS_CALLS, ...ROUTINES_CALLS] as string[]).includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
+            return oneDoor.through(method, params, caller, () => run(params, { caller }));
+          },
+          sessionStart: ({ title, ...params }, by) => agentCalls["agent.start"]!(params, { caller: { kind: "user", client: "app" }, by, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
+          proposals: () => proposals,
+          // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
+          settings: (session, turn) => { const deps = agentSettings(session, turn); return deps === undefined ? [] : settingsTools(deps); },
+          // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
+          closedSite: (url, root) => {
+            let more: unknown;
+            try { more = pluginHost?.settings.get("moss/web", "blockedDomains"); } catch { /* the web plugin isn't here */ }
+            const own = typeof more === "string" ? more.split(/[\s,]+/).filter((d) => d !== "") : [];
+            return dangerousUrlMatch(url, [...SHIPPED_DANGEROUS_DOMAINS, ...(dangerousDomainsAdded(root) ?? []), ...own])?.host;
+          },
           tellPerson: { may: mayTellPerson, say: (id, text) => coreNotices?.say(id, text) ?? "Not sent: notifications aren't up yet." },
           suggest: async (id, input) => (await suggestions?.run(id, input)) ?? { text: "The plugins are still starting. Try again in a moment.", isError: true },
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),

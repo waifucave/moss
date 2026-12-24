@@ -243,6 +243,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
   // person alone). MOSS's own parts' only.
   "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
+  "session.answerProposal": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -849,6 +850,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);
   }
+  if (r.method === "session.answerProposal" && !part.startsWith(MOSS_TREE + "/")) throw r.refuse("Starting a proposed session is MOSS Code's own.");
   if (r.method === "session.skipQuestion") {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
     const { id, callId } = obj(r.params);

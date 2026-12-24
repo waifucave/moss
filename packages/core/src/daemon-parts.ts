@@ -105,10 +105,12 @@ import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry"
 import { mayAnswerCards, mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
 import { computerMethods, computersEvents } from "./computers/rpc";
-import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
+import { confirmPasteVia, nodeParts, type SafetyReviewer } from "./computers/node-parts";
 import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
+import { AgentTerminals } from "./computers/agent-terminals";
+import { TerminalTabs } from "./computers/terminal-tabs";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
 import { laneMethodHandlers, personMethods, type MossHandler } from "./ipc/moss";
@@ -137,7 +139,13 @@ import { SessionMoves } from "./agents/moves";
 import { Besides } from "./agents/beside";
 import { forkSaved } from "./agents/saved-fork";
 import { mossSessions } from "./runtime-sdk/sessions";
-import { keepAwakeForSessions } from "./lease/awake";
+import { awakeWhileWorking, keepAwakeForSessions } from "./lease/awake";
+import type { WorkspaceHere } from "./agents/bridge/workspace";
+import { openWith, programsHere } from "./sessions/open-with";
+import { osOpen } from "./sessions/reply-file-door";
+import { SessionWatches } from "./sessions/session-watches";
+import { PullWatches } from "./sessions/work/watches";
+import { madeByMoss, SessionWorktrees } from "./sessions/work/worktrees";
 import { osPowerKeeper } from "./lease/power";
 import { markUnread } from "./sessions/unread";
 import { agentMemoryDirs } from "./agents/agent-memory";
@@ -422,6 +430,12 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
   tellPerson?: AgentsOptions["tellPerson"];
+  sessionCalls?: AgentsOptions["sessionCalls"];
+  sessionStart?: AgentsOptions["sessionStart"];
+  proposals?: AgentsOptions["proposals"];
+  settings?: AgentsOptions["settings"];
+  /** The site of a page kept closed to an agent's web reading (the manager's `panel.closedSite`). */
+  closedSite?: NonNullable<AgentsOptions["panel"]>["closedSite"];
   suggest?: AgentsOptions["suggest"];
   memoryFolder?: AgentsOptions["memoryFolder"];
   /** What the branches MOSS names start with (`agents/places.ts`). */
@@ -510,6 +524,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   const attachments = new AttachmentBook();
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
   let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
+  /** What an agent's `Workspace` reaches: each part is here once what it stands on is up. */
+  const workspace: WorkspaceHere = {};
+  let sessionWatches: SessionWatches | undefined;
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
   // What goes to a session another environment runs, once the bot side is made.
@@ -566,6 +583,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     const here = main?.self ?? computer ?? "this-computer";
 
     let node: ComputerNode | undefined;
+    const terminalTabs = new TerminalTabs();
+    let agentTerminals: AgentTerminals | undefined;
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
     // card), the agents and the bot side all go through these, never a copy of their own.
     const fence = new MossFence({
@@ -677,7 +696,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -838,9 +857,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           const exec = mossExecToolsFor({
             mossHome: input.mossHome, userHome: input.userHome,
             sandboxOf: (sessionId) => agents?.manager.execSandboxOf(sessionId),
+            rootsOf: (sessionId) => agents?.manager.execRootsOf(sessionId) ?? [],
             ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
             log: (line) => console.error(`[agents] ${line}`),
           });
+          const agentTabs = agentTerminals = new AgentTerminals({
+            book: terminalTabs, inside: exec.local, changed: (id, tabs) => d.host.setTerminals(id, tabs), confirmPaste: confirmPasteVia(approvals, () => here),
+          });
+          closers.push(() => agentTabs.closeAll());
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -897,6 +921,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
+            ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
+            ...(a.proposals ? { proposals: a.proposals } : {}),
+            workspace: () => workspace,
+            sessionWatches: () => sessionWatches,
+            ...(a.settings ? { settings: a.settings } : {}),
+            panel: { show: (id, what) => d.host.setShows(id, what), treePath: (real) => n.tree.toTreePath(here, real) ?? undefined, ...(a.closedSite ? { closedSite: a.closedSite } : {}) },
+            terminals: {
+              agent: agentTabs, treePath: (real) => n.tree.toTreePath(here, real) ?? undefined,
+              tabs: terminalTabs,
+              folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
+            },
             ...(a.suggest ? { suggest: a.suggest } : {}),
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
@@ -956,7 +992,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
         }),
-        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => void node!.terminals.closeSession(id) } : {}),
+        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(input.offline ? { offline: input.offline } : {}),
@@ -969,7 +1005,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       side = s;
       closers.push(() => s.close());
       closers.push(markUnread(s.host));
-      closers.push(keepAwakeForSessions(s.host, links?.main?.power ?? osPowerKeeper({ log })));
+      const power = links?.main?.power ?? osPowerKeeper({ log });
+      closers.push(keepAwakeForSessions(s.host, power));
+      const awake = workspace.awake = awakeWhileWorking(s.host, power);
+      closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
@@ -1173,7 +1212,20 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // The person's press in the browser panel, of a session wherever it runs (`session.openPage`): here, or asked of that computer.
         openPage = async (session, page) => (await wired.service.handlers[SESSIONS_METHODS.sessionOpenPage.name]!({ id: session, ...page }, { caller: { kind: "user", client: "app" } } as MethodContext) as { tab: TabView }).tab;
         closers.push(() => wired.close());
+        const watches = new PullWatches({ host: s.host, feed: wired.feed, log: (line) => log(`[sessions] ${line}`) });
+        closers.push(() => watches.close());
+        workspace.files = { programs: () => programsHere(), show: (path, itself) => osOpen(path, !itself), openIn: (program, folder) => openWith(program, folder) };
+        workspace.pulls = {
+          of: async (id) => { await wired.feed.look(id); return s.host.get(id)?.prs ?? []; },
+          watched: (id) => watches.of(id), watch: (id, pr) => watches.watch(id, pr), unwatch: (id, url) => watches.unwatch(id, url),
+        };
+        workspace.worktrees = new SessionWorktrees({
+          list: () => s.host.list(), self: () => runner.self, localFolder, madeByMoss, mergedHeads: (v, repo) => wired.feed.mergedHeads(v, repo),
+          drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
+        });
         wired.start();
+        const heard = sessionWatches = new SessionWatches({ host: s.host, log: (line) => log(`[sessions] ${line}`) });
+        closers.push(() => heard.close());
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
         Object.assign(input.handlers, laneMethodHandlers(search.handlers));
         closers.push(() => search.close());
@@ -1355,6 +1407,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(bots?.projectSuggest === undefined ? {} : { suggest: bots.projectSuggest }),
       });
       made.start();
+      // (With the agents up: what they are told may start a turn.)
+      sessionWatches?.start();
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch((c) => { send({ type: "projects_changed", ts: Date.now() }); if (c.offers) tellOthers({ type: "projects_changed" }); })); }
       closers.push(() => made.close());
     }

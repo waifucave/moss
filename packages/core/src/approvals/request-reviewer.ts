@@ -49,6 +49,9 @@ function rawInputLine(raw: unknown): string {
 export function reviewInputOf(req: ApprovalRequest): ReviewInput {
   const raw = req.agent?.rawInput as { command?: unknown } | undefined;
   const command = typeof raw?.command === "string" ? raw.command : req.effect === "execute" ? fieldText(req, "command") : undefined;
+  if (req.effect === "execute" && command !== undefined && req.outsideSandbox !== undefined) {
+    return { class: "bash", command, justification: `${asker(req)} It would run in the person's own shell, outside the sandbox, in a terminal tab they see, and go on after the agent's turn.`, unsandboxed: true, cwd: req.outsideSandbox.cwd };
+  }
   if (req.effect === "execute" && command !== undefined) return { class: "bash", command, justification: asker(req) };
   if ((req.effect === "edit" || req.effect === "move" || req.effect === "delete") && req.paths?.length) {
     // An agent's listed paths are what its agent reported (ACP `locations`, a diff's path, a few input keys), which

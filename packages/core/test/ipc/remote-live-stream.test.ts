@@ -431,7 +431,9 @@ describe("remote live/replay stream: allowlist + size cap (iOS remote-path T2)",
     // 37 → 38 (reply files, 2026-12: `reply_files` via HISTORY_EVENT_TYPES, 20 → 21 — a `send_file` call's
     // files at the call's place; previews are kept whole or left out by `capEvent`, never cut, and an old phone
     // skips the type opaquely like `hook_notice`).
-    expect(REMOTE_STREAM_EVENT_TYPES.size).toBe(38);
+    // 38 → 39 (a session an agent proposed, 2026-12: `session_proposal` via HISTORY_EVENT_TYPES, 21 → 22 — flat strings, the task at most
+    // 20,000 characters; a phone that doesn't know the type skips it like `hook_notice`).
+    expect(REMOTE_STREAM_EVENT_TYPES.size).toBe(39);
     expect(REMOTE_STREAM_EVENT_TYPES.has("reply_files" as never)).toBe(true);
     expect(REMOTE_STREAM_EVENT_TYPES.has("wake_armed")).toBe(true);
     for (const t of ["workspace_sources_changed", "workspace_policy_changed", "workspace_operation_changed", "workspace_metadata_changed", "workspace_instructions_changed"] as const) {

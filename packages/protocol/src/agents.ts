@@ -16,7 +16,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
-import { CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
+import { CodeRoutineBy, CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
 
 /** Facts Settings marks on a backend (S5 edit 4, edit 6; §9.3 "Settings marks it"). */
 export const BackendMark = z.enum([
@@ -388,8 +388,8 @@ export const AGENTS_METHODS = {
   codeRoutineCreate: defineMethod({
     name: "coderoutines.create", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.routine,
-    params: CodeRoutineDetails.extend({ computer: ComputerName }).strict(), result: z.object({ routine: CodeRoutineView }),
-    doc: "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level.",
+    params: CodeRoutineDetails.extend({ computer: ComputerName, by: CodeRoutineBy.optional() }).strict(), result: z.object({ routine: CodeRoutineView }),
+    doc: "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level, and never above the one `by` names.",
   }),
   codeRoutineEdit: defineMethod({
     name: "coderoutines.edit", owner: "K", roles: ["app"], userOnly: true,

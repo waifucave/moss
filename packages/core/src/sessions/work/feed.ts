@@ -15,7 +15,7 @@ import { Listeners, type Unsubscribe } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { folderCounts } from "../diff";
 import { asksOf, publicPr } from "./create-pr";
-import { askKey, askOfUrl, madePrs, makesPr } from "./github";
+import { askKey, askOfUrl, type FoundPr, madePrs, makesPr } from "./github";
 import type { PullRequests } from "./pulls";
 import { githubRemotesOf, repoOf, repositoryName, type Repo } from "./repo";
 
@@ -157,6 +157,15 @@ export class WorkFeed {
 
   /** The session's pull requests as GitHub last said, the newest first. */
   prsOf(view: SessionView, repo: Repo): SessionPullRequest[] {
+    return this.#foundOf(view, repo).map(({ pr, ...how }) => ({ ...publicPr(pr), ...how }));
+  }
+
+  /** The last commit each merged pull request from the session's own branches holds: what was merged, also where the trunk has it as another commit. */
+  mergedHeads(view: SessionView, repo: Repo): string[] {
+    return this.#foundOf(view, repo).flatMap(({ pr, linked }) => (linked !== true && pr.state === "merged" && pr.head !== undefined ? [pr.head] : []));
+  }
+
+  #foundOf(view: SessionView, repo: Repo): { pr: FoundPr; linked?: true }[] {
     const seen = new Set<string>();
     const all = this.#keysOf(view, repo).flatMap((k) => this.o.pulls.of(k)).filter((p) => {
       const key = `${p.repo}#${p.number}`;
@@ -167,7 +176,7 @@ export class WorkFeed {
     // (One from its own branch is that one, linked or not.)
     const linked = this.#linkedOf(view).flatMap((a) => this.o.pulls.of(askKey(a))).filter((p) => !seen.has(`${p.repo}#${p.number}`));
     return [...all.map((pr) => ({ pr })), ...linked.map((pr) => ({ pr, linked: true as const }))]
-      .sort((a, b) => b.pr.createdAt - a.pr.createdAt).slice(0, SESSION_PRS_MAX).map(({ pr, ...how }) => ({ ...publicPr(pr), ...how }));
+      .sort((a, b) => b.pr.createdAt - a.pr.createdAt).slice(0, SESSION_PRS_MAX);
   }
 
   /** GitHub said something new: every row's pull requests again, with no reading of any folder. */

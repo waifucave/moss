@@ -340,6 +340,13 @@ export const SessionView = z.object({
   /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
+  /** What its agent asked last to have shown beside the conversation: `what` is `file` (`path`, a tree path), `changes` (all, or the one
+   *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
+   *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
+  shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
+  /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
+   *  `terminal.join`. The person's own tabs are their window's and aren't here. */
+  terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),
@@ -1053,6 +1060,13 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, /** One of `session.offers`' sizes, in tokens; null: its own place. */ size: z.number().int().min(1_000).max(100_000_000).nullable() }), result: Ok,
     doc: "The size a coding session's conversation may reach before its agent makes it short by itself, from its next turn on; with a smaller model it is that one's whole window. Only for an agent whose `session.offers` names `compactAt`.",
   }),
+  sessionAnswerProposal: defineMethod({
+    name: "session.answerProposal", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, proposal: utf16(64, 1), /** False: set aside. */ start: z.boolean() }),
+    result: z.object({ session: SessionId.optional() }),
+    doc: "Starts a session an agent proposed (`session_proposal`), as the person's own, or sets it aside. Answered once: a second press gets the session the first one started.",
+  }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
@@ -1672,6 +1686,26 @@ export const ReplyFilesEvent = sessionEvent("reply_files", {
   caption: utf16(500).optional(),
 });
 
+/** A session an agent proposed to the person, at the place it did (`Sessions`, do propose), and later what became of it, under the same
+ *  `proposal`. `open`: the task whole, and what it would start with; the person starts it or sets it aside (`session.answerProposal`).
+ *  `started`: `session` is the one it became. Durable, so it stands in the conversation on every environment and phone. */
+export const SESSION_PROPOSAL_EVENT = "session_proposal";
+export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
+  threadId: z.string().min(1),
+  proposal: utf16(64, 1),
+  state: z.enum(["open", "started", "dismissed"]),
+  title: utf16(120, 1),
+  task: utf16(20_000, 1).optional(),
+  backend: utf16(128, 1).optional(),
+  /** The folder it works in, in the tree. */
+  root: TreePath.optional(),
+  model: utf16(200, 1).optional(),
+  effort: utf16(32, 1).optional(),
+  /** In a git worktree of its own, made at the start. */
+  worktree: z.literal(true).optional(),
+  session: SessionId.optional(),
+});
+
 /** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
  *  one the person sent with a message (`message`, the `seq` that message is shown under, and `n`, its `[Image #n]`), or one an agent
  *  read (`callId`, its call). Kept with the session's record, so it still shows when the file is gone. It comes after what it belongs
@@ -1798,7 +1832,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1910,6 +1944,11 @@ export const SESSIONS_EVENTS = {
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
     fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
+  }),
+  sessionProposal: defineEvent({
+    type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({
     type: "picture_preview", owner: "D", roles: ["app", "layer"], capability: "conversation.read", scope: "session", schema: PicturePreviewEvent,

@@ -5,7 +5,7 @@
 //
 // `session.setModel` for agents and coding sessions is lane D's method; D's handler calls `AgentManager.setModel`.
 import { randomUUID } from "node:crypto";
-import { AGENTS_METHODS, AgentDefView, ERR, SESSIONS_METHODS, type AgentBackendView, type AgentPlaceCall, type BackendMark, type Caller, type MethodSpec, type SessionView, type StartAbout } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, AgentDefView, ERR, SESSIONS_METHODS, levelAbove, type Level, type AgentBackendView, type AgentPlaceCall, type BackendMark, type Caller, type MethodSpec, type SessionView, type StartAbout } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
@@ -14,7 +14,7 @@ import { MethodError, toMethodError } from "../rpc/handler";
 import { asked as handedOn } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
-import type { AgentManager, AgentRequest } from "./manager";
+import type { AgentManager, AgentRequest, StartedFor } from "./manager";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
@@ -69,7 +69,9 @@ export interface AgentMethodsOptions {
   phoneMayStart?: (device: string) => boolean;
 }
 
-export type AgentMethod = (params: unknown, ctx: { caller: Caller }) => Promise<unknown>;
+/** `by`: the engine makes the person's start for a session whose agent asked for it (`Sessions`). `named`: an agent chose what it starts with and its
+ *  name, so it isn't what the person started last. Neither is ever on a call that came over a connection. */
+export type AgentMethod = (params: unknown, ctx: { caller: Caller; by?: StartedFor; named?: { title?: string } }) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -209,7 +211,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   };
 
   /** A session the person starts, or a project with what they say about it. */
-  const begin = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Caller }, project?: AgentRequest["project"]): Promise<{ session: string }> => {
+  const begin = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: Parameters<AgentMethod>[1], project?: AgentRequest["project"]): Promise<{ session: string }> => {
     if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
     // A phone's start (the owner's decision of 2026-11-24): the same call and the same checks below, with two more. The phone
     // is still a paired phone with an answer key (read from the registry now, so a revocation ends it). One it names on another of
@@ -233,12 +235,13 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const brief = p.prompt ?? "";
     // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
     const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
+    const { by } = ctx, named = ctx.named?.title;
     // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
     // start page of any client. A first message is not kept; the model and effort are what the person chose.
     // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
     const remember = (): void => {
       try {
-        if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+        if (!fromPhone && ctx.named === undefined) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
       } catch { /* the start went ahead; the memory is a convenience */ }
     };
     // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
@@ -250,6 +253,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
         ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" || fromPhone ? { visual: true as const } : {}),
         ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
+        ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
       }).catch(async (err: unknown) => {
         // Only a no that was heard: without one it may have started there, in that worktree.
         if (tree !== undefined && !(err instanceof ContractError && err.code === "computer_offline")) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
@@ -257,9 +261,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       });
       if (id !== undefined) {
         remember();
+        // A MOSS there from before `by` starts it at its own level: brought down before anything is said to it.
+        const level = o.session?.(id)?.level;
+        if (by !== undefined && level !== undefined && levelAbove(level as Level, by.atMost)) await there.act(p.computer, { method: SESSIONS_METHODS.sessionSetLevel.name, params: { id, level: by.atMost } });
         return saidThere(there, p.computer, id, prompt, ctx.caller);
       }
-      if (p.projectName !== undefined || fromPhone) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
+      if (p.projectName !== undefined || fromPhone || by !== undefined) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
     }
     const r = await o.manager.start({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
@@ -267,6 +274,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
       ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
+      ...(by === undefined ? {} : { by }), ...(named === undefined ? {} : { title: named }),
       // Both native phone clients draw the same coding catalogue as the desktop.
       ...(ctx.caller.client === "app" || fromPhone ? { visual: true } : {}),
     }).catch(async (err: unknown) => {
@@ -419,7 +427,7 @@ export function lateAgentMethods(
     return m;
   };
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
-  return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
+  return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: Parameters<AgentMethod>[1]) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });
     try {

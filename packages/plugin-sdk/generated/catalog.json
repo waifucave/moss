@@ -3774,6 +3774,10 @@
       "capability": "terminal",
       "where": "ui"
     },
+    "terminal.join": {
+      "capability": "terminal",
+      "where": "ui"
+    },
     "terminal.input": {
       "capability": "terminal",
       "where": "ui"

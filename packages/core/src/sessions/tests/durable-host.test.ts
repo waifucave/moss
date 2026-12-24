@@ -75,6 +75,80 @@ function durable(home = tempHome(), clock = new FakeClock(), approvals?: FakeApp
   return { home, clock, host, warnings };
 }
 
+describe("a coding session another's agent started", () => {
+  test("tells that one what came of its own turns, a stop of one among them; never of a turn the person started, a stop at rest, or one the person started themselves", async () => {
+    const { host } = durable();
+    const mine = new FakeSessionDriver(), one = new FakeSessionDriver(), theirs = new FakeSessionDriver();
+    host.open({ id: "s_mine", kind: "coding", computer: "Studio", backend: "fake" }, mine);
+    host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake", startedBy: { kind: "session", session: "s_mine" }, reports: true }, one);
+    host.open({ id: "s_theirs", kind: "coding", computer: "Studio", backend: "fake" }, theirs);
+    const told = () => host.history("s_mine").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [[r.input.agent, r.input.text]] : []));
+    const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests.", depth: 1 } as DeliveredInput;
+    for (const [id, driver] of [["s_one", one], ["s_theirs", theirs]] as const) {
+      await host.deliver(id, from);
+      await flush();
+      driver.end({ text: `Done in ${id}.` });
+      await flush();
+    }
+    expect(told()).toEqual([["s_one", "Done in s_one."]]);
+    await host.sendUser("s_one", user("and for me"));
+    await flush();
+    one.end({ text: "For you." });
+    await flush();
+    expect(told()).toHaveLength(1);
+    await host.deliver("s_one", from);
+    await flush();
+    await host.stop("s_one");
+    await flush();
+    expect(told().slice(1)).toEqual([["s_one", "Stopped."]]);
+    await host.stop("s_theirs");
+    await flush();
+    expect(told()).toHaveLength(2);
+    await host.close();
+  });
+});
+
+describe("where the session that started one doesn't take its report now", () => {
+  const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests.", depth: 1 } as DeliveredInput;
+  const told = (host: DurableSessionHost) => host.history("s_mine").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [r.input.text] : []));
+  const open = (host: DurableSessionHost, one: FakeSessionDriver, more: object = {}) => {
+    host.open({ id: "s_mine", kind: "coding", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake", startedBy: { kind: "session", session: "s_mine" }, ...more }, one);
+  };
+
+  test("stopped, it finds it once it is open again; the answer isn't lost, and doesn't start it by itself", async () => {
+    const { host } = durable();
+    const one = new FakeSessionDriver();
+    open(host, one, { reports: true });
+    await host.deliver("s_one", from);
+    await flush();
+    await host.stop("s_mine");
+    one.end({ text: "Twelve rows, all pass." });
+    await flush();
+    expect([host.get("s_mine")?.status, told(host)]).toEqual(["stopped", []]);
+    host.reopenStopped("s_mine", new FakeSessionDriver());
+    await flush();
+    expect(told(host)).toEqual(["Twelve rows, all pass."]);
+    await host.close();
+  });
+
+  test("one that was a project's member, and a new session that goes on from one, tell it nothing", async () => {
+    const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock(), computer: "Studio", warn: () => {} });
+    const one = new FakeSessionDriver();
+    // (A member whose project is over: it is still the main agent's by who started it.)
+    open(host, one);
+    host.open({ id: "s_two", kind: "coding", computer: "Studio", backend: "fake", startedBy: { kind: "session", session: "s_mine" }, reports: true }, new FakeSessionDriver());
+    host.duplicate("s_two", "s_branch", "Two (branch)", { upTo: 0 });
+    expect([host.handedMeta("s_two").reports, host.handedMeta("s_branch").reports, host.get("s_branch")?.startedBy]).toEqual([true, undefined, { kind: "user" }]);
+    await host.deliver("s_one", from);
+    await flush();
+    one.end({ text: "Done." });
+    await flush();
+    expect(told(host)).toEqual([]);
+    await host.close();
+  });
+});
+
 describe("DurableSessionHost on disk", () => {
   test("a bot's conversation survives a restart: the same id, the same history, and the next seq after it", async () => {
     const { home, clock, host } = durable();

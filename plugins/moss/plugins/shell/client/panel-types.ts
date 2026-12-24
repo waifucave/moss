@@ -31,6 +31,8 @@ export interface PanelTogglesProps {
   /** A shortcut only opens or fronts its tab. */
   onShortcut: (id: PanelViewId) => void;
   onPanel: () => void;
+  /** The session's agent put something in the panel the person hasn't seen: the panel's button wears a sign. */
+  news?: boolean;
   /** The session column beside the conversation (not a panel, so not a tab): its own button, when this kind of session has one. */
   column?: { open: boolean; onToggle: () => void };
   /** Some panel has not said yet whether anything fills it (a switch to a session, a plugin still loading): the buttons still to come keep their room, so the ones drawn never move. */

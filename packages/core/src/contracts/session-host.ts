@@ -161,6 +161,8 @@ export interface SessionSpec {
   parent?: string;
   /** Who started it (§9.5), when the opener says; otherwise the host reads it from the kind, bot, parent and routine. */
   startedBy?: SessionStarter;
+  /** Another session's agent started it for a task (`startedBy`): what comes of it is told to that session. */
+  reports?: true;
   /** The computer running it (§6.4). */
   computer: string;
   title?: string;

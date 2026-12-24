@@ -51,7 +51,8 @@ const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
   [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.changeFolder session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
-  [{ of: "session", key: "session" }, "session.resend"],
+  [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
+  [{ of: "session", key: "session" }, "session.resend terminal.join"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],

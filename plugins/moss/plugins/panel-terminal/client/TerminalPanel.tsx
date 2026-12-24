@@ -7,9 +7,10 @@
 // of several lines runs: ⌘V on macOS, Ctrl+V or Ctrl+Shift+V on Windows and Linux. On the runtime both go
 // as the events themselves (`onEvent`, lane B's `TerminalApi.input`): the app derives what reaches the shell
 // from a trusted event, never from what the component says. The terminal keeps
-// Tab for the shell, so F6 leaves it (Shift+F6 goes back the other way), and it says so (WCAG 2.1.2).
+// Tab for the shell, so F6 leaves it (Shift+F6 goes back the other way), and it says so (WCAG 2.1.2): read out always, and shown, with a thin ring,
+// to a person who came to it with the keyboard. After a press the cursor says where the keys go.
 // It belongs to a code session: it runs in that session's folder, on the computer that holds it.
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { IconClose, IconPlus } from "./icons";
 import { currentPlatform, keyToData } from "./keys";
 import { S } from "./strings";
@@ -54,6 +55,9 @@ export function TerminalTabs({ tabs, active, onSelect, onNew, onClose }: Termina
 export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent, platform = currentPlatform() }: TerminalPanelProps) {
   const screen = useRef<HTMLPreElement>(null);
   const hintId = useId();
+  // How the person came here. (The browser draws its ring at the first key after a press too.)
+  const [byKeys, setByKeys] = useState(false);
+  const pressed = useRef(false), inside = useRef(false);
   const tab = tabs.find((t) => t.id === active);
   // New output keeps the last line in view.
   useLayoutEffect(() => {
@@ -69,6 +73,15 @@ export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent,
         aria-label={S.output(tab?.title ?? "")}
         aria-describedby={hintId}
         tabIndex={0}
+        data-keys={byKeys || undefined}
+        onPointerDown={() => { pressed.current = true; setByKeys(false); }}
+        onFocus={() => { if (!inside.current) setByKeys(!pressed.current); inside.current = true; pressed.current = false; }}
+        onBlur={(e) => {
+          // (The window itself went to the back: the terminal still has the keys when it is in front again.)
+          if (e.currentTarget.ownerDocument.activeElement === e.currentTarget) return;
+          inside.current = pressed.current = false;
+          setByKeys(false);
+        }}
         onKeyDown={(e) => {
           // The way out: Tab belongs to the shell, F6 leaves.
           if (e.key === "F6") {
@@ -107,7 +120,7 @@ export function TerminalPanel({ tabs, active, chunks, onInput, onPaste, onEvent,
           <span className="cl-term__cursor" aria-hidden="true" />
         )}
       </pre>
-      {tab?.pipes && <p className="cl-term__hint">{S.noConsole}</p>}
+      {tab?.pipes && <p className="cl-term__hint" data-about="console">{S.noConsole}</p>}
       <p className="cl-term__hint" id={hintId}>
         {S.leaveHint}
       </p>
