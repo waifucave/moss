@@ -49,6 +49,7 @@ public struct AppLaunch {
             case "startAgentModel": l.scenario = .startAgentModel
             case "inventedCard": l.scenario = .inventedCard
             case "wantedBy": l.scenario = .wantedBy
+            case "proposal": l.scenario = .proposal
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
             case "browserAsks": l.scenario = .browserAsks

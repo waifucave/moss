@@ -335,6 +335,8 @@ val PICTURES = listOf(
     code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
     code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     code("60-card-wanted", FakeLaunch.of(Screen.cards, scenario = Scenario.wantedBy)),
+    code("card-proposal", FakeLaunch.of(Screen.cards, scenario = Scenario.proposal)),
+    code("card-proposal-largest", FakeLaunch.of(Screen.cards, scenario = Scenario.proposal), fontScale = 2f),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
     // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
     // the icon picker; Edit bar with a search; and the session list with the bar under it.

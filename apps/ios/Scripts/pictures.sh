@@ -382,6 +382,8 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
     shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+    shoot $AP code $CODE card-proposal -screen cards -scenario proposal
+    shoot $AP code $CODE card-proposal-largest -screen cards -scenario proposal -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
     shoot $AP code $CODE card-device-away -screen cards -scenario deviceAway
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
