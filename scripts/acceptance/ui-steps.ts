@@ -22,6 +22,7 @@ import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POI
 import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
 import { retakeUntilPainted } from "./paint-retry";
+import { CARD_UNDER_DIALOG_STEP, cardUnderDialogStep } from "./card-under-dialog-step";
 import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
@@ -63,6 +64,7 @@ export const UI_STEPS = [
   "a point that takes one filler at a time (P4, the owner, November 15): a folder plugin declares one and three folder plugins fill it; the first installed is the default, Settings › Plugins draws one picker titled by the point's own title, the user's press picks the second (the declarer's host reads it and hears it, the filler reads it too), the second turned off lets the first stand in (the picker says so and the user is told once), and turned on again it is the one again",
   "a plugin that holds `microphone` opens the microphone from its own frames (the owner, November 15): its composer.action button and its background part see the microphone granted for their frame (a test build opens no device and asks no system), and a second plugin without the capability sees it denied",
   "one script reads two files in order, with both calls and results under the script in history and the expanded window row",
+  CARD_UNDER_DIALOG_STEP,
 ] as const;
 
 /** A file the acceptance-preview fixture opens through `file.open`: a binary body, so Files has no text to show for it. */
@@ -135,6 +137,8 @@ interface Ctx {
   uiSettings(): { appearance?: string };
   /** Sets the window's dark or light (the renders; the app follows a file the run writes). */
   setAppearance?(scheme: "dark" | "light" | "system"): void;
+  /** Says whether MOSS Code's window is in front (a headless window is never the focused one). */
+  setMainFront?(front: boolean): void;
   /** Main presses a key chord in the window (`webContents.sendInputEvent`), from a file the build watches. */
   pressKey?(key: string, modifiers: string[], type?: "down" | "repeat" | "up"): void;
   /** Closes the main window, or opens it again, as the user would (a file the test build watches: MOSS_TEST_WINDOW_FILE). */
@@ -3205,4 +3209,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }
   });
+  // 32: what waits in a session under Settings and under a new project (card-under-dialog-step.ts).
+  await step(32, () => cardUnderDialogStep({
+    cdp, rpc, ...(ctx.home !== undefined ? { home: ctx.home } : {}), appLog: () => ctx.appLog(), ...(ctx.setMainFront !== undefined ? { setMainFront: ctx.setMainFront } : {}),
+    startSession: () => figureCtx().startCodingSession!(),
+    show: async (session) => { await escape(); await toCodingSession(cdp, session, clickIn); await tabShown("the session under the window"); },
+  }));
 }
