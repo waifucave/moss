@@ -272,8 +272,8 @@ export function App() {
     }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <FileTabs tabs={tabs} />
       <div className="middle">
+        <FileTabs tabs={tabs} />
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
         {shownView.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={shownView.setup.signedOut} notRunning={shownView.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}

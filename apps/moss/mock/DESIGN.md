@@ -88,9 +88,10 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 
 | | |
 |---|---|
-| A tab | 28 high, corner 8, as the bar's signs; 4 apart; from 84 in the window to the bell; 96 to 240 wide, then the row scrolls |
-| Its words | the kind's icon (16), the name (13), a small cross on the one in front and under the pointer |
-| Colours | grey words; in front the grey of the chosen page and the text's colour; under the pointer the hover grey |
+| A tab | 38 high, from 6 under the window's edge down to the page, its words on the bell's line; 4 apart; 220 wide, less when there are many (112 at least, then the row scrolls); from the page's round corner to the bell |
+| In it | the kind's icon and the cross at the bar's icon size (20; the cross in a square of 28 with a corner of 8), the name (13) between them; the cross is always there |
+| The one in front | the page's own ground and one with it, no line between them: upper corners 10, and at its foot it runs out to both sides into the page's edge with a corner of 10; the page's rim goes round it |
+| The others | grey words on the bar; under the pointer a rounded fill (corner 10) that ends 6 above the page |
 | The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
 | Closing | the cross, the middle button, Command W; the tab before it comes to the front |
 | Keys | Control Tab and Control Shift Tab go through the tabs |

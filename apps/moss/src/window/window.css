@@ -993,16 +993,28 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-os="mac"] .bell__list { top: 46px; }
 :root[data-os="mac"] .conversation > .conversation__head { -webkit-app-region: no-drag; }
 
-/* ---- Files in the top bar (FileTabs.tsx): tabs as high as the bar's signs and with their corner, from the page's edge to the bell. ---- */
-.top-tabs { position: absolute; top: 8px; left: 84px; right: 84px; z-index: 4; display: flex; gap: 4px; width: fit-content; max-width: calc(100% - 168px); height: 28px; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
-.top-tab { position: relative; flex: 0 1 auto; display: flex; align-items: center; min-width: 96px; max-width: 240px; border-radius: 8px; color: var(--muted); }
-.top-tab:hover { background: var(--hover); }
-.top-tab[data-front] { background: var(--mark-fill); color: var(--text); }
-.top-tab__show { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: 13px; text-align: start; }
+/* ---- Files in the top bar (FileTabs.tsx), as a browser has them: the one in front is of the page's own ground and one with it, its foot
+   running out into the page's edge; the others are words on the bar, with a rounded fill off the page under the pointer. The row stands on
+   the page's upper edge (inside the page's box, so it goes where the page goes), clear of its round corners and of the bell. ---- */
+/* The page's rim as it stands on the bar, solid: the tab's lies on it and must not darken it. */
+:root { --tab-rim: color-mix(in srgb, #000 8%, var(--list-bg)); }
+@media (prefers-color-scheme: dark) { :root { --tab-rim: color-mix(in srgb, #FFF 16%, var(--list-bg)); } }
+@media (prefers-contrast: more) { :root { --tab-rim: var(--muted); } }
+.middle:has(> .top-tabs) { overflow: visible; }
+.top-tabs { --flare: 10px; position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 76px; z-index: 4; display: flex; gap: 4px; height: 40px; box-sizing: border-box; padding: 1px var(--flare) 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-app-region: no-drag; }
+/* With the right sidebar open the page begins at the window's edge, under the window's dots, and ends before the bell. */
+.window[data-side] .top-tabs { left: 74px; right: var(--page-radius); }
+.top-tab { position: relative; isolation: isolate; flex: 0 1 220px; display: flex; align-items: center; box-sizing: border-box; height: 38px; min-width: 112px; padding-bottom: 6px; /* on the bell's line */ color: var(--muted); }
+.top-tab[data-front] { z-index: 1; height: 39px; padding-bottom: 7px; border-radius: 10px 10px 0 0; background: var(--bg); box-shadow: 0 0 0 1px var(--tab-rim); color: var(--text); }
+.top-tab[data-front]::before, .top-tab[data-front]::after { content: ""; position: absolute; bottom: 0; width: var(--flare); height: calc(var(--flare) + 1px); pointer-events: none; }
+.top-tab[data-front]::before { right: 100%; background: linear-gradient(var(--bg), var(--bg)) bottom / 100% 1px no-repeat, radial-gradient(circle at 0 0, transparent calc(var(--flare) - 1.25px), var(--tab-rim) calc(var(--flare) - 0.75px), var(--tab-rim) calc(var(--flare) - 0.25px), var(--bg) calc(var(--flare) + 0.25px)) top / 100% var(--flare) no-repeat; }
+.top-tab[data-front]::after { left: 100%; background: linear-gradient(var(--bg), var(--bg)) bottom / 100% 1px no-repeat, radial-gradient(circle at 100% 0, transparent calc(var(--flare) - 1.25px), var(--tab-rim) calc(var(--flare) - 0.75px), var(--tab-rim) calc(var(--flare) - 0.25px), var(--bg) calc(var(--flare) + 0.25px)) top / 100% var(--flare) no-repeat; }
+.top-tab:not([data-front])::before { content: ""; position: absolute; z-index: -1; inset: 0 0 6px; border-radius: 10px; background: var(--hover); opacity: 0; transition: opacity 0.14s; }
+.top-tab:not([data-front]):hover::before { opacity: 1; }
+.top-tab__show { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: start; }
 .top-tab__show > svg { flex: none; }
-.top-tab__name { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-.top-tab__close { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); opacity: 0; }
-.top-tab:is(:hover, [data-front], :focus-within) > .top-tab__close { opacity: 1; }
+.top-tab__name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.top-tab__close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-right: 4px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; }
 .top-tab__close:hover { background: var(--hover); color: var(--text); }
 /* The chat behind a file keeps its size and so its place: it is there again as it was left. */
 .middle > .conversation[hidden] { display: flex !important; position: absolute; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; }
