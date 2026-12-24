@@ -549,12 +549,17 @@ async function focusFarBlock(s: Ctx, canvas: Doc): Promise<string> {
   }
   const { last, rows } = await ends();
   if (rows < 400) x.fail(`the blocks stand too close for one to be out of view below (${Math.round(rows)} px)`);
+  const key = async (name: string, code: number, text?: string) => { for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code, ...(type === "keyDown" && text !== undefined ? { text } : {}) }, doc); await sleep(300); };
+  // Shown as the keyboard comes to it, as it opens (its box for a message takes the focus), and once it is shut again.
   await canvas.eval(`document.querySelector('[data-block="${last}"] .cv-head').focus()`);
   await canvas.waitFor("the block the keyboard is on, brought into view", inView(last), 5_000).catch(async () => x.fail(`the block the keyboard went to isn't in view (${await whereItStands(canvas)})`));
+  await key("Enter", 13, "\r");
+  await canvas.waitFor("Enter opening it", `document.querySelector('[data-block="${last}"]')?.hasAttribute('data-open') || null`, 5_000);
+  await key("Escape", 27);
   for (let i = 0; i < 12; i++) await zoom(s, canvas, 15);
   if (!(await canvas.eval<boolean>(inView(last)))) x.fail(`the canvas zoomed out shows nothing of the block the keyboard is on (${await whereItStands(canvas)})`);
   for (let i = 0; i < 8; i++) await zoom(s, canvas, -15);
-  return "the keyboard on a block below the window brought it into view, and it stayed there zoomed out";
+  return "the keyboard on a block below the window brought it into view, and opened, shut and zoomed out it stayed there";
 }
 
 /** Drags `upper` to a place free of every other block, with room above for its open card, and `lower` right under it (14 of the
