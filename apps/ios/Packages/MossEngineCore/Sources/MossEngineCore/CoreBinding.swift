@@ -205,9 +205,9 @@ enum Records {
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
+        case .agentOpened(let agent, let backend, _, let title): return .message(AgentReport.opened(id: i.id, session: agent, backend: backend, title: title, at: i.at))
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-        case .agentStartRefused(let backend, let reason):
-            return .message(ChatMessage(id: i.id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: i.at))
+        case .agentStartRefused(let backend, let reason): return .message(AgentReport.notStarted(id: i.id, backend: backend, reason: reason, at: i.at))
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
             guard let first = q.questions.first else { return .other }

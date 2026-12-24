@@ -210,7 +210,8 @@ describe("MOSS's window", () => {
     const settled = async (what: () => void) => act(async () => { what(); await new Promise((res) => setTimeout(res, 30)); });
     const at = (kite: "idle" | "asking") => settled(() => { for (const f of viewTo) f(moods(kite)); });
     const line = () => r.container.querySelector<HTMLElement>("[data-over-waits]");
-    const shows = (bot: string) => r.container.querySelector("[data-bot-settings]")?.getAttribute("aria-label")?.includes(bot);
+    // The top of a conversation is the bot's name, which leads to its look; its settings are the last of the right strip's signs.
+    const shows = (bot: string) => r.container.querySelector(".conversation__capsule")?.getAttribute("aria-label")?.includes(bot);
     const over = async (which: string) => {
       const dialog = r.container.querySelector<HTMLElement>(which)!;
       expect([dialog.hidden, line() === null]).toEqual([false, true]);
@@ -226,7 +227,7 @@ describe("MOSS's window", () => {
     r.unmount();
     viewTo = [];
     const again = await draw(moods("idle"), { bot: "juniper", hasMore: false, messages: [] });
-    await settled(() => { fireEvent.click(again.container.querySelector("[data-bot-settings]")!); });
+    await settled(() => { fireEvent.click(again.container.querySelector(".side__last")!); });
     r.container = again.container;
     await over("[data-bot-panel-layer]");
     again.unmount();
@@ -238,16 +239,16 @@ describe("MOSS's window", () => {
     const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
     let listed = [row("r1", "Morning notes")];
     bridgeNow.routines = async () => ({ rows: listed, away: [] });
-    await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
-    expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
+    await act(async () => { fireEvent.click(r.container.querySelector('.side__rail button[aria-label="Routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
+    expect(r.container.querySelector(".side [data-routine=r1]")).not.toBeNull();
+    await act(async () => { fireEvent.click(r.container.querySelector(".side__last")!); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector("[data-bot-panel=juniper]")).not.toBeNull();
     listed = [row("r1", "Morning notes"), row("r2", "Written by hand")];
     await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
-    expect(r.container.querySelector(".panel [data-routine=r2]")).toBeNull();
+    expect(r.container.querySelector(".side [data-routine=r2]")).toBeNull();
     await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-panel-close]")!); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector("[data-bot-panel]")).toBeNull();
-    expect(r.container.querySelector(".panel [data-routine=r2]")).not.toBeNull();
+    expect(r.container.querySelector(".side [data-routine=r2]")).not.toBeNull();
     r.unmount();
   });
 
@@ -267,8 +268,13 @@ describe("MOSS's window", () => {
     const plain = (place: string) => { const line = r.container.querySelector(`${place} .row__last`); return [line?.textContent, line?.children.length]; };
     expect(plain("[data-bot-tip=juniper]")).toEqual([EVIL, 0]);
     await act(async () => { (r.container.querySelector("[data-find-open]") as HTMLElement).click(); });
-    expect(plain("[data-find=juniper]")).toEqual([EVIL, 0]);
-    expect(r.container.querySelectorAll("img, b, i, script").length).toBe(0);
+    await act(async () => { fireEvent.change(r.container.querySelector("[role=combobox], .finder input")!, { target: { value: "onerror" } }); await new Promise((res) => setTimeout(res, 50)); });
+    const found = r.container.querySelector(".found__said")!;
+    expect(found.textContent).toContain("onerror");
+    expect([...found.children].map((c) => c.tagName)).toEqual(["MARK"]);
+    // The window's own are the search's bot names and empty marks; nothing came out of what was written.
+    expect(r.container.querySelectorAll("img, script").length).toBe(0);
+    expect([...new Set([...r.container.querySelectorAll("b, i")].map((x) => x.textContent))].sort()).toEqual(["", "Juniper", "Kite"]);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     r.unmount();
   });
@@ -313,8 +319,8 @@ describe("MOSS's window", () => {
     await act(async () => { links[0]!.click(); links[1]!.click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(opened).toEqual(["https://example.com/docs", "mailto:a@example.com"]);
     expect([...bubble.querySelectorAll("[data-blocked]")].map((a) => a.textContent)).toEqual(["a script"]);
-    // The target is never hidden behind other words: the host follows the words, muted, before anything opens.
-    expect([...bubble.querySelectorAll("[data-link-host]")].map((e) => e.textContent)).toEqual([" (example.com)", " (a@example.com)"]);
+    // A link shows its words alone (the owner, 2026-12-23); where it goes is its title, under the pointer.
+    expect(links.map((a) => a.title)).toEqual(["https://example.com/docs", "mailto:a@example.com"]);
     expect(r.container.querySelector("script")).toBeNull();
     r.unmount();
   });
@@ -353,7 +359,7 @@ describe("MOSS's window", () => {
     expect(idle.container.querySelector("[data-status-line]")).toBeNull();
     const header = idle.container.querySelector(".conversation__head")!;
     expect(header.querySelector(".conversation__capsule h1")?.textContent).toBe("Juniper");
-    expect(header.querySelector("canvas[data-mood=idle]")?.getAttribute("style")).toContain("56px");
+    expect(header.querySelector("canvas[data-mood=idle]")?.getAttribute("style")).toContain("64px");
     expect(header.querySelector("[data-mood-words]")).toBeNull();
     idle.unmount();
   });
@@ -524,7 +530,7 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("reading history keeps the scroll position while replies arrive, with no jump button; the person's own message goes to the end", async () => {
+  test("reading history keeps the scroll position while replies arrive, with a button to the end meanwhile; the person's own message goes to the end", async () => {
     messageTo = []; viewTo = [];
     const current = (mood: "idle" | "thinking") => view({ bots: [{ id: "juniper", name: "Juniper", mood, unread: false }] });
     const r = await draw(current("idle"), { bot: "juniper", hasMore: false, messages: [] });
@@ -548,12 +554,13 @@ describe("MOSS's window", () => {
     fireEvent.scroll(log);
     expect(log.hasAttribute("data-at-start")).toBe(false);
     expect(log.hasAttribute("data-at-end")).toBe(false);
-    // No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
-    expect(r.container.querySelector("[data-jump]")).toBeNull();
+    // The button to the end is back, as on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20).
+    const jump = () => r.container.querySelector("[data-jump]");
+    expect(jump()).not.toBeNull();
     await act(async () => { for (const f of viewTo) f(current("thinking")); });
     await send("a1", "bot");
     expect(top).toBe(800);
-    expect(r.container.querySelector("[data-jump]")).toBeNull();
+    expect(jump()).not.toBeNull();
     await send("u1", "user");
     expect(top).toBe(1500);
     expect(log.hasAttribute("data-at-end")).toBe(true);
@@ -601,95 +608,84 @@ describe("MOSS's window", () => {
   };
   const press = async (el: Element): Promise<void> => { await act(async () => { (el as HTMLElement).click(); await new Promise((res) => setTimeout(res, 20)); }); };
 
-  test("a bot's question is drawn in its conversation (header, text, each option with its description, a box for the person's own words) and one already waiting at load is shown", async () => {
+  // The design of 2026-12-24: a bot's question is a bubble with a row for each option, answered by a press. It has no header, no box and no Skip of its
+  // own: whoever would rather say something else writes it in the message box.
+  const optionsOf = (r: { container: HTMLElement }) => [...r.container.querySelectorAll<HTMLButtonElement>(".ask__option")];
+  const write = async (r: { container: HTMLElement }, words: string) => { await act(async () => { fireEvent.change(r.container.querySelector("textarea")!, { target: { value: words } }); }); };
+
+  test("a bot's question is drawn in its conversation (its words, a row for each option) and one already waiting at load is shown", async () => {
     answered = []; answerWhy = undefined;
     const r = await drawKite(view(), [{ id: "u", from: "user", text: "start a codex agent", at: Date.now() }, question()]);
-    const card = r.container.querySelector("[data-kind=question][data-state=pending]")!;
+    const card = r.container.querySelector("[data-question=call_1][data-question-state=pending]")!;
     expect(card).not.toBeNull();
     expect(card.closest(".messages")).not.toBeNull();
-    expect(card.querySelector(".cl-conv-question__chip")?.textContent).toBe("Model");
-    expect(card.querySelector(".cl-conv-question__text")?.textContent).toBe(QTEXT);
-    const options = [...card.querySelectorAll(".cl-conv-question__option")];
-    expect(options.map((o) => o.querySelector(".cl-conv-question__option-label")?.textContent)).toEqual(["Codex's default (Recommended)", "Use fable", "Use opus", "Hold off"]);
-    expect(options[0]!.querySelector(".cl-conv-question__option-description")?.textContent).toBe("Whatever Codex picks for itself.");
-    expect(card.querySelector("input[type=text]")).not.toBeNull();
-    // Nothing is sent before the person chooses.
-    expect(card.querySelector<HTMLButtonElement>(".cl-conv-question__send")!.disabled).toBe(true);
+    expect(card.querySelector(".ask__question")?.textContent).toBe(QTEXT);
+    expect(optionsOf(r).map((o) => o.querySelector("bdi")?.textContent)).toEqual(["Codex's default (Recommended)", "Use fable", "Use opus", "Hold off"]);
+    expect(optionsOf(r).every((o) => !o.disabled)).toBe(true);
+    expect(answered).toEqual([]);
     r.unmount();
   });
 
-  test("two questions with the same words are two sets of fields: choosing in one leaves the other alone", async () => {
-    const base = question();
-    const same = { ...base, question: { ...base.question!, questions: [base.question!.questions[0]!, base.question!.questions[0]!] } };
-    const r = await drawKite(view(), [same]);
-    const fields = () => [...r.container.querySelectorAll(".cl-conv-question__field")];
-    expect(fields().length).toBe(2);
-    await press(fields()[0]!.querySelectorAll(".cl-conv-question__option input")[2]!);
-    const checked = fields().map((f) => [...f.querySelectorAll<HTMLInputElement>(".cl-conv-question__option input")].filter((i) => i.checked).length);
-    expect(checked).toEqual([1, 0]);
+  test("of two questions a press answers one alone; the answers go once each has its own", async () => {
+    answered = []; answerWhy = undefined;
+    const base = question(), one = base.question!.questions[0]!, second = "And where?";
+    const r = await drawKite(view(), [{ ...base, question: { ...base.question!, questions: [one, { ...one, question: second }] } }]);
+    const pressed = () => [...r.container.querySelectorAll(".ask")].map((f) => f.querySelectorAll('.ask__option[aria-pressed="true"]').length);
+    expect(pressed()).toEqual([0, 0]);
+    await press(optionsOf(r)[2]!);
+    expect(pressed()).toEqual([1, 0]);
+    expect(answered).toEqual([]);
+    await press(optionsOf(r)[5]!);
+    expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: { [QTEXT]: "Use opus", [second]: "Use fable" } }]);
     r.unmount();
   });
 
-  test("a press on an option and Send answer answers it through the bridge, keyed by the question's words; it then reads as answered with what was chosen", async () => {
+  test("a press on an option answers through the bridge, keyed by the question's words; it then shows what was chosen", async () => {
     answered = []; answerWhy = undefined; messageTo = [];
     const r = await drawKite(view(), [question()]);
-    await press(r.container.querySelectorAll(".cl-conv-question__option input")[2]!);
-    const send = r.container.querySelector<HTMLButtonElement>(".cl-conv-question__send")!;
-    expect(send.disabled).toBe(false);
-    await press(send);
+    await press(optionsOf(r)[2]!);
     expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: { [QTEXT]: "Use opus" } }]);
     // The engine says it is answered (the same message again): it changes in place and offers nothing more to press.
     await act(async () => { for (const f of messageTo) f("kite", question("answered", { answers: { [QTEXT]: "Use opus" } })); });
-    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(1);
-    const done = r.container.querySelector("[data-kind=question]")!;
-    expect(done.getAttribute("data-state")).toBe("answered");
-    expect(done.textContent).toContain("You answered");
-    expect(done.querySelector("dd")?.textContent).toBe("Use opus");
-    expect(done.querySelector("button, input")).toBeNull();
+    expect(r.container.querySelectorAll("[data-question]").length).toBe(1);
+    expect(r.container.querySelector("[data-question]")!.getAttribute("data-question-state")).toBe("answered");
+    expect(optionsOf(r).filter((o) => o.getAttribute("aria-pressed") === "true").map((o) => o.querySelector("bdi")?.textContent)).toEqual(["Use opus"]);
+    expect(optionsOf(r).every((o) => o.disabled)).toBe(true);
     r.unmount();
   });
 
-  test("Skip on an open card skips it through the bridge, once; it then reads as skipped and offers nothing more", async () => {
-    answered = []; answerWhy = undefined; messageTo = [];
+  test("one that was skipped on a phone offers nothing more", async () => {
+    messageTo = [];
     const r = await drawKite(view(), [question()]);
-    const skip = r.container.querySelector<HTMLButtonElement>("[data-question-skip]")!;
-    await press(skip);
-    expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: {}, skipped: true }]);
     await act(async () => { for (const f of messageTo) f("kite", question("skipped")); });
-    const done = r.container.querySelector("[data-kind=question]")!;
-    expect(done.getAttribute("data-state")).toBe("skipped");
-    expect(done.textContent).toContain("You skipped this question");
-    expect(done.querySelector("button, input")).toBeNull();
+    expect(r.container.querySelector("[data-question]")!.getAttribute("data-question-state")).toBe("skipped");
+    expect(optionsOf(r).every((o) => o.disabled && o.getAttribute("aria-pressed") === "false")).toBe(true);
     r.unmount();
   });
 
-  test("a typed answer of the person's own is sent as it is; a refusal says why and gives the card back", async () => {
+  test("words in the message box are the answer to an open question, sent as they are; a refusal says why and keeps them, and one to a press gives the card back", async () => {
     answered = []; answerWhy = "That question isn't waiting any more.";
     const r = await drawKite(view(), [question()]);
-    const box = r.container.querySelector<HTMLInputElement>("input[type=text]")!;
-    await act(async () => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      set.call(box, "terra");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await press(r.container.querySelector(".cl-conv-question__send")!);
+    await write(r, "terra");
+    await press(r.container.querySelector("button.send")!);
     expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: { [QTEXT]: "terra" } }]);
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("That question isn't waiting any more.");
+    expect(r.container.querySelector("textarea")!.value).toBe("terra");
+    await press(optionsOf(r)[1]!);
     expect(r.container.querySelector("[data-question-said]")?.textContent).toBe("That question isn't waiting any more.");
-    expect(r.container.querySelector<HTMLButtonElement>(".cl-conv-question__send")!.disabled).toBe(false);
+    expect(optionsOf(r).every((o) => !o.disabled)).toBe(true);
     answerWhy = undefined;
     r.unmount();
   });
 
-  test("a question answered elsewhere, run out of time or withdrawn changes in place and offers nothing to press", async () => {
+  test("a question run out of time or withdrawn changes in place and offers nothing to press", async () => {
     messageTo = [];
     const r = await drawKite(view(), [question()]);
-    await act(async () => { for (const f of messageTo) f("kite", question("expired")); });
-    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(1);
-    expect(r.container.querySelector("[data-kind=question]")?.getAttribute("data-state")).toBe("expired");
-    expect(r.container.querySelector("[data-kind=question]")?.textContent).toContain("No answer in time; Kite went on without it.");
-    await act(async () => { for (const f of messageTo) f("kite", question("withdrawn")); });
-    expect(r.container.querySelector("[data-kind=question]")?.textContent).toContain("Withdrawn when the turn ended");
-    expect(r.container.querySelector("[data-kind=question] button, [data-kind=question] input")).toBeNull();
+    for (const state of ["expired", "withdrawn"] as const) {
+      await act(async () => { for (const f of messageTo) f("kite", question(state)); });
+      expect([...r.container.querySelectorAll("[data-question]")].map((q) => q.getAttribute("data-question-state"))).toEqual([state]);
+      expect(optionsOf(r).every((o) => o.disabled)).toBe(true);
+    }
     r.unmount();
   });
 
@@ -779,9 +775,15 @@ describe("MOSS's window", () => {
   });
 
   test("the no-internet card starts small and takes the height its page says; any other card starts at the usual one", async () => {
+    // In the menu bar's panel, where a card is a page of its own; in the message box it grows from the box's height.
     frameOf = (id) => `about:blank#${id}`;
     try {
-      const r = await draw(view({ cards: [{ id: "card_net", bot: "juniper", kind: "change", short: true, place: "conversation" }, { id: "card_tool", bot: "juniper", kind: "tool", place: "conversation" }] }), { bot: "juniper", hasMore: false, messages: [] });
+      const { Strip } = await import("../src/window/cards/CardFrame");
+      const { render } = await import("@testing-library/react");
+      await (await draw(view(), { bot: "juniper", hasMore: false, messages: [] })).unmount();
+      const one = (card: MossView["cards"][number]) => <Strip cards={[card]} botName={() => "Juniper"} onOpen={() => {}} />;
+      let r!: ReturnType<typeof render>;
+      await act(async () => { r = render(<>{one({ id: "card_net", bot: "juniper", kind: "change", short: true, place: "strip" })}{one({ id: "card_tool", bot: "juniper", kind: "tool", place: "strip" })}</>); await new Promise((res) => setTimeout(res, 20)); });
       const height = (id: string) => (r.container.querySelector(`[data-card-frame=${id}]`) as HTMLElement).style.height;
       expect([height("card_net"), height("card_tool")]).toEqual(["120px", "220px"]);
       await act(async () => { for (const f of heightTo) f("card_net", 146); });
@@ -790,14 +792,22 @@ describe("MOSS's window", () => {
     } finally { frameOf = undefined; }
   });
 
-  test("the cards go where the router placed them", async () => {
-    const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
-    expect(r.container.querySelector(".messages [data-card=card_a1b2c3]")).not.toBeNull();
+  // The design of 2026-12-24: a permission card stands in the message box, one at a time, and what else waits is behind the bell. (Another bot's keeps
+  // the strip over the conversation on Windows and Linux, as here; on a Mac it is behind the bell too.)
+  test("a card of the bot shown stands in its message box, one at a time; what else waits for it is behind the bell", async () => {
+    const r = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_b2c3d4", bot: "juniper", kind: "tool", place: "conversation" }, { id: "card_d4e5f6", bot: "kite", kind: "tool", place: "strip" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect([...r.container.querySelectorAll(".composer__box [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_a1b2c3"]);
+    expect(r.container.querySelector(".composer__box textarea")).toBeNull();
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
+    const bell = r.container.querySelector<HTMLElement>(".bell > button")!;
+    expect([bell.getAttribute("aria-label"), bell.querySelector("[data-new]") !== null]).toEqual(["Notifications, 1 new", true]);
+    await act(async () => { bell.click(); });
+    await act(async () => { r.container.querySelector<HTMLElement>(".notification__line")!.click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect([...r.container.querySelectorAll(".notification [data-card]")].map((c) => c.getAttribute("data-card"))).toEqual(["card_b2c3d4"]);
     expect(r.container.querySelector("[data-card-away]")).toBeNull();
     r.unmount();
-    const away = await draw(view({ cards: [{ id: "card_a1b2c3", kind: "agent-permission", place: "strip", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    const away = await draw(view({ cards: [{ id: "card_a1b2c3", bot: "juniper", kind: "agent-permission", place: "conversation", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
     expect(away.container.querySelector("[data-card-away]")?.textContent).toBe("Laptop can't be reached now. You can answer once it is back.");
     away.unmount();
   });
@@ -871,7 +881,8 @@ describe("the composer and dropped things", () => {
     bridge.send = async (...a: unknown[]) => { sent.push(a); return answer; };
     await act(async () => { fireEvent.drop(composer, { dataTransfer: { files: [new File(["x"], "report.pdf", { type: "application/pdf" })] } }); });
     expect(dropped).toHaveLength(1);
-    expect(r.container.querySelector("[data-attached-file]")?.textContent).toContain("report.pdf");
+    // A square with the file's sign in the box, named to a screen reader and by the cross that takes it out.
+    expect(r.container.querySelector("[data-attached-file] .staged__remove")?.getAttribute("aria-label")).toBe("Remove report.pdf");
     await act(async () => { fireEvent.click(r.container.querySelector("button.send")!); });
     expect(sent).toEqual([["juniper", "", [], ["f1"]]]);
     expect(r.container.querySelector(".composer__why")?.textContent).toBe("“big.bin” is 51 MB: a file can be at most 50 MB.");
@@ -922,7 +933,7 @@ describe("the composer and dropped things", () => {
     expect(r.container.querySelectorAll("[data-attached-file]")).toHaveLength(10);
     expect(r.container.querySelector(".composer__why")?.textContent).toBe("A message can carry at most 10 files: 2 not attached.");
     expect(released).toEqual([["f10", "f11"]]); // the two that didn't fit are given back at once
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-attached-file] button")!); });
+    await act(async () => { fireEvent.click(r.container.querySelector("[data-attached-file] .staged__remove")!); });
     expect(released[1]).toEqual(["f0"]);
     expect(r.container.querySelectorAll("[data-attached-file]")).toHaveLength(9);
     r.unmount(); // the composer goes away: what it still held is given back
@@ -1276,8 +1287,8 @@ describe("the engine's notices in the window", () => {
   test("unseen ones show a dot on the bell of a quiet row, how many in its words; the list is closed until it is pressed", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
-    // The count is on the person's button, in its words too; the row itself is in the menu it opens.
-    expect(r.container.querySelector("[data-notices-badge]")?.textContent).toBe("2");
+    // How many is in the words of the person's button (what shows it is the dot on the page's bell); the row itself is in the menu it opens.
+    expect(r.container.querySelector("[data-notices-badge]")).toBeNull();
     expect(r.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("2");
     expect(r.container.querySelector("[data-notices]")).toBeNull();
     await openPerson(r);
@@ -1373,7 +1384,7 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
   });
 });
 
-describe("an answered or skipped question is one message (2026-12-10)", () => {
+describe("an answered or skipped question is told once (2026-12-10)", () => {
   const Q1 = "Which model should the Codex agent use?";
   const Q2 = "Which folder?";
   const card = (state: "pending" | "answered" | "skipped" | "expired" | "withdrawn", questions: string[] = [Q1], id = "s:qcall_1"): import("../src/shared/view").Message => ({
@@ -1386,38 +1397,50 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
     try { return await draw(view(), { bot: "kite", hasMore: false, messages }); } finally { pendingBot = undefined; }
   };
 
-  test("an answered question is the person's own bubble with the answer alone, its question small above it, and its settled card is not drawn", async () => {
-    const r = await kite([card("answered"), bubble("Use opus", Q1, "u1", "call_1")]);
-    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
-    const b = r.container.querySelectorAll(".bubble--user");
-    expect(b.length).toBe(1);
-    expect(b[0]!.textContent).toBe("Use opus");
-    expect(b[0]!.previousElementSibling?.textContent).toBe(Q1);
-    expect(r.container.textContent).not.toContain("You answered");
+  // The design of 2026-12-24: the question's card stays and shows what was picked; that needs no bubble of the person's, and the bot's next message
+  // names the question it goes on from. Words of the person's own are a bubble like any other.
+  const cardsOf = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-question]")].map((q) => [q.getAttribute("data-question"), q.getAttribute("data-question-state")]);
+  const said = (...all: [string, string][]) => all.map(([question, answer]) => ({ question, answer }));
+
+  test("a question answered by a press keeps its card with what was picked, and no bubble of the person's; the bot's next message names it", async () => {
+    const asked = card("answered");
+    const r = await kite([{ ...asked, question: { ...asked.question!, answers: { [Q1]: "Use opus" } } }, bubble("Use opus", Q1, "u1", "call_1", said([Q1, "Use opus"])), { id: "b1", from: "bot", text: "Then I start.", at: Date.now() }]);
+    expect(cardsOf(r)).toEqual([["call_1", "answered"]]);
+    expect(r.container.querySelector('.ask__option[aria-pressed="true"]')?.textContent).toBe("Use opus");
+    expect(r.container.querySelectorAll(".bubble--user").length).toBe(0);
+    // It names the question; no thread is offered while the environment keeps none.
+    const line = r.container.querySelector<HTMLButtonElement>(".said-quote")!;
+    expect([line.textContent, line.disabled]).toEqual([Q1, true]);
     r.unmount();
   });
 
-  test("a skipped question reads Skipped, once, with no card", async () => {
-    const r = await kite([card("skipped"), bubble("Skipped", Q1, "u1", "call_1")]);
-    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
-    expect(r.container.querySelector(".bubble--user")!.textContent).toBe("Skipped");
-    expect(r.container.textContent).not.toContain("Skipped the question");
+  test("words of the person's own are their bubble, once, and the card stays", async () => {
+    const r = await kite([card("answered"), bubble("terra", Q1, "u1", "call_1", said([Q1, "terra"]))]);
+    expect(cardsOf(r)).toEqual([["call_1", "answered"]]);
+    expect([...r.container.querySelectorAll(".bubble--user")].map((b) => b.textContent)).toEqual(["terra"]);
     r.unmount();
   });
 
-  test("several questions stand one after the other in one bubble, each answer under its question", async () => {
-    const r = await kite([card("answered", [Q1, Q2]), bubble(`${Q1}\nUse opus\n\n${Q2}\n~/notes`, Q1, "u1", "call_1", [{ question: Q1, answer: "Use opus" }, { question: Q2, answer: "~/notes" }])]);
-    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
-    expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
-    const b = r.container.querySelector(".bubble--user")!;
-    expect([...b.querySelectorAll(".bubble__pair")].map((p) => [p.querySelector("[data-quoted]")!.textContent, p.lastChild!.textContent])).toEqual([[Q1, "Use opus"], [Q2, "~/notes"]]);
+  test("a skipped question keeps its card, which offers nothing, and no bubble says so", async () => {
+    const r = await kite([card("skipped"), bubble("Skipped", Q1, "u1", "call_1", said([Q1, "Skipped"]))]);
+    expect(cardsOf(r)).toEqual([["call_1", "skipped"]]);
+    expect(r.container.querySelectorAll(".bubble--user").length).toBe(0);
     r.unmount();
   });
 
-  test("an open card stays; a settled card with no answer bubble for its call stays; a bubble hides only the card of its own call, even when the same question was asked again", async () => {
-    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5"), bubble("Use opus", Q1, "u1", "call_4")]);
-    const cards = [...r.container.querySelectorAll("[data-kind=question]")].map((q) => [q.closest("[data-question]")?.getAttribute("data-question"), q.getAttribute("data-state")]);
-    expect(cards).toEqual([["call_2", "pending"], ["call_3", "expired"], ["call_5", "answered"]]);
+  test("an answer whose question is further up than what is read keeps the question over it, several one after the other", async () => {
+    const one = await kite([bubble("Use opus", Q1, "u1", "call_1", said([Q1, "Use opus"]))]);
+    const b = one.container.querySelectorAll(".bubble--user");
+    expect([b.length, b[0]!.textContent, b[0]!.previousElementSibling?.textContent]).toEqual([1, "Use opus", Q1]);
+    one.unmount();
+    const r = await kite([bubble(`${Q1}\nUse opus\n\n${Q2}\n~/notes`, Q1, "u1", "call_1", said([Q1, "Use opus"], [Q2, "~/notes"]))]);
+    expect([...r.container.querySelectorAll(".bubble--user .bubble__pair")].map((p) => [p.querySelector("[data-quoted]")!.textContent, p.lastChild!.textContent])).toEqual([[Q1, "Use opus"], [Q2, "~/notes"]]);
+    r.unmount();
+  });
+
+  test("every question keeps its own card, even when the same one was asked again", async () => {
+    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5")]);
+    expect(cardsOf(r)).toEqual([["call_2", "pending"], ["call_3", "expired"], ["call_4", "answered"], ["call_5", "answered"]]);
     r.unmount();
   });
 
@@ -1448,7 +1471,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     const r = await draw(IDLE(), reply(text));
     const row = [...r.container.querySelectorAll(".bubble-row--bot")].at(-1)!;
     row.querySelectorAll(".cl-conv-code__bar, .code-block__bar").forEach((bar) => bar.replaceChildren());
-    const got = [...row.children].map((n) => n.matches(".basic-reply") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
+    const got = [...row.children].map((n) => n.matches("[data-part]") ? `[${n.getAttribute("data-part")}]` : n.matches("[data-bubble=bot]") ? n.textContent!.trim().replace(/\s+/g, " ") : n.className);
     expect(row.querySelector(".bubble .basic-reply")).toBeNull();
     r.unmount();
     return got.filter((x) => x !== "bubble__time");
@@ -1482,32 +1505,20 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     expect(got[0]).toContain('"items":[]');
   });
 
-  test("a choice sends exactly its words and a link opens its destination without sending", async () => {
+  // The design of 2026-12-24: what the person can pick is a question's card. Choices written into an older reply are its words, a list.
+  test("choices are read as a list and offer nothing to press; a link opens its destination without sending", async () => {
     sent = []; opened = [];
     const choices = await draw(IDLE(), basic({ type: "choices", items: ["Tomorrow", "Not now"] }));
-    await realPress(button(choices, "Tomorrow"));
-    expect(sent).toEqual([{ bot: "juniper", text: "Tomorrow" }]);
+    expect([...choices.container.querySelectorAll('[data-part="choices"] li')].map((li) => li.textContent)).toEqual(["Tomorrow", "Not now"]);
+    expect(choices.container.querySelector('[data-part="choices"] button')).toBeNull();
     choices.unmount();
     const links = await draw(IDLE(), basic({ type: "links", items: [{ title: "Timetables", url: "https://example.org/train" }] }));
-    const row = links.container.querySelector(".basic-row")!;
+    const row = links.container.querySelector(".basic-session")!;
     expect(row.textContent).toContain("example.org");
     await realPress(row);
     expect(opened).toEqual(["https://example.org/train"]);
-    expect(sent).toHaveLength(1);
+    expect(sent).toEqual([]);
     links.unmount();
-  });
-
-  test("the options stand in one ground of their own and the one the person took stays marked", async () => {
-    const page = basic({ type: "choices", items: ["Soup", "Pizza", "Soup"] });
-    const r = await draw(IDLE(), page);
-    const at = () => [...r.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')].map((b) => b.getAttribute("aria-pressed"));
-    expect(at()).toEqual([null, null, null]);
-    r.unmount();
-    const after = await draw(IDLE(), { ...page, messages: [...page.messages, { id: "u1", from: "user", text: "Soup", at: Date.now() }, { id: "u2", from: "user", text: "Pizza", at: Date.now() }] });
-    const marks = [...after.container.querySelectorAll<HTMLButtonElement>('[data-part="choices"] .cl-conv-ui__button')];
-    expect(marks.map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", null, null]);
-    expect(marks[0]!.querySelector("[data-moss-icon]")).not.toBeNull();
-    after.unmount();
   });
 
   test("a session opens through the other app without sending a message", async () => {
@@ -1525,19 +1536,18 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     sent = [];
     const r = await draw(IDLE(), basic({ type: "map", items: [{ title: "Hill", lat: 38, lon: -9 }, { title: "Beach", lat: 38.01, lon: -9 }] }));
     expect(r.container.querySelectorAll(".basic-map__pin")).toHaveLength(2);
-    await realPress(r.container.querySelectorAll(".basic-row")[1]!);
-    expect(r.container.querySelector(".basic-row[aria-pressed=true]")?.textContent).toContain("Beach");
+    await realPress(r.container.querySelectorAll(".basic-place__go")[1]!);
+    expect(r.container.querySelector(".basic-place__go[aria-pressed=true]")?.textContent).toContain("Beach");
     expect(r.container.querySelector(".basic-map img")).toBeNull();
     expect(sent).toEqual([]);
     r.unmount();
   });
 
-  test("each photo keeps its own title and caption when the person advances", async () => {
+  test("the photos stand in one row, each with its own title and caption", async () => {
     const page = basic({ type: "photos", items: [{ file: 1, title: "Hill" }, { file: 2, title: "Beach", caption: "At dusk" }] });
     const r = await draw(IDLE(), page);
     expect(r.container.querySelectorAll(".basic-photos__track > button").length).toBe(2);
-    await realPress(r.container.querySelector('[aria-label="Next photo"]')!);
-    expect(r.container.querySelector(".basic-photos__footer")?.textContent).toContain("BeachAt dusk");
+    expect([...r.container.querySelectorAll(".basic-photos__words")].map((w) => w.textContent)).toEqual(["Hill", "BeachAt dusk"]);
     expect(r.container.querySelector(".basic-photos img")).toBeNull();
     r.unmount();
   });

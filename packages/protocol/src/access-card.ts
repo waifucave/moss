@@ -9,7 +9,7 @@ export const MORE_OPTIONS_TEXT = "More options";
 
 /** What such a card says: its question, its one note, how far its first answer reaches (`Card.say.always`), and what stands for the app
  *  where the system gives no icon. */
-export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "browser"; letter: string }
+export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "browser"; letter: string; /** The card in its two short lines (`shortAccessCardOf`): `title` is the question then, and this what the asker wants. */ short?: { line: string; /** What stays in view under it. */ open: string[]; /** What stands behind the control. */ behind: string[] } }
 
 const textOf = (v: unknown): string | undefined => {
   const f = v as { type?: unknown; text?: unknown } | undefined | null;
@@ -36,6 +36,23 @@ export function accessCardOf(card: { access?: unknown; accessRow?: unknown; say?
   return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), ...(typeof reach === "string" && reach !== "" ? { reach } : {}), mark, letter: letterOf(title) };
 }
 
+/** The same card in the engine's two short lines (`CardSay.title` and `line`), as MOSS draws it: the fields named in `acts` stay in view under
+ *  them, each a plain line, and all else there is to know stands behind the control. An older engine's card stays as `accessCardOf` says it. */
+export function shortAccessCardOf(card: Parameters<typeof accessCardOf>[0] & { say?: { always?: unknown; title?: unknown; line?: unknown; acts?: unknown; said?: unknown; words?: unknown; labels?: unknown } }): AccessCardSaid | undefined {
+  const said = accessCardOf(card), say = card.say;
+  if (said === undefined || typeof say?.title !== "string" || typeof say.line !== "string") return said;
+  const names = (v: unknown): string[] => Array.isArray(v) ? v.filter((n): n is string => typeof n === "string") : [];
+  const acts = names(say.acts), told = new Set(["title", "what", "computer", "source", ...names(say.said)]);
+  const labels = (typeof say.labels === "object" && say.labels !== null ? say.labels : {}) as Record<string, unknown>;
+  const lineOf = (name: string): string[] => {
+    const text = textOf(card.fields[name]);
+    if (text === undefined || text === "") return [];
+    return [name === "reason" || acts.includes(name) || typeof labels[name] !== "string" ? text : `${labels[name] as string}: ${text}`];
+  };
+  const behind = Object.keys(card.fields).filter((name) => !acts.includes(name) && (name === "reason" || !told.has(name))).flatMap(lineOf);
+  return { ...said, title: say.title, short: { line: say.line, open: acts.flatMap(lineOf), behind: [...behind, ...[said.reach, say.words].filter((t): t is string => typeof t === "string" && t !== "")] } };
+}
+
 /** The card's answers in view and the ones behind "More options" (`CardOption.more`), each in the engine's order. */
 export function splitOptions<T extends { more?: boolean }>(options: readonly T[]): { shown: T[]; more: T[] } {
   return { shown: options.filter((o) => o.more !== true), more: options.filter((o) => o.more === true) };
@@ -59,8 +76,13 @@ const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: strin
 /** The icon, the question, the note and how far Always allow reaches: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
 export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
   const text = (t: string): string => input.esc(input.escape(t));
-  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${[said.note, said.reach].map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
+  const lines = said.short !== undefined ? said.short.open : [said.note, said.reach];
+  return `<section class="access" data-access="${said.kind}">${iconHtml(said, input.icon, input.esc)}<div class="access-words"><p class="access-ask">${text(said.title)}</p>${said.short === undefined ? "" : `<p class="access-line">${text(said.short.line)}</p>`}${lines.map((line) => (line === undefined ? "" : `<p class="access-note">${text(line)}</p>`)).join("")}</div></section>`;
 }
+
+/** What stands behind the control of a card in two short lines; empty where there is nothing. */
+export const accessBehindHtml = (said: AccessCardSaid, input: { escape: (text: string) => string; esc: (text: string) => string }): string =>
+  (said.short?.behind ?? []).map((line) => `<p class="access-note">${input.esc(input.escape(line))}</p>`).join("");
 
 /** The look, in the page's own tokens (`--seal-*`, the card's own `--moss-card-*`). The other answers sit in a closed `details`, whose summary
  *  shares the first row with the answer in view. */
@@ -70,6 +92,8 @@ export const ACCESS_CARD_CSS = `
 .access-tile { display: flex; align-items: center; justify-content: center; border-radius: 9px; font-weight: 600; font-size: 17px; color: var(--moss-card-text, var(--seal-text)); background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 10%, transparent) }
 .access-words { min-width: 0 }
 .access-ask { margin: 0; font-weight: 600; font-size: 1.04em }
+.access-line { margin: 2px 0 0 }
+.access-rest > .access-note { flex: 1 0 100%; margin: 0 }
 .access-note { margin: 2px 0 0; font-size: 0.88em; color: var(--moss-card-muted, var(--seal-muted)) }
 /* The app's own page of the card: only as tall as it is, with no rule between the question and the answers. */
 .own-access { min-height: 0; gap: 12px }

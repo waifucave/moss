@@ -20,10 +20,12 @@ import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
 import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
+import { cardQuestion, sealedEscape } from "./sealed-pages";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName, type OpenedReplyFile } from "../shared/view";
+import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
   Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
@@ -112,10 +114,13 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
   return out.length === 0 ? undefined : out;
 }
 
+/** The picture of a file the person sent, where the engine made one, as a reply's files have it. */
+const sentPreview = (p: unknown): { preview?: string } => (typeof p === "string" && p !== "" ? { preview: `data:image/jpeg;base64,${p}` } : {});
+
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
-    const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
+    const files = Array.isArray(e.files) ? (e.files as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const, ...sentPreview(f.preview) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { path?: unknown; preview?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...sentPreview(f.preview) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
@@ -170,12 +175,12 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     // A plugin wrote it: plain text, as a plugin's note is.
     return { id, from: "report", text: body, at, report: { title: `From ${plugin}`, tone: "quiet", markdown: false } };
   }
-  // A bot's agent start MOSS refused before anything began: one note, "<Backend> wasn't started: <reason>".
-  if (e.type === "agent_start_refused" && typeof e.backend === "string" && typeof e.reason === "string") {
-    const backend = agentName(e.backend);
-    const reason = e.reason.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500);
-    if (reason === "") return undefined;
-    return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
+  // A coding agent the bot started is up: its session's block, as the bot's own, where it stands in the chat. One that wasn't started
+  // (`agent_start_refused`) is for the bot, which says itself what the person should know (the owner, 2026-12-24).
+  if (e.type === "agent_opened") {
+    if (!sessionKey(e.agent)) return undefined;
+    const title = typeof e.title === "string" ? e.title.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 120) : "";
+    return { id, from: "bot", text: `\`\`\`moss-bot\n${JSON.stringify({ type: "session", id: e.agent, title: title !== "" ? title : agentName(e.backend).replace(/^./, (c) => c.toUpperCase()) })}\n\`\`\``, at, opened: e.agent };
   }
   if (e.type === "note") {
     // A bot's command that waited for the person: the engine's structured outcome, read in the person's own words.
@@ -566,7 +571,7 @@ export class MossEngine {
       if (!this.sealed.isPending(c.id)) continue;
       const p = this.placements.get(c.id);
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
-      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), place: p.kind });
+      cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), ...(c.away !== undefined ? { away: c.away } : {}), title: sealedEscape(cardQuestion(this.sealed.get(c.id) ?? { fields: {} })), place: p.kind });
     }
     const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
@@ -1912,12 +1917,15 @@ export class MossEngine {
   /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
-  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+  codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
+  /** The coding agents a bot started that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
+  botAgents(bot: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => s.bot === bot); }
+  private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
       const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter((s) => ids.includes(s.id));
+      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),

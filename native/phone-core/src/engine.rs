@@ -516,6 +516,8 @@ pub enum ItemKind {
     TurnStarted { messages: Vec<u64> },
     /// Messages already shown changed how they stand (`message_delivery`), named by the seq each was first shown as.
     MessageDelivery { messages: Vec<u64>, state: DeliveryState, why: Option<String> },
+    /// A coding agent a bot started is up (`agent_opened`): its session id, its backend, the environment it runs on and what it was started for.
+    AgentOpened { agent: String, backend: Option<String>, computer: Option<String>, title: Option<String> },
     /// A bot's agent start MOSS refused before anything began (`agent_start_refused`).
     AgentStartRefused { backend: String, reason: String },
     /// One reasoning block: `live` while it streams (`thinking_delta`), done when it closes (`thinking_block`, which
@@ -1060,6 +1062,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             if messages.is_empty() { return other_item(v, kind_name, session, seq); }
             ItemKind::MessageDelivery { messages, state, why: text(v, "why", 500).filter(|w| !w.trim().is_empty()) }
         }
+        "agent_opened" => match agent_id(v) {
+            Some(agent) => ItemKind::AgentOpened { agent, backend: value(v, "backend", 128), computer: value(v, "computer", 120), title: text(v, "title", 120).filter(|t| !t.trim().is_empty()) },
+            None => return other_item(v, kind_name, session, seq),
+        },
         "agent_start_refused" => match (value(v, "backend", 128), text(v, "reason", 2000).filter(|r| !r.trim().is_empty())) {
             (Some(backend), Some(reason)) => ItemKind::AgentStartRefused { backend, reason },
             _ => return other_item(v, kind_name, session, seq),

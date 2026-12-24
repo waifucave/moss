@@ -50,12 +50,10 @@ enum BasicReplySamples {
                 "I'd take the one at 9:35: you arrive before lunch."])
         case "basic-words-all":
             return said("Can you show all the moss-bot stuff you have", [
-                "Here are the five forms I can use. I've shown the three I can demo right now.",
-                "**1. Choices.** Tap a button and it sends those exact words.",
-                part(#"{"type":"choices","items":["Morning","Afternoon","Evening"]}"#),
-                "**2. Links.** Tap to open a real public web page.",
+                "Here are the four forms I can use. I've shown the two I can demo right now.",
+                "**1. Links.** Tap to open a real public web page.",
                 part(#"{"type":"links","items":[{"title":"Serious Eats","caption":"Recipes and kitchen science","url":"https://www.seriouseats.com/"},{"title":"BBC Good Food","caption":"Everyday recipes","url":"https://www.bbcgoodfood.com/"}]}"#),
-                "**3. Map.** Pins for places I know.",
+                "**2. Map.** Pins for places I know.",
                 part(#"{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"#),
                 "Photos and a coding session are the other two: I need a picture or a session to show them."])
         // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
@@ -83,11 +81,11 @@ enum BasicReplySamples {
             prompt = "Open the session for the settings changes."
             data = #"{"type":"session","id":"c2","title":"Move the settings page"}"#
         case "basic-photos":
-            prompt = "Show me the icon options."
-            data = #"{"type":"photos","items":[{"file":1,"title":"Ball","caption":"The original expression"},{"file":2,"title":"Wink","caption":"One eye closed"}]}"#
-            files = [1,2].map { i in
-                ChatReplyFile(n: i, name: "Icon \(i)", picture: true, state: "ok",
-                              preview: UIImage(named: "AppIconPreview\(i)")?.pngData()?.base64EncodedString())
+            prompt = "Which places have a view of the water?"
+            data = #"{"type":"photos","items":[{"file":1,"title":"Harbour house","caption":"Two rooms, right at the water"},{"file":2,"title":"Lighthouse room","caption":"One bed, high up"},{"file":3,"title":"Dune cabin"}]}"#
+            // One of them stands upright: each keeps its shape.
+            files = [("Harbour house.jpg", 0.54, false), ("Lighthouse room.jpg", 0.62, true), ("Dune cabin.jpg", 0.08, false)].enumerated().map { i, p in
+                ChatReplyFile(n: i + 1, name: p.0, picture: true, state: "ok", preview: SampleData.picture(p.1, night: p.2, tall: p.2))
             }
         case "basic-map":
             prompt = "Show me a few stops for a walk in Lisbon."

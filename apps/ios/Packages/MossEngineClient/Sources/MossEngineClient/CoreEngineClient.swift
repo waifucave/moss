@@ -1438,6 +1438,8 @@ public actor CoreEngineClient: EngineClient {
         var body = text
         for n in images.indices where !body.contains("[Image #\(n + 1)]") { body += " [Image #\(n + 1)]" }
         for n in files.indices where !body.contains("[File #\(n + 1)]") { body += " [File #\(n + 1)]" }
+        // Attachments without a word.
+        if text.isEmpty { body = body.trimmingCharacters(in: .whitespaces) }
         // Never retried here: a timeout may have reached the computer. The person's Retry sends it again under the same
         // client id, which the engine takes as the same message.
         _ = try await c.sendMessage(session: session, text: body, clientMessageId: clientMessageId, images: images, files: files, wait: wait)

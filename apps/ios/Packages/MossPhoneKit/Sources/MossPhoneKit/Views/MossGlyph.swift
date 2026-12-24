@@ -55,17 +55,18 @@ extension MossIcon {
     // template so that they show the lens behind it in either appearance.
     private var tabLayers: [(path: Path, erase: Bool, fill: Bool)]? {
         switch self {
-        case .chat, .folder, .calendar, .monitor, .canvas, .home: break
+        case .chat, .folder, .calendar, .monitor, .canvas, .home, .grid, .library, .plugin, .laptop, .memory, .agent: break
         default: return nil
         }
         return try? pathData.components(separatedBy: " M").enumerated().map { index, section in
             let path = try SVGPath.path(index == 0 ? section : "M" + section)
             let erase = switch self {
             case .calendar: index >= 3
-            case .chat, .folder, .home: index > 0
+            case .chat, .folder, .home, .memory: index > 0
+            case .agent: index > 2
             default: false
             }
-            return (path, erase, section.hasSuffix("Z") || self == .home)
+            return (path, erase, section.hasSuffix("Z") || self == .home || self == .laptop)
         }
     }
 }

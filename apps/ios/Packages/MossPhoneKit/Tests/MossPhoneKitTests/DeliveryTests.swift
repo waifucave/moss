@@ -132,6 +132,9 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(Delivery.queued.label, "Queued")
         XCTAssertNil(Delivery.queued.word)
         XCTAssertEqual(DeliveryWords.agentNotStarted(backend: "Codex", reason: "nope"), "Codex wasn't started: nope")
+        XCTAssertTrue(AgentReport.notStarted(id: "m1", backend: "codex", reason: "nope", at: 1).forBot, "the bot is told; its chat doesn't show it")
+        guard case .session(let all)? = BasicPart.parse(AgentReport.opened(id: "m2", session: "c_1", backend: "codex", title: nil, at: 2).text.replacingOccurrences(of: "```moss-bot", with: "").replacingOccurrences(of: "```", with: "")) else { return XCTFail("a session's block") }
+        XCTAssertEqual(all, [.init(title: "Codex", id: "c_1")])
         XCTAssertEqual(DeliveryWords.interrupted, "Interrupted")
     }
 

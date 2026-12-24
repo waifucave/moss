@@ -38,6 +38,12 @@ public enum Theme {
     public static let userBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.93, alpha: 1) : UIColor(white: 0.07, alpha: 1) })
     public static let userBubbleText = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : .white })
     public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 33.0 / 255, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
+    /// What stands on its own among the bubbles with a rim round it (a file, a link, a session, a place): the page's white on light, on
+    /// dark a grey a step under the bubble's, as on the Mac.
+    static let cardGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 26.0 / 255, alpha: 1) : .systemBackground })
+    /// A file's sign and the square it stands on: the desktop's `--file-text` and `--file-bg`.
+    static let fileInk = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 1) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 1) })
+    static let fileGround = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1, green: 139 / 255, blue: 125 / 255, alpha: 0.14) : UIColor(red: 201 / 255, green: 56 / 255, blue: 42 / 255, alpha: 0.09) })
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
     static let drawerRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.08) })
     static let panel = Color(uiColor: .systemBackground)

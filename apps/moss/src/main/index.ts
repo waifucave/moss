@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { shortAccessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -57,6 +57,7 @@ import { OWN_ELEMENT, SealedFrames } from "./sealed";
 import { SETTINGS_CALLS, settingsParams } from "./settings-calls";
 import { parsePressRef } from "./press-bound";
 import { FRESH_LIMIT_MS, SEALED_BARS, ownCardPage } from "./sealed-pages";
+import { answerColours } from "./card-colours";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
@@ -565,10 +566,10 @@ async function hardenSession(ses: Session): Promise<void> {
       return new Response("forbidden", { status: 403, headers: COMMON_HEADERS });
     }
     const card = serving.card;
-    const botName = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot)?.name : undefined;
+    const bot = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot) : undefined, botName = bot?.name, stands = cardStands.get(token);
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
-    const access = accessCardOf(card);
+    const access = shortAccessCardOf(card);
     if (access !== undefined) await engine.appIcons.ready(card);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
@@ -581,6 +582,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
+      ...(stands !== undefined ? { stands } : {}), answers: answerColours(bot),
     });
     return new Response(html, { headers: { ...COMMON_HEADERS, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": SEALED_CSP } });
   });
@@ -615,7 +617,7 @@ async function openWindow(): Promise<BrowserWindow> {
     // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
     ...(onXvfb.on ? { x: 0, y: 160 } : {}),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 13 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -1109,6 +1111,10 @@ function wireBridge(): void {
     if (!placed) return undefined;
     const mf = w.webContents.mainFrame;
     const made = sealed.mint(cardId, OWN_ELEMENT, { parent: { processId: mf.processId, routingId: mf.routingId } }, w.id);
+    if (made !== undefined && (a.place === "box" || a.place === "bell")) {
+      cardStands.set(made.token, a.place);
+      if (cardStands.size > 128) cardStands.delete(cardStands.keys().next().value!);
+    }
     return made === undefined ? undefined : `${SEALED_SCHEME}://card/${encodeURIComponent(cardId)}/${OWN_ELEMENT}?token=${encodeURIComponent(made.token)}`;
   });
   on("moss:talk", (w, a) => {
@@ -1380,6 +1386,7 @@ function wireBridge(): void {
     if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
     return engine.codingSessions(a.ids);
   });
+  handle("moss:bot-agents", (_w, a) => (typeof a.bot === "string" && a.bot.length <= 200 ? engine.botAgents(a.bot) : undefined));
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);
@@ -1500,6 +1507,8 @@ function sealedSender(event: IpcMainEvent | IpcMainInvokeEvent, token: unknown):
 }
 
 const cardHeights = new CardFrameHeights();
+/** Which pages stand in the message box or behind the bell, by their token: a card can stand in both at once, each a page with its own height. */
+const cardStands = new Map<string, "box" | "bell">();
 
 /** The OS-wide half of the overlap check (overlap.ts, R12): which of our programs' windows lies over the place the person
  *  just pressed in MOSS's window (another app's window never counts), named by which, or undefined. With no window list
@@ -1650,8 +1659,8 @@ function wireSealed(): void {
     if (!s || typeof a.height !== "number" || !Number.isFinite(a.height)) return;
     const cardId = sealed.cardOf(s.token);
     if (!cardId) return;
-    const next = cardHeights.report(s.token, a.height);
-    if (next !== undefined) event.sender.send("moss:card-height", cardId, next);
+    const stands = cardStands.get(s.token), next = cardHeights.report(s.token, a.height, stands !== undefined);
+    if (next !== undefined) event.sender.send("moss:card-height", cardId, next, stands);
   });
   // Paint is a presentation signal only. It never credits a press or changes answer readiness.
   ipcMain.on("moss:sealed-painted", (event, a: { token?: unknown }) => {

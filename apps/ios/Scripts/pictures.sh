@@ -416,6 +416,20 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   # The files the library keeps: one that opens, one on an environment that is off, one deleted.
   shoot $AP moss $MOSS files-kept -screen conversation -scenario keptFiles -open alpha
+  # A file's card in each of its states, and every kind of permission card with bots of three colours (after only: the states are new to the fake).
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS file-states -screen conversation -scenario fileStates -open alpha
+    shoot $AP moss $MOSS look-chat-ember -screen conversation -open ember
+    shoot $AP moss $MOSS look-chat-luna -screen conversation -open luna
+    shoot $AP moss $MOSS look-blocks -screen conversation -open ember -settingsTab more
+    shoot $AP moss $MOSS look-settings -screen settings
+    shoot $AP moss $MOSS look-app-access -screen conversation -scenario appAccess -open alpha
+    KIND_COLOURS=(ember mint ink)
+    for kind in $(seq 0 17); do
+      shoot $AP moss $MOSS "card-kind-$kind-${KIND_COLOURS[$((kind % 3))]}" -screen conversation -scenario cardKinds -open alpha -kind "$kind" -kindColour "${KIND_COLOURS[$((kind % 3))]}"
+    done
+    for colour in mint ink; do shoot $AP moss $MOSS "card-kind-0-$colour" -screen conversation -scenario cardKinds -open alpha -kind 0 -kindColour "$colour"; done
+  fi
   shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS library -screen conversation -scenario keptFiles -open alpha -settingsTab library
   shoot $AP moss $MOSS library-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
@@ -706,6 +720,19 @@ if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
   done
   wait "$test_pid" || echo "IW rail order film test failed"
   grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
+fi
+
+# MOSS on an iPad on its side (after only, and only when it is asked for: a simulator of its own).
+if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
+  WIDE="$(Scripts/pick-sim.sh "${PICTURES_IPAD:-iPad Pro 11-inch (M5)}" || Scripts/pick-sim.sh "iPad Pro 11-inch (M4)")"
+  xcrun simctl boot "$WIDE" 2>/dev/null || true
+  xcrun simctl bootstatus "$WIDE" -b >/dev/null
+  xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPictures > "$DD/wide.log" 2>&1 || echo "@@FAIL wide pictures"
+  grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
+  container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || echo "@@FAIL wide copy"
 fi
 
 # Inspect the actual installed primary as well as the two Appearance screens.

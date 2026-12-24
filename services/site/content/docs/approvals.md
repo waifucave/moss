@@ -15,7 +15,7 @@ A card says who wants to do what, on which environment, and what exactly you're 
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
-**A card finds you.** It shows in the bot's conversation when you're looking at it, in a strip at the top of the window when you're looking at another bot, and on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
+**A card finds you.** It stands in the bot's message box when you're looking at its conversation, one card at a time, and behind the bell at the top right when you're looking at another bot. It shows on the island at the top of your screen when you're in another app. Every one of your devices that can answer shows it, and the first answer counts everywhere.
 
 **A card doesn't wait for ever.** If you write to the bot while a card is waiting, the step that asked is stopped and its card is withdrawn. A card from work you didn't start yourself, such as a routine, is refused after 10 minutes with no answer.
 

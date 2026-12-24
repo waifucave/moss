@@ -98,7 +98,7 @@ class KeptFiles(private val client: EngineClient?, private val fetches: Fetches 
     fun shut(file: ChatReplyFile): Boolean = word(file) != null || (file.file == null && file.state !in setOf("ok", "unchecked"))
     /** The line under its name: how it stands, else where it is and how large. */
     fun line(file: ChatReplyFile, message: ChatMessage): String? {
-        if (file.state == "too_large" && file.file == null) return "Too large to fetch"
+        if (file.state == "too_large" && file.file == null) return "Too large for this device"
         word(file)?.let { return it }
         if (file.state !in setOf("ok", "unchecked", "attached", "too_large")) return "Unavailable"
         return line(key(file, message), file.file != null, size(file))

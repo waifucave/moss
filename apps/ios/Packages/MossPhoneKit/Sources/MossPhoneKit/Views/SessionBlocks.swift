@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// What is known of this environment's coding sessions, for a bot's blocks that point to them.
     @Entry var linkedSessions: SessionsListModel? = nil
+    /// The sessions the conversation says its bot started, each with the message that has its block.
+    @Entry var openedSessions: [String: String] = [:]
 }
 
 /// Keeps what is known of the sessions current while the conversation on the screen points to one.
@@ -14,6 +16,7 @@ struct KeepsSessions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.linkedSessions, model.linkedSessions)
+            .environment(\.openedSessions, Dictionary(model.messages.compactMap { m in m.opened.map { ($0, m.id) } }, uniquingKeysWith: { first, _ in first }))
             .task(id: points) { if points { model.linkedSessions?.start() } }
             .onDisappear { model.linkedSessions?.stopListening() }
     }
@@ -28,13 +31,49 @@ extension SessionRow {
 struct SessionBlocks: View {
     let sessions: [BasicPart.SessionRef]
     let open: (@MainActor (String) async -> Bool)?
+    var body: some View { BlockColumn { ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) } } }
+}
+
+/// Blocks one under the other, of one width: the Mac's in a wide window, on an iPhone as wide as a bubble of plain words gets.
+struct BlockColumn<Content: View>: View {
+    private var width: CGFloat { UIDevice.current.userInterfaceIdiom == .phone ? 280 : 340 }
+    @ViewBuilder let content: Content
     @Environment(\.pageBounds) private var bounds
     var body: some View {
-        VStack(spacing: ChatRhythm.sameSpeaker) {
-            ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) }
+        VStack(spacing: ChatRhythm.sameSpeaker) { content }
+            .frame(width: bounds.isEmpty ? width : min(width, bounds.width - 2 * ComposerMetrics.chatSide))
+    }
+}
+
+/// A web page a bot points to, drawn as a session is: a globe, its title, and what the bot says of it, or the site where it says nothing.
+struct LinkBlock: View {
+    let title: String, caption: String?, url: URL
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.openURL) private var openURL
+    private var line: String { caption ?? url.host ?? "" }
+    private var globe: some View { MossGlyph(.globe, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+    private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
+    var body: some View {
+        let large = size.isAccessibilitySize
+        Button { openURL(url) } label: {
+            HStack(alignment: large ? .top : .center, spacing: 12) {
+                globe
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: title).font(.body.weight(.medium)).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: large ? 2 : 1)
+                    Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: large ? 2 : 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                opens
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
+            .frame(minHeight: 60)
         }
-        // As wide as code and a wide table: there is room for a name on its one line.
-        .frame(width: bounds.isEmpty ? 345 : min(420, bounds.width - 2 * ComposerMetrics.chatSide))
+        .buttonStyle(SessionBlockStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([title, caption, url.host].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isLink)
+        .accessibilityHint("Opens the website")
     }
 }
 
@@ -123,7 +162,7 @@ private struct SessionBlockStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.1 : 0), in: shape)
-            .background(Theme.botBubble, in: shape)
+            .background(Theme.cardGround, in: shape)
             .bubbleRim()
             .contentShape(shape)
     }

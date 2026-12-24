@@ -353,16 +353,16 @@ describe("presses", () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
-  test("an @OpenUrl control shows where it goes, as a link does: the host after its words (unless they say it) and the URL as its title", () => {
+  test("an @OpenUrl control shows its words alone, as a link does, and where it goes as its title", () => {
     draw(`root = Card([Buttons([Button("Docs", @OpenUrl("https://docs.example.com/start")), Button("example.org", @OpenUrl("https://example.org/")), Button("Bad", @OpenUrl("javascript:alert(1)"))]), List([ListItem("Guide", null, @OpenUrl("https://guide.example.net/a"))])])`, { onOpenLink: () => undefined });
     const docs = screen.getByRole("button", { name: /^Docs/ });
-    expect(docs.querySelector(".cl-conv-ui__host")?.textContent).toBe(" (docs.example.com)");
+    expect(docs.textContent).toBe("Docs");
     expect(docs.getAttribute("title")).toBe("https://docs.example.com/start");
-    expect(screen.getByRole("button", { name: "example.org" }).querySelector(".cl-conv-ui__host")).toBeNull();
+    expect(screen.getByRole("button", { name: "example.org" }).getAttribute("title")).toBe("https://example.org/");
     const bad = screen.getByRole("button", { name: "Bad" });
-    expect(bad.querySelector(".cl-conv-ui__host")).toBeNull();
     expect(bad.hasAttribute("title")).toBe(false);
-    expect(screen.getByRole("button", { name: /^Guide/ }).querySelector(".cl-conv-ui__host")?.textContent).toBe(" (guide.example.net)");
+    const guide = screen.getByRole("button", { name: /^Guide/ });
+    expect([guide.textContent, guide.getAttribute("title")]).toEqual(["Guide", "https://guide.example.net/a"]);
   });
 
   test("one press opens at most one link, and still sends its one message", () => {
@@ -948,7 +948,7 @@ describe("formatted text inside a card", () => {
     expect(p.querySelector("em")?.textContent).toBe("two");
     expect(p.querySelector("code")?.textContent).toBe("code");
     expect(p.querySelector("a")?.textContent).toBe("a link");
-    expect(p.textContent).toBe("Fixed three crashes, two more, code and a link (example.com).");
+    expect(p.textContent).toBe("Fixed three crashes, two more, code and a link.");
   });
 
   test("a link goes through the reply's link rule: http, https and mailto open through onOpenLink, anything else is plain text", () => {
@@ -983,12 +983,12 @@ describe("formatted text inside a card", () => {
     expect(p.textContent).toContain("> quoted");
   });
 
-  test("a row that is itself a button draws a link as its words and where it goes, never as a link inside the button", () => {
+  test("a row that is itself a button draws a link as its words, never as a link inside the button", () => {
     draw(`root = Card([List([ListItem("See [the docs](https://example.com/d)", "now", @ToAssistant("see"))])])`, { onAction: () => undefined });
     const row = document.querySelector(".cl-conv-ui__row-button")!;
     expect(row.querySelector("a")).toBeNull();
     expect(row.textContent).toContain("the docs");
-    expect(row.textContent).toContain("(example.com)");
+    expect(row.textContent).not.toContain("example.com");
   });
 
   test("plain text, and text with no Markdown in it, draws as it did", () => {

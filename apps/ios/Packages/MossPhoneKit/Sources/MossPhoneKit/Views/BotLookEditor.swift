@@ -21,11 +21,13 @@ enum BotLook {
 /// only that trait. The draft stays local until the engine confirms the write.
 struct BotLookEditor: View {
     let bot: Bot
+    /// The look and the name alone; else the bot's settings without them.
+    let only: Bool
     let model: SettingsModel
     let onChange: (String, String) -> Void
     let onHelp: (SettingsEntry) -> Void
     let onDone: () -> Void
-    @State private var tab = "look"
+    @State private var tab = ""
     @State private var instructions: BotInstructionsModel?
     @State private var asking = false
     @State private var draft = ""
@@ -33,7 +35,8 @@ struct BotLookEditor: View {
     @State private var failure: String?
     @FocusState private var naming: Bool
 
-    private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id) }
+    private var tabs: [SettingsSectionGroup] { model.botTabs(bot.id).filter { $0.id != "look" } }
+    private var shownTab: String { tab.isEmpty || tab == "look" ? builtIns.first?.id ?? "instructions" : tab }
     private var builtIns: [SettingsSectionGroup] { tabs.filter { !$0.id.hasPrefix("plugin:") } }
     private var plugins: [SettingsSectionGroup] { tabs.filter { $0.id.hasPrefix("plugin:") } }
     private func field(_ key: String) -> SettingsEntry? {
@@ -59,8 +62,8 @@ struct BotLookEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.loadedSettings {
-                Picker("Bot settings", selection: $tab) {
+            if model.loadedSettings, !only {
+                Picker("Bot settings", selection: Binding(get: { shownTab }, set: { tab = $0 })) {
                     ForEach(builtIns) { item in Text(item.title).tag(item.id) }
                     Text("Instructions").tag("instructions")
                     if tab.hasPrefix("plugin:") { Text("Plugins").tag(tab) }
@@ -68,7 +71,7 @@ struct BotLookEditor: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal).padding(.bottom, 8)
             }
-            if !plugins.isEmpty {
+            if !only, !plugins.isEmpty {
                 ScrollView(.horizontal) {
                     HStack {
                         ForEach(plugins) { item in
@@ -84,7 +87,7 @@ struct BotLookEditor: View {
                     .padding(.horizontal).accessibilityIdentifier("look-error")
             }
             if !model.loadedSettings { Spacer(); DaybreakConnecting(loading: "Opening the bot’s look", compact: true, retry: { await model.reloadSettings() }); Spacer() }
-            else if tab == "look" {
+            else if only {
                 #if DEBUG
                 if let sample = UserDefaults.standard.string(forKey: "materialSheet"),
                    let choices = field("material")?.choices {
@@ -94,8 +97,8 @@ struct BotLookEditor: View {
                 look
                 #endif
             }
-            else if tab == "instructions", let instructions { BotInstructionsForm(name: name, model: instructions) }
-            else if let group = tabs.first(where: { $0.id == tab }) {
+            else if shownTab == "instructions", let instructions { BotInstructionsForm(name: name, model: instructions) }
+            else if let group = tabs.first(where: { $0.id == shownTab }) {
                 Form {
                     ForEach(group.entries) { entry in
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
@@ -104,7 +107,7 @@ struct BotLookEditor: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(name)
+        .navigationTitle(only ? "Customize" : name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -120,7 +123,7 @@ struct BotLookEditor: View {
         .interactiveDismissDisabled(saving || changedName || instructions?.changed == true)
         .onAppear {
             draft = name
-            if instructions == nil { instructions = model.instructions(of: bot.id) }
+            if !only, instructions == nil { instructions = model.instructions(of: bot.id) }
             #if DEBUG
             if let page = UserDefaults.standard.string(forKey: "botTab") { tab = page }
             #endif

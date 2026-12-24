@@ -124,7 +124,7 @@ final class BotTableTests: XCTestCase {
 
     func testARowIsReadWithItsHeads() {
         let table = drawn("| Name | Note | Size |\n|---|---|---|\n| One | [the notes](https://example.org/n) |  |\n| Two | `run` | 4 GB |").tables[0]
-        XCTAssertEqual(table.rows.map(table.said), ["Name: One. Note: the notes (example.org)", "Name: Two. Note: run. Size: 4 GB"])
+        XCTAssertEqual(table.rows.map(table.said), ["Name: One. Note: the notes", "Name: Two. Note: run. Size: 4 GB"])
     }
 
     func testACopiedAnswerIsStillATable() throws {

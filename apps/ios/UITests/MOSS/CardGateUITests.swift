@@ -146,7 +146,7 @@ final class CardGateUITests: XCTestCase {
     func testACardAboutAnAppIsAnsweredWhereItStands() throws {
         for (opens, answer) in [(false, "Always allow"), (true, "Allow once"), (true, "Refuse")] {
             let app = launch(["-screen", "conversation", "-scenario", "appAccess"])
-            let title = app.staticTexts["Allow Alpha to use Notebook?"]
+            let title = app.staticTexts["Use Notebook?"]
             XCTAssertTrue(title.waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["Always allow counts for all bots and agents."].exists)
             XCTAssertFalse(app.buttons["Refuse"].exists, "the other answers wait behind More options")
@@ -312,41 +312,25 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
-    /// The keyboard opened, and a long message written, while a card waits at the conversation's end: the card's answers stay over the field.
-    func testAWaitingCardStaysOverTheMessageFieldWhenTheKeyboardOpens() throws {
-        let app = launch(["-screen", "conversation", "-open", "alpha", "-measureKeyboard"])
+    /// A waiting card stands where the message field is (the design of 2026-12-24): its answers are in reach over the tabs, and no field takes the
+    /// keyboard over them. Answered, the field is back.
+    func testAWaitingCardStandsInTheMessageFieldsPlace() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha"])
         let deny = app.buttons["Deny"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
         sleep(2)
-        func stands(_ when: String) {
-            print("IW card \(when): Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY)")
-            XCTAssertLessThanOrEqual(deny.frame.maxY, bar.frame.minY + 1, "\(when): the card's last answer is behind the message field")
-            XCTAssertTrue(deny.isHittable, when)
-        }
-        stands("at rest")
-        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
-        field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
-        sleep(2)
-        stands("with the keyboard")
-        app.typeText("Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday")
+        XCTAssertTrue(deny.isHittable)
+        XCTAssertFalse(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "a field stands beside the card")
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         sleep(1)
-        stands("with a long message")
-        // How the card's side went with the field on its way: every picture of it, once the keyboard has gone again.
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)),
-                                                                                   withVelocity: .slow, thenHoldForDuration: 0.1)
-        if app.keyboards.firstMatch.waitForNonExistence(timeout: 10) {
-            let rows = app.staticTexts["keyboard-frames"].label.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 4 }
-            for i in stride(from: 0, to: min(rows.count, 60), by: 6) {
-                print("IW card frame \(i) " + rows[i..<min(i + 6, rows.count)].map { String(format: "%.3f %.0f %.0f", $0[0] - rows[0][0], $0[1], $0[2]) }.joined(separator: " | "))
-            }
-        }
+        XCTAssertTrue(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "answered: the field is back")
     }
 
-    /// Reading further up while a card waits: the keyboard takes nobody to the end.
+    /// Reading further up: the keyboard takes nobody to the end. (In a chat no card waits in: a card has the field's place.)
     func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
-        let app = launch(["-screen", "conversation", "-open", "alpha"])
-        XCTAssertTrue(app.buttons["Deny"].firstMatch.waitForExistence(timeout: 30))
+        let app = launch(["-screen", "conversation", "-open", "ember"])
+        XCTAssertTrue(app.descendants(matching: .any)["chrome-composer"].firstMatch.waitForExistence(timeout: 30))
         sleep(2)
         for _ in 0..<8 { nudge(app, towardsTop: true) }
         let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, top = topBarFrame(app).maxY
