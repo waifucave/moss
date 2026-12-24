@@ -19,7 +19,7 @@ class MessageBoxCallsTest {
         val calls = EngineCalls({ method, params -> asked += "$method $params"; Decode.parse(answers[method] ?: """{"ok":true}""") }) { it }
         val box = calls.messageBox("c1")
         assertEquals(MessageBox(true, true, true, listOf(MessageBox.Command("review", "Look it over"), MessageBox.Command("tidy", "", "which", skill = true)),
-            listOf(MessageBox.Waiting(7, "then this [File #1]", files = 1)), 0.93), box)
+            listOf(MessageBox.Waiting(7, "then this [File #1]", files = 1)), 0.93, folders = emptyList()), box)
         assertEquals("then this", box.waiting[0].words)
         assertEquals("then this [File #1]", calls.act("c1", BoxAct.TakeBack(7)))
         assertNull(calls.act("c1", BoxAct.SendNow(8)))
