@@ -197,9 +197,12 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         // The bubbles of an answer being written, and the answer they begin: one message, whose bubbles stay as they stand.
         const written = m.coming === true || m.came === true ? now.findIndex((x) => x.coming === true) : -1;
         if (written >= 0) return now.map((x, i) => i === written ? { ...m, key: x.key ?? x.id, live: x.live } : x);
+        if (m.gone === true) return now.filter((x) => x.id !== m.id);
         const old = now.find((x) => x.id === m.id);
         if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
-        return m.from === "question" || JSON.stringify(old.delivery) !== JSON.stringify(m.delivery) ? now.map((x) => x.id === m.id ? m : x) : now;
+        // (Corrected, reacted to and taken back as well: the row stays the one it is.)
+        const stands = (x: Message): string => JSON.stringify([x.delivery, x.text, x.replyCaption, x.edited, x.takenBack, x.reaction, x.ownReaction]);
+        return m.from === "question" || stands(old) !== stands(m) ? now.map((x) => x.id === m.id ? { ...m, ...(x.key !== undefined ? { key: x.key } : {}), ...(x.live !== undefined ? { live: x.live } : {}) } : x) : now;
       });
     };
     // A bot's bubbles are shown one after the other (bubblePace.ts). The person's own message, and one who reads further up, waits for none.
@@ -214,7 +217,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     showAll.current = () => { clearTimeout(next); for (const m of pace.all()) take(m); };
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
-      const text = m.from === "bot" && m.stood !== true ? m.text.trim() : "", more = text !== said;
+      // (One that changed is no new bubble: it waits for none.)
+      const text = m.from === "bot" && m.stood !== true && m.edited !== true && m.gone !== true && (m.coming === true || !known.current.has(m.id)) ? m.text.trim() : "", more = text !== said;
       pace.come(m, text === "" || !more ? 0 : Math.max(1, text.startsWith(said) ? text.length - said.length : text.length), performance.now());
       if (text !== "") said = text;
       if (m.from === "user" || !following.current || document.visibilityState === "hidden") showAll.current(); else look();
@@ -556,6 +560,8 @@ const Bubble = memo(function Bubble(props: { m: Shown; showTime: boolean; /** A 
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
+  // One that was taken back: its place is known, and nothing is drawn there yet.
+  if (m.takenBack === true) return null;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;

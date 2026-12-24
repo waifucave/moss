@@ -13,6 +13,23 @@ fn fixture(name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
 }
 
+/// A bot's conversation as a page has it: which message each is, what it answers, its reactions and that it was corrected; without them from an older engine.
+#[test]
+fn a_message_says_what_became_of_it() {
+    let said = |more: Value| {
+        let mut e = json!({ "type": "assistant_message", "seq": 18, "sessionId": "s_alpha", "ts": 5, "threadId": "main", "text": "At 9:40." });
+        e.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        engine::session_item(&e).unwrap().note
+    };
+    assert_eq!(said(json!({})), None);
+    let n = said(json!({ "message": "m18-k3f9z", "replyTo": { "message": "m3-aaaaa", "thread": "m1-aaaaa" }, "reactions": { "person": "\u{1F44D}" }, "edited": 9 })).unwrap();
+    assert_eq!((n.message.as_str(), n.reply_to.as_deref(), n.thread.as_deref(), n.person.as_deref(), n.bot, n.edited, n.with_message), ("m18-k3f9z", Some("m3-aaaaa"), Some("m1-aaaaa"), Some("\u{1F44D}"), None, Some(9), false));
+    let files = json!({ "type": "reply_files", "seq": 19, "sessionId": "s_alpha", "ts": 6, "message": "m18-k3f9z", "of": "m18-k3f9z", "files": [{ "n": 1, "name": "a.pdf", "kind": "file", "state": "ok" }] });
+    assert!(engine::session_item(&files).unwrap().note.unwrap().with_message);
+    let back = json!({ "type": "message_reaction", "seq": 20, "sessionId": "s_alpha", "ts": 7, "message": "m18-k3f9z", "of": 18, "by": "bot", "emoji": null });
+    assert_eq!(engine::session_item(&back).unwrap().kind, ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 18, by_person: false, emoji: None });
+}
+
 #[test]
 fn the_protocols_fixtures_decode() {
     let b = engine::bot(&fixture("bot_changed")["bot"]).expect("bot_changed's bot");
@@ -33,6 +50,12 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((r.bot.as_deref(), r.parent.as_deref(), r.computer.as_str()), (Some("alpha"), Some("s_alpha"), "Desktop1"));
     assert_eq!((r.started_at, r.updated_at), (1781269990000, 1781270000000));
     assert_eq!((r.backend.as_deref(), r.root.as_deref()), (Some("claude-code"), Some("home/Desktop1/project1")));
+
+    let changed = |n: &str| engine::session_item(&fixture(n)).unwrap().kind;
+    assert_eq!(changed("message_changed"), ItemKind::MessageChanged { message: "m18-k3f9z".into(), of: 18, text: "The train leaves at 9:40, not 9:14.".into() });
+    assert_eq!(changed("message_reaction"), ItemKind::MessageReaction { message: "m18-k3f9z".into(), of: 18, by_person: true, emoji: Some("\u{1F44D}".into()) });
+    let gone = engine::session_item(&fixture("message_gone")).unwrap();
+    assert_eq!((gone.kind, gone.note.unwrap().message.as_str()), (ItemKind::MessageGone { by_person: false }, "m18-k3f9z"));
 
     let item = |n: &str| engine::session_item(&fixture(n)).unwrap_or_else(|| panic!("{n} decodes"));
     let m = item("bot_message");

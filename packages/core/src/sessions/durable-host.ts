@@ -4501,8 +4501,9 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#botTalk(id), said = this.#messageAt(s, message);
     if (said === undefined || said.takenBack === true) throw new ContractError("not_found", `There is no message ${message} in this conversation.`);
     if (said.by !== "bot") throw new ContractError("refused", "That is the person's message; only your own can be changed.");
-    const at = { threadId: "main", message, of: said.seq };
-    if (text !== null) this.#record(s, { type: "driver", event: { type: MESSAGE_CHANGED_EVENT, ...at, text } }, true);
+    const at = { threadId: "main", message, of: said.seq }, [r] = this.#logOf(s).read(said.seq, said.seq + 1);
+    // Only files: the words are the line over them, as long as a page has it.
+    if (text !== null) this.#record(s, { type: "driver", event: { type: MESSAGE_CHANGED_EVENT, ...at, text: r?.type === "driver" && r.event.type === "reply_files" ? text.slice(0, 500).toWellFormed() : text } }, true);
     else {
       this.#record(s, { type: "driver", event: { type: MESSAGE_TAKEN_BACK_EVENT, ...at, orders: [said.seq, ...this.#filesOf(s, said.seq)] } }, true);
     }

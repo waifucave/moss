@@ -19,7 +19,7 @@ import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
-import { MESSAGE_CHANGED_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId } from "./messages";
+import { MESSAGE_CHANGED_SHAPE, MESSAGE_GONE_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId } from "./messages";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -1671,6 +1671,8 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   why: utf16(500).optional(),
   /** With `not_delivered`: the person took their waiting message back (`session.takeBack`), or a bot one it had sent, so it leaves the conversation. */
   takenBack: z.literal(true).optional(),
+  /** With `takenBack`, of a bot's message: which one. It is the first of `messages`; the others are the files it was sent with. */
+  message: MessageId.optional(),
 });
 /** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
  *  M18): it was still waiting in line, or it started the stopped turn and the model never took it. A client may show it as
@@ -1840,15 +1842,17 @@ export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, 
 /** A reaction to a message of a bot's conversation, the person's or the bot's own; `emoji: null`: taken back. A client that doesn't know the type skips it. */
 export const MessageReactionEvent = sessionEvent("message_reaction", MESSAGE_REACTION_SHAPE);
 /** A bot corrected a message of its own: its words as they are now. One it took back is a `message_delivery` with `takenBack`, as a message the person takes
- *  back is: it leaves the conversation, and a page doesn't have it. */
+ *  back is: it leaves the conversation, and a page has a `message_gone` in its place. An open conversation changes with the event itself. */
 export const MessageChangedEvent = sessionEvent("message_changed", MESSAGE_CHANGED_SHAPE);
+/** In a page only, where a message stood that a bot took back. A client that doesn't know the type skips it, as if there had been none. */
+export const MessageGoneEvent = sessionEvent("message_gone", MESSAGE_GONE_SHAPE);
 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
   MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
-  MessageReactionEvent, MessageChangedEvent,
+  MessageReactionEvent, MessageChangedEvent, MessageGoneEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1980,6 +1984,11 @@ export const SESSIONS_EVENTS = {
     type: "message_changed", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageChangedEvent,
     fixture: { type: "message_changed", seq: 25, sessionId: "s_alpha", ts: 1781270013000, message: "m18-k3f9z", of: 18, text: "The train leaves at 9:40, not 9:14." },
     doc: "A bot corrected a message it had sent.",
+  }),
+  messageGone: defineEvent({
+    type: "message_gone", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageGoneEvent,
+    fixture: { type: "message_gone", seq: 18, sessionId: "s_alpha", ts: 1781270006000, message: "m18-k3f9z", by: "bot" },
+    doc: "In a page of a bot's conversation, where a message stood that the bot took back.",
   }),
   turnStep: defineEvent({
     type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,

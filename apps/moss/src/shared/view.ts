@@ -286,6 +286,17 @@ export interface Message {
   came?: true;
   /** It was there before this window followed the conversation: it stands, without coming in. */
   stood?: true;
+  /** In a bot's conversation: the engine's id of it (`MessageId`), which a reply to it and a reaction name. */
+  message?: string;
+  /** The message it answers, when it is a reply to one (its `id`); the bot's reaction to it and the person's own; whether its sender corrected it (its words are
+   *  the corrected ones), or took it back: then nothing of it is here but its place. The same id again is the same message, changed. */
+  replyTo?: string;
+  reaction?: string;
+  ownReaction?: string;
+  edited?: true;
+  takenBack?: true;
+  /** It leaves the conversation without a trace: the files sent with a message that was taken back. Only ever heard live. */
+  gone?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };

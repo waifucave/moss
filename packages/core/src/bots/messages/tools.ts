@@ -5,6 +5,7 @@
 // reacted to meanwhile.
 import { MESSAGE_EMOJI_MAX, MessageEmoji, MessageId, REPLY_FILE_SEND_TOOL_MAX } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../../runtime-sdk/turn-loop/servers";
+import { replyImageTargets } from "../../sessions/reply-files";
 import { takeFileForms } from "../file-forms";
 import type { BotMessage, Untold } from "./ledger";
 import { messageLine, reactionWords, timeOf } from "./lines";
@@ -145,7 +146,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
 
   const edit: CoreToolDef = {
     name: "EditMessage",
-    description: "Corrects a message you sent the person, or takes it back. The new text takes the old one's place. For a small mistake; what is new goes in a new message, and a correction they should notice is said in one.",
+    description: "Corrects a message you sent the person, or takes it back. The new text takes the old one's place. For a small mistake; what is new goes in a new message, and a correction they should notice is said in one. Its pictures and files stay as they are.",
     inputSchema: {
       type: "object",
       properties: {
@@ -161,7 +162,9 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       if (id === undefined) return wrong(`message is the id of the message to change. ${ID_HELP}`);
       if (back === (text !== undefined)) return wrong("Give either the new text, or take_back: true.");
       const was = messages.message(session, id);
-      const m = messages.change(session, id, back ? null : await d.out(text!).catch(() => text!));
+      const now = back ? null : await d.out(text!).catch(() => text!), had = new Set(replyImageTargets(was?.text ?? "").map((t) => t.written));
+      if (now !== null && replyImageTargets(now).some((t) => !had.has(t.written))) return wrong("Not changed: a correction changes the words only. A new picture goes in a new message.");
+      const m = messages.change(session, id, now);
       return { text: [`${back ? "Taken back" : "Corrected"}: message ${m.id}.${was === undefined ? "" : seen(was) ? " They had seen it before." : " They hadn't seen it yet, as far as MOSS knows."}`, ...meanwhile()].join("\n"), isError: false };
     },
   };

@@ -524,7 +524,60 @@ pub enum ItemKind {
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
     /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
     ReplyBubble { text: String, first: bool },
+    /// A bot corrected a message of its own (`message_changed`), while the conversation is open: `text` takes the place of the words of the item whose
+    /// `note.message` is `message` (of a `ReplyFiles`, of its caption). `of`: the seq that item was shown under. A page has the message corrected already.
+    MessageChanged { message: String, of: u64, text: String },
+    /// A reaction to a message, the person's or the bot's own (`message_reaction`); `emoji` none: taken back. One each: a new one takes the old one's place.
+    MessageReaction { message: String, of: u64, by_person: bool, emoji: Option<String> },
+    /// In a page, where a message stood that its sender took back (`message_gone`; `note.message` is its id). Live, it is a `MessageDelivery` with `TakenBack`.
+    MessageGone { by_person: bool },
     Other { kind: String },
+}
+
+/// What a message of a bot's conversation is besides its words, as it stands when it is read (the protocol's `MessageStamp`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct MessageNote {
+    /// Its id, which a reply to it, a reaction and a correction name; of files sent with a message, that message's.
+    pub message: String,
+    /// The message it answers, and the first one of that thread of replies.
+    pub reply_to: Option<String>,
+    pub thread: Option<String>,
+    /// The person's reaction and the bot's own.
+    pub person: Option<String>,
+    pub bot: Option<String>,
+    /// When the bot corrected it last; the words are the corrected ones.
+    pub edited: Option<i64>,
+    /// These files were sent with the message `message`, in one.
+    pub with_message: bool,
+}
+
+/// A message's id (the protocol's `MessageId`).
+pub(crate) fn message_id(s: &str) -> bool {
+    let Some((place, mark)) = s.strip_prefix('m').and_then(|r| r.split_once('-')) else { return false };
+    (1..=15).contains(&place.len()) && place.bytes().all(|b| b.is_ascii_digit()) && mark.len() == 5 && mark.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase())
+}
+
+fn message_named(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|m| message_id(m)).map(str::to_string)
+}
+
+/// One emoji of a reaction, as the engine keeps it (at most the protocol's 32 units).
+fn emoji(v: &Value, key: &str) -> Option<String> {
+    raw_str(v, key).filter(|e| !e.is_empty() && e.encode_utf16().count() <= 32 && !e.is_ascii()).map(str::to_string)
+}
+
+fn message_note(v: &Value) -> Option<MessageNote> {
+    let reply = get(v, "replyTo").unwrap_or(&Value::Null);
+    let reactions = get(v, "reactions").unwrap_or(&Value::Null);
+    Some(MessageNote {
+        message: message_named(v, "message")?,
+        reply_to: message_named(reply, "message"),
+        thread: message_named(reply, "thread"),
+        person: emoji(reactions, "person"),
+        bot: emoji(reactions, "bot"),
+        edited: int(v, "edited"),
+        with_message: message_named(v, "of").is_some(),
+    })
 }
 
 /// One file a reply showed the person (`ReplyFile` as the phone receives it: its name, kind, state and size, and
@@ -798,6 +851,9 @@ pub struct SessionItem {
     pub kind: ItemKind,
     #[uniffi(default = None)]
     pub action: Option<ToolAction>,
+    /// Of the person's and the bot's own messages in a bot's conversation; none from an older engine.
+    #[uniffi(default = None)]
+    pub note: Option<MessageNote>,
 }
 
 const MESSAGE_MAX: usize = 1_000_000;
@@ -937,14 +993,26 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             Some(k) => k,
             None => return other_item(v, kind_name, session, seq),
         },
+        "message_changed" => match (message_named(v, "message"), get(v, "of").and_then(Value::as_u64), msg("text").filter(|t| !t.is_empty())) {
+            (Some(message), Some(of), Some(text)) => ItemKind::MessageChanged { message, of, text },
+            _ => return other_item(v, kind_name, session, seq),
+        },
+        "message_reaction" => match (message_named(v, "message"), get(v, "of").and_then(Value::as_u64), raw_str(v, "by"), v.get("emoji")) {
+            (Some(message), Some(of), Some(by @ ("person" | "bot")), Some(given)) if given.is_null() || emoji(v, "emoji").is_some() => {
+                ItemKind::MessageReaction { message, of, by_person: by == "person", emoji: emoji(v, "emoji") }
+            }
+            _ => return other_item(v, kind_name, session, seq),
+        },
+        "message_gone" => ItemKind::MessageGone { by_person: raw_str(v, "by") == Some("person") },
         x => ItemKind::Other { kind: other(x) },
     };
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name) })
+    let note = if matches!(kind, ItemKind::User { .. } | ItemKind::Assistant { .. } | ItemKind::ReplyFiles { .. } | ItemKind::MessageGone { .. }) { message_note(v) } else { None };
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), kind, action: tool_action(v, kind_name), note })
 }
 
 /// An event this phone can't use (a kind it doesn't know, or a known one that says nothing usable): `Other`, never dropped.
 fn other_item(v: &Value, kind_name: &str, session: String, seq: u64) -> Option<SessionItem> {
-    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, kind: ItemKind::Other { kind: other(kind_name) } })
+    Some(SessionItem { id: format!("{session}#{seq}"), session, seq, at: int(v, "ts").unwrap_or(0), late: boolean(v, "late").unwrap_or(false), action: None, note: None, kind: ItemKind::Other { kind: other(kind_name) } })
 }
 
 /// A page of a conversation's log, oldest first (`bot.conversation`, `session.history`).
@@ -1464,6 +1532,26 @@ pub async fn history(c: &impl Caller, session: &str, before: Option<i64>, n: u32
         p["before"] = json!(b);
     }
     page(&c.call_json("session.history", p).await?, Some(session.to_string()))
+}
+
+/// The person reacts to a message of a bot's conversation, or takes the reaction back (`emoji` none).
+pub async fn react(c: &impl Caller, session: &str, message: &str, emoji: Option<String>) -> Result<(), CoreError> {
+    need_session(session)?;
+    need_message(message)?;
+    c.call_json("session.react", json!({ "id": session, "message": message, "emoji": emoji })).await.map(|_| ())
+}
+
+/// A thread of replies by any message in it, oldest first; `has_more`: replies between the first message and the newest ones were left out.
+pub async fn thread(c: &impl Caller, session: &str, message: &str) -> Result<MessagePage, CoreError> {
+    need_session(session)?;
+    need_message(message)?;
+    let r = c.call_json("session.thread", json!({ "id": session, "message": message })).await?;
+    answer_of(&r, "session.thread")?;
+    Ok(MessagePage { session: session.to_string(), items: arr(&r, "events").iter().filter_map(session_item).collect(), has_more: boolean(&r, "more").unwrap_or(false) })
+}
+
+pub(crate) fn need_message(message: &str) -> Result<(), CoreError> {
+    if message_id(message) { Ok(()) } else { Err(CoreError::refused("that isn't a message's id")) }
 }
 
 pub async fn stop(c: &impl Caller, session: &str) -> Result<(), CoreError> {
@@ -2420,10 +2508,14 @@ impl SessionItem {
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
             ItemKind::ReplyBubble { text, .. } => text.len() + 1,
+            ItemKind::MessageChanged { message, text, .. } => message.len() + text.len() + 8,
+            ItemKind::MessageReaction { message, emoji, .. } => message.len() + opt(emoji) + 9,
+            ItemKind::MessageGone { .. } => 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
             + self.action.as_ref().map_or(0, |a| a.call_id.len() + opt(&a.parent_call_id) + opt(&a.name) + 2)
+            + self.note.as_ref().map_or(0, |n| n.message.len() + opt(&n.reply_to) + opt(&n.thread) + opt(&n.person) + opt(&n.bot) + 9)
     }
 }
 

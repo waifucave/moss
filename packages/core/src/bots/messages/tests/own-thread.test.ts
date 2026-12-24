@@ -348,6 +348,8 @@ describe("reactions, corrections and taking back", () => {
     expect((await t.model.call("ReactToMessage", { message: one, emoji: like })).isError).toBe(true);
     expect((await t.model.call("ReactToMessage", { message: theirs, emoji: "ok" })).isError).toBe(true);
     expect((await t.model.call("EditMessage", { message: one, text: "It leaves at 9:40." })).text).toContain("They hadn't seen it yet");
+    // A correction is of the words; a new picture is a new message.
+    expect(await t.model.call("EditMessage", { message: one, text: "It leaves at 9:40. ![the board](/tmp/board.png)" })).toMatchObject({ isError: true, text: expect.stringContaining("new message") });
     expect((await t.model.call("EditMessage", { message: two, take_back: true })).isError).toBe(false);
     expect((await t.model.call("EditMessage", { message: theirs, text: "the bus?" })).isError).toBe(true);
     expect((await t.model.call("EditMessage", { message: two, text: "Again" })).isError).toBe(true);
@@ -358,7 +360,10 @@ describe("reactions, corrections and taking back", () => {
     expect(stamp["edited"]).toBeNumber();
     expect(t.page().find((e) => e["message"] === theirs)!["reactions"]).toEqual({ bot: like });
     // The apps there are take a message out by its place, as one the person takes back.
-    expect(t.page().find((e) => e.type === "message_delivery")).toMatchObject({ state: "not_delivered", takenBack: true, messages: [t.side.host.message(LUNA, two)!.seq] });
+    expect(t.page().find((e) => e.type === "message_delivery")).toMatchObject({ state: "not_delivered", takenBack: true, message: two, messages: [t.side.host.message(LUNA, two)!.seq] });
+    // Where it stood, a page says that there was one, and nothing of it.
+    expect(t.page().filter((e) => e["message"] === two).map((e) => [e.type, e["by"], e["text"]])).toEqual([["message_gone", "bot", undefined], ["message_delivery", undefined, undefined]]);
+    expect(JSON.stringify(t.page())).not.toContain("platform 3");
     await t.close();
   });
 });

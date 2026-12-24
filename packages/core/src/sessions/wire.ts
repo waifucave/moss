@@ -215,7 +215,7 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
   const written = files === undefined ? messageOf(record) : { id: files, seq: record.seq, at: record.ts, by: "bot" as const, text: "", files: [], reactions: {} };
   if (written === undefined) return event;
   const m = opts.stands?.(written) ?? written;
-  if (m.takenBack === true) return undefined;
+  if (m.takenBack === true) return files !== undefined ? undefined : goneAt(event, m);
   if (files !== undefined) return { ...event, message: files };
   const { replyTo } = m, field = event.type === "reply_files" ? "caption" : "text";
   return {
@@ -223,6 +223,11 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread } }),
     ...(Object.keys(m.reactions).length === 0 ? {} : { reactions: m.reactions }),
   };
+}
+
+/** The place of a message that was taken back, with nothing of it. */
+function goneAt({ seq, sessionId, ts, epoch, late }: WireEvent, m: BotMessage): WireEvent {
+  return { type: "message_gone", seq, sessionId, ts, ...(epoch === undefined ? {} : { epoch }), ...(late === undefined ? {} : { late }), message: m.id, by: m.by };
 }
 
 function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
@@ -275,7 +280,8 @@ function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undef
       // A message a bot took back leaves the conversation, as one the person takes back does.
       if (record.event.type === MESSAGE_TAKEN_BACK_EVENT) {
         const messages = messageSeqs(record.event["orders"]);
-        return messages === undefined ? undefined : { type: "message_delivery", ...envelope, messages, state: "not_delivered", takenBack: true };
+        const message = record.event["message"];
+        return messages === undefined ? undefined : { type: "message_delivery", ...envelope, messages, state: "not_delivered", takenBack: true, ...(typeof message === "string" ? { message } : {}) };
       }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;

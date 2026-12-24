@@ -46,7 +46,9 @@ export type MessageStamp = z.infer<typeof MessageStamp>;
 const SEQ = z.number().int().nonnegative();
 /** The shapes of the two events (sessions.ts gives them the envelope). `of`: the seq its message is shown under. */
 export const MESSAGE_REACTION_SHAPE = { message: MessageId, of: SEQ, by: z.enum(["person", "bot"]), /** `null`: taken back. */ emoji: MessageEmoji.nullable() };
-export const MESSAGE_CHANGED_SHAPE = { message: MessageId, of: SEQ, text: utf16(1_000_000, 1) };
+export const MESSAGE_CHANGED_SHAPE = { message: MessageId, of: SEQ, /** The words of one, or the line over the files of one that is only files (`caption`). */ text: utf16(1_000_000, 1) };
+/** What a page has in the place of a message a bot took back: that there was one, and nothing of it. */
+export const MESSAGE_GONE_SHAPE = { message: MessageId, by: z.enum(["person", "bot"]) };
 
 /** The most messages `session.thread` answers with: the first one of the thread and the newest. */
 export const THREAD_MESSAGES_MAX = 200;

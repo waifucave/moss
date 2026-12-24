@@ -62,6 +62,23 @@ describe("the window's delivery marks", () => {
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
   });
 
+  test("a bot's message is corrected where it stands, and one taken back leaves with its files, while the conversation is open", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    const one: Message = { id: "s:1", from: "bot", text: "It leaves at 9:14.", at: 1_001, seq: 1, message: "m1-aaaaa" };
+    const files: Message = { id: "s:2", from: "bot", text: "", at: 1_002, seq: 2, message: "m1-aaaaa", files: [{ name: "plan.pdf", kind: "file", n: 1, seq: 2 }] };
+    (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [one, files] }, live);
+    const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    await act(async () => { live.fn!("kite", { ...one, text: "It leaves at 9:40.", edited: true }); });
+    expect(r.container.textContent).toContain("9:40");
+    expect(r.container.textContent).not.toContain("9:14");
+    expect(r.container.textContent).toContain("plan.pdf");
+    await act(async () => { live.fn!("kite", { id: "s:1", from: "bot", text: "", at: 1_001, seq: 1, message: "m1-aaaaa", takenBack: true }); live.fn!("kite", { ...files, gone: true }); });
+    expect(r.container.textContent).not.toContain("9:40");
+    expect(r.container.textContent).not.toContain("plan.pdf");
+    expect(r.container.textContent).not.toContain("Not delivered");
+  });
+
   test("a refused agent start is a note", async () => {
     const live: { fn?: (b: string, m: Message) => void } = {};
     (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [

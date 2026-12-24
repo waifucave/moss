@@ -14071,6 +14071,10 @@
           "takenBack": {
             "type": "boolean",
             "const": true
+          },
+          "message": {
+            "type": "string",
+            "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
           }
         },
         "required": [
@@ -14637,6 +14641,73 @@
           "message",
           "of",
           "text"
+        ]
+      }
+    },
+    "message_gone": {
+      "doc": "In a page of a bot's conversation, where a message stood that the bot took back.",
+      "owner": "D",
+      "scope": "session",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "message_gone"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "message": {
+            "type": "string",
+            "pattern": "^m\\d{1,15}-[0-9a-z]{5}$"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "person",
+              "bot"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "message",
+          "by"
         ]
       }
     },
