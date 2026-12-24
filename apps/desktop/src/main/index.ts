@@ -2464,7 +2464,8 @@ function sendMenuDestination(id: number, target: MenuDestination) {
 let openedWaiting: string[] = [];
 let mayOpen = false;
 let lastSession: string | undefined;
-let handedFiles: { session: string; paths: string[]; at: number } | undefined;
+/** No session: they are for the box a new one is started from. */
+let handedFiles: { session: string | undefined; paths: string[]; at: number } | undefined;
 let handedFolder: { name: string; path: string } | undefined;
 let handedCount = 0;
 const HANDED_FOR_MS = 60_000;
@@ -2478,11 +2479,12 @@ async function placeOpened(): Promise<void> {
   const { files, folders } = sorted(openedWaiting.splice(0));
   if (files.length > 0) {
     const session = (shown.tab.kind === "agent" ? shown.tab.id : undefined) ?? lastSession ?? iconSessions.rows(waiting.rows())[0]?.id;
+    handedFiles = { session, paths: files, at: Date.now() };
     if (session === undefined) {
-      log("opened: there is no session yet to put a file into");
+      // No session yet: they lie in the box a new one is started from.
       if (folders.length === 0) sendMenuDestination(win.id, { newSession: true });
+      runtime.command(win.id, "files-handed-new");
     } else {
-      handedFiles = { session, paths: files, at: Date.now() };
       await openMenuDestination({ session });
       const own = sessionWindows.windowOf(session);
       runtime.command(liveWin(own) ? own.id : win.id, "files-handed", { session });
@@ -2493,7 +2495,7 @@ async function placeOpened(): Promise<void> {
     sendMenuDestination(win.id, { newSession: true, handed: handedFolder.name });
   }
 }
-function takeHandedFiles(session: string): string[] {
+function takeHandedFiles(session: string | undefined): string[] {
   const h = handedFiles;
   if (h === undefined || h.session !== session) return [];
   handedFiles = undefined;

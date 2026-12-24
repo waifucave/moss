@@ -21,6 +21,8 @@ const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+/** The type a picture's name says; a file that comes by its bytes alone has no other. */
+const typeOf = (name: string): string => { const e = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase(); return e === undefined ? "" : `image/${e === "jpg" ? "jpeg" : e}`; };
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
 const FOUND = 60;
@@ -36,6 +38,8 @@ export interface NewSessionPageProps {
   library?: boolean;
   /** A folder given to the app from outside (dropped on its icon), by the app's name for it: it starts there, on this environment. */
   handed?: string | undefined;
+  /** Counts the times the app said it has files for this box (`source.handedFiles`); absent, it isn't asked. */
+  filesTold?: number | undefined;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
@@ -393,6 +397,17 @@ export function NewSessionPage(p: NewSessionPageProps) {
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
+  const add = useRef(addFiles);
+  add.current = addFiles;
+  useEffect(() => {
+    if (p.filesTold === undefined) return;
+    void source.handedFiles().then((got) => {
+      if (got.length === 0) return;
+      add.current(got.flatMap((f) => (f.data === undefined ? [] : [new File([f.data as Uint8Array<ArrayBuffer>], f.name, { type: typeOf(f.name) })])));
+      const not = got.find((f) => f.data === undefined);
+      if (not !== undefined) setRefusal({ about: "message", why: not.size === undefined ? S.unread(not.name) : PICTURE_TYPES.has(typeOf(not.name)) ? S.pictureTooBig : S.fileTooBig });
+    });
+  }, [source, p.filesTold]);
   // Taken from the page's first moment on, before its first folders are read: what was pasted then used to be lost.
   const onPaste = (e: ClipboardEvent) => {
     const list = [...(e.clipboardData?.files ?? [])];

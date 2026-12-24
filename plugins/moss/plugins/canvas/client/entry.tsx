@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useLayerMessage, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -189,6 +189,9 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const about = props.params?.library;
   useEffect(() => { if (about !== undefined) setKept((was) => (was.includes(about) ? was : `"${about}" ${was}`)); }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
+  // Files dropped on the app's icon before there is a session: the page asks for them as it opens, and when the app says there are some.
+  const [filesTold, setFilesTold] = useState(0);
+  useLayerMessage((m) => { if (m.type === "command" && m.name === "files-handed-new") setFilesTold((n) => n + 1); });
   const projects = useMemo(() => projectSource(coreCall(coreRef)), []);
   const news = useNews(coreCall(coreRef), compose === undefined);
   /** A project made of it, with the words written so far. */
@@ -206,6 +209,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(about !== undefined ? { library: true } : {})} {...(props.params?.handed !== undefined ? { handed: props.params.handed } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
+      {...(compose === undefined ? { filesTold } : {})}
       {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();

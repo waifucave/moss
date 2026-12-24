@@ -18,7 +18,7 @@ import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
 import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
-import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
+import { FileGrants, PICK_METHODS, grantResponse, readHanded, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
 import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
@@ -509,8 +509,8 @@ export interface IpcHooks {
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native open, folder or save dialog over a window, for a plugin page's `files.pick*`: the chosen paths, none on cancel. */
   pickFiles?(windowId: number, request: DialogRequest): Promise<string[]>;
-  /** The files the person gave the app from outside for this session's message box: once, then none. */
-  handedFiles?(session: string): string[];
+  /** The files the person gave the app from outside for this session's message box (`undefined`: the one a session is started from): once, then none. */
+  handedFiles?(session: string | undefined): string[];
   /** The folder they gave it for a new session, by the name the page was given for it. */
   handedFolder?(name: string): string | undefined;
   /** Tells the core about a grant (`plugin.grant.add`): throws with a reason the user may be shown when the core refuses it,
@@ -872,7 +872,14 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     // Files the person gave the app from outside (dropped on its icon, opened with it), for the session whose message box asks: tokens as a
     // drop's. Only the app's own parts are told of them.
     if (method === "files.handed") {
-      const session = str((a.params as { session?: unknown } | undefined)?.session, 128);
+      const asked = a.params as { session?: unknown; start?: unknown } | undefined;
+      // The page a session is started from holds them itself until there is one: what is in them, for a part that may start a session with files.
+      if (asked?.start === true) {
+        const may = runtime.capabilitiesOf(s.frame, mount);
+        if (!pluginId.startsWith("moss/") || !may.has("sessions.start") || !may.has("user.send") || hooks.handedFiles === undefined) return { files: [] };
+        return { files: await readHanded(hooks.handedFiles(undefined)) };
+      }
+      const session = str(asked?.session, 128);
       if (!pluginId.startsWith("moss/") || session === undefined || hooks.handedFiles === undefined || hooks.registerGrant === undefined || hooks.grants === undefined) return { grants: [] };
       const paths = hooks.handedFiles(session);
       if (paths.length === 0) return { grants: [] };
