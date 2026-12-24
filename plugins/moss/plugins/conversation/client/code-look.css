@@ -32,6 +32,11 @@
   margin-top: 8px;
 }
 
+/* Right under its card, nearer (34 to its middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv-working[data-phase="asks"] {
+  margin-top: -1px;
+}
+
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
 .cl-conv__unit[data-final] {
   margin-bottom: -11px;
