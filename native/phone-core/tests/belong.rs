@@ -242,11 +242,7 @@ fn the_phone_reads_a_group_as_the_engine_does() {
                 assert_eq!(json!([tidy.ins.len(), tidy.outs.len(), tidy.same.len()]), r["kept"], "group {n}, {me}");
             }
             let after = if phone { read_on_phone(&tidy, me, &own) } else { read_group(&tidy, me) };
-            // Where more counts than there is room for, some of it goes, on every member the same (`kept`, above).
-            if s.ins.iter().filter(|x| mine.counts.contains(&x.signed.id)).count() > MAX_STATEMENTS {
-                crowded += 1;
-                continue;
-            }
+            crowded += usize::from(s.ins.iter().filter(|x| mine.counts.contains(&x.signed.id)).count() > MAX_STATEMENTS);
             assert_eq!((after.members, after.gone, after.self_out), (mine.members, mine.gone.clone(), mine.self_out), "group {n}, {me}, tidied");
             read += 1;
             tidied += usize::from(tidy.ins.len() + tidy.outs.len() < before);
@@ -255,5 +251,5 @@ fn the_phone_reads_a_group_as_the_engine_does() {
         }
     }
     println!("{read} readings, {with_outs} with one out, {own_out} with one the phone paired with out, {tidied} with strangers' words, {crowded} with more than there is room for");
-    assert!(read > 3000 && with_outs > 1000 && own_out > 50 && tidied > 500 && crowded < 20);
+    assert!(read > 3000 && with_outs > 1000 && own_out > 50 && tidied > 500 && crowded > 0);
 }

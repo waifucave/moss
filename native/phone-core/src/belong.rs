@@ -261,10 +261,13 @@ fn add<T: Statement>(into: &mut Vec<T>, more: Option<&Value>, read: impl Fn(&Val
     }
     into.len() > before
 }
-/// The statements that count before the rest, each by its id, to the room there is.
-fn fit<T: Statement>(l: &mut Vec<T>, counts: &HashSet<String>) {
+/// The statements that count first, each by its id, to the room there is; `old`: they count, but a newer one of the same signer says it all.
+fn fit<T: Statement>(l: &mut Vec<T>, counts: &HashSet<String>, old: &HashSet<String>) {
     if l.len() > MAX_STATEMENTS {
-        l.sort_by_cached_key(|s| (!counts.contains(&s.signed().id), s.signed().id.clone()));
+        l.sort_by_cached_key(|s| {
+            let id = &s.signed().id;
+            (if !counts.contains(id) { 2 } else { u8::from(old.contains(id)) }, id.clone())
+        });
         l.truncate(MAX_STATEMENTS);
     }
 }
@@ -288,10 +291,24 @@ impl GroupSet {
         self.outs.retain(|s| speaks(&s.signed));
         self.same.retain(|s| speaks(&s.signed));
         if self.ins.len().max(self.outs.len()).max(self.same.len()) > MAX_STATEMENTS {
-            let counts = read(self, me, own).counts;
-            fit(&mut self.ins, &counts);
-            fit(&mut self.outs, &counts);
-            fit(&mut self.same, &counts);
+            // What leads to each device stays with what counts: a removal goes on counting when the one that signed it is out itself.
+            let mut counts = read(self, me, own).counts;
+            let leads = leads_of(&steps_of(self, me, own), me);
+            // A device renamed many times leaves room for what else counts: its signer's last word names it.
+            type Of<'a> = (&'a str, i64, &'a str, i64, &'a [String]);
+            fn of(s: &In) -> Of<'_> {
+                (&s.signed.by, s.signed.stay, &s.device.id, s.gen, &s.after)
+            }
+            let counting = || self.ins.iter().filter(|s| counts.contains(&s.signed.id));
+            let mut last: HashMap<Of, i64> = HashMap::new();
+            for s in counting() {
+                last.entry(of(s)).and_modify(|r| *r = s.rev.max(*r)).or_insert(s.rev);
+            }
+            let old: HashSet<String> = counting().filter(|s| s.rev < last[&of(s)] && !leads.contains(&s.signed.id)).map(|s| s.signed.id.clone()).collect();
+            counts.extend(leads);
+            fit(&mut self.ins, &counts, &old);
+            fit(&mut self.outs, &counts, &old);
+            fit(&mut self.same, &counts, &old);
         }
     }
 
@@ -394,6 +411,32 @@ fn reach_of<'a>(steps: &[Step<'a>], me: &str, skip: Option<&str>) -> Stays<'a> {
         }
         if !grew {
             return r;
+        }
+    }
+}
+
+/// One in for each stay the ins lead to, the nearest to this device, and of those as near the first by its id: enough to lead there again.
+fn leads_of(steps: &[Step], me: &str) -> HashSet<String> {
+    let (mut r, mut leads) = (Stays::default(), HashSet::new());
+    loop {
+        let mut near: HashMap<(Node, bool), &str> = HashMap::new();
+        for s in steps {
+            let node = (s.device, s.gen);
+            if r.cores.contains(&node) || !s.core && r.nodes.contains(&node) || s.signed.is_some_and(|by| !r.speaks(me, by)) {
+                continue;
+            }
+            let id = s.signed.map_or("", |by| by.id.as_str());
+            near.entry((node, s.core)).and_modify(|had| *had = id.min(*had)).or_insert(id);
+        }
+        if near.is_empty() {
+            return leads;
+        }
+        for ((node, core), id) in near {
+            r.nodes.insert(node);
+            if core {
+                r.cores.insert(node);
+            }
+            leads.insert(id.to_string());
         }
     }
 }
