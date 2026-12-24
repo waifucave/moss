@@ -204,19 +204,23 @@ async function profileApp(main: number, pages: number): Promise<() => Promise<vo
   const PROFILE = async (call: (m: string, p?: unknown) => Promise<unknown>) => { await call("Profiler.enable"); await call("Profiler.setSamplingInterval", { interval: 500 }); await call("Profiler.start"); await call("Runtime.runIfWaitingForDebugger"); };
   const inMain = await devtools((await answered(`http://127.0.0.1:${main}/json/list`))[0].webSocketDebuggerUrl);
   await PROFILE((m, p) => inMain(m, p));
-  const seen = new Map<string, string>();
+  const seen = new Map<string, string>(), ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
   const browser = await devtools((await answered(`http://127.0.0.1:${pages}/json/version`)).webSocketDebuggerUrl, (method, p) => {
     if (method !== "Target.attachedToTarget") return;
-    seen.set(p.sessionId, `${p.targetInfo.type} ${String(p.targetInfo.url).split(/[?#]/)[0]!.split("/").slice(-2).join("/")}`);
-    void PROFILE((m, q) => browser(m, q, p.sessionId));
+    seen.set(p.sessionId, `${p.targetInfo.type} ${String(p.targetInfo.url).split(/[?#]/)[0]!.split("/").slice(-3).join("/")}`);
+    // (A frame in a process of its own is told of by the page that holds it.)
+    void browser("Target.setAutoAttach", ATTACH, p.sessionId).then(() => PROFILE((m, q) => browser(m, q, p.sessionId)));
   });
-  await browser("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  await browser("Target.setAutoAttach", ATTACH);
   return async () => {
     const stopped = (call: Promise<any>): Promise<Profile | undefined> => Promise.race([call.then((r) => r?.profile as Profile | undefined), sleep(10_000).then(() => undefined)]);
     const own = await stopped(inMain("Profiler.stop"));
     row("app_main_profile", own !== undefined);
     if (own !== undefined) sayProfile("app main", own, [60, 130]);
-    for (const [session, what] of seen) { const p = await stopped(browser("Profiler.stop", {}, session)); if (p !== undefined) sayProfile(`page ${what}`, p, [30, 60]); }
+    // (One that has gone meanwhile has none to give.)
+    const pages = await Promise.all([...seen].map(async ([session, what]) => ({ what, p: await stopped(browser("Profiler.stop", {}, session)) })));
+    row("app_page_profiles", `${pages.filter((x) => x.p !== undefined).length} of ${pages.length}`);
+    for (const { what, p } of pages) if (p !== undefined) sayProfile(`page ${what}`, p, [30, 70]);
   };
 }
 
