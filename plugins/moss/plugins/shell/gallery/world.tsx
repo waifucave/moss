@@ -434,6 +434,7 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  // (Asked for one session, the same files are its own.)
   "library.list": ({ query, kinds, from, limit }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))).slice(0, limit), more: false, asking: false }),
   "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
   "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },

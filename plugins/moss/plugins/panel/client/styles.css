@@ -1442,6 +1442,24 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-text-muted);
 }
 
+/* In the side panel of the session that made them: under the panel's row, not the window's bar, and two beside each other in a narrow one. */
+.cl-library[data-made] {
+  height: 100%;
+}
+
+.cl-library[data-made] .cl-page {
+  padding: 8px 16px 24px;
+}
+
+.cl-library[data-made] .cl-library__files {
+  margin-top: 14px;
+}
+
+.cl-library[data-made] .cl-library__files[data-look="grid"] {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 16px;
+}
+
 /* Too narrow for both: the file picked takes the page, its close button leads back. */
 @container cl-library (max-width: 820px) {
   .cl-library[data-beside] > .cl-library__page {
