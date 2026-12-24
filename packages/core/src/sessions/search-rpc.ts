@@ -22,7 +22,8 @@ export function sessionSearch(o: { home: string; list(): SessionView[]; old?(que
     sessions: () => o.list().flatMap((v) => {
       if (v.kind !== "coding" && v.kind !== "agent") return [];
       const under = (v as { sideOf?: string }).sideOf;
-      return [{ id: v.id, kind: v.kind, path: sessionLogPath(o.home, v.bot, v.id), updatedAt: v.updatedAt, ...(under === undefined ? {} : { under }) }];
+      const version = v.chat?.version;
+      return [{ id: v.id, kind: v.kind, path: sessionLogPath(o.home, v.bot, v.id), updatedAt: v.updatedAt, ...(under === undefined ? {} : { under }), ...(version === undefined ? {} : { after: version.at }) }];
     }),
     ...(o.log === undefined ? {} : { log: o.log }),
   });

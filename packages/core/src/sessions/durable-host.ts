@@ -1971,7 +1971,7 @@ export class DurableSessionHost implements SessionHost {
 
   /**
    * The person deletes a session (the deletion lane, item 3; called only through `session.delete`, whose gate is the
-   * person's): the session, its side chats and every session it started (its side threads and agents, deepest first) stop, let go of
+   * person's): the session, its side chats, a chat's other versions and every session it started (its side threads and agents, deepest first) stop, let go of
    * their drivers and are forgotten, and each one's log is deleted before its meta, so a start never restores it (a log
    * with no meta would be picked up again by `open`). Returns each one deleted, with its bot and kind, for the caller
    * to remove what is kept beside the transcript (`deletion/session-files.ts`).
@@ -1984,7 +1984,7 @@ export class DurableSessionHost implements SessionHost {
       const s = this.#sessions.get(sid);
       if (s && !order.includes(s)) order.push(s);
     };
-    walk(id);
+    for (const v of [...this.versionsOf(id), id]) walk(v);
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
       const sid = s.meta.id;
@@ -2097,6 +2097,20 @@ export class DurableSessionHost implements SessionHost {
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
   organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
+    this.#organize(id, edit);
+    // A chat's versions are one chat to the person.
+    if (!("unread" in edit)) for (const v of this.versionsOf(id)) this.#organize(v, edit);
+  }
+
+  /** The other versions of a chat that this computer has (`SessionView.chat.version`). */
+  versionsOf(id: string): string[] {
+    const chat = this.#sessions.get(id)?.meta.chat;
+    if (chat === undefined) return [];
+    const root = chat.version?.root ?? id;
+    return [...this.#sessions.values()].filter((s) => s.meta.id !== id && s.meta.arriving === undefined && (s.meta.id === root || s.meta.chat?.version?.root === root)).map((s) => s.meta.id);
+  }
+
+  #organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
@@ -2762,8 +2776,9 @@ export class DurableSessionHost implements SessionHost {
    *  one, and its use was counted already: its records are copies.
    *
    *  `upTo` (agents/beside.ts): only its first records, to the end of a turn; what waited in line then isn't the new one's. `root`:
-   *  it works in another folder. `side`: a side chat of `id`, which begins with a log of its own and changes nothing. */
-  duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
+   *  it works in another folder. `side`: a side chat of `id`, which begins with a log of its own and changes nothing. `version`: another
+   *  version of the chat `id` is (`SessionView.chat.version`), so its name and its pin are the same. */
+  duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true; version?: ChatVersion } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
     const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
@@ -2775,9 +2790,11 @@ export class DurableSessionHost implements SessionHost {
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
+    if (rest.chat !== undefined) rest.chat = o.version === undefined ? {} : { version: o.version };
+    const same = o.version === undefined ? {} : { ...(s.meta.title === undefined ? {} : { title: s.meta.title, titleBy: s.meta.titleBy }), ...(s.meta.pinned === true ? { pinned: true } : {}) };
     if (o.side === true) Object.assign(rest, { sideOf: id, level: "read-only", branchOf: undefined });
     else if (o.upTo !== undefined) rest.branchOf = id;
-    const meta: SessionMeta = { ...rest, id: as, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
+    const meta: SessionMeta = { ...rest, id: as, ...same, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
     const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, as), as, this.#warn);
     file.load();
     const from = this.#logOf(s);
