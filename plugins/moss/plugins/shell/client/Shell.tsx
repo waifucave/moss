@@ -89,6 +89,8 @@ export interface ShellStart {
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
   composing?: boolean;
+  /** The side of the window a page of neither starts on (`side.ts`); none: coding. */
+  side?: Sides["side"];
   /** Where the person has been, the place shown last. */
   places?: readonly ShellRoute[];
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -513,7 +515,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const barHeight = barMeasured ?? 45;
   const underBar = barOwn !== undefined ? { barHeight } : {};
   // Chats or coding (`side.ts`), and the last place on each.
-  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: "code", last: {} }));
+  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: props.start?.side ?? "code", last: {} }));
   const shownSide = sideOf(shown, session);
   const onSide = shownSide ?? sides.side;
   const shownPlace = shownSide === undefined ? undefined : JSON.stringify(shown);
