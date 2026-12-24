@@ -173,6 +173,14 @@ export class PluginGrants {
     return { ...grant };
   }
 
+  /** `given` couldn't be saved: what stood under its token before stands again (`was`), or nothing. Not when it has changed again since. */
+  putBack(given: PluginGrant, was: PluginGrant | undefined): void {
+    const at = this.#grants.findIndex((x) => x.token === given.token && x.pluginId === given.pluginId);
+    if (at < 0 || JSON.stringify(this.#grants[at]) !== JSON.stringify(given)) return;
+    this.#grants = this.#grants.flatMap((x, i) => (i !== at ? [x] : was === undefined ? [] : [was]));
+    this.#save(given.pluginId);
+  }
+
   remove(pluginId: string, token: string): boolean {
     const before = this.#grants.length;
     this.#grants = this.#grants.filter((x) => !(x.pluginId === pluginId && x.token === token));
@@ -379,15 +387,15 @@ export function pluginGrantMethods(grants: PluginGrants): Record<string, MethodH
     [M.pluginGrantAdd.name]: handler(M.pluginGrantAdd, async (p, ctx) => {
       requireUser(ctx, "give a plugin a picked file");
       const before = grants.list(p.pluginId).find((g) => g.token === p.token);
-      const grant = view(grants.add(p));
+      const given = grants.add(p);
       try {
         await grants.kept();
       } catch (err) {
-        // The person hears that it wasn't given, so it isn't.
-        if (before === undefined) grants.remove(p.pluginId, p.token);
+        // The person hears that it wasn't given, so it isn't: a wider one that took a narrower one's place is that again.
+        grants.putBack(given, before);
         throw err;
       }
-      return { grant };
+      return { grant: view(given) };
     }),
     [M.pluginGrantRemove.name]: handler(M.pluginGrantRemove, async (p, ctx) => {
       requireUser(ctx, "take a picked file back from a plugin");

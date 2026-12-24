@@ -172,6 +172,12 @@ test("a file a plugin was given and is taken back: closed to it at once, told on
   disk.refuse();
   await expect(give(2)).rejects.toThrow(UNSAVED);
   expect(grants.list("cutter")).toEqual([]);
+  // One given to read, asked for to write too: refused by the drive, it is the one to read again.
+  disk.refuse(false);
+  await give(3);
+  disk.refuse();
+  await expect(call("plugin.grant.add", { pluginId: "cutter", token: T(3), path: clip, kind: "file", access: "write" })).rejects.toThrow(UNSAVED);
+  expect([grants.list("cutter").map((g) => g.access), grants.fencePaths("cutter")]).toEqual([["read"], { read: [clip], write: [] }]);
 });
 
 test("the main environment chosen: told and followed once the drive has it; one the drive refuses leaves the choice as it was", async () => {
