@@ -6,7 +6,7 @@
 // part sizes it (the page's own report) and an own card window sized as the app sizes it, and measures inside each page, as
 // laid out and with classic bars forced on that one document (never a system setting).
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,6 +29,20 @@ function electron(): string {
     return localElectron;
   }
   return createRequire(join(root, "package.json"))("electron") as string;
+}
+
+/** One run of the real Electron, ended after `ms`: what it printed and how it ended. */
+function runElectron(args: readonly string[], env: NodeJS.ProcessEnv, ms: number): Promise<{ status: number | null; signal: NodeJS.Signals | null; error?: string; printed: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(electron(), [...args], { env, stdio: ["ignore", "pipe", "pipe"] });
+    let printed = "";
+    let error: string | undefined;
+    for (const s of [child.stdout, child.stderr]) s.setEncoding("utf8").on("data", (t: string) => { printed += t; });
+    const late = setTimeout(() => { error = `ended after ${ms / 1000} s`; child.kill("SIGKILL"); }, ms);
+    const end = (status: number | null, signal: NodeJS.Signals | null): void => { clearTimeout(late); resolve({ status, signal, printed, ...(error !== undefined ? { error } : {}) }); };
+    child.once("error", (e) => { error = e.message; end(null, null); });
+    child.once("close", end);
+  });
 }
 
 /** How many runs of the real Electron the cases are shared among (see the test). */
@@ -67,7 +81,7 @@ function cases(app: "MOSS Code" | "MOSS", { buttonPage, ownCardPage }: typeof co
 interface Measured { name: string; classic: boolean; error?: string; frame: { width: number; height: number }; scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number; innerWidth: number; innerHeight: number; buttons: { left: number; top: number; right: number; bottom: number }[] }
 
 describe.if(enabled)("a sealed page never overflows its frame and never shows a scroll bar (real Electron, offscreen)", () => {
-  test("every button kind, label, language and font size; the own card; with and without classic scroll bars", () => {
+  test("every button kind, label, language and font size; the own card; with and without classic scroll bars", async () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-sealed-layout-"));
     try {
       // Both apps' copies of the sealed pages (MOSS keeps its own, apps/moss/src/main/sealed-pages.ts).
@@ -76,19 +90,24 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
       // on a healthy runner (a Linux one, run 46885691807), so one process with 240 s was out of time on a loaded macOS one (runs 46834244436 and
       // 46885691807: "timed out" at 240 s, the output file never written, the tail of the log all GPU lines). Every case is measured as before; a shard that
       // is not done says its exit status and the first and last of what it printed, without the GPU lines.
-      const got: Measured[] = [];
-      for (let i = 0; i < SHARDS; i++) {
+      // The runs go side by side: a case is mostly the page's own settling (300 ms and more of waiting for each), so four of them take the time of one
+      // (one after another they were 196 to 229 s of the app's step on Windows and macOS, run 51606709080). Each keeps its own 240 s.
+      const shard = async (i: number): Promise<Measured[]> => {
         const mine = all.filter((_, j) => j % SHARDS === i);
         const input = join(dir, `in${i}.json`);
         const out = join(dir, `out${i}.json`);
         writeFileSync(input, JSON.stringify({ cases: mine, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
         const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
         delete env.ELECTRON_RUN_AS_NODE;
-        const r = spawnSync(electron(), [`--user-data-dir=${join(dir, `user-data${i}`)}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 240_000, killSignal: "SIGKILL" });
-        const printed = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => !/shared_image_manager|ProduceMemory/.test(l)).join("\n");
-        expect(existsSync(out), `shard ${i + 1} of ${SHARDS}: status ${String(r.status)}, signal ${String(r.signal)}${r.error !== undefined ? `, ${r.error.message}` : ""}\n${printed.length > 3000 ? `${printed.slice(0, 1200)}\n...\n${printed.slice(-1800)}` : printed}`).toBe(true);
-        got.push(...(JSON.parse(readFileSync(out, "utf8")) as Measured[]));
-      }
+        const r = await runElectron([`--user-data-dir=${join(dir, `user-data${i}`)}`, join(import.meta.dir, "sealed-layout", "main.mjs")], env, 240_000);
+        const printed = r.printed.split("\n").filter((l) => !/shared_image_manager|ProduceMemory/.test(l)).join("\n");
+        expect(existsSync(out), `shard ${i + 1} of ${SHARDS}: status ${String(r.status)}, signal ${String(r.signal)}${r.error !== undefined ? `, ${r.error}` : ""}\n${printed.length > 3000 ? `${printed.slice(0, 1200)}\n...\n${printed.slice(-1800)}` : printed}`).toBe(true);
+        return JSON.parse(readFileSync(out, "utf8")) as Measured[];
+      };
+      // Every shard is waited for, whatever another one said, so none is still writing when the folder goes.
+      const done = await Promise.allSettled(Array.from({ length: SHARDS }, (_, i) => shard(i)));
+      for (const d of done) if (d.status === "rejected") throw d.reason;
+      const got = done.flatMap((d) => (d.status === "fulfilled" ? d.value : []));
       expect(got).toHaveLength(all.length * 2);
       const faults: string[] = [];
       for (const m of got) {
