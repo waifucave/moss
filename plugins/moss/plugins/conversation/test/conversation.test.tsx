@@ -1047,6 +1047,21 @@ describe("approvals", () => {
     expect(line()).toContain("trying again (4 of 10)");
   });
 
+  test("a card answered with a press in it leaves the keyboard with the conversation, not with nobody", async () => {
+    const { container, rerenderWith } = await renderSettled({ items: APPROVAL_PENDING });
+    const frame = container.querySelector<HTMLIFrameElement>("iframe[data-moss-sealed]")!;
+    frame.focus();
+    expect(document.activeElement).toBe(frame);
+    const taken: unknown[] = [];
+    const focus = document.body.focus;
+    document.body.focus = function (o) { taken.push(o); focus.call(this, o); };
+    try {
+      await rerenderWith({ items: [user(at(0, 1, 0), "go on")] });
+      expect(taken).toEqual([{ preventScroll: true }]);
+      expect(document.activeElement).toBe(document.body);
+    } finally { document.body.focus = focus; document.body.removeAttribute("tabindex"); }
+  });
+
   test("a card is seen once it is whole: held back until its last frame is in, then for good; one that never gets there is shown after a moment", async () => {
     const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
     const card = () => container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;

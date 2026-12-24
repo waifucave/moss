@@ -193,6 +193,15 @@ function trackFocus(): void {
   typing = follow((el) => { lastFocused = el; });
 }
 let typing: ReturnType<typeof follow> | undefined;
+/** What had the keyboard is taken away (a sealed card answered with a press in it): this document has it again, at the element it last had. Nobody left, yet
+ *  without this a key went nowhere and the document read as one nobody looks at, until the next press. */
+function keepFocus(): void {
+  if (typeof document === "undefined" || (document.activeElement !== null && document.activeElement !== document.body)) return;
+  restoreFocus();
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (!document.body.hasAttribute("tabindex")) document.body.tabIndex = -1;
+  document.body.focus({ preventScroll: true });
+}
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -2329,6 +2338,12 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
+  const drawnFrame = absent || src === undefined ? undefined : src;
+  useLayoutEffect(() => {
+    const at = frame.current;
+    // (Read as it goes: once it is out of the document, nothing says that the keyboard was in it.)
+    return () => { if (at !== null && document.activeElement === at) queueMicrotask(keepFocus); };
+  }, [drawnFrame]);
   const ready = src !== undefined && loaded && box.height !== undefined;
   useEffect(() => {
     onReady?.(absent || ready);

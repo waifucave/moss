@@ -212,11 +212,11 @@ export async function run(ctx: Ctx): Promise<void> {
     ] },
     { phrase: "Go through every page and tell me which ones load their list twice", title: "Pages that load twice", rounds: (k) => k < 12
       ? { think: `Page ${k + 1} next.`, text: k % 3 === 0 ? long(k + 1) : k % 3 === 1 ? `Page ${k + 1} is fine.` : undefined, calls: [read(`src/pages/${parts[k * 2]}.ts`), read(`src/pages/${parts[k * 2 + 1]}.ts`), ...(k % 4 === 2 ? [bash("sleep 2; grep -rn order src/pages | head -20", "Look for the order of the pages")] : [])], pace: 24 }
-      : k === 12 ? { text: `${Array.from({ length: 9 }, (_, i) => `**Page ${i + 1}.** ${long(i + 1)}`).join("\n\n")}\n\nThat is all of them.`, pace: 22 } : undefined },
+      : k === 12 ? { text: `${Array.from({ length: 9 }, (_, i) => `**Page ${i + 1}.** ${long(i + 1)}`).join("\n\n")}\n\nThat is all of them.`, pace: 60 } : undefined },
     { phrase: "And look at the footer too", rounds: [{ text: "The footer is one file for all pages, so it loads once. Nothing to change there." }] },
     { phrase: "Only the first six pages, please", rounds: [{ text: "Then it is pages 1, 4 and 6. The others in that half load their list once." }] },
     { phrase: "Go on where you were", rounds: [{ text: "I was at the last pages.", calls: [read("src/pages/part-24.ts")] }, { text: "Page 24 loads its list once. So it stays with pages 1, 4 and 6." }] },
-    { phrase: "Put a note about it on my desktop", rounds: [{ text: "I’ll write it beside your folder, so I ask you first.", calls: [bash(`mkdir -p ~/Desktop && printf 'Pages 1, 4 and 6 load twice\\n' > ~/Desktop/pages.txt && cat ~/Desktop/pages.txt`, "Write the note on your desktop")] }, { text: "The note is on your desktop: `pages.txt`." }] },
+    { phrase: "Put a note about it on my desktop", rounds: [{ text: "I’ll write it beside your folder, so I ask you first.", calls: [{ tool: "Write", input: { file_path: join(userHome, "Desktop", "pages.txt"), content: "Pages 1, 4 and 6 load twice\n" } }] }, { text: "The note is on your desktop: `pages.txt`." }] },
     { phrase: "Set the shop up for a second language", rounds: [
       { text: "Two things decide how I do this.", calls: [{ tool: "AskUserQuestion", input: { questions: [
         { question: "Which language comes first?", header: "Language", multiSelect: false, options: [{ label: "Portuguese", description: "Most of your visitors after English" }, { label: "German", description: "The longest words, so the layout is tested too" }, { label: "Japanese", description: "Needs another typeface" }] },
@@ -306,8 +306,16 @@ export async function run(ctx: Ctx): Promise<void> {
     const auth = await until("the sign-in's door", 90_000, async () => rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined), 500);
     await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
     await tree();
-    await sleep(1500);
-    for (const d of await cdp.documents()) { const c = await cdp.centerOf(d.session, "[data-moss-welcome=skip]").catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y).catch(() => undefined); break; } }
+    // The setup guide goes, as a person passes over it; it may come a moment after the window, and nothing is walked under it.
+    const guide = async () => { for (const d of await cdp.documents()) if (await cdp.evaluate(d.session, "[...document.querySelectorAll('[data-moss-welcome-step]')].some((e) => e.getBoundingClientRect().width > 0)").catch(() => false) === true) return d.session; return undefined; };
+    let clear = 0;
+    await until("the setup guide passed over", 60_000, async () => {
+      const at = await guide();
+      if (at === undefined) return ++clear >= 6 ? true : undefined;
+      clear = 0;
+      for (const sel of ["[data-moss-welcome=skip]", "[data-moss-welcome=begin]"]) { const c = await cdp.centerOf(at, sel).catch(() => undefined); if (c !== undefined) { await cdp.click(at, c.x, c.y).catch(() => undefined); break; } }
+      return undefined;
+    }, 700);
     treeSession = undefined;
     await sleep(1500);
   }

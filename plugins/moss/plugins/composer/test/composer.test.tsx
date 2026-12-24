@@ -418,6 +418,15 @@ describe("model, voice and actions", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  test("a press on Send leaves the cursor in the box, so the next words go there; a finger's press doesn't bring the keyboard up", () => {
+    setup({ value: "and use staging" });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    (document.activeElement as HTMLElement).blur();
+    fireEvent(screen.getByRole("button", { name: "Send" }), Object.assign(new MouseEvent("click", { bubbles: true, cancelable: true }), { pointerType: "touch" }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   test("Send and Stop never look alike", () => {
     setup({ value: "and use staging", running: true, onStop: () => undefined });
     const send = screen.getByRole("button", { name: "Send" });

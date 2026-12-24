@@ -489,7 +489,7 @@ export function Composer(props: ComposerProps) {
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
-      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
+      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={(e) => { send(); if ((e.nativeEvent as PointerEvent).pointerType !== "touch") field.current?.focus({ preventScroll: true }); }}>
         <IconArrowUp />
       </button>
     ),
