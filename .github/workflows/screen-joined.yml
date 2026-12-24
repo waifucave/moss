@@ -124,6 +124,12 @@ jobs:
       MOSS_ACCEPT_TIME_SCALE: "3"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # As the other Mac jobs that time something: a new runner indexes itself for minutes, and in one run that left the screen one picture a second.
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "600"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
