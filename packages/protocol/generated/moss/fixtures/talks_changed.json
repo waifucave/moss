@@ -6,7 +6,7 @@
       "id": "talk_1",
       "session": "s_code_1",
       "environment": "Studio",
-      "plugin": "moss/voice",
+      "plugin": "moss/speaker",
       "since": 1781270000000,
       "until": 1781273900000
     }

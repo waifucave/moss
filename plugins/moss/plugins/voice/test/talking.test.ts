@@ -152,14 +152,14 @@ describe("a voice that talks by itself", () => {
     t.event({ type: "words", who: "voice", turn: "v1", text: "Shall I run them?", settled: true });
     t.event({ type: "ask", id: "w1", text: "Run the test suite.", since: [{ who: "voice", text: "Shall I run them?" }, { who: "person", text: "Yes, do." }] });
     await until(() => t.said.length === 1);
-    expect(t.said[0]).toEqual({ text: "Yes, do.", voice: { asks: "Run the test suite.", said: "Shall I run them?" } });
+    expect(t.said[0]).toEqual({ text: "Yes, do.", through: { asks: "Run the test suite.", said: "Shall I run them?" } });
     t.agent(MESSAGE, BEGAN, ENDED);
     await until(() => t.pieces.length === 1);
     expect(t.pieces[0]).toMatchObject({ ask: "w1", text: "The agent ended its turn without an answer.", end: true });
     t.event({ type: "words", who: "voice", turn: "v2", text: "It is", settled: true, cut: true });
     t.event({ type: "ask", id: "w2", text: "Look again.", since: [] });
     await until(() => t.said.length === 2);
-    expect(t.said[1]).toEqual({ text: "Look again.", cut: {}, voice: { asks: "Look again." } });
+    expect(t.said[1]).toEqual({ text: "Look again.", cut: {}, through: { asks: "Look again." } });
     t.agent(MESSAGE, BEGAN, { type: "agent_error", message: "secret detail" });
     await until(() => t.pieces.length === 2);
     expect(t.pieces[1]!.text).toBe("The agent couldn't finish: something went wrong. The screen says what.");

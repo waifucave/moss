@@ -69,17 +69,17 @@ export class Talks {
   }
 
   /** What the person said, from the talk's own plugin. */
-  async say(plugin: string, id: string, words: { text: string; cut?: { heard?: string; unheard?: string }; voice?: { asks: string; said?: string } }): Promise<{ seq: number }> {
+  async say(plugin: string, id: string, words: { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }): Promise<{ seq: number }> {
     const { talk, device } = this.#mine(plugin, id);
     const text = words.text.trim();
     if (text === "") throw new ContractError("invalid", "a message needs text");
     if (text.length > SPOKEN_MAX) throw new ContractError("invalid", `a spoken message is at most ${SPOKEN_MAX} characters`);
-    const { cut, voice } = words;
+    const { cut, through } = words;
     // Of a long answer the end of what was heard and the beginning of what wasn't.
     const last = (s: string): string => s.slice(-CUT_MAX).toWellFormed(), first = (s: string): string => s.slice(0, CUT_MAX).toWellFormed();
     const spoken: SpokenWords = {
       ...(cut === undefined ? {} : { cut: { ...(cut.heard !== undefined ? { heard: last(cut.heard) } : {}), ...(cut.unheard !== undefined ? { unheard: first(cut.unheard) } : {}) } }),
-      ...(voice === undefined ? {} : { voice: { asks: first(voice.asks), ...(voice.said !== undefined ? { said: last(voice.said) } : {}) } }),
+      ...(through === undefined ? {} : { through: { asks: first(through.asks), ...(through.said !== undefined ? { said: last(through.said) } : {}) } }),
     };
     return this.o.send(talk.session, { text, spoken, clientMessageId: `spoken-${randomUUID()}`, ...(device !== undefined ? { device } : {}) });
   }

@@ -82,6 +82,7 @@ export const KEEP: RegExp[] = [
   // the press check and the refusals
   kp(String.raw`press: a mouse down was recorded in window ${N} at -?${N},-?${N}`),
   kp(String.raw`press: a pointerdown was reported in window ${N} with no press to take it`),
+  kp(String.raw`talk: refused \((?:not a session|MOSS Code isn't running|the frame reported no user activation)\)(?: \(\d{1,6} like it left out\))?`),
   kp(String.raw`send: refused \((?:not a place the user's words go|MOSS Code isn't running|the frame reported no user activation)\)(?: \(\d{1,6} like it left out\))?`),
   kp(String.raw`overlap: (?:the OS window list wasn't read for a press \((?:no window list here|no window id)\); the in-page check stands alone|the OS window list read for a press \(${N} above, ${N} of this program's own(?:; headless: its own only)?(?:; no point: a keyboard press)?\))`),
   // sealed pages and cards
@@ -175,8 +176,10 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^layers: no icon for .*/, "layers: no icon for a plugin"],
   [/^layer: .*/, "layer: an error in a plugin's layer (text not kept)"],
   [/^press: a call from frame \S+ found no press of its own\b.*/, "press: a call from a frame found no press of its own"],
+  [/^talk: refused \(.*/, "talk: refused (the reason isn't kept in the file)"],
   [/^send: refused \(.*/, "send: refused (the reason isn't kept in the file)"],
   [/^send: the core refused user\.send\b.*/, "send: the core refused user.send"],
+  [/^send: the core refused talk\.open\b.*/, "send: the core refused talk.open"],
   [/^sealed: answer refused \(a window lies over the button\b.*/, "sealed: answer refused (a window lies over the button)"],
   [/^sealed: answer held back \(this desktop's answer key isn't registered\b.*/, "sealed: answer held back (this desktop's answer key isn't registered)"],
   [/^sealed: answer refused at handler\b.*/, "sealed: answer refused at handler"],

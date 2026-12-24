@@ -158,6 +158,7 @@ const KEPT: string[] = [
   "send: refused (not a place the user's words go)",
   "send: refused (MOSS Code isn't running) (3 like it left out)",
   "send: refused (the frame reported no user activation)",
+  "talk: refused (the frame reported no user activation) (3 like it left out)",
   "overlap: the OS window list wasn't read for a press (no window id); the in-page check stands alone",
   "overlap: the OS window list read for a press (2 above, 1 of this program's own; headless: its own only; no point: a keyboard press)",
   "sealed: answer refused (the button was covered or not shown at the press)",
@@ -284,6 +285,8 @@ const REDUCED: [string, string][] = [
   [`send: refused (images: ${SECRET})`, "send: refused (the reason isn't kept in the file)"],
   [`send: refused (the main process saw no key press or click land in this frame just before (${SECRET}))`, "send: refused (the reason isn't kept in the file)"],
   [`send: the core refused user.send (${SECRET} for ${BOT})`, "send: the core refused user.send"],
+  [`send: the core refused talk.open (${SECRET} for ${BOT})`, "send: the core refused talk.open"],
+  [`talk: refused (the main process saw no key press or click land in this frame just before (${SECRET}))`, "talk: refused (the reason isn't kept in the file)"],
   [`sealed: answer refused (a window lies over the button: ${BOT}'s window)`, "sealed: answer refused (a window lies over the button)"],
   [`sealed: answer held back (this desktop's answer key isn't registered: ${SECRET})`, "sealed: answer held back (this desktop's answer key isn't registered)"],
   [`sealed: answer refused at handler (${SECRET})`, "sealed: answer refused at handler"],
@@ -480,7 +483,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 209, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 210, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

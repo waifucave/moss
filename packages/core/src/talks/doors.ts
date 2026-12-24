@@ -30,14 +30,14 @@ export function talkApi(talks: () => Talks): ApiHandlers {
   return {
     "talks.say": (ctx, args) => {
       const id = stringArg(args, 0, "the talk", 64);
-      const w = (typeof args[1] === "object" && args[1] !== null ? args[1] : {}) as { text?: unknown; cut?: unknown; voice?: unknown };
+      const w = (typeof args[1] === "object" && args[1] !== null ? args[1] : {}) as { text?: unknown; cut?: unknown; through?: unknown };
       if (typeof w.text !== "string") throw new ContractError("invalid", "what was said is text");
       const c = (typeof w.cut === "object" && w.cut !== null ? w.cut : undefined) as { heard?: unknown; unheard?: unknown } | undefined;
-      const v = (typeof w.voice === "object" && w.voice !== null ? w.voice : undefined) as { asks?: unknown; said?: unknown } | undefined;
+      const v = (typeof w.through === "object" && w.through !== null ? w.through : undefined) as { asks?: unknown; said?: unknown } | undefined;
       return talks().say(ctx.pluginId, id, {
         text: w.text,
         ...(c === undefined ? {} : { cut: { ...(typeof c.heard === "string" ? { heard: c.heard } : {}), ...(typeof c.unheard === "string" ? { unheard: c.unheard } : {}) } }),
-        ...(typeof v?.asks !== "string" ? {} : { voice: { asks: v.asks, ...(typeof v.said === "string" ? { said: v.said } : {}) } }),
+        ...(typeof v?.asks !== "string" ? {} : { through: { asks: v.asks, ...(typeof v.said === "string" ? { said: v.said } : {}) } }),
       });
     },
     "talks.close": (ctx, args) => { talks().close(ctx.pluginId, stringArg(args, 0, "the talk", 64)); },

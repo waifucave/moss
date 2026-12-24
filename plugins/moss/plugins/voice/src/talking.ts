@@ -14,7 +14,7 @@ import { CUT, EVENT, frame, frames, SOUND } from "./frames";
 type Event = Record<string, unknown> & { type: string };
 type Line = { who: "person" | "voice"; text: string };
 export interface AnswerPiece { answer: string; ask?: string; text?: string; flush?: true; end?: true; drop?: true }
-export interface Said { text: string; cut?: { heard?: string; unheard?: string }; voice?: { asks: string; said?: string } }
+export interface Said { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }
 
 /** What the window can show of it: the whole state, each time it changes. */
 export interface TalkState {
@@ -249,7 +249,7 @@ export class Talking {
     this.#asks.push(ask);
     this.#show({ phase: "thinking" });
     try {
-      await this.d.say({ text, ...(cut !== undefined ? { cut } : {}), ...(this.#itself ? { voice: { asks: asks || text, ...(said !== "" ? { said: said.slice(-CUT_MAX) } : {}) } } : {}) });
+      await this.d.say({ text, ...(cut !== undefined ? { cut } : {}), ...(this.#itself ? { through: { asks: asks || text, ...(said !== "" ? { said: said.slice(-CUT_MAX) } : {}) } } : {}) });
     } catch (err) {
       const at = this.#asks.indexOf(ask);
       if (at >= 0) this.#asks.splice(at, 1);

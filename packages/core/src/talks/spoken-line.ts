@@ -3,7 +3,7 @@
 import type { SpokenWords } from "@waifucave/moss-protocol";
 
 const SAID = "Said aloud in a live conversation and written down by a machine: a word may be misheard. The answer is spoken as it is written.";
-const BY_VOICE = "Said aloud in a live conversation and written down by a machine: a word may be misheard. A voice model talks with the person and hands work over; it retells the answer in its own words.";
+const THROUGH = "Said aloud in a live conversation and written down by a machine: a word may be misheard. A voice model talks with the person and hands work over; it retells the answer in its own words.";
 const HEARD_MAX = 300, UNHEARD_MAX = 1_500;
 /** One line in quotes that nothing in it can end. */
 const quoted = (text: string): string => JSON.stringify(text.replace(/\s+/g, " ").trim());
@@ -12,8 +12,8 @@ const first = (text: string, most: number): string => (text.length <= most ? tex
 
 export function spokenLine(spoken: SpokenWords | undefined): string | undefined {
   if (spoken === undefined) return undefined;
-  const { voice } = spoken;
-  const said = voice === undefined ? SAID : [BY_VOICE, ...(voice.said !== undefined && voice.said.trim() !== "" ? [`It said before: ${quoted(newest(voice.said, HEARD_MAX))}.`] : []), `It asks: ${quoted(first(voice.asks, UNHEARD_MAX))}.`].join(" ");
+  const { through } = spoken;
+  const said = through === undefined ? SAID : [THROUGH, ...(through.said !== undefined && through.said.trim() !== "" ? [`It said before: ${quoted(newest(through.said, HEARD_MAX))}.`] : []), `It asks: ${quoted(first(through.asks, UNHEARD_MAX))}.`].join(" ");
   if (spoken.cut === undefined) return `[${said}]`;
   const { heard, unheard } = spoken.cut;
   const cut = heard === undefined ? "How much of it was heard isn't known."

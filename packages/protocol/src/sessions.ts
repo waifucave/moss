@@ -1710,10 +1710,10 @@ export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).null
 export const ReplyBubbleEvent = sessionEvent("reply_bubble", { text: utf16(1_000_000, 1), first: z.boolean() });
 /** On a message the person said aloud in a talk (`talk.open`): a machine wrote it down, so a word may be misheard. `cut`: with it they talked over the answer
  *  before. `heard` is how much of that answer had sounded and `unheard` what hadn't, as far as the voice can tell; neither: it can't.
- *  `voice`: a voice model talks with the person and hands work over: `asks` is what it wants done, in its own words, and `said` what it said to them just before. */
+ *  `through`: a voice model talks with the person and hands work over: `asks` is what it wants done, in its own words, and `said` what it said to them just before. */
 export const SpokenWords = z.object({
   cut: z.object({ heard: utf16(2_000).optional(), unheard: utf16(2_000).optional() }).optional(),
-  voice: z.object({ asks: utf16(2_000), said: utf16(2_000).optional() }).optional(),
+  through: z.object({ asks: utf16(2_000), said: utf16(2_000).optional() }).optional(),
 });
 export type SpokenWords = z.infer<typeof SpokenWords>;
 

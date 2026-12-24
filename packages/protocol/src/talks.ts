@@ -58,7 +58,7 @@ export const TALK_EVENTS = {
     type: "talks_changed", owner: "D", roles: ["app", "cli"], schema: TalksChangedEvent,
     fixture: {
       type: "talks_changed", ts: 1781270000000,
-      talks: [{ id: "talk_1", session: "s_code_1", environment: "Studio", plugin: "moss/voice", since: 1781270000000, until: 1781273900000 }],
+      talks: [{ id: "talk_1", session: "s_code_1", environment: "Studio", plugin: "moss/speaker", since: 1781270000000, until: 1781273900000 }],
     },
     doc: "A talk began or ended: all that are open now. The window shows on the session that it listens, and a press there ends it.",
   }),

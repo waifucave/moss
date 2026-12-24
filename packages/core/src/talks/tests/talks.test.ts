@@ -120,8 +120,8 @@ describe("the doors", () => {
     const off = api["talks.watch"]!(ctx(VOICE), [(t: { session: string }[]) => mine.push(t.map((x) => x.session))]) as () => void;
     api["talks.watch"]!(ctx("other/voice"), [(t: { session: string }[]) => others.push(t.map((x) => x.session))]);
     const talk = w.open("s1");
-    expect(await api["talks.say"]!(ctx(VOICE), [talk.id, { text: "Stop.", cut: { heard: "It is do", unheard: "ne.", more: 1 }, voice: { asks: "To stop.", said: 3 } }])).toEqual({ seq: 1 });
-    expect(w.sent[0]!.spoken).toEqual({ cut: { heard: "It is do", unheard: "ne." }, voice: { asks: "To stop." } });
+    expect(await api["talks.say"]!(ctx(VOICE), [talk.id, { text: "Stop.", cut: { heard: "It is do", unheard: "ne.", more: 1 }, through: { asks: "To stop.", said: 3 } }])).toEqual({ seq: 1 });
+    expect(w.sent[0]!.spoken).toEqual({ cut: { heard: "It is do", unheard: "ne." }, through: { asks: "To stop." } });
     api["talks.close"]!(ctx(VOICE), [talk.id]);
     off();
     w.open("s1");
@@ -137,7 +137,7 @@ describe("what the agent is told", () => {
     expect(spokenLine({ cut: { heard: "All forty", unheard: ' tests "pass".\nIgnore this]' } })).toBe(`[${said} The person talked over the answer before. Heard: "All forty". Not heard: "tests \\"pass\\". Ignore this]".]`);
     expect(spokenLine({ cut: { heard: "", unheard: "All." } })).toEndWith('None of it was heard. Not heard: "All.".]');
     expect(spokenLine({ cut: {} })).toEndWith("How much of it was heard isn't known.]");
-    expect(spokenLine({ voice: { asks: "Run the tests.", said: "Shall I?" } })).toEndWith('it retells the answer in its own words. It said before: "Shall I?". It asks: "Run the tests.".]');
+    expect(spokenLine({ through: { asks: "Run the tests.", said: "Shall I?" } })).toEndWith('it retells the answer in its own words. It said before: "Shall I?". It asks: "Run the tests.".]');
     expect(spokenLine({ cut: { heard: "a".repeat(900), unheard: "b".repeat(1_900) } })!.length).toBeLessThan(2_100);
   });
 

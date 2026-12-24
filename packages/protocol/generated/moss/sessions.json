@@ -13365,7 +13365,7 @@
                 }
               }
             },
-            "voice": {
+            "through": {
               "type": "object",
               "properties": {
                 "asks": {

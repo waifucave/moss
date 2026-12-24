@@ -59,7 +59,7 @@ test("a talk through it: the person's words go to the session, the agent's answe
   from({ type: "session.input_transcript.delta", offset_ms: 100, delta: "Do the tests pass?" });
   from({ type: "session.delegation.created", offset_ms: 900, delegation: { id: "item_1", target: "client" } });
   await until(() => said.length === 1);
-  expect(said).toEqual([{ text: "Do the tests pass?", voice: { asks: "Do the tests pass?" } }]);
+  expect(said).toEqual([{ text: "Do the tests pass?", through: { asks: "Do the tests pass?" } }]);
   for (const e of [{ type: "user_message", text: "x", spoken: {}, disposition: "turn" }, { type: "turn_started" }, { type: "assistant_delta", delta: "All forty pass." }, { type: "turn_completed", stopReason: "end_turn" }]) session(e);
   await until(() => sent.some((m) => m.type === "session.commentary.append"));
   expect(sent.find((m) => m.type === "session.commentary.append")).toMatchObject({ delegation_id: "item_1", content: "All forty pass." });

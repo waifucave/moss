@@ -711,9 +711,9 @@ export interface TalksApi {
   /** Hears this plugin's open talks, now and each time one begins or ends. */
   watch(listener: (talks: OpenTalk[]) => void): Unsubscribe;
   /** What the person said. `cut`: with it they talked over the agent's answer before: how much of that had sounded and what hadn't, where the voice can tell. The
-   *  engine tells the agent so, in its own words. `voice`, where a voice model talks with the person and hands work over: what it asks for, and what it said to them just
+   *  engine tells the agent so, in its own words. `through`, where a voice model talks with the person and hands work over: what it asks for, and what it said to them just
    *  before; `text` is then still the person's own words. */
-  say(talk: string, words: { text: string; cut?: { heard?: string; unheard?: string }; voice?: { asks: string; said?: string } }): Promise<{ seq: number }>;
+  say(talk: string, words: { text: string; cut?: { heard?: string; unheard?: string }; through?: { asks: string; said?: string } }): Promise<{ seq: number }>;
   close(talk: string): Promise<void>;
 }
 
