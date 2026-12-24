@@ -121,6 +121,7 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
   // As on a person's own computer: the run's home is `.moss` in its user's home (`ownFolder`).
   const own = join(ctx.userHome, "MOSS", "Library");
   if (existsSync(own)) fail(`${own} is there before anything was saved`);
+  await toList(ctx);
   await press(ctx, "New", ".cl-library .cl-page__button[data-main]", "New");
   await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
   const editor = await until("the new sheet's editor", 240_000, async () => {
