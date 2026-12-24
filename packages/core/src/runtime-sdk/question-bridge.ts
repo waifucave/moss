@@ -73,6 +73,8 @@ export interface AskUserQuestionDeps {
   threadId?: string;
   questions: QuestionBroker;
   emit: (event: NewSessionEvent) => void;
+  /** Once the drive holds what was emitted; false when it refused. Someone's answer goes to the agent only then. */
+  kept?: () => Promise<boolean>;
   log?: BridgeLogger;
   now?: () => number;
   /** How long a question waits for its answer before it resolves unanswered (`by: "timeout"`, a
@@ -265,6 +267,10 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
         ...(notes ? { notes } : {}),
         ...(skipped ? { skipped: true } : {}),
       });
+    }
+
+    if ((skipped || Object.keys(answers).length > 0) && await deps.kept?.() === false) {
+      return { behavior: "deny", message: `${ASK_USER_QUESTION_TOOL} was not answered: the person's answer couldn't be saved on this environment.` };
     }
 
     // Fail closed: no answers (timeout, abort, emit-failure, or a genuinely empty response) is a

@@ -124,7 +124,7 @@ describe("files", () => {
     expect(events[2]!["of"]).toBeUndefined();
     expect(events[2]!["message"]).not.toBe(events[0]!["message"]);
     // Taken back, a message goes with its files.
-    t.side.host.changeSaid(LUNA, String(events[0]!["message"]), null);
+    await t.side.host.changeSaid(LUNA, String(events[0]!["message"]), null);
     expect(t.page().filter((e) => e.type === "assistant_message" || e.type === "reply_files")).toHaveLength(1);
     await t.close();
   });

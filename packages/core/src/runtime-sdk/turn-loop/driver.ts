@@ -40,6 +40,7 @@ import { open, stat as statAsync, unlink, type FileHandle } from "node:fs/promis
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { runtimeGit } from "../../platform/git-program";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { ToolWords } from "@waifucave/clover-agent-sdk";
 import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
@@ -69,7 +70,7 @@ import { MEMORY_GONE } from "../../agents/heard";
 import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
-import { toolsLoadingNote } from "./plugin-mcp";
+import { toolsLoadingNote, toolsNotAnsweredNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
 import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { SUGGEST_NAME } from "../../registry/suggest";
@@ -373,7 +374,7 @@ export interface BotDriverDeps {
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
   getFile?(ctx: BotSessionContext, elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean | Promise<boolean>;
   /** A bot's own conversation: what the bot writes stays its own, and it messages the person with a tool (`bots/messages/`). Left out, with the local model,
    *  and with a model that takes no tools: what it writes is what the person reads, as it was. */
   messages?: PersonMessages;
@@ -396,13 +397,13 @@ export interface BotDriverDeps {
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
-   *  right after sees its tools (`PluginMcp.settled`). */
+   *  right after sees its tools (`PluginMcp.settled`). Answers the names of the plugins the turn goes on without an answer from. */
   mcp?: { servers(ctx: BotSessionContext, o?: { oneHome?: boolean }): readonly BotMcpServer[]; runner: McpRunner;
     /** The tools only other computers have (`PluginMcp.remoteOnly`), for an attached session's `Glossary` and `run_tool`. */
     remoteOnly?(ctx: BotSessionContext): readonly BotMcpServer[];
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
-    level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
+    level?(ctx: BotSessionContext): Level | undefined; settled?(signal: AbortSignal | undefined, ctx: BotSessionContext): Promise<readonly string[] | void>;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
@@ -2482,6 +2483,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
+      ...runtimeGit(),
       // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
       ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
@@ -3157,7 +3159,7 @@ export class BotSessionDriver implements SessionDriver {
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
-    await this.#d.mcp?.settled?.(ctl.signal).catch(() => {});
+    const silent = await this.#d.mcp?.settled?.(ctl.signal, this.#ctx).catch(() => undefined) ?? [];
     const loading = this.#d.mcp?.takeFirstTurnLeft?.() ?? [];
     try {
       inc = await this.#ensureOpen();
@@ -3186,7 +3188,7 @@ export class BotSessionDriver implements SessionDriver {
       this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading);
+      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading, silent);
     } finally {
       book.closed = true;
       offFold();
@@ -3194,7 +3196,7 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** A host turn once its input went through the hooks: its runtime turns, then its end. */
-  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = []): Promise<TurnEnd> {
+  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string, loading: readonly string[] = [], silent: readonly string[] = []): Promise<TurnEnd> {
     const hs = this.#hookSession;
     // Interrupted while its input went through the hooks: nothing is pushed, and what a reopen carried waits for the next turn.
     if (ctl.signal.aborted) return { reason: "interrupted" };
@@ -3215,6 +3217,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
       ...(loading.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools loading", text: toolsLoadingNote(loading) }, this.#ctx.kind)]),
+      ...(silent.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Tools not read again", text: toolsNotAnsweredNote(silent) }, this.#ctx.kind)]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
       ...(earlier === undefined ? [] : [earlier]),

@@ -149,8 +149,8 @@ describe("a bot as engine data", () => {
     const said = b.host.say(session, { text: "It leaves at 9:14." });
     await flush();
     const { message } = (await said) as { message: { id: string } };
-    b.host.changeSaid(session, message.id, "It leaves at 9:40.");
-    b.host.changeSaid(session, message.id, null);
+    await b.host.changeSaid(session, message.id, "It leaves at 9:40.");
+    await b.host.changeSaid(session, message.id, null);
     expect(rows.slice(-4)).toEqual(["when does it leave?", "It leaves at 9:14.", "It leaves at 9:40.", "when does it leave?"]);
     await b.shutdown();
   });

@@ -126,7 +126,7 @@ export interface DoorHost {
   /** `get_file` for this session (`sessions/get-file-tool.ts`); `elsewhere`: it is attached to another environment now. */
   getFile?(elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, at the call's place in this session's conversation. */
-  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean;
+  recordReplyFiles?(entries: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean | Promise<boolean>;
   /** Every environment it has been attached to (`TreeRouter.visitedRecord`): the host keeps it with the attach record. */
   visitedChanged?(visited: readonly string[]): void;
 }

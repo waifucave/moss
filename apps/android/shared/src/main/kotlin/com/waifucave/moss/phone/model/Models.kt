@@ -613,6 +613,8 @@ enum class StartError {
 class StartException(val error: StartError) : Exception(error.name)
 /** An environment said why it didn't do it, in words for the person. */
 class EnvironmentRefused(val words: String) : Exception(words)
+/** Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told. */
+class StartedElsewhere(val session: String, val words: String) : Exception(words)
 
 // Composer
 

@@ -105,16 +105,16 @@ describe("the sessions area's methods", () => {
     // A phone reads and follows the same: reactions, a corrected message with its new words, and one taken back gone.
     const live: WireEvent[] = [];
     await call(M.sessionAttach, { id: "b_alpha" }, thePhone, { stream: { send: (e: WireEvent) => live.push(e), follows: new Map() } });
-    b.host.changeSaid("b_alpha", message, "Tuesday is the dentist.");
+    await b.host.changeSaid("b_alpha", message, "Tuesday is the dentist.");
     await call(M.sessionReact, { id: "b_alpha", message, emoji: "\u{1F44D}" }, thePhone);
     expect(live.filter((e) => e["message"] === message).map((e) => [e.type, e["text"] ?? e["emoji"]])).toEqual([["message_changed", "Tuesday is the dentist."], ["message_reaction", "\u{1F44D}"]]);
     // The line over files sent without words is corrected as a page has it; one taken back leaves its place.
-    b.host.recordReplyFiles("b_alpha", [{ n: 1, name: "plan.pdf", kind: "file", state: "ok", written: "/x/plan.pdf" }], "The plan", {});
+    await b.host.recordReplyFiles("b_alpha", [{ n: 1, name: "plan.pdf", kind: "file", state: "ok", written: "/x/plan.pdf" }], "The plan", {});
     const files = (await page()).find((e) => e.type === "reply_files")!;
-    b.host.changeSaid("b_alpha", String(files["message"]), "p".repeat(600));
+    await b.host.changeSaid("b_alpha", String(files["message"]), "p".repeat(600));
     expect([live.at(-1)!["of"], String(live.at(-1)!["text"]).length]).toEqual([files.seq, 500]);
     expect((await page()).find((e) => e.type === "reply_files")!["caption"]).toBe(live.at(-1)!["text"] as string);
-    b.host.changeSaid("b_alpha", String(files["message"]), null);
+    await b.host.changeSaid("b_alpha", String(files["message"]), null);
     expect(live.at(-1)).toMatchObject({ type: "message_delivery", state: "not_delivered", takenBack: true, message: files["message"] as string, messages: [files.seq] });
     expect((await page()).filter((e) => e.seq === files.seq)).toEqual([expect.objectContaining({ type: "message_gone", message: files["message"] as string, by: "bot" })]);
     const phones = (await call(M.sessionHistory, { id: "b_alpha", limit: 100 }, thePhone)).events as WireEvent[];

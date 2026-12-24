@@ -40,7 +40,7 @@ describe("the rows a log names", () => {
 interface J { name: string; conclusion: string | null; log?: string; failed?: string[] }
 interface R { title?: string; file?: string; sha: string; hour: number; conclusion: string | null; status?: string; jobs?: J[] }
 const WIN = "CI · acceptance-windows · all";
-function github(runs: R[], o: { bad?: number } = {}): Doors & { asked: string[] } {
+function github(runs: R[], o: { bad?: number; compare?: Record<string, { sha: string; parents: string[]; title: string }[]> } = {}): Doors & { asked: string[] } {
   let bad = o.bad ?? 0;
   const asked: string[] = [];
   return {
@@ -52,6 +52,8 @@ function github(runs: R[], o: { bad?: number } = {}): Doors & { asked: string[] 
         if (!args.includes("page=1")) return "";
         return runs.map((r, i) => JSON.stringify({ id: i + 1, path: `.github/workflows/${r.file ?? "ci.yml"}`, display_title: r.title ?? WIN, head_sha: r.sha, status: r.status ?? "completed", conclusion: r.conclusion, created_at: new Date(Date.UTC(2026, 11, 24, r.hour)).toISOString(), html_url: `https://x/runs/${i + 1}` })).join("\n");
       }
+      const pair = /\/compare\/([^?]+)/.exec(path)?.[1];
+      if (pair !== undefined) { if (o.compare?.[pair] === undefined) throw new Error("HTTP 404"); return o.compare[pair].map((c) => JSON.stringify(c)).join("\n"); }
       if (path.includes("/logs")) return runs.flatMap((r) => r.jobs ?? [])[Number(/jobs\/(\d+)\//.exec(path)![1]) - 1]!.log ?? "";
       if (bad-- > 0) throw new Error("HTTP 502");
       const id = Number(/runs\/(\d+)\//.exec(path)![1]), first = runs.slice(0, id - 1).flatMap((r) => r.jobs ?? []).length;
@@ -94,6 +96,18 @@ describe("the last finished run of every kind", () => {
     expect(asText([k])).toContain("red since s2 (2026-12-24 06:00 UTC, 3 runs); passed at s1 (2026-12-24 05:00 UTC)");
   });
 
+  test("the changes that came in between are named once for all reds that share them: the branch's own line, not what a join brought", () => {
+    const runs: R[] = [{ sha: "s9", hour: 9, conclusion: "failure", jobs: [red(1, 2)] }, { sha: "s1", hour: 5, conclusion: "success", jobs: [ok()] }];
+    const commits = [{ sha: "s2", parents: ["s1"], title: "One `fix` @someone" }, { sha: "x1", parents: ["s0"], title: "work on a branch" }, { sha: "s9", parents: ["s2", "x1"], title: "Join the branch" }];
+    const k = windows(github(runs, { compare: { "s1...s9": commits } }));
+    expect(k.between).toEqual([{ green: "s1", red: "s9", changes: [{ sha: "s9", title: "Join the branch" }, { sha: "s2", title: "One `fix` @someone" }] }]);
+    expect(asText([k])).toContain("       2 changes came in after s1, up to s9:\n         s9 Join the branch\n         s2 One `fix` @someone\n");
+    expect(asSummary([k])).toContain("- s2 `One 'fix' @someone`");
+    // Not read is said, never "none"; and a red no run passed before has no such list.
+    expect(asText([windows(github(runs))])).toContain("what came in between s1 and s9 could not be read");
+    expect(windows(github(runs.slice(0, 1))).between).toEqual([]);
+  });
+
   test("red in every run there is: that is said, not a commit it passed at", () => {
     const k = windows(github([{ sha: "s2", hour: 9, conclusion: "failure", jobs: [red(1)] }, { sha: "s1", hour: 8, conclusion: "failure", jobs: [red(1)] }]));
     expect([k.reds[0]!.since.sha, k.reds[0]!.green]).toEqual(["s1", undefined]);
@@ -132,7 +146,7 @@ describe("the last finished run of every kind", () => {
   });
 });
 
-test("the twice-a-day workflow reads the last results whenever it starts runs, with the right to read alone", () => {
+test("the all-day workflow reads the last results whenever it starts runs, with the right to read alone", () => {
   type Job = { needs?: string; if?: string; permissions?: Record<string, string>; steps: { run?: string }[] };
   const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "../../.github/workflows/nightly-lane-int.yml"), "utf8")) as { jobs: Record<string, Job> }).jobs;
   const job = jobs["last-results"]!;

@@ -26,8 +26,8 @@ export interface PersonMessages {
   say(session: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
   /** What was shown of a message that isn't sent after all goes. */
   unsaid(session: string): void;
-  change(session: string, message: string, text: string | null): BotMessage;
-  react(session: string, message: string, emoji: string | null): void;
+  change(session: string, message: string, text: string | null): Promise<BotMessage>;
+  react(session: string, message: string, emoji: string | null): Promise<void>;
   message(session: string, id: string): BotMessage | undefined;
   /** Everything the bot said there so far was shown as it wrote it, and nothing sent with a tool. */
   wayBefore(session: string): boolean;
@@ -164,7 +164,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const was = messages.message(session, id);
       const now = back ? null : await d.out(text!).catch(() => text!), had = new Set(replyImageTargets(was?.text ?? "").map((t) => t.written));
       if (now !== null && replyImageTargets(now).some((t) => !had.has(t.written))) return wrong("Not changed: a correction changes the words only. A new picture goes in a new message.");
-      const m = messages.change(session, id, now);
+      const m = await messages.change(session, id, now);
       return { text: [`${back ? "Taken back" : "Corrected"}: message ${m.id}.${was === undefined ? "" : seen(was) ? " They had seen it before." : " They hadn't seen it yet, as far as MOSS knows."}`, ...meanwhile()].join("\n"), isError: false };
     },
   };
@@ -187,7 +187,7 @@ export function messageTools(d: MessageToolsDeps): CoreToolDef[] {
       const emoji = given === undefined ? null : MessageEmoji.safeParse(given);
       if (emoji !== null && !emoji.success) return wrong("emoji is one emoji.");
       if (messages.message(session, id)?.by === "bot") return wrong("That is your own message; react to one of theirs.");
-      messages.react(session, id, emoji === null ? null : emoji.data);
+      await messages.react(session, id, emoji === null ? null : emoji.data);
       return { text: [emoji === null ? "Your reaction is taken back." : `Reacted ${emoji.data} to message ${id}.`, ...meanwhile()].join("\n"), isError: false };
     },
   };

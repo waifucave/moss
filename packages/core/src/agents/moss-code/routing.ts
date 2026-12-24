@@ -101,7 +101,7 @@ export interface AgentRoutingDeps {
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
   getFile?(s: Pick<AgentRoutingSession, "sessionId" | "bot">, elsewhere: () => boolean): CoreToolDef;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
   /** The MOSS home and this computer's OS: the places MOSS named to a session open here (`tree/engine-places.ts`). */
   home: string;
   os: Os;

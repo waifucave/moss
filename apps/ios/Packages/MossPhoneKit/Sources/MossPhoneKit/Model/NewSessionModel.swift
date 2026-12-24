@@ -83,6 +83,10 @@ public final class NewSessionModel {
     }
     var permission: PermissionLevel?
     var pendingID: String?
+    /// It was started on an environment that can't be reached now: what the person is told. It opens once it is in the list.
+    public private(set) var note: String?
+    /// The person has read it: what they wrote stays.
+    func noted() { note = nil; pendingID = nil }
     var opening = false
     func levelFailed() {
         errorText = "The session was created but the level couldn’t be applied. Your message hasn’t been sent."
@@ -200,6 +204,8 @@ public final class NewSessionModel {
             errorText = "That agent isn't installed on \(place)."
         } catch let refused as EnvironmentRefused {
             errorText = refused.words
+        } catch let made as StartedElsewhere {
+            errorText = nil; note = made.words; pendingID = made.session
         } catch {
             errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment."
                 : "Can't reach \(place). Nothing was started."

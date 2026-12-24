@@ -1,0 +1,42 @@
+// Somebody who types on in a box while the window loads anew under them (a plugin switched on): every key to whatever has the window's keyboard, never to the box
+// itself, and afterwards the box must have all of it, in order and once, with the cursor behind it.
+//
+// Only in a window that has the focus as a person's has. In any other the browser itself takes the focus from a box as soon as a frame of the page gets a new
+// process, a plugin's here, with no load of the window at all. Measured on Electron 45, bare, beside a focused window, which never lost a key: on Linux it is
+// enough to bring the page to the front; on a Mac only a window that is really shown and in front keeps it, and an acceptance run shows none there.
+import type { Cdp } from "./cdp";
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Types a digit about every 90 ms, now and then a face, and a letter put together from an accent and its key; `stop` gives all that was typed. */
+export function typesOn(cdp: Cdp): { stop(): Promise<string> } {
+  const page = cdp.mainPage();
+  if (page === undefined) throw new Error("the window has no page to type in");
+  let typed = "", over = false;
+  const key = async (n: number) => {
+    const k = String(n % 10);
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: k, code: `Digit${k}`, windowsVirtualKeyCode: 48 + (n % 10), ...(type === "keyDown" ? { text: k, unmodifiedText: k } : {}) }, page);
+    typed += k;
+    await sleep(80);
+  };
+  const typing = (async () => {
+    // Never less than one of each.
+    for (let n = 0; !over || n < 10; n++) {
+      await key(n);
+      if (n % 5 === 4) {
+        await cdp.send("Input.insertText", { text: "🙂" }, page);
+        typed += "🙂";
+        await sleep(80);
+      }
+      if (n % 10 === 9) {
+        await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, page);
+        await sleep(120);
+        await cdp.send("Input.insertText", { text: "é" }, page);
+        typed += "é";
+        await sleep(80);
+      }
+    }
+  })();
+  typing.catch(() => undefined);
+  return { stop: async () => { over = true; await typing; await sleep(300); return typed; } };
+}

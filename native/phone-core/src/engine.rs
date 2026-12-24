@@ -1878,11 +1878,11 @@ pub async fn recent_start(c: &impl Caller) -> Result<RecentStart, CoreError> {
     Ok(recent(&r))
 }
 
-pub async fn start_session(c: &impl Caller, s: StartRequest) -> Result<String, CoreError> {
+pub async fn start_session(c: &impl Caller, s: StartRequest) -> Result<StartedSession, CoreError> {
     start(c, s, None).await
 }
 
-pub async fn start_project(c: &impl Caller, s: StartRequest, name: &str) -> Result<String, CoreError> {
+pub async fn start_project(c: &impl Caller, s: StartRequest, name: &str) -> Result<StartedSession, CoreError> {
     let name = name.trim();
     if name.is_empty() || name.encode_utf16().count() > 120 || name.chars().any(unshown) {
         return Err(CoreError::invalid("Choose a short project name."));
@@ -1899,7 +1899,14 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
     Ok(())
 }
 
-async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<String, CoreError> {
+/// What a start made. `note`: it is on an environment that can't be reached now, so it can't be opened yet; a whole sentence for the person.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct StartedSession {
+    pub session: String,
+    pub note: Option<String>,
+}
+
+async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<StartedSession, CoreError> {
     let mut p = json!({ "backend": s.backend, "computer": s.computer });
     if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
@@ -1911,7 +1918,8 @@ async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<S
         }
     }
     let r = c.call_json("agent.start", p).await?;
-    raw_str(&r, "session").filter(|x| is_session_id(x)).map(str::to_string).ok_or_else(|| CoreError::protocol("agent.start answered no session"))
+    let session = raw_str(&r, "session").filter(|x| is_session_id(x)).map(str::to_string).ok_or_else(|| CoreError::protocol("agent.start answered no session"))?;
+    Ok(StartedSession { session, note: text(&r, "note", 1_000).filter(|n| !n.trim().is_empty()) })
 }
 
 pub async fn models_list(c: &impl Caller, session: Option<String>) -> Result<ModelsList, CoreError> {

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { MOSS_ERR, type Caller } from "@waifucave/moss-protocol";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { boot, removeTemps, tempDir } from "../../bots/tests/fixtures";
 import { botPaths, userLayerFile } from "../../bots/paths";
 import { storeHomeFor } from "../../agent/paths";
@@ -74,6 +74,7 @@ describe("what the agent runtime keeps of a bot's conversations", () => {
     // An agent the bot started: its record names the one it goes on with, its own log one from before.
     w.b.host.open({ id: "a_nova_agent", kind: "agent", bot: "nova", parent: "b_nova", computer: w.b.host.get("b_nova")!.computer, backend: "moss-code", root: "home/x" }, new FakeSessionDriver());
     await w.b.host.stop("a_nova_agent", "stopped");
+    await flush(); // its report is with the bot, and nothing more is written to its log
     writeFileSync(sessionLogPath(w.home, "nova", "a_nova_agent"), `${JSON.stringify({ type: "driver", event: { type: "agent_started", agentSessionId: OLD }, seq: 2, sessionId: "a_nova_agent", ts: 1 })}\n`, { flag: "a" });
     noteAgentSession(w.home, "a_nova_agent", AGENT);
     return w;

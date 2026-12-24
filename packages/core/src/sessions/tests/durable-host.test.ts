@@ -1,8 +1,8 @@
 // DurableSessionHost (../durable-host.ts): first the SessionHost contract's own conformance suite (lane B's), run against
 // the durable host as against B's fake, so the two route the same way; then what only a host with a log on disk does: survive a restart,
 // repair a torn log, remember resends, hand notes and routine results to the next turn, count what needs the user.
-import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STOPPED_BEFORE_RUN_WHY, type SessionView } from "@waifucave/moss-protocol";
@@ -14,7 +14,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionDriver, SessionRecord, TurnControl, TurnEnd, TurnInput, UserInput } from "../../contracts/session-host";
 import { COMPACTION_HOLD_MAX_MS, DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, WROTE_BOTS_MAX } from "../durable-host";
 import { projectRecords } from "../wire";
-import { MAX_RECORD_BYTES } from "../event-log";
+import { MAX_RECORD_BYTES, SessionLogFile } from "../event-log";
 import { sessionLogPath, sessionMetaPath } from "../ids";
 import { wireDeliveryId } from "../../links/outbox";
 
@@ -190,6 +190,7 @@ describe("DurableSessionHost on disk", () => {
     // The daemon dies here, without a word to its sessions.
 
     const again = new DurableSessionHost({ home, clock });
+    await flush();
     expect(again.history("b_alpha").filter((r) => r.type === "turn_ended")).toMatchObject([{ end: { reason: "interrupted" } }]);
     expect(again.get("b_alpha")?.status).toBe("idle");
     const d2 = new FakeSessionDriver();
@@ -210,9 +211,9 @@ describe("DurableSessionHost on disk", () => {
     await host.sendUser("b_alpha", user("a long one"));
     await flush();
     expect(host.get("b_alpha")?.status).toBe("prompting");
-    // The daemon's stop: every bot conversation lets go at once, and the end is on disk before anything is awaited.
+    // The daemon's stop: every bot conversation lets go at once, and the end is in the log before anything is awaited.
     void host.endTurnsForStop();
-    expect(host.history("b_alpha").filter((r) => r.type === "turn_ended")).toMatchObject([{ end: { reason: "interrupted" } }]);
+    expect(host.history("b_alpha", { written: true }).filter((r) => r.type === "turn_ended")).toMatchObject([{ end: { reason: "interrupted" } }]);
     // A second release (the bot side's own close) waits for the same one: no second stop is asked of the driver.
     void host.release("b_alpha");
     await flush();
@@ -244,7 +245,7 @@ describe("DurableSessionHost on disk", () => {
     d.emit({ type: "tool_call", callId: "outer", name: "exec" });
     d.emit({ type: "tool_call", callId: "inner", parentCallId: "outer", name: "read" });
     void host.release("b_alpha");
-    const results = host.history("b_alpha").flatMap((r) => r.type === "driver" && r.event.type === "tool_result" ? [r.event] : []);
+    const results = host.history("b_alpha", { written: true }).flatMap((r) => r.type === "driver" && r.event.type === "tool_result" ? [r.event] : []);
     expect(results).toHaveLength(2);
     expect(results.find((r) => r.callId === "inner")).toMatchObject({ parentCallId: "outer", interrupted: true, isError: true });
     expect(results.find((r) => r.callId === "outer")).not.toHaveProperty("parentCallId");
@@ -264,6 +265,7 @@ describe("DurableSessionHost on disk", () => {
     void host.release("b_alpha");
     // The call's result came late, after the end: not recorded.
     d1.emit({ type: "tool_result", callId: "c-1", output: "acceptance-echo-pong: acceptance-hold", isError: false });
+    await flush();
     const tail = host.history("b_alpha").filter((r) => r.type !== "status").slice(-2);
     expect(tail).toMatchObject([
       { type: "driver", event: { type: "tool_result", callId: "c-1", isError: true, output: expect.stringContaining("Interrupted") } },
@@ -313,6 +315,7 @@ describe("DurableSessionHost on disk", () => {
     d.emit(asked("q1"));
     // The process dies here: nothing else is written.
     const again = new DurableSessionHost({ home, clock: new FakeClock() });
+    await flush();
     expect(again.get("b_alpha")?.needsYou?.questions).toBe(1);
     expect(again.history("b_alpha").filter((r) => r.type === "turn_ended")).toHaveLength(1);
     expect(resolvedOf(again, "b_alpha")).toEqual([]);
@@ -348,6 +351,7 @@ describe("DurableSessionHost on disk", () => {
     await flush();
     d2.emit(asked("q9"));
     const restarted = new DurableSessionHost({ home: crashed.home, clock: new FakeClock() });
+    await flush();
     expect(resolvedOf(restarted, "s_code")).toEqual([{ type: "question_resolved", callId: "q9", answers: {}, by: "aborted", cause: "engine-stopped" }]);
     expect(restarted.get("s_code")?.needsYou?.questions).toBe(0);
     void home;
@@ -471,6 +475,7 @@ describe("DurableSessionHost on disk", () => {
     const handed: TurnInput[] = [];
     ctl!.onFold((i) => handed.push(i));
     expect(handed).toEqual([]);
+    await flush();
     const requeued = host.history("b_alpha").filter((r) => r.type === "input" && r.requeues !== undefined);
     expect(requeued).toMatchObject([{ disposition: "queued", input: { from: "bot", text: fromBot.text } }]);
     // Shown once: the put-back record isn't a second message on the wire.
@@ -854,15 +859,14 @@ describe("DurableSessionHost when things go wrong", () => {
   });
 
   test("when the disk refuses a turn's start, the input stays first in line and runs once the disk is back", async () => {
-    const { home, clock, host, warnings } = durable();
+    const { clock, host, warnings } = durable();
     const d = open(host);
-    const log = sessionLogPath(home, "alpha", "b_alpha");
-    let armed = true;
-    host.subscribe("b_alpha", (r) => {
-      if (armed && r.type === "input") {
-        armed = false;
-        chmodSync(log, 0o444); // the disk is full from here
-      }
+    const append = SessionLogFile.prototype.append;
+    let full = false;
+    const disk = spyOn(SessionLogFile.prototype, "append").mockImplementation(function (this: SessionLogFile, record, opts) {
+      if (record.type === "turn_started") full = true; // the disk is full from here
+      if (full) throw new Error("ENOSPC: no space left on device");
+      append.call(this, record, opts);
     });
     expect(await host.sendUser("b_alpha", user("hello", 1, "m1"))).toMatchObject({ disposition: "turn" });
     await flush();
@@ -870,7 +874,7 @@ describe("DurableSessionHost when things go wrong", () => {
     expect(warnings.join("\n")).toContain("turn_started record wasn't written");
     // A bot's message now is refused, not folded into a turn that doesn't exist.
     await expect(host.deliver("b_alpha", fromBot)).rejects.toThrow();
-    chmodSync(log, 0o644);
+    disk.mockRestore();
     // A resend is the same message, and the retry runs it.
     expect(await host.sendUser("b_alpha", user("hello", 1, "m1"))).toMatchObject({ disposition: "turn" });
     await advanceAndSettle(clock, PUMP_RETRY_MS);
@@ -1342,6 +1346,7 @@ describe("DurableSessionHost: every delivery arrives once", () => {
     // The engine dies here, with the turn running.
 
     const again = new DurableSessionHost({ home, clock });
+    await flush();
     const hist = again.history("a_one");
     const backs = hist.filter((r) => r.type === "input" && r.requeues !== undefined);
     expect(backs.map((r) => (r.type === "input" ? textOf(r.input) : ""))).toEqual(["b"]);
@@ -1823,6 +1828,7 @@ describe("DurableSessionHost: what is owed is delivered by the environment that 
     const clock = new FakeClock();
     const laptop = new DurableSessionHost({ home, clock, computer: "Laptop" });
     laptop.ingest({ ...studio.host.get("a_one")!, computer: "Studio" }, studio.host.history("a_one"), { from: "studio-device", late: false });
+    await laptop.settled("a_one");
     const length = laptop.length("a_one");
     await laptop.close();
     let calls = 0;
@@ -1946,6 +1952,7 @@ describe("DurableSessionHost: how a message stands, through the real host (lead 
     d1.last.ctl.inputsTaken!(1);
     // The engine dies here, with the turn running.
     const again = new DurableSessionHost({ home, clock });
+    await flush();
     const b = firstSeq(again, "a_one", "b");
     expect(deliveries(again, "a_one", "agent")).toEqual([{ messages: [b], state: "waiting" }]);
     const d2 = new AckingDriver();
@@ -1974,6 +1981,7 @@ describe("DurableSessionHost: how a message stands, through the real host (lead 
     expect(deliveries(host, "b_alpha", "bot")).toEqual([{ messages: [b], state: "waiting" }, { messages: [c], state: "waiting" }]);
     // The model took b after all, said after the turn's end was recorded.
     first.ctl.inputsTaken!(2);
+    await flush();
     expect(deliveries(host, "b_alpha", "bot").filter((x) => x.state === "taken")).toEqual([{ messages: [b], state: "taken" }]);
     const d2 = new AckingDriver();
     host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d2);
@@ -2089,6 +2097,7 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     expect(host.history("a_one").some((r) => r.type === "input" && r.disposition === "note")).toBe(true);
     await host.release("a_one");
     host.open(spec, new FakeSessionDriver({ canFold: false }));
+    await flush();
     const drops = host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "inputs_dropped").map((r) => (r.type === "driver" ? r.event["why"] : ""));
     expect(drops).toEqual(["this agent takes no notes while it works"]);
   });
@@ -2121,6 +2130,7 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     const lateInput = (deliveryId: string, seq: number): SessionRecord => ({ type: "input", seq, sessionId: "b_alpha", ts: 1, disposition: "turn", input: { ...fromBot, deliveryId } as DeliveredInput } as SessionRecord);
     expect(host.appendLate("b_alpha", [lateInput("d_taken0000000000000001", 4)], { from: "dev-laptop", computer: "Laptop" })).toBe(0);
     expect(host.appendLate("b_alpha", [lateInput("d_elsewhere00000000001", 5)], { from: "dev-laptop", computer: "Laptop" })).toBe(1);
+    await host.settled("b_alpha");
     const before = host.history("b_alpha").length;
     await host.deliver("b_alpha", { ...fromBot, deliveryId: "d_elsewhere00000000001" } as DeliveredInput);
     expect(host.history("b_alpha").length).toBe(before);

@@ -2,17 +2,19 @@
 // plugin's GridCraft web build, a release of github.com/waifucave/moss-craft). The release, its dry run and the packaged
 // stages place them through scripts/release/plugin-staging.ts; an acceptance run from source has no such stage, so CI runs
 // this first. A url entry is downloaded and checked against its pinned SHA-256 as the release checks it; a CI-artifact
-// entry (none is left in a bundled plugin) is read with the workflow's token.
+// entry (none is left in a bundled plugin) is read with the workflow's token. A program of the plugin's own for this
+// system (`program`: the PDF panel's reader on a Mac) is built as the release builds it.
 //
 //   bun scripts/ci/stage-source-builds.ts plugins/office
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { BUILD_FILE, downloadCiArtifact, fetchCiArtifact, fetchDeclared, githubToken, parseBuildFile, repositoryOf } from "../release/plugin-staging";
+import { BUILD_FILE, buildProgram, downloadCiArtifact, fetchCiArtifact, fetchDeclared, githubToken, parseBuildFile, repositoryOf } from "../release/plugin-staging";
+import { hostShipTarget, type ShipTarget } from "../../packages/core/src/registry/ship";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
-/** Places a plugin folder's `all` entries; returns the folders filled. */
-export async function stageSource(unitDir: string, o: { get?: typeof fetch; ci?: () => { repo: string; token: string } } = {}): Promise<string[]> {
+/** Places a plugin folder's `all` entries and builds its programs for `target`; returns the folders filled. */
+export async function stageSource(unitDir: string, o: { get?: typeof fetch; ci?: () => { repo: string; token: string }; target?: ShipTarget; run?: (command: readonly string[], cwd: string) => void } = {}): Promise<string[]> {
   const build = parseBuildFile(readFileSync(join(unitDir, BUILD_FILE), "utf8"), join(unitDir, BUILD_FILE));
   const placed: string[] = [];
   for (const decl of build.fetch.all ?? []) placed.push(await fetchDeclared(unitDir, decl, o.get));
@@ -21,6 +23,8 @@ export async function stageSource(unitDir: string, o: { get?: typeof fetch; ci?:
     const c = (o.ci ?? (() => ({ repo: repositoryOf(ROOT), token: githubToken() })))();
     for (const decl of ci) placed.push(await fetchCiArtifact(unitDir, decl, (d) => downloadCiArtifact(d, { ...c, ...(o.get ? { get: o.get } : {}) })));
   }
+  const target = o.target ?? hostShipTarget();
+  for (const p of (target === undefined ? undefined : build.program[target]) ?? []) placed.push(buildProgram(unitDir, p, o.run));
   return placed;
 }
 

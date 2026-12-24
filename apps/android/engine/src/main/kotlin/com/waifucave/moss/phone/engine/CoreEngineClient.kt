@@ -1431,7 +1431,7 @@ class CoreEngineClient(
         // A start may have happened though its answer never came: read the sessions back before anyone starts again.
         val start = CoreStart(request.backend, request.computer, request.root, request.model, request.effort, null, request.chat)
         ReadBack.afterUncertain(
-            { request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start) },
+            { (request.projectName?.let { c.startProject(start, it) } ?: c.startSession(start)).let { m -> m.note?.let { throw StartedElsewhere(m.session, visibleText(it, true)) } ?: m.session } },
             ::uncertain,
         ) { ReadBack.startedSession(before, c.sessions().map(Typed::session), request, calledAt) }
             .also { synchronized(this) { sessionKinds[it] = "coding" } }
