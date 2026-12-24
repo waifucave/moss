@@ -6,6 +6,7 @@
 // rows, 6 replies in their text, 3 in innerText, 0 rows found skipped). The reader is run here on a small stand-in
 // document, with no browser.
 import { describe, expect, test } from "bun:test";
+import { ROWS_JS, toldOnce } from "./chat-step";
 import { alwaysLineProblem, DRAWN_TEXT_JS, REPLY_ROWS_JS, replyCount, replyRowsJs } from "./ui-steps";
 
 type Check = (o?: { contentVisibilityAuto?: boolean }) => boolean;
@@ -112,5 +113,23 @@ describe("the island card's \"Always\" line", () => {
     expect(alwaysLineProblem(`${before}Always: your own sessions may read ${file} on runner-1`, rule)).toContain("\"change\"");
     expect(alwaysLineProblem(before, rule)).toContain("no \"Always: …\" line");
     expect(alwaysLineProblem(`${before}Always: your own sessions may change ${file} on runner-1`, { ...rule, thing: "" })).toContain("no whole rule");
+  });
+});
+
+// Run 51545622259, row 274: the agent's end stood under the last message, and the row said it was never told: it wanted the line twice in `innerText`, and
+// the first of the two, an earlier command's, was too far up to be laid out.
+describe("a chat's work in the background, told by itself", () => {
+  const LINE = "Background work finished", MESSAGE = "ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-PLAINBREAD";
+  const rows = ["ACCEPTANCE-CALL Bash", LINE, "ACCEPTANCE-REPLY-OK", "ACCEPTANCE-CALL Agent", "ACCEPTANCE-DONE: launched", "ACCEPTANCE-TAG-PLAINBREAD", MESSAGE];
+  const read = (texts: string[], skipped: number) => {
+    const units = texts.map((t, i) => unit(t, i < skipped ? "skipped" : "shown"));
+    return (JSON.parse(String(new Function("document", `return ${ROWS_JS}`)({ querySelectorAll: () => units }))) as string[]).join("\n");
+  };
+  test("the first line far out of view still counts, and the second is the agent's", () => {
+    const end = [...rows, LINE, "ACCEPTANCE-REPLY-OK"];
+    expect([toldOnce(read(end, 3), LINE, 1, MESSAGE), toldOnce(read(end, 0), LINE, 1, MESSAGE)]).toEqual([true, true]);
+  });
+  test("not told, told with no answer yet, or told twice: no", () => {
+    for (const end of [rows, [...rows, LINE], [...rows, LINE, "ACCEPTANCE-REPLY-OK", LINE, "ACCEPTANCE-REPLY-OK"]]) expect(toldOnce(read(end, 3), LINE, 1, MESSAGE)).toBe(false);
   });
 });

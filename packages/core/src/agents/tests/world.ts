@@ -82,6 +82,8 @@ export interface WorldOptions {
   trash?: AgentManagerOptions["trash"];
   /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** `Suggest`. */
+  suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   quirks?: AgentQuirks;
@@ -113,6 +115,8 @@ export interface WorldOptions {
   modes?: string[];
   /** One more option the scripted agent reports (`FakeAcpConfig.extraOption`). */
   extraOption?: { id: string; name: string; values: string[] };
+  /** `FakeAcpConfig.ownIds`. */
+  ownIds?: true;
   /** The scripted agent's writer's mode floor, by level. */
   modeFloor?: (level: Level | undefined) => ModeFloor;
   /** The scripted agent's ACP session modes, whether its `session/set_mode` stays unconfirmed, whether its edits ask
@@ -221,7 +225,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.ownIds ? { ownIds: true as const } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
@@ -262,6 +266,7 @@ export class World {
       ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+      ...(o.suggest ? { suggest: o.suggest } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,

@@ -17,14 +17,15 @@ const upTo = (max: number) => z.string().max(max).optional();
 export const Meta = z.object({
   project: z.object({ id: SessionId, name: z.string().max(400) }).optional(),
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), label: upTo(200), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
-  attachedComputer: upTo(200), level: upTo(32), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), linkedPrs: z.array(z.string().max(500)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
+  attachedComputer: upTo(200), level: upTo(32), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), linkedPrs: z.array(z.string().max(500)).max(50).optional(), refusedSuggestions: z.array(z.string().max(2_000)).max(200).optional(), tasksClearedAt: z.number().finite().optional(),
   archived: z.boolean().optional(), archivedWhy: upTo(300), organizedAt: z.object({ title: z.number().optional(), pinned: z.number().optional(), archived: z.number().optional(), transcript: z.number().optional(), pins: z.number().optional(), label: z.number().optional() }).optional(),
   startedBy: z.unknown().optional(), branchOf: upTo(200), wroteBy: z.array(z.string().max(200)).max(200).optional(), moved: z.array(Moved).max(MOVES_KEPT).optional(),
 });
 export const Handed = z.object({ from: z.string().min(1).max(200), view: SessionView, meta: Meta, record: HandedRecord });
 export type Handed = z.infer<typeof Handed>;
-/** `later`: said with the person's next message, not in a turn of its own (a chat's agent has nothing to look at first). */
-export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1), later: z.literal(true).optional() });
+/** `later`: said with the next message, not in a turn of its own (a chat's agent has nothing to look at first). `rests`: it had ended, and
+ *  stays so until that message. */
+export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1), later: z.literal(true).optional(), rests: z.literal(true).optional() });
 
 /** What a start on another computer names (`AgentRequest`'s, for the person's own coding session). `start`: this start's own id; asked
  *  again under it (the answer was lost), it is the same session. */
@@ -127,7 +128,7 @@ export class HandOver {
     const words = this.o.host.handed(id)?.heard;
     if (words === undefined || !this.o.host.keptHere(id)) return;
     try {
-      if (words.later === true) { this.o.manager.firstWords(id, words.text); this.o.manager.reopen(id); }
+      if (words.later === true) { this.o.manager.firstWords(id, words.text); if (words.rests !== true) this.o.manager.reopen(id); }
       else await this.o.host.deliver(id, { from: "notice", label: words.label, text: words.text });
       this.o.host.heard(id);
     } catch (err) {

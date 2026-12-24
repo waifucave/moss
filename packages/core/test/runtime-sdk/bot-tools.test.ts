@@ -126,7 +126,7 @@ test("a bot carries what an ordinary chat needs, and finds the rest", async () =
   const first = w.api.asked.find((a) => a.text.includes("hello-there") && a.body.tools !== undefined)!;
   const mine = loaded(first);
   for (const name of ["TaskCreate", "TaskUpdate", "TaskGet", "TaskList", "TaskOutput", "send_file"]) expect(first.text.includes(`"name":"${name}"`)).toBe(false);
-  for (const name of ["ListMcpResourcesTool", "ReadMcpResourceTool", "PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "Monitor", "Glob", "Grep"]) expect(mine).not.toContain(name);
+  for (const name of ["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "Monitor", "Glob", "Grep"]) expect(mine).not.toContain(name);
   for (const name of ["Agent", "AskUserQuestion", "Bash", "Edit", "Glossary", "ListAgents", "Read", "SendMessage", "Write"]) expect(mine).toContain(name);
 
   // One of them is found and then there.

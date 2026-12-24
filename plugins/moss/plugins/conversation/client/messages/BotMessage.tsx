@@ -38,8 +38,8 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
       <ReplyPictures.Provider value={item.files ?? []}>
       <div className="cl-conv-md" data-empty={item.text.length === 0 || undefined}>
         {streaming
-          ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
-          : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
+          ? <StreamingMarkdown text={item.text} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />
+          : <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} renderFence={openUIFence} onAction={press} />}
       </div>
       </ReplyPictures.Provider>
       {!streaming && item.files !== undefined && <ReplyFiles files={item.files} ctx={ctx} />}
