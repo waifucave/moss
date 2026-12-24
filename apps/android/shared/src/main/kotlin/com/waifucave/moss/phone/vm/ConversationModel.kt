@@ -262,7 +262,7 @@ class ConversationModel(
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
         keptFiles.fetched = com.waifucave.moss.phone.client.FetchedFiles(java.io.File(dir, "kept"))
         val at = if (file.state == "attached") FileAt.Attached(sessionID, seq, file.file ?: return null) else FileAt.Reply(sessionID, seq, file.n)
-        return keptFiles.fetch(KeptFiles.key(file, inMessage), file.file, file.name, at)
+        return keptFiles.fetch(KeptFiles.key(file, inMessage), file.file != null, file.name, at)
     }
 
     /**

@@ -52,10 +52,13 @@ class LibraryModel(private val client: EngineClient) {
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
         } catch (e: CancellationException) { throw e } catch (_: Exception) {} finally { paging = false }
     }
-    suspend fun open(item: LibraryItem): File? = kept.fetch(item.id, item.kept.firstOrNull(), item.name, FileAt.Library(item.id))
+    suspend fun open(item: LibraryItem): File? = kept.fetch(key(item), item.kept.isNotEmpty(), item.name, FileAt.Library(item.id))
+    /** What it is told by, as on a message's card: the library's id for one it keeps. */
+    fun key(item: LibraryItem) = item.kept.firstOrNull() ?: item.id
     suspend fun delete(item: LibraryItem) {
         error = null
         try { client.removeFromLibrary(item.kept) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "It wasn't deleted. Try again."; return }
+        item.kept.forEach(kept::stop)
         withContext(kept.io) { item.kept.forEach { kept.fetched?.drop(it) } }
         items = items.filterNot { it.id == item.id }
         readSpace()
@@ -66,7 +69,8 @@ class LibraryModel(private val client: EngineClient) {
     fun away(item: LibraryItem) = item.off && !here(item)
     /** The line under its name. */
     fun line(item: LibraryItem): String {
-        if (item.id in kept.coming || item.id in kept.refused) kept.line(item.id, item.kept.firstOrNull(), item.size)?.let { return it }
+        val key = key(item)
+        if (key in kept.coming || key in kept.refused) kept.line(key, item.kept.isNotEmpty(), item.size)?.let { return it }
         // The main environment's name stands once, under the list.
         val main = space?.on.equals(item.on, ignoreCase = true)
         val place = if (here(item)) "On this phone" else if (item.off) "On ${item.on}, which is off" else if (main) null else "On ${item.on}"

@@ -43,12 +43,14 @@ final class LibraryModel {
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))
     }
-    func open(_ item: LibraryItem) async -> URL? { await kept.fetch(item.id, id: item.kept.first, name: item.name, at: .library(id: item.id)) }
+    func open(_ item: LibraryItem) async -> URL? { await kept.fetch(Self.key(item), kept: !item.kept.isEmpty, name: item.name, at: .library(id: item.id)) }
+    /// What it is told by, as on a message's card: the library's id for one it keeps.
+    static func key(_ item: LibraryItem) -> String { item.kept.first ?? item.id }
     func delete(_ item: LibraryItem) async {
         errorText = nil
         do {
             try await client.removeFromLibrary(item.kept)
-            for id in item.kept { FetchedFiles.drop(id) }
+            for id in item.kept { kept.stop(id); FetchedFiles.drop(id) }
             items.removeAll { $0.id == item.id }
             if let said = try? await client.librarySpace() { space = said }
         } catch { errorText = "It wasn't deleted. Try again." }
@@ -58,7 +60,8 @@ final class LibraryModel {
     func away(_ item: LibraryItem) -> Bool { item.off && item.kept.first.map(kept.here.contains) != true }
     /// The line under its name.
     func line(_ item: LibraryItem) -> String {
-        if kept.coming[item.id] != nil || kept.refused[item.id] != nil, let said = kept.line(item.id, id: item.kept.first, size: item.size) { return said }
+        let key = Self.key(item)
+        if kept.coming[key] != nil || kept.refused[key] != nil, let said = kept.line(key, kept: !item.kept.isEmpty, size: item.size) { return said }
         // The main environment's name stands once, under the list.
         let main = space.map { $0.on.lowercased() == item.on.lowercased() } == true
         let place = item.kept.first.map(kept.here.contains) == true ? "On this phone" : item.off ? "On \(item.on), which is off" : main ? nil : "On \(item.on)"
@@ -124,9 +127,9 @@ struct LibraryScreen: View {
     }
 
     private func row(_ item: LibraryItem) -> some View {
-        let away = model.away(item), coming = model.kept.coming[item.id]
+        let away = model.away(item), key = LibraryModel.key(item), coming = model.kept.coming[key]
         return Button {
-            if coming != nil { model.kept.stop(item.id) } else if !away { Task { open = await model.open(item) } }
+            if coming != nil { model.kept.stop(key) } else if !away { Task { open = await model.open(item) } }
         } label: {
             HStack(spacing: 12) {
                 MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary)
@@ -167,7 +170,7 @@ private struct LibrarySearch: View {
 
 /// How far a file is that is on its way, with the mark that stops it.
 struct FetchRing: View {
-    let coming: KeptFiles.Coming
+    let coming: Fetches.Coming
     private var part: Double { coming.size.map { $0 == 0 ? 1 : Double(coming.got) / Double($0) } ?? 0 }
     var body: some View {
         ZStack {
@@ -183,7 +186,7 @@ struct FetchRing: View {
 struct AsksBeforeLarge: ViewModifier {
     let kept: KeptFiles
     func body(content: Content) -> some View {
-        content.alert("Get it on mobile data?", isPresented: Binding(get: { kept.asks != nil }, set: { if !$0, kept.asks != nil { kept.decide(false) } }), presenting: kept.asks) { _ in
+        content.alert("Get it on mobile data?", isPresented: Binding(get: { kept.asks != nil }, set: { _ in }), presenting: kept.asks) { _ in
             Button("Get it") { kept.decide(true) }
             Button("Not now", role: .cancel) { kept.decide(false) }
         } message: { Text("\($0.name) is \(KeptFiles.words($0.size)).") }

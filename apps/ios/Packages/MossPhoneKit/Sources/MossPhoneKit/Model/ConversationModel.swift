@@ -175,7 +175,7 @@ public final class ConversationModel {
             guard let id = file.file else { return nil }
             at = .attached(session: sessionID, seq: seq, file: id)
         } else { at = .reply(session: sessionID, seq: seq, n: file.n) }
-        return await keptFiles.fetch(KeptFiles.key(file, message), id: file.file, name: file.name, at: at)
+        return await keptFiles.fetch(KeptFiles.key(file, message), kept: file.file != nil, name: file.name, at: at)
     }
 
     /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.

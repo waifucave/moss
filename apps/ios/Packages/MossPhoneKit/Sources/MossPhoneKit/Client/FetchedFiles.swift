@@ -34,17 +34,20 @@ public enum FetchedFiles {
     static func restart(_ id: String) { try? FileManager.default.removeItem(at: place(id).appendingPathComponent(part)) }
     static func add(_ bytes: Data, to id: String, at offset: Int64) throws {
         let own = place(id), url = own.appendingPathComponent(part), files = FileManager.default
-        if !files.fileExists(atPath: url.path) {
+        if offset == 0, !files.fileExists(atPath: url.path) {
             try files.createDirectory(at: own, withIntermediateDirectories: true)
             guard files.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]) else { throw CocoaError(.fileWriteUnknown) }
         }
         let h = try FileHandle(forWritingTo: url)
         defer { try? h.close() }
+        // A piece goes right after what is there: never past its end, which would leave a hole.
+        guard try h.seekToEnd() >= UInt64(offset) else { throw CocoaError(.fileWriteUnknown) }
         try h.truncate(atOffset: UInt64(offset))
-        try h.seekToEnd()
         try h.write(contentsOf: bytes)
     }
-    static func whole(_ id: String, name: String) throws -> URL {
+    /// It is whole: only with every byte of its `size`.
+    static func whole(_ id: String, name: String, size: Int64) throws -> URL {
+        guard begun(id) == size else { restart(id); throw CocoaError(.fileReadCorruptFile) }
         let files = FileManager.default, own = place(id), home = own.appendingPathComponent("whole", isDirectory: true), url = home.appendingPathComponent(safe(name))
         try? files.removeItem(at: home)
         try files.createDirectory(at: home, withIntermediateDirectories: true)
@@ -54,8 +57,12 @@ public enum FetchedFiles {
         return url
     }
     static func drop(_ id: String) { try? FileManager.default.removeItem(at: place(id)) }
-    /// An environment left this phone: nothing of any stays.
-    public static func clear() { try? FileManager.default.removeItem(at: folder) }
+    /// An environment left this phone: nothing of any stays, and nothing goes on coming.
+    public static func clear() {
+        let gone = folder
+        try? FileManager.default.removeItem(at: gone)
+        Task { @MainActor in Fetches.shared.stopAll(); try? FileManager.default.removeItem(at: gone) }
+    }
 
     static func trim(now: Date = Date()) {
         let files = FileManager.default, keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]

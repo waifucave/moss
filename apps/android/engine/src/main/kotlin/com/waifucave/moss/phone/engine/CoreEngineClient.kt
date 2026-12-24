@@ -763,6 +763,8 @@ class CoreEngineClient(
     override suspend fun removeHost(id: String): PairedComputer? = io {
         PrefsPinStore.clear(ctx, id)
         PrefsBarStore.clear(ctx, id)
+        // Nothing of an environment that leaves this phone stays, and nothing goes on coming.
+        withContext(Dispatchers.Main.immediate) { com.waifucave.moss.phone.vm.Fetches.shared.stopAll() }
         java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
         var emittedChanged = false
         var activeAfter: PairedComputer? = null

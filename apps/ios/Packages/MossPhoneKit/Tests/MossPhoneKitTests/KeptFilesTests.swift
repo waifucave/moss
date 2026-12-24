@@ -6,8 +6,8 @@ import XCTest
 final class KeptFilesTests: XCTestCase {
     private let files = SampleData.keptConversation[1].files
     private var ids: [String] { files.compactMap(\.file) }
-    override func setUp() async throws { FetchedFiles.folder = FileManager.default.temporaryDirectory.appendingPathComponent("files-" + UUID().uuidString) }
-    override func tearDown() async throws { FetchedFiles.clear() }
+    override func setUp() async throws { Fetches.shared.stopAll(); FetchedFiles.folder = FileManager.default.temporaryDirectory.appendingPathComponent("files-" + UUID().uuidString) }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: FetchedFiles.folder) }
     private func alpha(_ client: FakeEngineClient) async throws -> ConversationModel {
         let bots = try await client.bots()
         let model = ConversationModel(source: .bot(try XCTUnwrap(bots.first { $0.id == "alpha" })), client: client)
@@ -38,7 +38,7 @@ final class KeptFilesTests: XCTestCase {
         let again = await model.fetchReplyFile(message.files[0], in: message)
         XCTAssertNil(again)
         XCTAssertEqual(model.keptFiles.word(message.files[0]), "Deleted from the library")
-        XCTAssertTrue(model.keptFiles.getting.isEmpty)
+        XCTAssertTrue(model.keptFiles.coming.isEmpty)
     }
 
     /// Got once: the second press opens at once, with everything off too, until the file is deleted for every device.
@@ -95,19 +95,19 @@ final class KeptFilesTests: XCTestCase {
     func testAStoppedFileGoesOnWhereItWas() async throws {
         let (client, kept, at) = await fetching(), id = ids[0]
         try FetchedFiles.add(long.prefix(300), to: id, at: 0)
-        let job = Task { await kept.fetch("k", id: id, name: "film.mov", at: at) }
-        while kept.coming["k"] == nil { await Task.yield() }
-        kept.stop("k")
+        let job = Task { await kept.fetch(id, kept: true, name: "film.mov", at: at) }
+        while kept.coming[id] == nil { await Task.yield() }
+        kept.stop(id)
         let stopped = await job.value
         XCTAssertNil(stopped)
-        XCTAssertNil(kept.refused["k"], "it isn't an error")
+        XCTAssertNil(kept.refused[id], "it isn't an error")
         let before = FetchedFiles.begun(id)
         XCTAssertGreaterThanOrEqual(before, 300)
-        let url = await kept.fetch("k", id: id, name: "film.mov", at: at)
+        let url = await kept.fetch(id, kept: true, name: "film.mov", at: at)
         XCTAssertEqual(try url.map { try Data(contentsOf: $0) }, long)
         let offsets = await client.pieces.map(\.offset)
         XCTAssertFalse(offsets.contains { $0 < 300 }, "nothing is got twice: \(offsets)")
-        XCTAssertEqual(kept.line("k", id: id, size: 1_000), "On this phone · 1 KB")
+        XCTAssertEqual(kept.line(id, kept: true, size: 1_000), "On this phone · 1 KB")
     }
 
     /// The link goes and comes back: the card says it waits, and the file goes on.
@@ -115,9 +115,9 @@ final class KeptFilesTests: XCTestCase {
         let (client, kept, at) = await fetching()
         await client.setLink(.unreachable(since: nil))
         await client.setFail(.init("no link"))
-        let job = Task { await kept.fetch("k", id: ids[0], name: "film.mov", at: at) }
-        while kept.coming["k"]?.waits != true { await Task.yield() }
-        XCTAssertEqual(kept.line("k", id: ids[0], size: nil), "Waiting for the link")
+        let job = Task { await kept.fetch(ids[0], kept: true, name: "film.mov", at: at) }
+        while kept.coming[ids[0]]?.waits != true { await Task.yield() }
+        XCTAssertEqual(kept.line(ids[0], kept: true, size: nil), "Waiting for the link")
         await client.setLink(.connected)
         let url = await job.value
         XCTAssertEqual(try url.map { try Data(contentsOf: $0) }, long)
@@ -127,29 +127,79 @@ final class KeptFilesTests: XCTestCase {
         let (client, kept, at) = await fetching(), room = FetchedFiles.room
         defer { FetchedFiles.room = room }
         FetchedFiles.room = { FetchedFiles.leaves + 10 }
-        let none = await kept.fetch("k", id: ids[0], name: "film.mov", at: at)
+        let none = await kept.fetch(ids[0], kept: true, name: "film.mov", at: at)
         XCTAssertNil(none)
-        XCTAssertEqual(kept.refused["k"], "No room on this phone. It takes 1 KB more.")
+        XCTAssertEqual(kept.refused[ids[0]], "No room on this phone. It takes 1 KB more.")
         FetchedFiles.room = { .max }
-        await client.setSizes(KeptFiles.large + 1)
+        await client.setSizes(Fetches.large + 1)
         kept.metered = { true }
-        let asking = Task { await kept.fetch("k", id: ids[0], name: "film.mov", at: at) }
+        let asking = Task { await kept.fetch(ids[0], kept: true, name: "film.mov", at: at) }
         while kept.asks == nil { await Task.yield() }
         XCTAssertEqual(kept.asks?.name, "film.mov")
         kept.decide(false)
         let refused = await asking.value
         XCTAssertNil(refused)
-        XCTAssertNil(kept.refused["k"])
+        XCTAssertNil(kept.refused[ids[0]])
+    }
+
+    /// Pressed in one conversation and again in another one, or in the library's page: one file comes, once, and either place can stop it.
+    func testOneFileIsFetchedOnceWhoeverAsks() async throws {
+        let (client, kept, at) = await fetching(), other = KeptFiles(client: client), id = ids[0]
+        let first = Task { await kept.fetch(id, kept: true, name: "film.mov", at: at) }
+        while kept.coming[id] == nil { await Task.yield() }
+        XCTAssertNotNil(other.coming[id], "its card there shows it too")
+        let second = Task { await other.fetch(id, kept: true, name: "film.mov", at: .attached(session: "s", seq: 1, file: id)) }
+        let urls = await [first.value, second.value]
+        XCTAssertEqual(urls[0], urls[1])
+        XCTAssertEqual(try urls[0].map { try Data(contentsOf: $0) }, long)
+        let offsets = await client.pieces.map(\.offset)
+        XCTAssertEqual(offsets, (0..<10).map { Int64($0 * 100) }, "no piece came twice")
+        XCTAssertEqual(other.line(id, kept: true, size: 1_000), "On this phone · 1 KB")
+
+        FetchedFiles.drop(id)
+        let again = Task { await kept.fetch(id, kept: true, name: "film.mov", at: at) }
+        while kept.coming[id] == nil { await Task.yield() }
+        other.stop(id)
+        let stopped = await again.value
+        XCTAssertNil(stopped)
+        // Pressed again at once, it goes on by itself.
+        let url = await other.fetch(id, kept: true, name: "film.mov", at: at)
+        XCTAssertEqual(try url.map { try Data(contentsOf: $0) }, long)
+    }
+
+    /// Two files the library doesn't keep, each the first of its message, at the same time: each is itself, and the one that is open stays.
+    func testTwoFilesNeverShareAPlace() async throws {
+        let (client, kept, _) = await fetching(), other = Data(long.reversed())
+        await client.setLibraryBytes("other", other)
+        let one = Task { await kept.fetch("s#41/1", kept: false, name: "a.txt", at: .library(id: "k.film")) }
+        let two = Task { await kept.fetch("s#57/1", kept: false, name: "a.txt", at: .library(id: "other")) }
+        let first = try await XCTUnwrapAsync(one.value), second = try await XCTUnwrapAsync(two.value)
+        XCTAssertNotEqual(first, second)
+        XCTAssertEqual([try Data(contentsOf: first), try Data(contentsOf: second)], [long, other])
+        let third = await kept.fetch("s#41/1", kept: false, name: "a.txt", at: .library(id: "k.film"))
+        XCTAssertNotEqual(third, first, "got anew, beside what is open")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+    }
+    private func XCTUnwrapAsync(_ url: URL?) throws -> URL { try XCTUnwrap(url) }
+
+    /// Only a file with every byte is whole; a piece never goes past the end of what is there.
+    func testAFileIsWholeOnlyWithEveryByte() throws {
+        try FetchedFiles.add(Data(count: 100), to: "f", at: 0)
+        XCTAssertThrowsError(try FetchedFiles.add(Data(count: 100), to: "f", at: 200))
+        XCTAssertEqual(FetchedFiles.begun("f"), 100)
+        XCTAssertThrowsError(try FetchedFiles.whole("f", name: "f", size: 300))
+        XCTAssertNil(FetchedFiles.at("f"))
+        XCTAssertThrowsError(try FetchedFiles.add(Data(count: 100), to: "none", at: 100))
     }
 
     /// The file just fetched stays, however large; one nobody opened for a day goes first.
     func testAFileJustFetchedNeverGivesWay() throws {
-        let old = try { () -> URL in try FetchedFiles.add(Data(count: 10), to: "old", at: 0); return try FetchedFiles.whole("old", name: "old") }()
+        let old = try { () -> URL in try FetchedFiles.add(Data(count: 10), to: "old", at: 0); return try FetchedFiles.whole("old", name: "old", size: 10) }()
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3 * 86_400)], ofItemAtPath: old.path)
         try FetchedFiles.add(Data(), to: "new", at: 0)
         let part = FetchedFiles.folder.appendingPathComponent("new/part")
         let h = try FileHandle(forWritingTo: part); try h.truncate(atOffset: UInt64(FetchedFiles.most + 1)); try h.close()
-        _ = try FetchedFiles.whole("new", name: "film.mov")
+        _ = try FetchedFiles.whole("new", name: "film.mov", size: FetchedFiles.most + 1)
         XCTAssertNil(FetchedFiles.at("old"))
         XCTAssertNotNil(FetchedFiles.at("new"))
     }

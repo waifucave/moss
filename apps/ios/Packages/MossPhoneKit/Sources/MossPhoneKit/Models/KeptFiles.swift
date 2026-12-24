@@ -35,33 +35,26 @@ public final class KeptFiles {
     /// How long until one whose environment is off is asked after again.
     @ObservationIgnored var again: Duration = .seconds(20)
     public private(set) var states: [String: KeptFile] = [:]
-    /// How far a file is that is on its way. `waits`: the link is gone; it goes on when that is back.
-    public struct Coming: Hashable, Sendable { public var got: Int64 = 0, size: Int64? = nil, waits = false }
-    /// The files on their way, by what they stand for: a message's id and the entry's place, or a library id.
-    public private(set) var coming: [String: Coming] = [:]
-    public var getting: Set<String> { Set(coming.keys) }
-    @ObservationIgnored private var jobs: [String: Task<URL?, Never>] = [:]
-    /// A very large one on mobile data: asked once before it comes.
-    public struct Large: Identifiable { public let id: String, name: String, size: Int64 }
-    public private(set) var asks: Large?
-    @ObservationIgnored private var answer: CheckedContinuation<Bool, Never>?
-    static let large: Int64 = 100 * 1024 * 1024
+    /// The files on their way to this phone, whoever asked for them.
+    @ObservationIgnored private let fetches: Fetches
+    var coming: [String: Fetches.Coming] { fetches.coming }
+    /// The library's ids of those this phone has.
+    public var here: Set<String> { fetches.here }
     @ObservationIgnored var metered: () async -> Bool = FetchedFiles.metered
     /// Between two looks at a link that is gone, and before a piece that failed is asked for again.
     @ObservationIgnored var pause: Duration = .seconds(1)
     /// Why the last press didn't get it, by the same key.
     public private(set) var refused: [String: String] = [:]
-    /// The library's ids of those this phone has.
-    public private(set) var here: Set<String> = []
-    init(client: any EngineClient) { self.client = client }
+    init(client: any EngineClient, fetches: Fetches = .shared) { self.client = client; self.fetches = fetches }
 
     /// An older MOSS keeps none and says nothing: every file is then opened as ever.
     func ask(_ ids: [String]) async {
-        for id in ids where !here.contains(id) && FetchedFiles.at(id) != nil { here.insert(id) }
+        // (The system may have emptied the caches.)
+        for id in ids { let has = FetchedFiles.at(id) != nil; if has != here.contains(id) { if has { fetches.here.insert(id) } else { fetches.here.remove(id) } } }
         guard !ids.isEmpty, let said = try? await client.keptFiles(Array(ids.prefix(Self.asked))) else { return }
         for f in said where states[f.id] != f { states[f.id] = f }
         // Deleted for every device of the person's.
-        for f in said where f.state == .deleted && here.contains(f.id) { FetchedFiles.drop(f.id); here.remove(f.id) }
+        for f in said where f.state == .deleted && here.contains(f.id) { FetchedFiles.drop(f.id); fetches.here.remove(f.id) }
     }
     /// Asks, and while one of them lies only on an environment that is off, again, so its card changes when that is back.
     func follow(_ ids: [String]) async {
@@ -73,80 +66,29 @@ public final class KeptFiles {
         }
     }
 
-    static func key(_ file: ChatReplyFile, _ message: ChatMessage) -> String { "\(message.id)/\(file.n)" }
+    /// What a file is told by: its id in the library, so it is one wherever it stands; else its place in its message.
+    static func key(_ file: ChatReplyFile, _ message: ChatMessage) -> String { file.file ?? "\(message.id)/\(file.n)" }
     func isGetting(_ file: ChatReplyFile, in message: ChatMessage) -> Bool { coming[Self.key(file, message)] != nil }
 
     /// Gets a file onto this phone's disk, a piece at a time, and says where it is. It goes on from what came before, waits while the link is gone, and ends
-    /// when the person stops it. nil: it isn't here; `refused` says why, unless it was stopped. `id`: the library's, for one it keeps.
-    func fetch(_ key: String, id: String?, name: String, at: FileAt) async -> URL? {
-        if let id, states[id]?.state != .deleted, let here = FetchedFiles.at(id) { FetchedFiles.touch(here); return here }
-        guard jobs[key] == nil else { return nil }
+    /// when the person stops it. nil: it isn't here; `refused` says why, unless it was stopped. `kept`: the library keeps it, and `key` is its id there.
+    func fetch(_ key: String, kept: Bool, name: String, at: FileAt) async -> URL? {
+        if kept, states[key]?.state != .deleted, let here = FetchedFiles.at(key) { FetchedFiles.touch(here); fetches.here.insert(key); return here }
         refused[key] = nil
-        let place = id ?? "one-" + key
-        // (One the library doesn't keep may have changed since: it is got anew each time.)
-        if id == nil { FetchedFiles.drop(place) }
-        coming[key] = Coming(got: FetchedFiles.begun(place))
-        let job = Task { await get(key, id: id, place: place, name: name, at: at) }
-        jobs[key] = job
-        let url = await job.value
-        jobs[key] = nil; coming[key] = nil
-        if url != nil, let id { here.insert(id) }
-        return url
-    }
-    func stop(_ key: String) {
-        jobs[key]?.cancel()
-        if asks?.id == key { decide(false) }
-    }
-    func decide(_ yes: Bool) { asks = nil; answer?.resume(returning: yes); answer = nil }
-
-    private func get(_ key: String, id: String?, place: String, name: String, at: FileAt) async -> URL? {
-        var got = FetchedFiles.begun(place), size: Int64?, tries = 0
-        while !Task.isCancelled {
-            do {
-                let piece = try await client.filePiece(at, offset: got)
-                if Task.isCancelled { return nil }
-                tries = 0
-                // What came before was of another content, or of another size.
-                if got > piece.size || (size != nil && size != piece.size) { FetchedFiles.restart(place); got = 0; size = nil; continue }
-                if size == nil {
-                    let left = piece.size - got
-                    if FetchedFiles.room() < left + FetchedFiles.leaves {
-                        refused[key] = "No room on this phone. It takes \(Self.words(left)) more."
-                        return nil
-                    }
-                    if left > Self.large, await metered(), !(await allows(key, name, left)) { return nil }
-                    size = piece.size
-                }
-                try FetchedFiles.add(piece.bytes, to: place, at: got)
-                got += Int64(piece.bytes.count)
-                coming[key] = Coming(got: got, size: piece.size)
-                if piece.next == nil { return try FetchedFiles.whole(place, name: name) }
-            } catch let why as EnvironmentRefused {
-                refused[key] = why.words
-                // Its card says it, when the library knows: its environment went off, or the person deleted it.
-                if let id { await ask([id]) }
-                return nil
-            } catch {
-                if Task.isCancelled { return nil }
-                if await client.connectionState() == .connected {
-                    if let id { await ask([id]); if gone(id) { return nil } }
-                    tries += 1
-                    if tries >= 3 { refused[key] = "Couldn't get it. Press to go on."; return nil }
-                    try? await Task.sleep(for: pause)
-                } else {
-                    coming[key]?.waits = true
-                    while !Task.isCancelled, await client.connectionState() != .connected { try? await Task.sleep(for: pause) }
-                    coming[key]?.waits = false
-                }
-            }
+        switch await fetches.fetch(key, kept: kept, name: name, at: at, by: ObjectIdentifier(self), .init(client: client, metered: metered, pause: pause)) {
+        case .here(let url): return url
+        case .refused(let words): refused[key] = words
+        case .gone, .stopped: break
         }
+        // Its card says it, when the library knows: its environment went off, or the person deleted it.
+        if kept { await ask([key]) }
         return nil
     }
-    private func gone(_ id: String) -> Bool { states[id]?.state == .deleted || states[id]?.state == .away }
-    private func allows(_ key: String, _ name: String, _ size: Int64) async -> Bool {
-        decide(false)
-        return await withCheckedContinuation { answer = $0; asks = Large(id: key, name: name, size: size) }
-    }
+    func stop(_ key: String) { fetches.stop(key) }
+    /// The very large one the person is asked about here.
+    var asks: Fetches.Large? { fetches.asks.first { $0.by == ObjectIdentifier(self) } }
+    func decide(_ yes: Bool) { if let key = asks?.id { fetches.decide(key, yes) } }
+
     static func words(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
     /// Why it can't be opened now, as its card says it; nil: it can.
@@ -168,15 +110,15 @@ public final class KeptFiles {
     func line(_ file: ChatReplyFile, in message: ChatMessage) -> String? {
         if file.state == "too_large", file.file == nil { return "Too large to fetch" }
         if let word = word(file) { return word }
-        return line(Self.key(file, message), id: file.file, size: size(file))
+        return line(Self.key(file, message), kept: file.file != nil, size: size(file))
     }
-    func line(_ key: String, id: String?, size: Int64?) -> String? {
+    func line(_ key: String, kept: Bool, size: Int64?) -> String? {
         if let c = coming[key] {
             guard let all = c.size, all > 2_000_000 else { return c.waits ? "Waiting for the link" : "Getting it" }
             return (c.waits ? "Waiting for the link · " : "") + "\(Self.words(c.got)) of \(Self.words(all))"
         }
         if let words = refused[key] { return words }
-        let on = id.flatMap { here.contains($0) ? "On this phone" : states[$0]?.on.map { "On \($0)" } }
+        let on = !kept ? nil : here.contains(key) ? "On this phone" : states[key]?.on.map { "On \($0)" }
         let parts = [on, size.map(Self.words)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

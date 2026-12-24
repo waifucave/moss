@@ -20,9 +20,12 @@ class FetchedFiles(private val folder: File, private val now: () -> Long = Syste
     fun add(bytes: ByteArray, id: String, offset: Long) {
         val own = place(id)
         if (!own.isDirectory && !own.mkdirs()) throw IOException("no room for a file")
-        RandomAccessFile(part(id), "rw").use { f -> f.setLength(offset); f.seek(offset); f.write(bytes) }
+        // A piece goes right after what is there: never past its end, which would leave a hole.
+        RandomAccessFile(part(id), "rw").use { f -> if (f.length() < offset) throw IOException("what came before is gone"); f.setLength(offset); f.seek(offset); f.write(bytes) }
     }
-    fun whole(id: String, name: String): File {
+    /** It is whole: only with every byte of its [size]. */
+    fun whole(id: String, name: String, size: Long): File {
+        if (begun(id) != size) { restart(id); throw IOException("bytes of a file are missing") }
         val home = whole(id)
         home.deleteRecursively()
         val file = File(home, safe(name))

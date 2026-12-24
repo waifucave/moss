@@ -88,14 +88,14 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
 @Composable
 private fun LibraryRow(model: LibraryModel, item: LibraryItem, open: () -> Unit) {
     val c = MossTheme.colors
-    val coming = model.kept.coming[item.id]
+    val coming = model.kept.coming[model.key(item)]
     val away = model.away(item)
     val line = model.line(item)
     var menu by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth()
             .combinedClickable(enabled = !away || item.kept.isNotEmpty(), onLongClickLabel = if (item.kept.isEmpty()) null else "Delete",
-                onLongClick = { if (item.kept.isNotEmpty()) menu = true }) { if (coming != null) model.kept.stop(item.id) else if (!away) open() }
+                onLongClick = { if (item.kept.isNotEmpty()) menu = true }) { if (coming != null) model.kept.stop(model.key(item)) else if (!away) open() }
             .semantics(mergeDescendants = true) {
                 contentDescription = (if (coming == null) "" else "Stop getting ") + "${item.name}, $line"
                 if (item.kept.isNotEmpty()) customActions = listOf(CustomAccessibilityAction("Delete") { model.deleting = item; true })
@@ -125,7 +125,7 @@ private fun kindIcon(kind: String) = when (kind) {
 
 /** How far a file is that is on its way, with the mark that stops it. */
 @Composable
-internal fun FetchRing(coming: KeptFiles.Coming) {
+internal fun FetchRing(coming: com.waifucave.moss.phone.vm.Fetches.Coming) {
     val c = MossTheme.colors
     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
         val part = coming.size?.let { if (it == 0L) 1f else (coming.got.toDouble() / it).toFloat() } ?: 0f
