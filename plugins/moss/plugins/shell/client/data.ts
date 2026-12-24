@@ -1,7 +1,8 @@
 // Small hooks for reading the plugin API and the core: a value loaded once (and again when its inputs change), and a
 // list kept live by a watch. Each part keeps its own copy, so parts stay independent packages.
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { useDrawing } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 
 /** Loads a value, and again whenever `deps` change; `undefined` until it arrives. A failed load stays `undefined`. */
 export function useLoad<T>(load: (() => Promise<T>) | undefined, deps: readonly unknown[]): T | undefined {
@@ -21,6 +22,9 @@ export function useLoad<T>(load: (() => Promise<T>) | undefined, deps: readonly 
   }, deps);
   return value;
 }
+
+/** A session as the window's list has it, for a tab that goes to one: it knows it before its own read is there. */
+export const KnownSessions = createContext<readonly SessionView[] | undefined>(undefined);
 
 /** How a failed listing is asked again: the tries in all and the wait before each; and how long after it was asked a watch's
  *  open must settle to count as late (a retry waits at least 1 s, a first-try open answers in milliseconds). A seam for the unit. */

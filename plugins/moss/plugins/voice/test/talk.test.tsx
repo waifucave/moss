@@ -60,16 +60,21 @@ function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown
   const insert = (words: string) => { box.push(words); };
   const props = o.code === undefined ? alpha : ({ props: o.code === "session" ? { bot: { id: "claude", name: "Claude Code" }, session: "s_1", insert } : { insert } } as never);
   // Several composers each with its own button and text box (the key binding picks the one nearest the focus).
-  render(
-    <TestLayer runtime={runtimeWith({ api: () => api, userSend: () => async (to, message) => { if (o.sendRefused === true) throw new Error("no press in time"); sent.push({ to, message }); } })}>
+  const drawn = (props: typeof alpha) => (
+    <TestLayer runtime={runtime}>
       {Array.from({ length: o.buttons ?? 1 }, (_, i) => (
         <div key={i} data-composer={i}>
           <textarea aria-label={`box ${i}`} />
           <TalkButton {...props} />
         </div>
       ))}
-    </TestLayer>,
+    </TestLayer>
   );
+  const runtime = runtimeWith({ api: () => api, userSend: () => async (to, message) => { if (o.sendRefused === true) throw new Error("no press in time"); sent.push({ to, message }); } });
+  const { rerender } = render(drawn(props));
+  /** The window goes to another session: the same button, with that one's box. */
+  const other: string[] = [];
+  const goTo = (session: string) => rerender(drawn({ props: { bot: { id: "claude", name: "Claude Code" }, session, insert: (words: string) => { other.push(words); } } } as never));
   /** Its host half passing on the held key binding's down or up. */
   const key = (phase: "down" | "up" | "cancel") => { for (const fn of heard.get(`talk-${phase}`) ?? []) fn({}); };
   /** Its host half saying whose voice sounds. */
@@ -78,7 +83,7 @@ function world(o: { listens?: boolean | { why: string } | (() => Promise<unknown
   const words = (utterance: unknown, text: string) => { for (const fn of heard.get("words") ?? []) fn({ utterance, text }); };
   /** A setting of the plugin's changed. */
   const settingsChanged = () => { for (const fn of watchers) fn(); };
-  return { calls, turns, done, written, streams, sent, key, box, sounds, words, settingsChanged };
+  return { calls, turns, done, written, streams, sent, key, box, other, goTo, sounds, words, settingsChanged };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -442,6 +447,21 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(mic.stops()).toBe(1);
     expect(w.streams[0]!.closed).toBe(true);
     expect(w.sent).toEqual([]);
+  });
+
+  test("the window goes to another session: a dictation ends, and its last words go into the box it began in; a hold is dropped, and said to nobody", async () => {
+    const mic = speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    await click();
+    await act(async () => { mic.half(); await settle(4); });
+    await act(async () => { w.goTo("s_2"); await settle(12); });
+    expect([w.box, w.other]).toEqual([["", "hello from the clip"], []]);
+    expect(state()).toEqual(["idle", undefined]);
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    await act(async () => { mic.half(); w.goTo("s_3"); await settle(4); });
+    await act(async () => { fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(12); });
+    expect([w.sent, w.other, state()]).toEqual([[], [], ["idle", undefined]]);
   });
 
   test("Escape stops it, and reaches nothing else: the session's own work goes on", async () => {

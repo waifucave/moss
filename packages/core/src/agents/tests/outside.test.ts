@@ -30,6 +30,13 @@ test("ACP discovery, one adoption, text replay, bridge and continuation in the o
     const rows = await list();
     expect(rows).toEqual([{ token: expect.any(String), folder: "project1", title: "Budget", updatedAt: Date.parse(row.updatedAt) }]);
     expect(w.report("list").map(r => r.cursor)).toEqual(["", "two"]);
+    // All agents at once: each row says whose it is, and one that can't be asked is named.
+    const every = async () => methods["agent.listOutside"]!({}, app);
+    expect(await every()).toEqual({ sessions: [{ ...rows[0], token: expect.any(String), backend: "fake" }] });
+    const asks = w.backend.listExternal;
+    w.backend.listExternal = async () => { throw new Error("it didn't start"); };
+    expect(await every()).toEqual({ sessions: [], failed: ["fake"] });
+    w.backend.listExternal = asks;
     expect(w.report("session")).toHaveLength(0);
     const open = async () => (await methods["agent.adoptOutside"]!({ token: rows[0]!.token }, app) as { session: string }).session;
     const [id, again] = await Promise.all([open(), open()]);

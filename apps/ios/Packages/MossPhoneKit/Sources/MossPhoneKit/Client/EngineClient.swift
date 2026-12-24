@@ -31,6 +31,11 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Remote viewers can read a bot's routines and current activity.
     func routines(bot: String) async throws -> RoutineListing
+    /// What a bot remembers (`memory.list`, `memory.read`), to read.
+    func memory(bot: String) async throws -> [BotMemoryFile]
+    func memoryText(bot: String, path: String) async throws -> String
+    /// What a bot is looking at now; no engine serves a phone this yet.
+    func screenNow(bot: String) async throws -> BotScreenNow?
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -285,6 +290,9 @@ public extension EngineClient {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
+    func memory(bot: String) async throws -> [BotMemoryFile] { [] }
+    func memoryText(bot: String, path: String) async throws -> String { "" }
+    func screenNow(bot: String) async throws -> BotScreenNow? { nil }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

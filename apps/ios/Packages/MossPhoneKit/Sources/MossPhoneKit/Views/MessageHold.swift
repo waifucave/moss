@@ -39,7 +39,6 @@ struct Holds<Content: View>: View {
     @Environment(\.self) private var values
     @State private var place = ViewPlace()
     @State private var held: CGRect?
-    @State private var selecting = false
 
     var body: some View {
         if let piece, let model, !piece.words.isEmpty {
@@ -62,14 +61,13 @@ struct Holds<Content: View>: View {
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
                 .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
                 .accessibilityAction(named: "Copy") { copy(piece) }
-                .sheet(isPresented: $selecting) { SelectText(words: piece.words) }
                 .background {
                     AboveKeyboard(isPresented: held != nil) {
                         if let held {
                             HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, select: { selecting = true }, gone: { self.held = nil }) {
+                                        copy: { copy(piece) }, gone: { self.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -138,7 +136,6 @@ private struct HeldMessage<Bubble: View>: View {
     /// How far down it was moved: the thread takes it from there.
     let reply: (CGFloat) -> Void
     let copy: () -> Void
-    let select: () -> Void
     let gone: () -> Void
     @ViewBuilder let bubble: () -> Bubble
     @State private var up = false
@@ -151,7 +148,7 @@ private struct HeldMessage<Bubble: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
-    private let bar = CGSize(width: 308, height: 50), menu = CGSize(width: 230, height: 148), gap: CGFloat = 10
+    private let bar = CGSize(width: 308, height: 50), menu = CGSize(width: 230, height: 104), gap: CGFloat = 10
 
     var body: some View {
         GeometryReader { g in
@@ -211,7 +208,6 @@ private struct HeldMessage<Bubble: View>: View {
         VStack(spacing: 0) {
             action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
             action("Copy", .copy) { copy(); close() }
-            action("Select Text", .textCursor) { close(); select() }
         }
         .padding(.vertical, 8)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26, style: .continuous))
@@ -228,24 +224,6 @@ private struct HeldMessage<Bubble: View>: View {
         picking = false
         guard !still else { gone(); return }
         withAnimation(.smooth(duration: 0.2), completionCriteria: .logicallyComplete) { up = false } completion: { gone() }
-    }
-}
-
-/// A message's words on a page of their own, where any part of them can be selected.
-private struct SelectText: View {
-    let words: String
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(verbatim: words).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding()
-            }
-            .navigationTitle("Select Text")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }
-        .tint(Theme.accent)
     }
 }
 

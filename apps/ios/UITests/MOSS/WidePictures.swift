@@ -9,9 +9,12 @@ final class WidePictures: XCTestCase {
     private func identified(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
     private func open(_ arguments: [String], until id: String) throws {
         app.launchArguments = arguments + ["-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+        // Each begins upright and is turned, as an iPad is.
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue((id == "Settings" ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 3)
     }
     private func shot(_ name: String) throws {
@@ -27,6 +30,11 @@ final class WidePictures: XCTestCase {
             self.look = look
             for bot in ["ember", "luna"] {
                 try open(["-screen", "conversation", "-open", bot], until: "chrome-composer")
+                if bot == "ember" {
+                    // Launched upright and turned: the end is still in sight, over the message box.
+                    let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'platform 3, not 5'")).firstMatch
+                    XCTAssertTrue(last.exists && last.frame.maxY <= identified("chrome-composer").frame.minY + 1, "the newest message is under the message box after the turn")
+                }
                 try shot("chat-\(bot)")
             }
             try open(["-screen", "conversation", "-scenario", "cardKinds", "-open", "alpha", "-kind", "0", "-kindColour", "ember"], until: "conversation-transcript")

@@ -66,6 +66,7 @@ struct BotLookEditor: View {
                 Picker("Bot settings", selection: Binding(get: { shownTab }, set: { tab = $0 })) {
                     ForEach(builtIns) { item in Text(item.title).tag(item.id) }
                     Text("Instructions").tag("instructions")
+                    Text("Memory").tag("memory")
                     if tab.hasPrefix("plugin:") { Text("Plugins").tag(tab) }
                 }
                 .pickerStyle(.segmented)
@@ -98,6 +99,7 @@ struct BotLookEditor: View {
                 #endif
             }
             else if shownTab == "instructions", let instructions { BotInstructionsForm(name: name, model: instructions) }
+            else if shownTab == "memory" { BotMemoryPage(bot: bot.id, name: name, client: model.client) }
             else if let group = tabs.first(where: { $0.id == shownTab }) {
                 Form {
                     ForEach(group.entries) { entry in

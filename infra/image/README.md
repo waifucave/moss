@@ -2,7 +2,7 @@
 
 Spec §9.2 "Official image" and "Safety"; plan §4 J, M3.
 
-A cloud computer is a stock Ubuntu 24.04 VM that the provider plugin (`plugins/clover/plugins/provider-hetzner`,
+A cloud computer is a stock Ubuntu 24.04 VM that the provider plugin (`plugins/moss/plugins/provider-hetzner`,
 `provider-gcp`) creates with the cloud-init the core writes (`packages/core/src/computers/image.ts`). There is no
 prebuilt disk image to publish: the cloud-init is the image. It:
 
@@ -10,9 +10,9 @@ prebuilt disk image to publish: the cloud-init is the image. It:
   nftables for every user: in `bootcmd` when the image has nft already, and again as the first `runcmd` lines, which
   also keep the rule across boots and enable nftables, before any download or user service (loading it twice is
   harmless);
-- downloads the Clover daemon for Linux and Chrome for Testing's headless shell from pinned URLs and checks each one's
+- downloads MOSS's engine for Linux and Chrome for Testing's headless shell from pinned URLs and checks each one's
   SHA-256 before anything is unpacked (lane M's release pins);
-- adds a `clover` user with no password, turns lingering on for it, and runs the daemon as a systemd user service, so
+- adds a `moss` user with no password, turns lingering on for it, and runs the daemon as a systemd user service, so
   it starts at boot with no login;
 - writes the computer's name and its join ticket to `/etc/moss/`, readable only by `moss`; the daemon pairs once with
   the ticket and then deletes it from there (`removeCloudJoinFiles`). cloud-init also keeps a copy of the user-data
@@ -21,7 +21,7 @@ prebuilt disk image to publish: the cloud-init is the image. It:
   direct addresses), which stay in the user-data wherever the cloud keeps it. Google Cloud's `user-data` metadata is
   cleared after pairing; Hetzner keeps a server's user-data and can't clear it, so the main's addresses (not a live
   secret) stay readable to anyone who can read that server's user-data;
-- carries the `clover-computer` label with its folder's id, by which the main computer finds it (`cloud.json` is only
+- carries the `moss-computer` label with its folder's id, by which the main computer finds it (`cloud.json` is only
   a cache).
 
 The providers give the VM no cloud service account (Google Cloud: `serviceAccounts: []`; Hetzner has none), so even

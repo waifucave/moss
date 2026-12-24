@@ -225,7 +225,20 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** Its id in the library's list, for one that is opened from there. */
+  library?: string;
 }
+
+/** One file of the library's list (`library.list`): what bots and sessions sent, and the person. */
+export interface LibraryRow {
+  id: string; name: string; kind: string; at: number; size?: number;
+  /** The bot's name or the session's title. */
+  of?: string; attached?: true; own?: true;
+  /** It lies only on this environment, which is off. */
+  away?: string;
+}
+/** A page of it, newest first. `asking`: it is still being brought up to date, so asked again in a moment it may have more. */
+export type LibraryPage = { items: LibraryRow[]; next?: string; asking: boolean } | { why: string };
 
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
@@ -501,6 +514,8 @@ export interface CodingSessionNow {
   /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
   computer: string;
   state?: string;
+  /** The bot that started it. */
+  bot?: string;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
@@ -529,7 +544,8 @@ export interface MossBridge {
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], /** The file the person looks at while writing: it goes along as an attached one does, where one can (`handFile`). */ about?: ShownFile, /** The message this answers (its `id`). */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string; /** It was `about` that couldn't go along. */ about?: false }>;
   /** The person reacts to a message, or takes the reaction back (`null`), by their own press. `message`: its `id`; `piece`: which piece of it (`MessagePiece`; left
    *  out: the first bubble); `words`: what the piece says, for the bot. The message comes again with it (`onMessage`). Absent on an older main process. */
   react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
@@ -545,9 +561,19 @@ export interface MossBridge {
   releaseAttachments(ids: readonly string[]): void;
   /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
   handFile?(bot: string, file: ShownFile): Promise<void>;
-  onHanded?(fn: (bot: string, items: Attached[]) => void): () => void;
+  /** Main brings something for the message to a bot, whichever one is open: the window opens that bot, and its message box takes it, unsent. `why`:
+   *  what couldn't be brought. */
+  onHanded?(fn: (bot: string, items: Attached[], why?: string) => void): () => void;
+  /** A shown file is about to be dragged (the button went down on it: true once the system could take it), or is dragged now (`start`): the system's
+   *  own drag, out of the window too. */
+  dragOut?(file: ShownFile, start: boolean): Promise<boolean>;
+  /** A file's tab is in front, and how it is closed: W with Cmd or Ctrl closes it before the window. None: the chat is in front. */
+  fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
-  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean }>;
+  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  /** The library's list; `query`: words of a name. And a small preview of one of its files: a picture (a data URL) or a text's beginning. */
+  library?(query: string, cursor?: string): Promise<LibraryPage>;
+  libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
@@ -670,8 +696,8 @@ export interface MossBridge {
   openCodingSession?(id: string): Promise<boolean>;
   /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
   codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
-  /** The coding agents a bot started, as they are now, the last to move first; undefined when the engine doesn't answer. */
-  botAgents?(bot: string): Promise<CodingSessionNow[] | undefined>;
+  /** The coding agents a bot started (of every bot without one), as they are now, the last to move first; undefined when the engine doesn't answer. */
+  botAgents?(bot?: string): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
@@ -736,7 +762,11 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   react: "none",
   handFile: "none",
   onHanded: "none",
+  dragOut: "none",
+  fileInFront: "none",
   openShown: "none",
+  library: "none",
+  libraryPreview: "none",
   createBot: "call",
   markRead: "none",
   placeBot: "none",

@@ -32,7 +32,6 @@ The owner, 2026-12-24: "ok we are done with moss bot apps for now. can you get b
 
 **Open, for the owner** (with what this session would do)
 
-- The bright orange answers ("Just this file", "Always allow" on an app's card): dark like the others.
 - A bot's own settings on the Mac: the same cards as Settings.
 - "Codex wasn't started: …" in the chat: hidden too, the bot says it.
 - The iPad and the iPhone show nothing of a sent message's pictures and files, and need words to send them: show them, and send without words, as the Mac.
@@ -122,7 +121,7 @@ Windows and Linux have no such bar yet: there a file still shows in the right si
 
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
-The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Library shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
+The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Library: "The Library" below.
 
 ## Message bubbles (the owner's word, 2026-12-24)
 
@@ -175,6 +174,12 @@ As on the iPad, but as high as a one-line bubble (41; the iPad's is 44): a glass
 ## Links (the owner's word, 2026-12-23)
 
 A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.
+
+## Sites everybody knows (all devices, the owner's word, 2026-12-24)
+
+A bare web address of a known site shows as the site's sign and a short name in its place, both in the line: YouTube's sign and "YouTube"; for GitHub its sign and the repository's own name ("coast-walks"), with the number for an issue or a pull request ("coast-walks #42"), the owner's name for a profile. The sign is as high as the words, the name underlined as every link. YouTube's is red on a bot's grey; in the person's own bubble both wear the words' colour. A link with words of its own keeps them. The address stays the link's: under the pointer, and what is copied. A link's block (a links form) wears the sign in the globe's place. Every other address stays as it is written.
+
+New with it: web addresses in the person's own bubble open now too, on all three. The rules are twice: `knownSites.ts` and `KnownSite.swift`; another site is one line in each and a sign. Only MOSS's chats: MOSS Code's stay as they were. Android has none of it.
 
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 
@@ -256,7 +261,7 @@ The sample is Ember's chat on all three: its bot answers twice in a thread, then
 
 ## A file's card (all devices, the owner's word, 2026-12-24)
 
-Its kind's sign in red on a pale red square (Mac: 20 in 36, corner 12; iPad and iPhone: 22 in 40, corner 13), beside it the name, semibold in the messages' size, and under it the type, small and grey ("PDF", "Image"). As wide as the name needs, 220 at least; the ground and rim above ("Links in a reply"). No arrow at its end. One too big to be sent to a phone (over 64 MB) is the same card in grey, "Too large for this device" under its name, and a press does nothing. Android still says "Too large to fetch".
+Its kind's sign in red on a pale red square (Mac: 20 in 36, corner 12; iPad and iPhone: 22 in 40, corner 13), beside it the name, semibold in the messages' size, and under it the type, small and grey ("PDF", "Image"). As wide as the name needs, 220 at least; the ground and rim above ("Links in a reply"). No arrow at its end. One too big to be sent to a phone (over 64 MB) is the same card in grey, "Too large for this device" under its name, and a press does nothing.
 
 ## Behind the bell (all devices, the owner's word, 2026-12-24)
 
@@ -268,7 +273,7 @@ Its ground is the sidebar's colour on all devices (`--list-bg`, `Theme.drawer`; 
 |---|---|
 | A press | opens the line in place: the whole title, then the details and the answers (a notice: where, when, Dismiss); the arrow turns. One is open at a time |
 | A line | Mac: 48 high, face 28, corner 18 continuous, 4 apart. iPad and iPhone: 56, face 30, a message's corner, 6 apart. The card's ground and the rim |
-| Answers | round-ended, 36 high: approvals in the bot's colour, pale; the refusal grey |
+| Answers | round-ended, 36 high: approvals filled in the bot's colour; the refusal grey |
 | Where | iPad: a sheet; iPhone: a sheet; Mac: under the bell, 400 wide, its corner 26 |
 
 On the Mac another bot's request no longer stands as a strip over the conversation: it is behind the bell, and its bot wears the orange dot.
@@ -292,13 +297,17 @@ On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 
 
 On the iPad and the iPhone a pull to the left still replies; its arrow stands at the middle of the bubble, whatever line, word or reaction the message has. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 
+## Search on the iPhone (the owner's word, 2026-12-24)
+
+The field stands at the foot, just over the keyboard, where the message box stands in a chat, with the cross that closes the search beside it: the system's own place for it (`searchable`, automatic). The tabs (All, Chats, Images, Files, Links) stay at the top, and what is found lies between them, soft under both. Without the keyboard the field rests at the screen's foot. No line over the first row. The iPad and the Mac keep their panel with the field under the tabs.
+
 ## The blocks behind the grid (iPhone, the owner's word and pictures, 2026-12-24)
 
-The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what belongs to the bot beside its chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Memory, Agents, Library (was "Files"), Screen.
+The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what stands beside the chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Agents, Library (was "Files"), Screen.
 
 | What | How |
 |---|---|
-| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the bot's own colour at the foot |
+| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
 | A press | opens its page in the tab, with the arrow back |
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
 | The top | the bots' button left, the gear right: Settings |
@@ -306,9 +315,46 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 
 The Library holds files alone: the row "Screen" it had on the phones is gone, Computer opens a computer's screen.
 
-iPad and Mac have no such page: the right sidebar has all seven, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
+iPad and Mac have no such page: the right sidebar has all six, no sign in a bot's colour, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
+
+Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: "remove the memory from there also, it will have its tab in settings"). It is a tab of the bot's own settings: the Mac had it there already, the iPhone and the iPad have it third, after Conversation and Instructions.
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
+
+## Agents (all devices, the owner's word, 2026-12-24)
+
+"agents will show all agents spawned by each bot": the page is no longer the open bot's. Each bot that started coding agents has a card (corner 24, the rim): its face (28; Mac 26) and its name, semibold, at the top; under it its agents, parted by thin lines that begin where the words do. The bot whose agent moved last stands first.
+
+| An agent's row | |
+|---|---|
+| Left | the agent's mark, 24 (Mac 22), in one column with the bot's face |
+| Words | the title, at most two lines, and under it in grey the agent's name ("Claude Code"); the environment after it only when the agents run on more than one |
+| Right | what it does now: a green dot that breathes and "Running", an orange dot and "Needs you", a red dot and "Failed"; "Done" in grey without a dot |
+| Order | what runs or waits first, then the newest. Three stand there, and all that still go on; "Show 2 more" brings the others |
+
+With none: "When a bot hands work to a coding agent, you can follow it here." No sign of the right sidebar has a colour, Screen's neither (the owner: "in the sidebar nothing gets color").
+
+Built with the engine's session list as it is: `botAgents` without a bot gives everyone's, each with its `bot`. To build: tests of the old page; agents whose bot was archived are not shown.
+
+## The Library (all devices, the owner's word, 2026-12-24)
+
+Every file that was sent, by any bot, no longer the open bot's alone ("library at the top should be like a grid", "should have a search bar on bottom", "maybe filter for file types or bots").
+
+| What | How |
+|---|---|
+| Top | the six newest as a grid, three in a row: squares (corner 20; in the sidebar 16), a picture whole over the square, any other file its kind's sign in red on pale red; under each its name without its type and the bot, grey |
+| "Earlier" | the others as rows of one card: a square of 40 (Mac 36), the name, and "Juniper, PDF, 310 kB, 22 Nov" with dots between (in the sidebar without the size) |
+| Foot | the search, a glass pill ("Search files": names and bots), and beside it a round filter button with the system's menu: the kinds there are (Pictures, Documents, Tables, Other) and the bots that sent something. While it narrows, the button is filled and each choice stands over the files as a chip with a cross |
+| Narrowed | rows alone, so that names can be read; Pictures alone all as a grid; "Nothing found." |
+| A press | iPhone and iPad: the system's preview (in the iPad's sidebar, there); Mac: a tab in the top bar, written to the bot that sent it |
+
+What the Library is (the owner's earlier words, by the controlling session's notes): one on the main environment, only what is sent, by a bot, a session or the person; kept until deleted; the other devices download on demand. To build: that library (today the page reads the bots' conversations, their files alone); what the person sent; its space and deleting, which have no place here yet; very large files. **Taken out:** the bot's own folder ("Luna's folder"), which stood under it on the Mac: it has no place now, open for the owner.
+
+## Memory and Screen (iPhone and iPad, 2026-12-24)
+
+Memory in the bot's settings: its files as rows of a card, each opens to its text in place, read only. Screen: the picture of the bot's page with the rim, under it the page's title, "Live" with a green dot, and the address. To build: neither is served to a phone yet (`memory`, `screenNow` in `EngineClient`).
+
+To see something in every tab: `-scenario everything` on the iPhone and the iPad; the Mac's mockup has it always.
 
 ## Settings on iPhone and iPad (the owner's word and pictures, 2026-12-24)
 
@@ -362,6 +408,8 @@ The words of every card (the owner: "the title line is something short, the next
 | no internet | Use the local model? | There's no internet. LFM3-VL 2B answers until it's back. |
 
 To build: `approvals/card-words.ts` and each card's own maker (70 in `test/approvals/engine-cards.json`). What a command, a file change or a tool call is for comes from the bot itself (its call's own description): the card has to show that it is the bot's word, and the command, the file or the address stands under it as it is, whatever the sentence says; with no description the engine's own sentence ("Alpha wants to run this command on Studio.").
+
+Every answer that approves (Allow, Always allow, Just this file, Send, Delete, Turn on) is filled in the bot's bright colour, one like the other (the owner: "make all the allow/always allow buttons the bright bot color", 2026-12-24): the face's own colour in that theme (`--bot-*`, `CardPalette.reply`), the words in black, or white where that reads better. The refusal stays grey. While a card can't be answered yet its approvals are grey, with grey words. To build: the engine's sealed page, and `isSecondaryApprove` in `packages/protocol/src/card-order.ts`, which makes one of two approvals the quieter one.
 
 Every pill on a permission card (the answers, Details) is Apple's continuous one: the system's own on the iPhone and the iPad (measured), the outline of a one-line message on the Mac (`outline` in `conversation/corners.ts`). To build: the engine's sealed page needs that outline too.
 

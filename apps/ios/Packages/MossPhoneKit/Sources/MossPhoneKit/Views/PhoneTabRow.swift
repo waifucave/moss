@@ -419,7 +419,8 @@ private struct FadesUnderTabs: ViewModifier {
 }
 
 extension View {
-    func fadesUnderTabs() -> some View { modifier(FadesUnderTabs()) }
+    /// `under`: whether a tab row stands there; in the iPad's right sidebar none does.
+    @ViewBuilder func fadesUnderTabs(_ under: Bool = true) -> some View { if under { modifier(FadesUnderTabs()) } else { self } }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }

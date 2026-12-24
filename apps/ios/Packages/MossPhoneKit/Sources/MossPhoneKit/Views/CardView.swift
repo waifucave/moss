@@ -478,7 +478,7 @@ public struct CardsScreen: View {
     }
 }
 
-/// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
+/// The look of one card button: filled for an approval, the system's grey one for a refusal.
 struct CardButtonLook: ViewModifier {
     let filled: Bool
     /// The environment that takes the answer can't be reached: the button is there and rests until it is back.

@@ -82,7 +82,7 @@ export function treeToLocal(deps: Pick<ReplyFileDoorDeps, "computer" | "userHome
   return undefined;
 }
 
-async function checkedLocal(deps: ReplyFileDoorDeps, sessionId: string, entry: ReplyFile): Promise<string> {
+export async function checkedLocal(deps: ReplyFileDoorDeps, sessionId: string, entry: ReplyFile): Promise<string> {
   const path = localPathOf(deps, entry);
   if (path === undefined) {
     const tree = entry.treePath;

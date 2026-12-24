@@ -479,7 +479,7 @@ describe("DurableSessionHost on disk", () => {
     const requeued = host.history("b_alpha").filter((r) => r.type === "input" && r.requeues !== undefined);
     expect(requeued).toMatchObject([{ disposition: "queued", input: { from: "bot", text: fromBot.text } }]);
     // Shown once: the put-back record isn't a second message on the wire.
-    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "bot_message")).toHaveLength(1);
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true }).filter((e) => e.type === "bot_message")).toHaveLength(1);
     // The process ends; the next daemon runs the message.
     const again = new DurableSessionHost({ home, clock: new FakeClock() });
     const d2 = new FakeSessionDriver();
@@ -1286,7 +1286,7 @@ describe("DurableSessionHost: every delivery arrives once", () => {
     expect(d.turns.map((t) => textOf(t.input))).toEqual(["start", fromBot.text]);
     const requeued = host.history("b_alpha").filter((r) => r.type === "input" && r.requeues !== undefined);
     expect(requeued).toMatchObject([{ disposition: "queued", input: { from: "bot", text: fromBot.text } }]);
-    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "bot_message")).toHaveLength(1);
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true }).filter((e) => e.type === "bot_message")).toHaveLength(1);
   });
 
   test("an acking driver's untaken fold and untaken starting input go back in line at the turn's end and after a restart, once", async () => {
@@ -2085,7 +2085,7 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     clock.advance(90_000);
     agent.end({ text: "Done." });
     await flush();
-    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).find((e) => e.type === "agent_finished")).toMatchObject({ agent: "a_one", tookMs: 90_000 });
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true }).find((e) => e.type === "agent_finished")).toMatchObject({ agent: "a_one", tookMs: 90_000 });
   });
 
   test("notes a reattached driver can't take are dropped with a record, never silently", async () => {
@@ -2255,7 +2255,7 @@ describe("DurableSessionHost: the person's Stop (lead L10, M17)", () => {
     // It runs in the person's next turn, handed with it.
     expect(d2.turns.map((t) => textOf(t.input))).toEqual(["what happened?"]);
     expect(d2.last.folded.map(textOf)).toEqual(["The build passed."]);
-    const events = projectRecords(again.history("b_alpha"), { kind: "bot" });
+    const events = projectRecords(again.history("b_alpha"), { kind: "bot", botsOwn: true });
     expect(events.filter((e) => e.type === "agent_finished")).toHaveLength(1);
     expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([firstSeqOf(again, "b_alpha", "what happened?"), first.seq]);
     const withId = again.history("b_alpha").filter((r) => r.type === "input" && r.requeues === undefined && (r.input as { deliveryId?: string }).deliveryId === "report:a_one:3");
@@ -2506,7 +2506,7 @@ describe("DurableSessionHost: the person's Stop takes their waiting messages out
     await flush();
     expect(turnsOf(d2)).toEqual(["C"]);
     expect(d2.last.folded.map(textOf)).toEqual(["p"]);
-    const events = projectRecords(again.history("b_alpha"), { kind: "bot" });
+    const events = projectRecords(again.history("b_alpha"), { kind: "bot", botsOwn: true });
     expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([firstSeqOf(again, "b_alpha", "C"), firstSeqOf(again, "b_alpha", "p")]);
     expect(events.filter((e) => e.type === "plugin_message")).toHaveLength(1);
     d2.last.ctl.inputsTaken!(2);

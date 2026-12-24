@@ -1,5 +1,5 @@
 // A file is dragged from where it shows (a reply, the strip, its tab in the bar): onto a bot in the list or onto the page, where it is attached
-// to the message being written to that bot, or out of the window, where it is a file like any other (the preload hands a copy to the system).
+// to the message being written to that bot, or out of the window, where it is a file like any other (`dragOut`: main hands it to the system).
 import { createContext, useEffect, useRef, type DragEvent } from "react";
 import type { ShownFile } from "../shared/view";
 import { bridge } from "./bridge";
@@ -10,10 +10,20 @@ export const FILE = "application/x-moss-file";
 export const FilesOf = createContext<string | undefined>(undefined);
 
 /** Makes an element one to drag a file by, where the app can hand one on (`handFile`). A picture inside it must say `draggable={false}`, or the picture goes instead. */
-export const dragOf = (file: ShownFile | undefined): { draggable?: true; onDragStart?: (e: DragEvent) => void } => file === undefined || bridge().handFile === undefined ? {} : {
+export const dragOf = (file: ShownFile | undefined): { draggable?: true; onPointerDown?: () => void; onDragStart?: (e: DragEvent) => void } => file === undefined || bridge().handFile === undefined ? {} : {
   draggable: true,
-  onDragStart: (e) => { e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData(FILE, JSON.stringify(file)); },
+  onPointerDown: () => {
+    const mine: { is: boolean } = ready = { is: false };
+    void bridge().dragOut?.(file, false).then((is) => { mine.is = is; }, () => undefined);
+  },
+  onDragStart: (e) => {
+    // The system's own drag, which leaves the window; over it again the file comes in like any other. One that isn't ready stays inside.
+    if (ready.is) { ready = { is: false }; e.preventDefault(); void bridge().dragOut?.(file, true); return; }
+    e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setData(FILE, JSON.stringify(file));
+  },
 };
+/** Whether the file under the pressed button can be handed to the system. */
+let ready: { is: boolean } = { is: false };
 
 /** Takes files that are let go of over a bot's face (`bot`) or over the page (none: the bot that is open). What is under them wears `data-drop`. */
 export function useFileDrops(take: (what: { file: ShownFile } | { files: readonly File[] }, bot: string | undefined) => void) {

@@ -1947,6 +1947,19 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
+                "under": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "transcript": {
                   "type": "string",
                   "enum": [
@@ -2879,6 +2892,19 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 40
+              },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "transcript": {
                 "type": "string",
@@ -7517,7 +7543,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, put it under another one or back at the top level, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7593,6 +7619,28 @@
                 },
                 "required": [
                   "label"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "under": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "under"
                 ],
                 "additionalProperties": false
               },
@@ -10801,6 +10849,106 @@
         ]
       }
     },
+    "bot.file": {
+      "doc": "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "bot": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "seq": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20
+                  }
+                },
+                "required": [
+                  "seq",
+                  "n"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "library": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 700
+                  }
+                },
+                "required": [
+                  "library"
+                ]
+              }
+            ]
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "place",
+              "near",
+              "open",
+              "reveal"
+            ]
+          }
+        },
+        "required": [
+          "bot",
+          "file",
+          "action"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "memory.list": {
       "doc": "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
       "owner": "D",
@@ -10808,6 +10956,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",
@@ -10871,6 +11020,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",
@@ -12695,6 +12845,19 @@
                 "minLength": 1,
                 "maxLength": 40
               },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "transcript": {
                 "type": "string",
                 "enum": [
@@ -14107,8 +14270,85 @@
         ]
       }
     },
+    "agent_opened": {
+      "doc": "A coding agent a bot started is up: the session its card in the bot's conversation points to.",
+      "owner": "K",
+      "scope": "session",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "agent_opened"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "backend": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "agent",
+          "backend",
+          "computer"
+        ]
+      }
+    },
     "agent_start_refused": {
-      "doc": "A bot's agent start that MOSS refused before anything started, and why.",
+      "doc": "A bot's agent start that MOSS refused before anything started, and why. Only an older engine sends it.",
       "owner": "K",
       "scope": "session",
       "roles": [

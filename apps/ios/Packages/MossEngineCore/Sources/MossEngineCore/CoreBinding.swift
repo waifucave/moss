@@ -157,7 +157,7 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat,
+                                       failure: r.failure, sideOf: r.sideOf, placed: r.placed ? true : nil, under: r.under, seen: r.seen, chat: r.chat,
                                        version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
@@ -486,7 +486,21 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
 
-    // These two read-only methods use the core's existing remote call transport.
+    private struct MemoryList: Decodable { struct Entry: Decodable { let path: String; let modifiedAt: Double }; let entries: [Entry] }
+    private struct MemoryText: Decodable { let text: String }
+    /// What a bot remembers, read only.
+    func memory(bot: String) async throws -> [BotMemoryFile] {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.list", paramsJson: params) }
+        return try JSONDecoder().decode(MemoryList.self, from: Data(json.utf8)).entries.prefix(500).map { BotMemoryFile(path: $0.path, at: Int64($0.modifiedAt)) }
+    }
+    func memoryText(bot: String, path: String) async throws -> String {
+        let params = String(decoding: try JSONEncoder().encode(["bot": bot, "path": path]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "memory.read", paramsJson: params) }
+        return String(try JSONDecoder().decode(MemoryText.self, from: Data(json.utf8)).text.prefix(100_000))
+    }
+
+    // These read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
         // Subscribe separately on every connection. Older hosts may reject this
         // area without interrupting the mandatory card and conversation streams.

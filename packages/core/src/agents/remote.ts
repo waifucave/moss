@@ -148,6 +148,7 @@ const TurnEndSchema = z.object({
   text: z.string().max(4 * 1024 * 1024).optional(),
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(), contextTokens: z.number().int().nonnegative().optional() }).optional(),
   failure: SessionFailureSchema.optional(),
+  unread: z.literal(true).optional(),
 });
 const TurnEndedParams = z.object({ id: AgentId, turn: z.number().int().positive(), end: TurnEndSchema, ...Run, ...Fence });
 const TurnStateReply = z.discriminatedUnion("state", [
@@ -1505,6 +1506,7 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#clearGrace();
     // An interrupt still being tried for it is moot once it ended.
     if (this.#interrupting === turn) this.#interrupting = undefined;
+    if (end.reason === "failed") this.#e.allRead = false;
     a.resolve(end);
   }
 

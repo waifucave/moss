@@ -310,6 +310,9 @@ export const SessionView = z.object({
   pinned: z.boolean().optional(),
   /** The person's own word for it: the sidebar gathers the sessions that share one. */
   label: utf16(SESSION_LABEL_MAX, 1).optional(),
+  /** Where the person put it in their list: the session it stands under, or null, at the top level. Absent: under the one it came from
+   *  (`standsUnder`). Only where it stands: who started it and what an agent hears of it stay as they are. */
+  under: SessionId.nullable().optional(),
   /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
    *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
   transcript: z.enum(["short", "all"]).optional(),
@@ -1207,11 +1210,13 @@ export const SESSIONS_METHODS = {
       z.object({ archived: z.boolean() }).strict(),
       /** `null` takes it off. */
       z.object({ label: utf16(SESSION_LABEL_MAX, 1).nullable() }).strict(),
+      /** Under another session in the list; `null` puts it at the top level. */
+      z.object({ under: SessionId.nullable() }).strict(),
       z.object({ transcript: z.enum(["short", "standard", "all"]) }).strict(),
       z.object({ unread: z.literal(true) }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, put it under another one or back at the top level, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionPin: defineMethod({
     name: "session.pin", owner: "D", roles: ["app", "remote"], userOnly: true,
@@ -1520,13 +1525,27 @@ export const SESSIONS_METHODS = {
     result: z.union([z.object({ entries: z.array(z.object({ name: z.string(), folder: z.boolean() })) }), z.object({ text: z.string() })]),
     doc: "List one folder or read one text file in the local bot's home. An empty path lists the root.",
   }),
+  botFile: defineMethod({
+    name: "bot.file", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: "reads",
+    params: z.object({
+      bot: BotId,
+      /** A file a reply listed, by its event's `seq` and its entry's `n`, one in the bot's own folder, by its path there (`reveal` shows the folder itself, and any in it), or one of the library, by its id in `library.list`. */
+      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024) }), z.object({ library: utf16(700, 1) })]),
+      /** `place`: where it is here (one on another environment is got from there first); `near`: the same, only when no other environment has to be asked;
+       *  `open` and `reveal`: in its usual app, or in its folder. */
+      action: z.enum(["place", "near", "open", "reveal"]),
+    }),
+    result: z.object({ /** For `place` and `near`: the file on this environment's disk. */ path: utf16(4096, 1).optional(), /** Why not, a sentence for the person. */ why: utf16(500, 1).optional() }),
+    doc: "A file MOSS's own window shows, for its main process: attached to a message, dragged out of the window, opened or shown in its folder. The same files and the same read rules as `bot.home` and `session.replyFileOpen`.",
+  }),
   memoryList: defineMethod({
-    name: "memory.list", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.list", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId }), result: z.object({ entries: z.array(MemoryEntry) }),
     doc: "A bot's memory files: `MEMORY.md` and the files it links to (§6.5).",
   }),
   memoryRead: defineMethod({
-    name: "memory.read", owner: "D", roles: ["app", "cli", "layer"], capability: "memory.read",
+    name: "memory.read", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "memory.read",
     params: z.object({ bot: BotId, path: utf16(1024, 1) }), result: z.object({ text: z.string() }),
     doc: "One memory file.",
   }),
@@ -1685,8 +1704,15 @@ export const STOPPED_BEFORE_RUN_WHY = "you pressed Stop before this ran";
  *  started with the oldest message waiting). */
 export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional() });
 
-/** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
- *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
+/** A coding agent a bot started, in the bot's conversation at the moment it is up: its session, which agent and where. A client draws the
+ *  session's card from it, whether or not the bot points to it; how the session stands now is its own (`session.list`). A start that
+ *  failed, or was refused, leaves none. */
+export const AgentOpenedEvent = sessionEvent("agent_opened", {
+  agent: SessionId, backend: utf16(128), computer: ComputerName, title: utf16(200).optional(),
+});
+
+/** An engine before `agent_opened` wrote this where a bot's agent start was refused before any agent started: the backend as the call
+ *  named it, and MOSS's own refusal. No longer written, and none is sent from an older log: the bot knows of it. */
 export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
 /** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
@@ -1853,7 +1879,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageDeliveryEvent, AgentOpenedEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
   MessageReactionEvent, MessageChangedEvent, MessageGoneEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
@@ -1957,10 +1983,15 @@ export const SESSIONS_EVENTS = {
     fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
     doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
   }),
+  agentOpened: defineEvent({
+    type: "agent_opened", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentOpenedEvent,
+    fixture: { type: "agent_opened", seq: 20, sessionId: "s_alpha", ts: 1781270008000, agent: "s_agent_1", backend: "codex", computer: "Studio", title: "Move the settings page" },
+    doc: "A coding agent a bot started is up: the session its card in the bot's conversation points to.",
+  }),
   agentStartRefused: defineEvent({
     type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
     fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
-    doc: "A bot's agent start that MOSS refused before anything started, and why.",
+    doc: "A bot's agent start that MOSS refused before anything started, and why. Only an older engine sends it.",
   }),
   replyFiles: defineEvent({
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,

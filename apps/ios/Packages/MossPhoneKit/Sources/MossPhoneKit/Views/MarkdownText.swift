@@ -100,7 +100,7 @@ struct MarkdownBlockView: View {
                    block.text.runs.allSatisfy({ $0.link == url }) {
                     MossGlyph(.browser, size: 15, relativeTo: .footnote).accessibilityHidden(true)
                 }
-                Text(block.text).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
+                (style == .fullWidth ? Text(block.text) : KnownSite.text(block.text)).font(font).foregroundStyle(block.quoteDepth > 0 ? Theme.subtle : Color.primary)
             }
             // A 17 pt body on a roughly 26 pt baseline grid in Code.
             .lineSpacing(style == .fullWidth ? 4 : 0)

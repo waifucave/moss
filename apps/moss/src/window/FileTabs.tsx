@@ -28,7 +28,7 @@ const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-o
 
 /** A file a bot sent (`file`), or one in its own folder (`path`). */
 export type OpenFile = { key: string; bot: string; name: string } & ({ file: Attachment } | { path: string });
-export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
+export const sentFile = (bot: string, file: Attachment): OpenFile => ({ key: file.library ?? `${bot}/${file.seq}/${file.n}/${file.name}`, bot, name: file.name, file });
 export const homeFile = (bot: string, path: string): OpenFile => ({ key: `${bot}:${path}`, bot, name: path.split("/").at(-1) ?? path, path });
 
 export const shownFile = (open: OpenFile): ShownFile => ("file" in open ? { ...open.file, bot: open.bot } : { bot: open.bot, name: open.name, kind: "file", path: open.path });

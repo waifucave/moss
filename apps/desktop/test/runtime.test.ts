@@ -657,6 +657,13 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(s.sent).toEqual([]);
     s.rt.setWindowWidth(WIN, 900);
     expect(s.sent).toContainEqual({ to: to(child), m: { type: "window", narrow: false } });
+    // Drawn without graphics: every frame is told, and one that mounts then has it in its context.
+    s.sent.length = 0;
+    s.rt.setOpaque(true);
+    s.rt.setOpaque(true);
+    expect(s.sent.filter((x) => x.to === to(shell.shellFrame))).toEqual([{ to: to(shell.shellFrame), m: { type: "window", narrow: false, opaque: true } }]);
+    s.rt.setOpaque(false);
+    expect(s.sent.at(-1)!.m).toEqual({ type: "window", narrow: false });
     // A document that mounts while the window is narrow learns it from its context.
     s.rt.setWindowWidth(WIN, 600);
     const url = s.rt.reload(shell.shellFrame, item.mount)!;

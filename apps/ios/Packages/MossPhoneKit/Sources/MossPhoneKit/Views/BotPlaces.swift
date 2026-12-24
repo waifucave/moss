@@ -3,7 +3,7 @@ import SwiftUI
 /// What a bot has beside its chat. On an iPhone each is a block of the last tab and may stand in the bar itself; in a wide window they are the
 /// right sidebar's entries.
 enum BotPlace: String, CaseIterable, Identifiable {
-    case plugins, routines, computer, memory, agents, library, screen
+    case plugins, routines, computer, agents, library, screen
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
     var icon: MossIcon {
@@ -11,7 +11,6 @@ enum BotPlace: String, CaseIterable, Identifiable {
         case .plugins: .plugin
         case .routines: .calendar
         case .computer: .laptop
-        case .memory: .memory
         case .agents: .agent
         case .library: .library
         case .screen: .monitor
@@ -90,7 +89,7 @@ struct BotPlacesPage: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(place.title).font(.body.weight(.medium)).foregroundStyle(Color.primary)
             Spacer(minLength: 12)
-            MossGlyph(place.icon, size: 26).foregroundStyle(tint)
+            MossGlyph(place.icon, size: 26).foregroundStyle(place == .screen ? tint : .primary)
         }
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         .padding(19)
@@ -98,7 +97,7 @@ struct BotPlacesPage: View {
         .contentShape(.rect(cornerRadius: 26, style: .continuous))
         .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
     }
-    /// The bot's own colour, as on its bubbles.
+    /// The bot's own colour, as on its bubbles: for its screen alone, the others belong to all of MOSS.
     private var tint: Color { CardPalette.botAccent(name: bot.name, face: bot.face).map { CardPalette.bubble($0) } ?? .primary }
 
     @ViewBuilder private func menu(_ place: BotPlace) -> some View {
@@ -158,21 +157,16 @@ struct BotPlacePage: View {
             case .plugins:
                 if let settings { PluginsPage(model: settings) }
             case .routines: BotRoutines(bot: bot, client: client, own: false, onChat: onChat)
-            case .library: BotFiles(model: conversation, client: client, botID: bot.id)
+            case .library: LibraryView(client: client)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
-            case .agents: SideAgents(bot: bot, client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
-            case .memory:
-                empty("What \(bot.name) remembers about you and your work shows up here.")
+            case .agents: SideAgents(client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
             case .screen:
-                empty("When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
+                BotScreenPage(bot: bot, client: client)
             }
         }
         .navigationTitle(place.title)
         .navigationBarTitleDisplayMode(.inline)
-    }
-    private func empty(_ more: String) -> some View {
-        EmptyLine(more).frame(maxHeight: .infinity).background(Color.cardsPage)
     }
 }
 

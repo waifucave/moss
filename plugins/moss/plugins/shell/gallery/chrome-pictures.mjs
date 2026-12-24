@@ -78,11 +78,15 @@ async function checkPortrait(page, theme) {
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
+  // The stripes stand for messages that passed under the name. A runner draws without graphics, where a blur lets a share of the sharp page through:
+  // MOSS says so to its page there, and the name is drawn plain (window.css). So it is measured as the app draws it on such a machine.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-opaque", true));
   const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
   const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
   const seconds = await shot();
   await style.evaluate(el => el.remove());
+  await page.evaluate(() => document.documentElement.removeAttribute("data-opaque"));
   let worst = 0;
   for (let k = 0; k < clip.length; k++) {
     const first = firsts[k], second = seconds[k];
@@ -225,7 +229,7 @@ export async function chromePictures(browser, site, out, shard) {
       // MOSS dissolves the text before its input. In MOSS Code it runs sharp and the opaque box cuts it (the owner's reference of 2026-12-23).
       const after = getComputedStyle(edge, "::after"), before = getComputedStyle(edge, "::before");
       if (getComputedStyle(edge).backgroundImage !== "none") throw new Error("Expected no paint on the edge itself");
-      if (app === "bot" ? !getComputedStyle(edge.children[2]).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
+      if (app === "bot" ? !getComputedStyle(edge.lastElementChild).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
         throw new Error(app === "bot" ? "Expected a blurred transcript edge" : "Expected no blur and no fade at the box");
       }
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };

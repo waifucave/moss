@@ -200,6 +200,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
     func librarySpace() async throws -> LibrarySpace
     func removeFromLibrary(_ files: [String]) async throws
+    func memory(bot: String) async throws -> [BotMemoryFile]
+    func memoryText(bot: String, path: String) async throws -> String
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
@@ -347,6 +349,8 @@ public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func memory(bot: String) async throws -> [BotMemoryFile] { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func memoryText(bot: String, path: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }

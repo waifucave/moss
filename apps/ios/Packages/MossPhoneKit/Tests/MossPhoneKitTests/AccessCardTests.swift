@@ -23,6 +23,20 @@ final class AccessCardTests: XCTestCase {
         XCTAssertFalse(card.drawnNames.contains("access"), "its marks are no fields")
     }
 
+    /// In the engine's two short lines what it wants read before the answer stays in view, and all else stands behind the control.
+    func testWhatTheEngineWantsReadStaysInView() throws {
+        var card = try read()
+        card.fields["reads"] = .text("Your events")
+        card.say?.title = "Connect Apple Calendar?"; card.say?.line = "Alpha wants to find a free evening."; card.say?.labels["reads"] = "Reads"
+        XCTAssertEqual(card.about?.lines, ["This app can run commands.", "Reads: Your events", "Always allow counts for all bots and agents on Laptop."])
+        XCTAssertEqual(card.about?.open, [])
+        card.say?.acts = ["reason"]
+        let about = try XCTUnwrap(card.about)
+        XCTAssertEqual(about.question, "Connect Apple Calendar?"); XCTAssertEqual(about.does, "Alpha wants to find a free evening.")
+        XCTAssertEqual(about.open, ["This app can run commands."])
+        XCTAssertEqual(about.lines, ["Reads: Your events", "Always allow counts for all bots and agents on Laptop."])
+    }
+
     func testTheMouseAndTheOwnBrowserHaveTheirMarks() {
         XCTAssertEqual(SampleData.accessCards.compactMap(\.about).map(\.mark), [.app, .app, .pointer])
         XCTAssertEqual(AccessAbout.mark(row: "opensky:browser-extension"), .browser)

@@ -46,7 +46,7 @@ struct BotRoutines: View {
                     EmptyLine(model.away ?? "Ask \(bot.name) to make one.")
                 }
             }
-            .fadesUnderTabs()
+            .fadesUnderTabs(!plain)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
@@ -79,8 +79,13 @@ struct BotRoutines: View {
             MossGlyph(r.schedule != nil ? .clock : .bolt, size: 24).foregroundStyle(r.state == "active" ? Color.primary : Theme.subtle)
             VStack(alignment: .leading, spacing: 3) {
                 Text(Sealed.visible(r.name)).font(.body).fadesWhenLong(wrapLines: 2)
-                Text(([r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (r.state == "active" ? [] : [state(r.state)])).filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.subheadline).foregroundStyle(Theme.subtle)
+                let said = [r.triggers.map { Sealed.visible($0.words) }.joined(separator: ", ")] + (r.state == "active" ? [] : [state(r.state)])
+                // Where the two don't fit side by side the state stands on a line of its own: none begins with the dot between them.
+                ViewThatFits(in: .horizontal) {
+                    Text(said.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) { ForEach(said.filter { !$0.isEmpty }, id: \.self) { Text($0) } }
+                }
+                .font(.subheadline).foregroundStyle(Theme.subtle)
                 if let why = r.pausedWhy { Text(Sealed.visible(why)).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let note = model.notes[r.id] { Text(note).font(.footnote).foregroundStyle(Theme.subtle).accessibilityIdentifier("routine-note-\(r.id)") }
             }

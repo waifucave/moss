@@ -254,7 +254,10 @@ jobs:
       # After the build is here, not beside it: a new simulator's first start takes the whole machine for minutes (a load of 600), and the 25 MB took 165 s then.
       - &boot
         name: Start the simulator
-        run: xcrun simctl bootstatus "$SIM" -b | tail -3
+        # With no keyboard attached, as a phone has none: the simulator would say the runner's is (PhoneKeys.swift).
+        run: |
+          xcrun simctl bootstatus "$SIM" -b | tail -3
+          xcrun simctl spawn "$SIM" defaults write -g MossAttachedKeyboard none
       - name: This part's tests
         env:
           APP: ${{ matrix.app }}
@@ -493,7 +496,7 @@ jobs:
     name: pictures · after (Xcode 27, iOS 27)
     if: github.event_name == 'workflow_dispatch' && inputs.pictures
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen

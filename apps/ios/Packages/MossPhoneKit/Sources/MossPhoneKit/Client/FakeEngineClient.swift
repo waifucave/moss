@@ -18,6 +18,8 @@ public actor FakeEngineClient: EngineClient {
         case keptFiles
         /// A file's card in each of its states: where it lies, on its way with a stop, too large, why it can't be had.
         case fileStates
+        /// The README's pictures; the same with a bot's card waiting.
+        case readme, readmeCard
         case paleRail
         case seenSpacing
         case headerFade
@@ -68,6 +70,8 @@ public actor FakeEngineClient: EngineClient {
         case inventedCard
         /// Paired; one card of each kind a bot can bring up, one after the other (`-kind N`: that one alone).
         case cardKinds
+        /// Paired, with something in every tab: files, agents, routines, memory, a screen.
+        case everything
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
         case wantedBy
         /// An agent proposed a connector from its session.
@@ -287,6 +291,19 @@ public actor FakeEngineClient: EngineClient {
             #if DEBUG
             Task { @MainActor in Fetches.shared.pose(SampleData.filesComing, here: [SampleData.fileStates[1].id]) }
             #endif
+        case .readme, .readmeCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
+            conversations["s_juniper"] = SampleData.readmeChat
+            answeredQuestions.insert(SampleData.twoQuestions.callId)
+            conversations["c2"] = SampleData.readmeSession
+            keptStates[SampleData.readmeFile] = KeptFile(id: SampleData.readmeFile, state: .ready, on: "Studio", size: 1_240_000)
+            libraryItems = SampleData.readmeLibrary
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) {
+                sessionList[i].title = "Faster orders page"
+                sessionList[i].root = "home/Studio/code/shop"
+                sessionList[i].needsYou = nil
+            }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -389,7 +406,10 @@ public actor FakeEngineClient: EngineClient {
         case .botLimit:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             botsMadeToday = Self.botsPerDay
-        case .sendFails: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .sendFails:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            // A waiting card has the message box's place: here there is something to send.
+            cardList = []
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
@@ -414,6 +434,27 @@ public actor FakeEngineClient: EngineClient {
         case .browserAsks, .browserRefused, .browserPermissions:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
+        case .everything:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList += SampleData.botAgents
+            for bot in ["luna", "juniper", "tansy", "wren", "ember", "fig"] {
+                conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.more(for: bot) + (conversations["s_" + bot] ?? SampleData.conversation(for: bot))).sorted { $0.at < $1.at }
+            }
+            replyFileBytes = SampleData.foundBytes
+            for bot in ["juniper", "tansy", "wren", "ember", "fig"] {
+                for message in SampleData.more(for: bot) { for file in message.files { replyFileBytes["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? Data(message.text.utf8) } }
+            }
+            libraryItems = []
+            for bot in botList {
+                for message in SampleData.found(for: bot.id) + SampleData.more(for: bot.id) where message.role != .user {
+                    for file in message.files {
+                        let id = "s." + message.id.replacingOccurrences(of: "#", with: ".") + ".\(file.n)"
+                        libraryItems.append(LibraryItem(id: id, name: file.name, kind: SampleData.libraryKind(file), at: message.at, size: file.size, on: SampleData.computerName, of: bot.name))
+                        libraryBytes[id] = replyFileBytes["\(message.id)#\(file.n)"]
+                    }
+                }
+            }
+            libraryItems.sort { $0.at > $1.at }
         case .cardKinds:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             let one = UserDefaults.standard.object(forKey: "kind") == nil ? nil : UserDefaults.standard.integer(forKey: "kind")
@@ -858,8 +899,18 @@ public actor FakeEngineClient: EngineClient {
     /// Environments that can't be asked for their routines now.
     public private(set) var routinesAway: [String]?
     public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    public func memory(bot: String) async throws -> [BotMemoryFile] {
+        try await maybeFail()
+        return scenario == .everything ? SampleData.memory(for: bot).map { BotMemoryFile(path: $0.name + ".md", at: $0.at) } : []
+    }
+    public func memoryText(bot: String, path: String) async throws -> String {
+        try await maybeFail()
+        return SampleData.memory(for: bot).first { $0.name + ".md" == path }?.text ?? ""
+    }
+    public func screenNow(bot: String) async throws -> BotScreenNow? { scenario == .everything ? SampleData.screen : nil }
     public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
+        if scenario == .everything, bot != "alpha" { return RoutineListing(routines: SampleData.routines(for: bot), away: routinesAway) }
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
         return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
     }
@@ -1314,7 +1365,7 @@ public actor FakeEngineClient: EngineClient {
         let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
-    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: 2) }
+    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }
     public func removeFromLibrary(_ files: [String]) async throws {
         try await maybeFail()
         removed.append(files)

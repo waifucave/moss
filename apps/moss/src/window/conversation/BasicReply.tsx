@@ -1,3 +1,4 @@
+import { knownSite } from "./knownSites";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -145,11 +146,11 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
     data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
     {block.type === "links" && block.items.map(({title,caption,url},i) => {
-      const href = safeLink(url);
+      const href = safeLink(url), known = href === undefined ? undefined : knownSite(href);
       // A session's block: the site takes the second line only where the bot says nothing of the page.
       return <button type="button" className="basic-session" key={i} title={href} disabled={live || !href}
         onClick={e => { if (e.nativeEvent.isTrusted && href) fence.onOpenLink?.(href); }}>
-        <span className="basic-session__mark"><MossIcon name="globe" size={20} /></span>
+        <span className="basic-session__mark">{known !== undefined ? <span className="site-mark" data-site={known.site} aria-hidden="true" /> : <MossIcon name="globe" size={20} />}</span>
         <span className="basic-session__words"><span className="basic-session__name">{title}</span><small><span className="basic-session__name">{caption ?? (href && targetOf(href))}</span></small></span>
         <MossIcon name="open" size={16} />
       </button>;

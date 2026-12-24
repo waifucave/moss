@@ -20,6 +20,7 @@ import { DurableSessionHost } from "../../sessions/durable-host";
 import { projectRecords } from "../../sessions/wire";
 import { crashNotices, crashNoticeText } from "../crash-notice";
 import { startPluginHost } from "../daemon-host";
+import { pluginRegistryMethods } from "../registry-methods";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -56,8 +57,14 @@ async function world(prefix: string) {
   const secrets = new MemorySecretStore();
   const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker, secrets, settleMs: 60_000 });
   const clock = new FakeClock({ start: Date.now() });
-  const lines: string[] = [];
-  const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, clock, log: (l) => lines.push(l) });
+  const lines: string[] = [], changed: string[] = [];
+  /** The Plugins page's line of a plugin: its state and why. */
+  const onPage = async (id: string) => {
+    const { plugins } = (await pluginRegistryMethods({ opened, host: ph.host, home })["plugin.list"]!({}, { caller: { kind: "user", client: "app" } } as never)) as { plugins: { id: string; state: string; reason?: string }[] };
+    const p = plugins.find((x) => x.id === id)!;
+    return [p.state, p.reason];
+  };
+  const ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets, clock, log: (l) => lines.push(l), emit: (e) => { const x = e as { type: string; id?: string }; if (x.type === "plugin_changed") changed.push(x.id!); } });
   const sessions = new DurableSessionHost({ home, clock });
   const driver = new FakeSessionDriver();
   sessions.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, driver);
@@ -108,7 +115,7 @@ async function world(prefix: string) {
       return r.treeHash !== hash && r.okHash === r.treeHash ? true : undefined;
     });
   };
-  return { home, broker, opened, clock, lines, ph, sessions, driver, delivered, notices, install, crashToStop, edit };
+  return { changed, onPage, home, broker, opened, clock, lines, ph, sessions, driver, delivered, notices, install, crashToStop, edit };
 }
 
 describe("a bot's plugin stopped by the crash rules", () => {
@@ -122,6 +129,9 @@ describe("a bot's plugin stopped by the crash rules", () => {
       // The bot's plugin crashes at start three times and stops: its builder hears of it once, starting a turn.
       await w.crashToStop("reel");
       expect(w.ph.host.status("reel")).toMatchObject({ state: "stopped", reason: reason("the timeline file is missing") });
+      // Its page says so too, and was told to look again; the others' says nothing of it.
+      expect(await w.onPage("reel")).toEqual(["stopped", reason("the timeline file is missing")]);
+      expect([w.changed.at(-1), (await w.onPage("steady"))[0]]).toEqual(["reel", "running"]);
       await until("the notice delivered", 20_000, () => (w.delivered.length === 1 ? true : undefined));
       const text = crashNoticeText("Reel", "reel", reason("the timeline file is missing"));
       expect(text).toBe("Reel stopped: crashed 3 times in 10 minutes: start failed: the timeline file is missing. PluginStatus reel has the log.");

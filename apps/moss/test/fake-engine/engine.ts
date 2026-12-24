@@ -662,6 +662,22 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         say(bot, { type: "user_message", answersQuestion: params.callId, text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
       }
+      // Two pages of three files.
+      case "library.list": {
+        const all = [
+          { id: "k.file_1", name: "Trip plan.pdf", kind: "document", at: 3_000, size: 1_240_000, computer: "Studio", kept: { files: ["file_1"], bot: "Juniper" } },
+          { id: "k.file_2", name: "Harbour.jpg", kind: "picture", at: 2_000, computer: "Studio", kept: { files: ["file_2"], bot: "Juniper", attached: true } },
+          { id: "o.c1.Budget.xlsx", name: "Budget.xlsx", kind: "sheet", at: 1_000, computer: "Laptop", off: true, session: "c1", title: "Plan the year" },
+        ].filter((i) => i.name.toLowerCase().includes(String(params.query ?? "").toLowerCase()));
+        return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
+      }
+      case "library.preview":
+        return params.id === "k.file_2" ? { picture: "AAAA" } : {};
+      case "bot.file": {
+        const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };
+        if (file.library === "o.c1.Budget.xlsx") return { why: "Laptop can't be reached." };
+        return { ...(params.action === "place" || params.action === "near" ? { path: `/shown/${file.path ?? `file-${file.n}`}` } : {}), ...(file.n === undefined ? {} : files.get(file.n)) };
+      }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };
       case "session.interrupt":

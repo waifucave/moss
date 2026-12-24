@@ -252,7 +252,7 @@ export const accessOptions = (bot: boolean, elsewhere = false): NonNullable<Moss
   { id: "always", kind: "approve", label: "Always allow" },
   { id: "session", kind: "approve", label: bot ? `Allow until MOSS restarts${elsewhere ? " there" : ""}` : "Allow this session", more: true },
   { id: "once", kind: "approve", label: "Allow once", more: true },
-  { id: "refuse", kind: "deny", label: "Refuse", more: true },
+  { id: "refuse", kind: "deny", label: "Deny", more: true },
 ];
 
 /** Whose a "session" answer is: the bot's, wherever it works, or the one coding session's. */
