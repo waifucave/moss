@@ -33,10 +33,12 @@ import type { BelongRecord, GroupSet, OutStatement } from "./belong";
 
 /** What this device keeps of the person's devices as one group (links/one-group.ts). An older engine leaves it as it is. */
 export interface BelongState extends GroupSet {
-  /** Which of its stays this device is in (`stayOf`), as its last pairing said. */
+  /** The name of the stay this device is in: what it signs says so. */
   stay: number;
-  /** For a device paired here directly, the stay that pairing opened (none: its first). */
-  stays: Record<string, number>;
+  /** The outs about this device it held when it last paired: that pairing came after them. Shown at each later one. */
+  mine: OutStatement[];
+  /** For a device paired here directly, the stay that pairing opened and the outs it came after (none: its first). */
+  opened: Record<string, { gen: number; after: string[] }>;
   /** The devices the group's word took out here (or this computer's own removal): they come back when the group says so. One revoked and
    *  not here was removed on this computer alone, before there was a group. */
   cut: string[];
@@ -55,7 +57,7 @@ export interface Whereabouts {
   n: number;
 }
 
-const NO_GROUP: BelongState = { ins: [], outs: [], stay: 0, stays: {}, cut: [], aware: [], where: {} };
+const NO_GROUP: BelongState = { ins: [], outs: [], stay: 0, mine: [], opened: {}, cut: [], aware: [], where: {} };
 
 /** A pair of devices paired without an account (item 81). The pair's signing keys stay in the secret store. */
 export interface PairRecord {
@@ -155,6 +157,8 @@ interface FileShape {
   programRetired?: Record<string, Partial<Record<Program, string[]>>>;
   /** The person's devices as one group: the signed statements about who belongs. */
   belong?: BelongState;
+  /** The phones that hold more than one key here, by their own word (devices/belong.ts `phones`): each row is shown and removed as one. */
+  phoneRows?: string[][];
 }
 
 /** The held key's hand-over to the next one: its signature over `programAnswerKeyRotateStatement` (base64). */
@@ -405,8 +409,47 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return d ? { ...d } : undefined;
   }
 
-  /** One removal unit, with separate link and answer keys for the two apps. */
+  /** One removal unit, with separate link and answer keys for the two apps, and for each key a phone said is its own too. The first
+   *  is the one its row is shown by, the same on every member. */
   phoneFamily(id: string): string[] {
+    const one = this.#phoneApps(id);
+    const all = new Set(one);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const row of this.#state.phoneRows ?? []) {
+        if (!row.some((x) => all.has(x))) continue;
+        for (const x of row) {
+          const d = this.#find(x);
+          if (d?.kind !== "phone" || d.revokedAt !== undefined || all.has(x)) continue;
+          for (const y of this.#phoneApps(x)) all.add(y);
+          grew = true;
+        }
+      }
+    }
+    if (all.size === one.length) return one;
+    const first = [...all].filter((x) => { const d = this.#find(x); return d !== undefined && d.phoneParent === undefined && d.revokedAt === undefined; }).sort()[0] ?? one[0]!;
+    return [first, ...[...all].filter((x) => x !== first).sort()];
+  }
+
+  /** Which keys are one phone, as the group's statements say; told as a change of the devices in a row that is new or gone. */
+  setPhoneRows(rows: readonly (readonly string[])[]): void {
+    const was = this.#state.phoneRows ?? [];
+    if (JSON.stringify(was) === JSON.stringify(rows)) return;
+    if (rows.length > 0) this.#state.phoneRows = rows.map((r) => [...r]);
+    else delete this.#state.phoneRows;
+    this.#save();
+    for (const id of new Set([...was, ...rows].flat())) {
+      const d = this.#find(id);
+      if (d !== undefined && d.revokedAt === undefined) this.#listeners.emit({ type: "changed", device: { ...d } });
+    }
+  }
+
+  /** The apps paired on the phone `id` belongs to. */
+  phoneHasApp(id: string, app: DeviceRecord["app"]): boolean {
+    return this.phoneFamily(id).some((x) => this.#find(x)?.app === app);
+  }
+
+  #phoneApps(id: string): string[] {
     const d = this.#find(id);
     if (d?.kind !== "phone") return [id];
     const root = d.phoneParent ?? id;
@@ -440,7 +483,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
       if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
           !first.answerKey || !(this.pairWith(first.id) || first.addedBy === "group") || device.kind !== "phone" || device.runsCore || !device.app ||
           first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
-          first.os !== device.os || this.phoneFamily(first.id).length !== 1) throw new ContractError("refused", "this phone cannot add another app");
+          first.os !== device.os || this.phoneHasApp(first.id, device.app)) throw new ContractError("refused", "this phone cannot add another app");
       record.phoneParent = first.id;
       record.name = first.name;
     }
@@ -474,7 +517,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const record: DeviceRecord = {
       ...stripUndefined(rest), ...(device.runsCore ? { computer: this.#treeName(device.computer ?? device.name, device.id) } : {}),
       // A phone's second app is shown with its first only where that one is here, and no other second app is.
-      ...(parent?.kind === "phone" && parent.revokedAt === undefined && !parent.phoneParent && this.phoneFamily(parent.id).length === 1 ? { phoneParent: parent.id } : {}),
+      ...(parent?.kind === "phone" && parent.revokedAt === undefined && !parent.phoneParent && !this.phoneHasApp(parent.id, device.app) ? { phoneParent: parent.id } : {}),
       addedAt: this.#addedNow(device.id), addedBy: "group",
     };
     this.#state.devices.push(record);

@@ -860,6 +860,7 @@
       "device.list",
       "device.rename",
       "device.revoke",
+      "device.samePhone",
       "events.subscribe",
       "events.unsubscribe",
       "main.get",

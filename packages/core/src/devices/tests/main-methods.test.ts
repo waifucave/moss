@@ -17,6 +17,7 @@ import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
+import { samePhoneBytes } from "../belong";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
 import { TerminalChanges } from "../terminal-changes";
 
@@ -335,6 +336,46 @@ describe("the methods of the devices' one group", () => {
     await press(b, r.card!);
     await until("Server on Laptop's list", async () => JSON.stringify(await names(b)) === '["Laptop","Server","Studio"]');
     expect((await listed(b)).removedHere).toBeUndefined();
+  }, 90_000);
+
+  test("a phone paired twice with two keys is one device on every member once it says so; removing it takes both, and a removed key is refused", async () => {
+    const { a, b, c, net } = await three();
+    const phoneAt = async (d: D, name: string) => {
+      const p = await startDeviceLinks({
+        home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store: new MemorySecretStore(), clock, self: { name, kind: "phone", app: "moss" }, wire: (k) => net.endpoint(k.publicKey),
+        mainComputer: false, driver: false, memory: false, oneGroup: false,
+      });
+      stops.push(() => p.close());
+      const view = await d.links.pairing.begin();
+      const joined = await p.pairing.join(view.qr!);
+      await waitFor(() => d.links.pairing.get(view.pairingId)?.status === "words");
+      await Promise.all([d.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), p.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
+      return p;
+    };
+    const one = await phoneAt(a, "iPhone");
+    const two = await phoneAt(b, "iPhone");
+    const phones = async (d: D) => (await listed(d)).devices.filter((x) => x.name === "iPhone");
+    for (const d of [a, b, c]) await until("both keys on every list", async () => (await phones(d)).length === 2);
+    const as = (p: DeviceLinks): Caller => ({ kind: "user", client: "ios", device: p.key.id });
+    const say = (d: D, to: D = d) => d.call("device.samePhone", { publicKey: two.key.publicKeyBase64, sig: Buffer.from(two.key.sign(samePhoneBytes(idOf(to), one.key.id, two.key.id))).toString("base64") }, as(one));
+    // Said to one environment, it counts for no other.
+    await expect(say(a, b)).rejects.toThrow("refused");
+    await say(a);
+    for (const d of [a, b, c]) await until("every member shows one phone", async () => (await phones(d)).length === 1);
+    const ids = await Promise.all([a, b, c].map(async (d) => (await phones(d))[0]!.id));
+    expect(new Set(ids).size).toBe(1);
+    // Either key finds its own row.
+    for (const p of [one, two]) expect(((await c.call("device.list", {}, as(p))) as { devices: { id: string; isCaller?: true }[] }).devices.filter((x) => x.isCaller).map((x) => x.id)).toEqual([ids[0]!]);
+    const read = DEVICES_METHODS.deviceEnvironments.result.parse(await c.call("device.environments", {}, as(two)));
+    expect(read.statements.same).toHaveLength(1);
+    const r = (await c.call("device.revoke", { id: ids[0] }, app)) as { card?: string };
+    await press(c, r.card!);
+    for (const d of [a, b, c]) {
+      await until("the row gone with both keys", async () => (await phones(d)).length === 0);
+      for (const p of [one, two]) expect(d.links.registry.get(p.key.id)?.revokedAt).toBeDefined();
+    }
+    await expect(say(a)).rejects.toThrow("was removed");
+    for (const d of [a, b, c]) expect(await phones(d)).toEqual([]);
   }, 90_000);
 
   test("a paired phone reads every environment it may link with, and a phone that leaves is off every list", async () => {

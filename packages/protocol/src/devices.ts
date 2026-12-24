@@ -147,6 +147,8 @@ export const DeviceView = z.object({
   keys: z.array(z.object({ program: z.enum(["moss", "code", "host"]), words: z.array(utf16(16, 1)).length(4) })).max(3).optional(),
   isThis: z.boolean(),
   isMain: z.boolean(),
+  /** The paired phone that asked (any of its apps and keys), so it knows its own row. */
+  isCaller: z.literal(true).optional(),
   addedAt: Timestamp,
   lastSeenAt: Timestamp.optional(),
   /** How its app's answer key is held, for a device that may answer cards; absent for one that can't. */
@@ -306,8 +308,17 @@ export const DEVICES_METHODS = {
         relay: utf16(2048, 1).optional(), addrs: z.array(utf16(64, 1)).max(8),
         isThis: z.boolean(), isMain: z.boolean(), online: z.boolean(),
       })).max(64),
+      /** The signed statements of who belongs, as this environment holds them (core's devices/belong.ts): a phone takes an environment
+       *  only on these, checked by itself, never on the list alone. */
+      statements: z.object({ ins: z.array(z.unknown()).max(1024), outs: z.array(z.unknown()).max(1024), same: z.array(z.unknown()).max(1024) }),
     }),
     doc: "The person's environments with what a paired phone needs to link with each of them: paired with one, it belongs to all, and each takes its link and checks its answers itself (§8.1).",
+  }),
+  deviceSamePhone: defineMethod({
+    name: "device.samePhone", owner: "H", roles: ["remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.programs,
+    params: z.object({ publicKey: Base64Key, sig: Base64Key }), result: Ok,
+    doc: "A paired phone says that another of its keys here is its own too (`sig`: that key's, over this environment and both ids): one device in every list, removed and left as one. It lets no key in and gives none anything.",
   }),
   deviceLeave: defineMethod({
     name: "device.leave", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
