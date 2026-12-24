@@ -73,6 +73,18 @@ describe("the new session page", () => {
     expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
   });
 
+  test("about a file of the library: it starts here, in the library's folder", async () => {
+    const d = door({ "agent.folders": (p: { at?: string; library?: true }) => (p.library ? { folder: { token: "lib", name: "Library" }, folders: [], more: false } : p.at === undefined ? HOME : { folder: { token: `${p.at}+`, name: "Library" }, folders: [], more: false }) });
+    const { started } = show(d, { library: true });
+    await pill(/^Folder: Library/);
+    await pill(/^Agent:/);
+    await pill(/^Model:/);
+    write('"Budget.xlsx" add a total');
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
+  });
+
   test("a chat, chosen in the folder menu, starts with MOSS's own agent and no folder; a folder picked after it makes it a session again", async () => {
     const d = door();
     const { started } = show(d);

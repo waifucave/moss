@@ -36,6 +36,7 @@ import { stageSessionImage, type StageImageMediaType } from "../agent/stage-imag
 import { chatFolderOf, sentRootOf } from "../bots/staged-files";
 import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
@@ -48,13 +49,14 @@ import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-sdk/turn-loop/driver";
+import { chosenPlace, compactPlaces, sizeOfShare, thresholdOf, usualPlace, type CompactPlace } from "./compact-size";
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { fileToolRefusal } from "./file-tool-fence";
 import { toTrash } from "./trash";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -123,6 +125,8 @@ export interface AgentManagerOptions {
   home: string;
   /** Reads a daemon record file (`readAgentRecordFully`); a test gives one that fails as the disk may. Default: the file. */
   readRecord?: (path: string) => string;
+  /** A model's context window, when the catalog knows it: the sizes a session's conversation may be made short at. */
+  contextWindowOf?: (model: string) => number | undefined;
   /** What an agent here offers to start with (`agent.options`): a bot on another environment asks for it over the link. */
   startOptions?: (backend: string) => Promise<AgentBackendOptions>;
   /** The answer styles there are for a folder (`agent/output-styles.ts`); without it none can be chosen. */
@@ -249,7 +253,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { now: number; usual: number }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { size: number | null; auto: CompactPlace; sizes: CompactPlace[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -267,7 +271,7 @@ export interface AgentSessionHooks {
   /** `session.setStyle`. */
   setAgentStyle(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
-  setAgentCompactAt(id: string, at: number | null): Promise<void>;
+  setAgentCompactAt(id: string, size: number | null): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   pluginsSwitched?(id: string): Promise<void>;
@@ -322,7 +326,12 @@ interface AdapterAsk {
 interface ListedSession extends OutsideSession { backend: string; pluginId: string; root: string; at: number }
 type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld"> & { bot?: never; id?: never; driver?: never };
 
+/** What a session's context is counted by, of one that runs or was stopped. */
+type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said" | "peer">;
+
 interface Entry {
+  /** What fills its context, as its agent last said it. */
+  said?: SessionContextFill;
   importHistory?: OutsideHistory;
   /** Routing and level during the first load, before the tab is published. */
   opening?: SessionSpec;
@@ -470,7 +479,7 @@ export class AgentManager {
   readonly points: FolderPoints | undefined;
   readonly #entries = new Map<string, Entry>();
   /** What each backend's last running session said it takes, for one that hasn't run yet. */
-  readonly #offered = new Map<string, { joins: boolean; commands: readonly AgentCommand[] }>();
+  readonly #offered = new Map<string, Pick<AgentOffers, "joins" | "commands">>();
   /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
   readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
@@ -1263,7 +1272,7 @@ export class AgentManager {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
       ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
-      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
@@ -1680,6 +1689,8 @@ export class AgentManager {
     let started = false;
     entry.driver = new AgentDriver({
       ...(backend.compacts === true ? { compacts: true } : {}),
+      runsOn: () => this.#modelOf(entry),
+      filled: (fill) => { entry.said = fill; },
       stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,
       after: (ms, fn) => {
@@ -2210,7 +2221,7 @@ export class AgentManager {
       root: e.rootPath,
       // (A chat's added folders go with its own rules: `#chatPlaces`.)
       ...(e.daemon.folders === undefined || e.chat === true ? {} : { folders: this.#foldersOf(e) }),
-      ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }),
+      ...this.#compactShareOf(e),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2638,7 +2649,7 @@ export class AgentManager {
       agentOffers: (id) => this.offers(id),
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
       setAgentStyle: (id, style) => this.setStyle(id, style),
-      setAgentCompactAt: (id, at) => this.setCompactAt(id, at),
+      setAgentCompactAt: (id, size) => this.setCompactAt(id, size),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       pluginsSwitched: () => this.pluginsSwitched(),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
@@ -2671,22 +2682,27 @@ export class AgentManager {
     if (!e) {
       // Its agent runs on another environment, which says it. A message to it always waits for the turn's end, and only it compacts.
       const there = await this.#remote.get(sessionId)?.driver.offers().catch(() => undefined);
+      const rest = this.#sized(sessionId);
+      if (rest !== undefined) {
+        const last = this.#offered.get(rest.backend.id);
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...this.#placesOf(rest) };
+      }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
     const own = e.driver.commands();
     const joins = e.driver.takesMidTurn();
     const last = this.#offered.get(e.backend.id);
     const said = { commands: own !== undefined && own.length > 0 ? own : last?.commands ?? [], joins: joins ?? last?.joins ?? (e.backend.quirks.turns.steering !== undefined || e.backend.compacts === true) };
-    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, said);
     const placed = new Set((e.parts?.skills ?? []).map((s) => s.name));
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
+    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...(this.#takesFolders(e) && e.backend.compactsAt !== undefined ? { compactAt: { now: e.daemon.compactAt ?? e.backend.compactsAt, usual: e.backend.compactsAt } } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
-  #takesFolders(e: Entry): boolean { return e.bot === undefined; }
+  #takesFolders(e: Pick<Entry, "bot">): boolean { return e.bot === undefined; }
 
   /** The session's further folders as they really are now; one that is gone, or that it may not have any more, is left out. */
   #foldersOf(e: Entry): string[] {
@@ -2753,21 +2769,90 @@ export class AgentManager {
     if (e.session !== undefined && instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt") e.toolsRestart = true;
   }
 
+  #modelOf(e: AtRest): string | undefined { return e.model ?? this.#o.host.get(e.id)?.model ?? e.backend.defaultModel?.(); }
+
+  /** The window of the model a session's agent runs on (`context-kept.ts`). One started for another environment has its default there. */
+  windowOf(sessionId: string): number | undefined {
+    const e = this.#sized(sessionId);
+    const model = e === undefined ? this.#remote.get(sessionId)?.record.model ?? this.#o.host.get(sessionId)?.model : this.#modelOf(e);
+    return windowOf(e?.said ?? keptContext(this.#o.home, sessionId)?.fill, model, this.#o.contextWindowOf);
+  }
+
+  /** The session's agent, or the record of one that was stopped here and that the person's next word takes up again. */
+  #sized(sessionId: string): AtRest | undefined {
+    const e = this.#entries.get(sessionId);
+    if (e !== undefined) return e;
+    const host = this.#o.host as SessionHost & Partial<Pick<DurableSessionHost, "canResume">>;
+    const view = this.#remote.has(sessionId) ? undefined : host.get(sessionId);
+    if (view === undefined || host.canResume?.(sessionId) !== true) return undefined;
+    const backend = this.#o.backends().find((b) => b.id === view.backend);
+    const read = readAgentRecordFully(this.#o.home, sessionId, this.#o.readRecord);
+    if (backend === undefined || read.kind !== "ok" || read.record.computer !== this.#o.computer) return undefined;
+    return { id: sessionId, backend, daemon: read.record, ...(view.model === undefined ? {} : { model: view.model }), ...(view.bot === undefined ? {} : { bot: view.bot }) };
+  }
+
+  /** The same window, for an agent that takes another place to make its conversation short. */
+  #compactWindow(e: AtRest): number | undefined {
+    return !this.#takesFolders(e) || e.backend.compactsAt === undefined ? undefined : this.windowOf(e.id);
+  }
+
+  /** The size the person chose, in tokens. One kept as a share of the window, before sizes were, becomes the size it meant. */
+  #compactSizeOf(e: AtRest, window: number): number | undefined {
+    const { compactAt: share, ...rest } = e.daemon;
+    if (share !== undefined) this.#keep(e, { ...rest, compactSize: rest.compactSize ?? sizeOfShare(window, share) });
+    return e.daemon.compactSize;
+  }
+
+  /** What the agent is started with: a share of its model's window, or nothing for its own. */
+  #compactShareOf(e: AtRest): { compactAt?: number } {
+    const window = this.#compactWindow(e);
+    if (window === undefined) return e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt };
+    const size = this.#compactSizeOf(e, window);
+    return size === undefined ? {} : { compactAt: thresholdOf(window, size) };
+  }
+
+  #placesOf(e: AtRest): Pick<AgentOffers, "compactAt"> {
+    const window = this.#compactWindow(e);
+    if (window === undefined) return {};
+    const size = this.#compactSizeOf(e, window);
+    return { compactAt: { size: size === undefined ? null : Math.min(window, size), auto: usualPlace(window, e.backend.compactsAt!), sizes: compactPlaces(window, size) } };
+  }
+
+  /** Where a session's conversation is made short, against which its context is counted; undefined where its agent decides that itself. */
+  compactPlace(sessionId: string): CompactPlace | undefined {
+    const e = this.#sized(sessionId);
+    if (e !== undefined) {
+      const at = this.#placesOf(e).compactAt;
+      return at === undefined ? undefined : at.size === null ? at.auto : at.sizes.find((p) => p.limit === at.size);
+    }
+    const r = this.#remote.get(sessionId);
+    // The same agent here has the same usual place.
+    const usual = r === undefined || r.bot !== undefined ? undefined : this.#o.backends().find((b) => b.id === r.backend)?.compactsAt;
+    const window = usual === undefined ? undefined : this.windowOf(sessionId);
+    if (r === undefined || usual === undefined || window === undefined) return undefined;
+    const size = r.daemon.compactSize ?? (r.daemon.compactAt === undefined ? undefined : sizeOfShare(window, r.daemon.compactAt));
+    return size === undefined ? usualPlace(window, usual) : chosenPlace(window, size);
+  }
+
   /** `session.setCompactAt`: the agent is opened again with it at its next turn. */
-  async setCompactAt(sessionId: string, at: number | null): Promise<void> {
+  async setCompactAt(sessionId: string, size: number | null): Promise<void> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      await r.driver.setCompactAt(at);
-      const { compactAt: _was, ...rest } = r.daemon;
-      return this.#keepOf(r, { ...rest, ...(at === null ? {} : { compactAt: at }) });
+      await r.driver.setCompactAt(size);
+      const { compactAt: _share, compactSize: _was, ...rest } = r.daemon;
+      return this.#keepOf(r, { ...rest, ...(size === null ? {} : { compactSize: size }) });
     }
-    const e = this.#entries.get(sessionId);
+    const e = this.#sized(sessionId);
     if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
-    if (!this.#takesFolders(e) || e.backend.compactsAt === undefined) throw new ContractError("refused", "This session's agent decides that itself.");
-    if (at === (e.daemon.compactAt ?? null)) return;
-    const { compactAt: _was, ...rest } = e.daemon;
-    this.#keep(e, { ...rest, ...(at === null ? {} : { compactAt: at }) });
-    if (e.session !== undefined) e.toolsRestart = true;
+    const window = this.#compactWindow(e);
+    if (window === undefined) throw new ContractError("refused", "This session's agent decides that itself.");
+    const now = this.#compactSizeOf(e, window);
+    if (size === (now ?? null)) return;
+    if (size !== null && !compactPlaces(window, now).some((p) => p.limit === size)) throw new ContractError("refused", "Its model has no room for that size.");
+    const { compactSize: _was, ...rest } = e.daemon;
+    this.#keep(e, { ...rest, ...(size === null ? {} : { compactSize: size }) });
+    const running = this.#entries.get(sessionId);
+    if (running?.session !== undefined) running.toolsRestart = true;
   }
 
   #withStyle(e: Entry, door: ReturnType<typeof instructionDoorOf>): (text: string) => string {
@@ -2793,7 +2878,7 @@ export class AgentManager {
   }
 
   /** The record of an agent run here; one run for another environment is kept there. */
-  #keep(e: Entry, daemon: DaemonAgentRecord): void {
+  #keep(e: AtRest, daemon: DaemonAgentRecord): void {
     e.daemon = daemon;
     if (e.peer === undefined) writeAgentRecord(this.#o.home, daemon);
   }
@@ -2908,9 +2993,12 @@ export class AgentManager {
     }
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId} on this environment`);
+    const before = this.#compactShareOf(e).compactAt;
     await e.driver.setModel(model, effort);
     // The agent started again after a failed turn starts on it.
     e.model = model;
+    // A chosen size is another share of another window: the agent is opened again with that one.
+    if (e.session !== undefined && this.#compactShareOf(e).compactAt !== before) e.toolsRestart = true;
     if (effort !== undefined) e.effort = effort;
     e.record = { ...e.record, model, ...(effort === undefined ? {} : { effort }) };
     e.transcript.writeRecord(e.record);

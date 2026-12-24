@@ -480,17 +480,19 @@ function SettingField(props: { row: BotSetting; onSet: (value: unknown) => void 
 
 /** A choice from a list, sent with its own button: a native menu can stay open longer than main's press lasts, so the
  *  write goes from the button's click (or Enter on the list), never from the menu's change. */
-function Pick(props: { value: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; onSave: (value: string) => void; button?: string; data?: string }) {
+function Pick(props: { value: string; label: string; options: readonly { value: string; label: string; help?: string; disabled?: boolean }[]; onSave: (value: string) => void; button?: string; data?: string }) {
   const [v, setV] = useState(props.value);
   useEffect(() => { setV(props.value); }, [props.value]);
   const changed = v !== props.value;
   const save = (): void => { if (changed) props.onSave(v); };
+  const help = props.options.find((o) => o.value === v)?.help;
   return (
     <span className="ma2-inline ma2-pick">
       <select value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); save(); } }} aria-label={props.label} {...(props.data !== undefined ? { [`data-${props.data}`]: "" } : {})}>
         {props.options.map((o) => <option key={o.value} value={o.value} {...(o.disabled === true ? { disabled: true } : {})}>{o.label}</option>)}
       </select>
       {changed ? <button type="button" className="text-button text-button--solid" onClick={save}>{props.button ?? "Save"}</button> : null}
+      {help !== undefined ? <span className="muted small ma2-pick__help">{help}</span> : null}
     </span>
   );
 }
@@ -503,7 +505,7 @@ function Control(props: { row: BotSetting; onSet: (value: unknown) => void }) {
     return (
       <Pick
         value={value} label={r.title} onSave={(v) => props.onSet(v)}
-        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: "Choose…", disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.title }))]}
+        options={[...(value === "" || !opts.some((o) => o.value === value) ? [{ value, label: "Choose…", disabled: true }] : []), ...opts.map((o) => ({ value: o.value, label: o.detail !== undefined ? `${o.title} · ${o.detail}` : o.title, ...(o.help !== undefined ? { help: o.help } : {}) }))]}
       />
     );
   }

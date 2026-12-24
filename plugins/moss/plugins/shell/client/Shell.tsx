@@ -394,6 +394,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
         return;
       }
+      // A page that edits a file of its own (the library's).
+      const page = shown !== undefined && shown?.route !== "agent" ? document.querySelector(".cl-window__main") : null;
+      if (guard.holds(page)) {
+        guard.request(shown!.params.title ?? S.untitled, page, () => go(next), { leave: true });
+        return;
+      }
     }
     go(next);
   };

@@ -4223,10 +4223,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
-    pluginChoices: async (pluginId, key) => {
+    pluginChoices: async (pluginId, key, bot) => {
       const handler = partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[key]?.choices;
       const host = pluginHostForProxy()?.host;
-      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: {}, caller: { kind: "core" }, timeoutMs: 20_000 });
+      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: bot !== undefined ? { bot } : {}, caller: { kind: "core" }, timeoutMs: 20_000 });
     },
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
@@ -4980,6 +4980,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
+  /** Until the start of the parts has ended, however it ends: a call for a side of theirs is held on it (`createApiRouter`). */
+  const partsStart = Promise.withResolvers<void>();
+  let partsStarted = false;
+  const partsStartEnded = (): void => { partsStarted = true; partsStart.resolve(); };
   const maybeStartIconSync = (): void => {
     const links = daemonLinks?.links ?? undefined;
     if (iconSync !== undefined || iconSyncStarting || partsStopping || links === undefined) return;
@@ -5238,6 +5242,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
       areas: {
+        starting: () => (partsStarted ? undefined : partsStart.promise),
         bots: () => daemonParts?.bots, node: () => daemonParts?.node, links: () => daemonLinks?.links ?? undefined, browser: () => daemonParts?.browser?.service,
         browserDrives: browserDrives,
         emitToApp: (event) => void mossServer?.coreEvent(event, { to: (conn) => conn.role === "app" }),
@@ -7010,6 +7015,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error("[parts] the environment node, the browser and the agents are up");
       point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
+      // What was held for these sides goes on now; the rest of the start is about other things.
+      partsStart.resolve();
       // What another of the person's environments may ask before it starts a session here: these agents and their models.
       const byPerson = { caller: { kind: "user" as const, client: "app" as const } };
       startedParts.place?.answersFor({
@@ -7150,7 +7157,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); }));
+    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsStartEnded(); partsDoorsIn(); }));
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {
@@ -7181,6 +7188,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const closeParts = async (): Promise<void> => {
     partsStopping = true;
+    partsStartEnded();
     tokenWait.stop();
     stopRequested();
     let timer: ReturnType<typeof setTimeout> | undefined;

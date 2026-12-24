@@ -19,5 +19,6 @@ export { TaskNotification } from "./messages/TaskNotification";
 export { AgentReport } from "./messages/AgentReport";
 export { NoteMessage } from "./messages/NoteMessage";
 export { MarkdownText } from "./Markdown";
+export { MarkdownFile } from "./MarkdownFile";
 export { TOKENS } from "./tokens";
 export * from "./types";

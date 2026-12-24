@@ -58,6 +58,7 @@ export interface WorldOptions {
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
   outputStyles?: AgentManagerOptions["outputStyles"];
+  contextWindowOf?: AgentManagerOptions["contextWindowOf"];
   memoryFolder?: (home: string, root: string) => string | undefined;
   /** The manager's log lines. */
   log?: (line: string) => void;
@@ -237,6 +238,7 @@ export class World {
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
       ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
+      ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),

@@ -1668,6 +1668,11 @@
                 "pinned": {
                   "type": "boolean"
                 },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
                 "transcript": {
                   "type": "string",
                   "enum": [

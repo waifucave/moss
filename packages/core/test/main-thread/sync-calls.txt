@@ -1844,6 +1844,9 @@ sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
 sessions/cleaner-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+sessions/context-kept.ts | mkdirSync | 1 | kept sync: the session's own folder under MOSS's home, once as a turn ends; never a live folder
+sessions/context-kept.ts | readFileSync | 1 | kept sync: one small file (counts and names) under MOSS's home, at a look at the card; never a live folder
+sessions/context-kept.ts | rmSync | 1 | kept sync: the same small file, once as a turn ends whose agent said nothing
 sessions/diff.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | lstatSync | 1 | NOT YET JUDGED (LS)
