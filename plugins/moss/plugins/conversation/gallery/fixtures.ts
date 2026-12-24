@@ -317,6 +317,17 @@ export const NO_INTERNET: ConversationItem[] = [
   }),
 ];
 
+/** A connector the session's agent called waits for the person's sign-in. */
+export const CONNECTOR_CARD = "card-connector";
+export const CONNECTOR_SIGN_IN: ConversationItem[] = [
+  user(at(0, 16, 8), "What is open on the sprint board?"),
+  bot(at(0, 16, 8), "The board needs you to sign in first. Tell me when you have, and I'll read it."),
+  approval(at(0, 16, 8), {
+    cardId: CONNECTOR_CARD, cardKind: "change", subject: "connector-sign-in",
+    options: [{ id: "later", kind: "deny" }, { id: "sign-in", kind: "approve" }],
+  }),
+];
+
 export const APPROVAL_STATES: ConversationItem[] = [
   approval(at(0, 9, 0), { cardId: "card-approved", state: "approved", answeredOn: "iPhone" }),
   approval(at(0, 9, 5), { cardId: "card-denied", state: "denied", answeredOn: "Studio" }),
@@ -335,6 +346,7 @@ export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: s
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
   [NO_INTERNET_CARD]: { title: "No internet. Use the local model instead?", what: "LFM3-VL 2B answers until the connection is back." },
+  [CONNECTOR_CARD]: { title: "Sign in to this connector?", source: "Connector: Sprint board\nAddress: mcp.board.example", what: "Its page opens in your browser." },
   [APPROVAL_PENDING_CARD]: {
     title: "Run a command",
     summary: "Allow Alpha to run this on Studio?",

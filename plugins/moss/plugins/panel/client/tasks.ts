@@ -10,10 +10,12 @@ import type { SessionAgentStatus, SessionTaskRow, TaskInside, TaskStep } from ".
 export interface Task {
   id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number;
   failed: number; canStop: boolean; session?: string; steps?: boolean; output?: boolean;
+  /** Work a connector does, and what a running task says of itself now. */
+  connector?: boolean; note?: string;
   /** The page it serves, and the environment it does so on. */
   server?: { url: string; computer: string; inside?: boolean };
 }
-export interface Tasks { tasks: Task[]; running: number; finished: number }
+export interface Tasks { tasks: Task[]; running: number; finished: number; /** Only what connectors do now: the list says nothing of the agents. */ connectors?: true }
 
 export function agentState(s: Session): SessionAgentStatus {
   if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
@@ -34,10 +36,17 @@ const quiet = <T,>(p: Promise<T> | undefined) => (p ? p.catch(() => undefined) :
 export const GATHER = { ms: 250 };
 /** How often, and for how long, a command that has said no address yet is asked again. */
 export const SERVER_WAIT = { everyMs: 2_000, forMs: 90_000 };
+/** How often a connector's running work is asked how it stands. */
+export const CONNECTOR_WAIT = { ms: 5_000 };
 const moved = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.needsYou, v.title]);
 
-/** The session's tasks and the agents it started, kept; and a way to read them again (after a press). `turn` counts the readings. */
-export function useTasks(api: PluginApi, core: CoreClient | undefined, id: string | undefined, on: boolean): { tasks?: Tasks; agents: Session[]; turn: number; here?: string; again: () => Promise<void> } {
+const ofConnectors = (all: Tasks): Tasks => {
+  const tasks = all.tasks.filter((t) => t.connector && t.state === "running");
+  return { tasks, running: tasks.length, finished: 0, connectors: true };
+};
+
+/** The session's tasks and the agents it started, kept (`connectors`: of the tasks only what connectors do now, for a bot, whose own commands aren't shown); and a way to read them again (after a press). `turn` counts the readings. */
+export function useTasks(api: PluginApi, core: CoreClient | undefined, id: string | undefined, on: boolean, connectors = false): { tasks?: Tasks; agents: Session[]; turn: number; here?: string; again: () => Promise<void> } {
   const [tasks, setTasks] = useState<{ of?: string; tasks?: Tasks; turn: number }>({ turn: 0 });
   const [agents, setAgents] = useState<Session[]>([]);
   const [here, setHere] = useState<string | undefined>(undefined);
@@ -48,7 +57,8 @@ export function useTasks(api: PluginApi, core: CoreClient | undefined, id: strin
     let wait: ReturnType<typeof setTimeout> | undefined;
     const read = async () => {
       if (!on) return;
-      const got = await quiet(core?.call("session.tasks", { id }) as Promise<Tasks> | undefined);
+      const all = await quiet(core?.call("session.tasks", { id }) as Promise<Tasks> | undefined);
+      const got = all === undefined || !connectors ? all : ofConnectors(all);
       if (live) setTasks((was) => ({ of: id, turn: was.turn + 1, ...(got ? { tasks: got } : {}) }));
     };
     reader.current = read;
@@ -65,22 +75,29 @@ export function useTasks(api: PluginApi, core: CoreClient | undefined, id: strin
       last.set(v.id, moved(v));
     });
     return () => { live = false; clearTimeout(wait); stop?.(); };
-  }, [api, core, id, on]);
+  }, [api, core, id, on, connectors]);
   const again = useCallback(() => reader.current(), []);
   // A server says its address a moment after it started, which no row of the session's tells: a young command is asked again.
-  const young = tasks.of === id && tasks.tasks?.tasks.some((t) => t.kind === "command" && t.state === "running" && t.server === undefined && Date.now() - t.startedAt < SERVER_WAIT.forMs) === true;
+  const young = tasks.of === id && tasks.tasks?.tasks.some((t) => t.kind === "command" && !t.connector && t.state === "running" && t.server === undefined && Date.now() - t.startedAt < SERVER_WAIT.forMs) === true;
   useEffect(() => {
     if (!young) return;
     const t = setTimeout(() => void reader.current(), SERVER_WAIT.everyMs);
     return () => clearTimeout(t);
   }, [young, tasks]);
+  // What a connector's work says of itself moves without the session's row.
+  const works = tasks.of === id && tasks.tasks?.tasks.some((t) => t.connector && t.state === "running") === true;
+  useEffect(() => {
+    if (!works) return;
+    const t = setInterval(() => { if (document.visibilityState !== "hidden") void reader.current(); }, CONNECTOR_WAIT.ms);
+    return () => clearInterval(t);
+  }, [works]);
   return { ...(tasks.of === id && tasks.tasks ? { tasks: tasks.tasks } : {}), agents, turn: tasks.turn, ...(here === undefined ? {} : { here }), again };
 }
 
 const rowOf = (t: Task, here?: string): SessionTaskRow => ({
   id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
   startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
-  ...(t.session === undefined ? {} : { session: t.session }), ...(t.steps ? { steps: true } : {}), ...(t.output ? { output: true } : {}),
+  ...(t.session === undefined ? {} : { session: t.session }), ...(t.steps ? { steps: true } : {}), ...(t.output ? { output: true } : {}), ...(t.note ? { note: t.note } : {}),
   ...(t.server && here !== undefined ? { server: { url: t.server.url, ...(t.server.computer === here ? {} : { elsewhere: t.server.computer }), ...(t.server.inside ? { inside: true } : {}) } } : {}),
 });
 
@@ -88,7 +105,7 @@ const rowOf = (t: Task, here?: string): SessionTaskRow => ({
 export function rowsOf(data: { tasks?: Tasks; agents: Session[]; here?: string }, nameOf: (backend: string | undefined) => string | undefined): SessionTaskRow[] {
   const tasks = data.tasks?.tasks ?? [];
   // An agent that is over and no longer among the tasks was cleared by the person: it leaves this list too.
-  const cleared = (a: Session) => data.tasks !== undefined && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
+  const cleared = (a: Session) => data.tasks !== undefined && !data.tasks.connectors && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
   const agents = data.agents.filter((a) => !cleared(a)).map((a): SessionTaskRow => {
     const t = tasks.find((x) => x.session === a.id);
     return { ...(t ? rowOf(t, data.here) : {}), id: a.id, ...(t ? { task: t.id } : {}), session: a.id, opens: true, title: a.title ?? nameOf(a.backend) ?? a.id, backend: nameOf(a.backend) ?? "", status: agentState(a) };

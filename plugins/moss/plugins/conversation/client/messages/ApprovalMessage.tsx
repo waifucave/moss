@@ -231,8 +231,9 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
     );
   }
   const tool = summarised(item.cardKind);
-  // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card has none: it is whole as it is.
-  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model";
+  // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card and a connector's sign-in
+  // have none: they are whole as they are.
+  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model" && item.subject !== "connector-sign-in";
   return (
     <section
       className="cl-conv-approval"

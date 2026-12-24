@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -23,7 +24,7 @@ internal enum class JumpKind(val label: String) {
 internal fun dotRise(seconds: Double, index: Int) = sin((seconds * 1.3 - index * .16) * 2 * PI).coerceAtLeast(0.0).toFloat()
 
 @Composable
-private fun ThinkingDots(small: Boolean = false) {
+private fun ThinkingDots(small: Boolean = false, /** The person's own, over a coding session's end (the desktop's values); without one, ink. */ colour: Color? = null) {
     val ink = MossTheme.colors.text
     val still = LocalStill.current || animationsOff()
     var visible by remember { mutableStateOf(false) }
@@ -43,7 +44,7 @@ private fun ThinkingDots(small: Boolean = false) {
         val radius = (if (small) 2.75.dp else 4.dp).toPx()
         repeat(3) { i ->
             val up = if (still) 0f else dotRise(seconds, i)
-            drawCircle(ink.copy(alpha = .4f + .45f * up), radius,
+            drawCircle(colour?.copy(alpha = if (still) 1f else .4f + .6f * up) ?: ink.copy(alpha = .4f + .45f * up), radius,
                 Offset(center.x + (i - 1) * radius * 3.2f, size.height - radius - radius * (if (small) .45f else .9f) * up))
         }
     }
@@ -59,14 +60,22 @@ internal fun TurnBubble(label: String, afterUser: Boolean = false) {
 }
 
 @Composable
-internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, jump: () -> Unit) {
+internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session's: it wears the message box's surface, and says how many new answers are below. */ session: Boolean = false, replies: Int = 0, jump: () -> Unit) {
     val c = MossTheme.colors
+    // While a coding session's agent works, the dots wear the person's colour and the rim a faint tone of it.
+    val colour = if (session && kind == JumpKind.Thinking) personLine() else null
+    val words = if (replies == 1) "1 new reply" else "$replies new replies"
     ElevatedButton(onClick = jump, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .testTag("jump-to-end").semantics { contentDescription = kind.label },
-        colors = ButtonDefaults.elevatedButtonColors(containerColor = c.card, contentColor = c.text),
-        contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow) 12.dp else 18.dp),
+        .testTag("jump-to-end").semantics { contentDescription = if (replies > 0) words else kind.label; if (replies > 0) liveRegion = LiveRegionMode.Polite },
+        colors = ButtonDefaults.elevatedButtonColors(containerColor = if (session) c.softButton else c.card, contentColor = c.text),
+        border = if (session) androidx.compose.foundation.BorderStroke(1.dp, colour?.copy(alpha = .26f) ?: c.stroke) else null,
+        contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow && replies == 0) 12.dp else 18.dp),
         shape = CircleShape) {
-        if (kind == JumpKind.Thinking) ThinkingDots(small = true)
+        if (replies > 0) {
+            if (kind == JumpKind.Thinking) ThinkingDots(small = true, colour) else Icon(MossIcon.ArrowDown.vector, null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(words, style = MossType.name)
+        } else if (kind == JumpKind.Thinking) ThinkingDots(small = true, colour)
         else {
             if (kind == JumpKind.Answer) {
                 Text("Answer", style = MossType.name)
