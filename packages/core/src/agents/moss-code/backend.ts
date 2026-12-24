@@ -539,7 +539,8 @@ export class MossCodeBackend implements AgentBackend {
     // Nor does it carry what an edit did: the files are read here, just before and just after.
     const edits = new EditWatch(spec.root);
     let activeSession: AcpAgentSession | undefined;
-    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
+    const midTurn = new MidTurn(deps.log);
+    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => midTurn.ownTurn(words, signal) }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
       started: (task, info) => tasks.started(spec.sessionId, task, info),
       ended: (task, failed) => tasks.ended(spec.sessionId, task, failed),
       output: (task, file) => tasks.output?.(spec.sessionId, task, file),
@@ -548,8 +549,7 @@ export class MossCodeBackend implements AgentBackend {
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
-    const midTurn = new MidTurn(deps.log);
-    const proc = inMemoryAgent((write) => serveAcpAgent({
+    const agent = inMemoryAgent((write) => serveAcpAgent({
       query: (args) => midTurn.watch(query({ ...args, prompt: midTurn.prompts(args.prompt) } as typeof args)),
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
@@ -557,6 +557,7 @@ export class MossCodeBackend implements AgentBackend {
       newId: () => randomUUID(),
       ...(deps.log ? { log: deps.log } : {}),
     }), usage.heard);
+    const proc: AgentProcess = { ...agent, stop: async () => { midTurn.end(); await agent.stop(); } };
     void proc.exited.then(() => abort.abort());
     const readOnly = spec.readOnly === true;
     const session = await AcpAgentSession.open({
@@ -597,7 +598,7 @@ export class MossCodeBackend implements AgentBackend {
     spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
-    session.serveInProcess({ canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
+    session.serveInProcess({ onLate: (fn) => midTurn.onLate(fn), hasLate: () => midTurn.hasLate(), takeLate: () => midTurn.takeOwn(), canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });
     return session;
   }
 
@@ -637,7 +638,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "begunAnew" | "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined; ownTurn?: (words: unknown, signal: AbortSignal) => Promise<"go" | "over"> }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -696,9 +697,11 @@ export class MossCodeBackend implements AgentBackend {
     // so the hold outlasts any timer (about 24.8 days), and a hold that ends without the resume blocks the turn.
     const turnHook: HookCallbackMatcher[] = [{
       timeout: Math.floor(2_147_483_647 / 1000),
-      hooks: [async (_input, _id, { signal }) => (await holdWhilePaused(gate, AbortSignal.any([signal, abort.signal])))
-        ? {}
-        : { decision: "block" as const, reason: PAUSED }],
+      hooks: [async (input, _id, { signal }) => {
+        const over = AbortSignal.any([signal, abort.signal]);
+        if ((await spec.ownTurn?.((input as { prompt?: unknown }).prompt, over)) === "over") return { decision: "block" as const, reason: "The session has ended." };
+        return (await holdWhilePaused(gate, over)) ? {} : { decision: "block" as const, reason: PAUSED };
+      }],
     }];
     // The base's hooks stay, never allowing; the pause and the fence's check go first, and again last (hooks from
     // sources the runtime ranks higher run before these lists).
