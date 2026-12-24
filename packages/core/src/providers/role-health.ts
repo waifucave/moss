@@ -1,5 +1,6 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { queuedText, queueFileWrite } from "../file-writes";
+import { join } from "node:path";
 import type { SessionEvent } from "@waifucave/moss-protocol";
 import type { ModelRole } from "../settings";
 import { agentErrorDetail, readableFailureText } from "../projector/errors";
@@ -218,12 +219,12 @@ function isStoredEntry(v: unknown): v is StoredEntry {
 
 /**
  * Live, in-memory, per-role failure notes — one entry per `ModelRole` at most, keyed by the role
- * string. Every method is fully SYNCHRONOUS (in-memory Map read/mutate, then a synchronous
- * tmp-file+rename write) with no `await` between the read and the write, so there is no interleaving
+ * string. Every method is fully SYNCHRONOUS (in-memory Map read/mutate, then a write asked
+ * for at once, done in order beside the main thread) with no `await` between the read and the write, so there is no interleaving
  * window for two concurrent callers to race — the "safe under concurrent consumers" requirement
  * falls out of the single-threaded event loop rather than needing a lock.
  *
- * Persistence: `<home>/runtimes/role-health.json`, tmp-file + `renameSync` (the same idiom
+ * Persistence: `<home>/runtimes/role-health.json`, tmp-file + rename beside the main thread (file-writes.ts; the same idiom
  * `migration/manifest.ts`'s `writeManifestAtomic` and `runtime-state/children.ts`'s own
  * `writeAtomic` already use — there is no single shared export of it to import, so this mirrors
  * their idiom rather than inventing a fourth one). `runtimes/` (not `run/`, `logs/`, `cache/`) is
@@ -254,7 +255,8 @@ export class RoleHealthRegistry {
   private load(): void {
     let raw: unknown;
     try {
-      raw = JSON.parse(readFileSync(this.path, "utf8"));
+      const queued = queuedText(this.path);
+      raw = JSON.parse(queued === undefined ? readFileSync(this.path, "utf8") : String(queued.text));
     } catch {
       return; // absent, unreadable, or not JSON — start empty
     }
@@ -270,14 +272,7 @@ export class RoleHealthRegistry {
    *  to, never worse than that. */
   private persist(): void {
     if (this.closed) return;
-    try {
-      mkdirSync(dirname(this.path), { recursive: true });
-      const tmp = `${this.path}.tmp-${process.pid}`;
-      writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.entries), null, 2) + "\n");
-      renameSync(tmp, this.path);
-    } catch (err) {
-      console.error(`role-health: failed to persist ${this.path}: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    void queueFileWrite(this.path, `${JSON.stringify(Object.fromEntries(this.entries), null, 2)}\n`, { what: "role-health" }); // a failure is said there and tried again
   }
 
   /** The engine stopped: notes still kept in memory, none written to its home from here on (an internal job that ends

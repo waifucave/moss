@@ -1,7 +1,7 @@
 // The synced plugin list's record and file shapes (`synced-list.ts`), apart so the registry's records (`state.ts`) read
 // them without the install code.
 import { z } from "zod";
-import { AnyPluginId, BotId, ComputerName, DeviceId, Scope, SemverVersion, TopPluginId, TreeHash, WrapKind } from "@waifucave/moss-protocol";
+import { AnyPluginId, BotId, ComputerName, DeviceId, PluginProvenance, Scope, SemverVersion, TopPluginId, TreeHash, WrapKind } from "@waifucave/moss-protocol";
 
 /** The most computers one target names, and the most targets, switches or scopes one record holds. */
 const MAX_COMPUTERS = 256;
@@ -23,6 +23,8 @@ export const SyncedPluginSchema = z.looseObject({
   by: z.enum(["user-app", "user-terminal", "bot", "plugin"]).optional(),
   bot: BotId.optional(),
   plugin: AnyPluginId.optional(),
+  /** Who asked for it, when it wasn't the person (`PluginProvenance.wanted`), so its card and its page say so on every environment. */
+  wanted: PluginProvenance.shape.wanted.catch(undefined),
   /** A wrapped plugin's kind of item (never the paths it reads on the computer that wrapped it). */
   wrappedFrom: WrapKind.optional(),
   enabled: z.boolean(),

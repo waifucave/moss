@@ -35,9 +35,19 @@ async function press(ctx: ExampleCtx, what: string, selector: string, text?: str
   return at.c;
 }
 
+/** The list on show. In a narrow window (a runner's on Windows is 1024 wide) a picked file stands in the list's place, and closing it brings the list back. */
+export const LIST_COVERED = "(() => { const page = document.querySelector('.cl-library[data-beside] > .cl-library__page'); return page !== null && getComputedStyle(page).display === 'none'; })()";
+async function toList(ctx: ExampleCtx): Promise<void> {
+  const covered = async (): Promise<boolean> => (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, LIST_COVERED).catch(() => false)))).includes(true);
+  if (!(await covered())) return;
+  await press(ctx, "Close on the file that covers the list", ".cl-library__close");
+  await until("the list back once the file is closed", 30_000, async () => ((await covered()) ? undefined : true));
+}
+
 /** A file pressed in the list, and there beside it. A press that opens nothing is said as that, with where it went and what stands there now. */
 async function pressFile(ctx: ExampleCtx, session: string, name: string): Promise<void> {
   const item = `[data-item=${JSON.stringify(`o.${session}.${name}`)}]`;
+  await toList(ctx);
   const at = await press(ctx, `${name} in the library`, item);
   const seen = async (js: string): Promise<string[]> => (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, js).catch(() => "")))).filter((x): x is string => typeof x === "string" && x !== "");
   await until(`${name} beside the list after a press on it at ${Math.round(at.x)},${Math.round(at.y)}`, 30_000, async () => ((await seen("document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? ''")).includes(name) ? true : undefined),
@@ -103,6 +113,7 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
   // As on a person's own computer: the run's home is `.moss` in its user's home (`ownFolder`).
   const own = join(ctx.userHome, "MOSS", "Library");
   if (existsSync(own)) fail(`${own} is there before anything was saved`);
+  await toList(ctx);
   await press(ctx, "New", ".cl-library .cl-page__button[data-main]", "New");
   await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
   const editor = await until("the new sheet's editor", 240_000, async () => {
@@ -118,6 +129,7 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
     await ctx.cdp.click(editor, at.x, at.y);
   }
   await until("the saved sheet on disk", 60_000, async () => (existsSync(file) ? true : undefined), async () => String(await ctx.cdp.evaluate(editor, "document.body.innerText.slice(0, 300)").catch(() => "no answer")));
+  await toList(ctx);
   await press(ctx, "the saved sheet in the list", ".cl-library__file", "Untitled sheet.xlsx");
   if (readFileSync(file).subarray(0, 2).toString() !== "PK") fail("what was saved isn't a workbook");
   return `New: Sheets saved ${readFileSync(file).length} bytes as "Untitled sheet.xlsx" in the person's own folder, made at that save, and the library lists it`;

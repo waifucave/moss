@@ -2,6 +2,7 @@ import Foundation
 import MossEngineClient
 import MossEngineCore
 import MossPhoneKit
+import OSLog
 import Security
 import SwiftUI
 import UIKit
@@ -55,6 +56,27 @@ class EngineFlowTests: XCTestCase {
         }
         XCTFail("timed out: \(what)")
         throw Harness.Failure(description: "timed out: \(what)")
+    }
+
+    /// Waits for the link, and says how long it took and how it stood meanwhile. One that isn't up in time says so with the link's own lines: a slow
+    /// one is still at a step then, a dead one stands where it was.
+    private func linkUp(_ what: String, _ client: any EngineClient, seconds: Double = 30) async throws {
+        let begun = Date()
+        var stood: [String] = [], last: LinkReach?
+        func after() -> String { String(format: "%.1f s", Date().timeIntervalSince(begun)) }
+        while Date().timeIntervalSince(begun) < seconds {
+            if await client.connectionState() == .connected { print("IW \(what): after \(after()) (\(stood.joined(separator: ", ")))"); return }
+            let now = await client.linkReach()
+            if now != last { stood.append("\(now) at \(after())"); last = now }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let words = "\(what): not after \(after()) (\(stood.joined(separator: ", ")))"
+        if let store = try? OSLogStore(scope: .currentProcessIdentifier),
+           let lines = try? store.getEntries(at: store.position(date: begun.addingTimeInterval(-5)), matching: NSPredicate(format: "category == %@", "link")) {
+            for case let line as OSLogEntryLog in lines.prefix(80) { print("IW link \(String(format: "%+.1f s", line.date.timeIntervalSince(begun))): \(line.composedMessage)") }
+        }
+        XCTFail(words)
+        throw Harness.Failure(description: words)
     }
 
     /// Draw only the isolated harness conversation. Never capture the pairing or keychain screens.
@@ -176,7 +198,7 @@ class EngineFlowTests: XCTestCase {
         let computer = try await confirmed
         XCTAssertEqual(computer.name, "Studio")
         XCTAssertGreaterThan(try items.count(), 0, "the core's keys are in the Keychain")
-        try await eventually("the link up") { await client.connectionState() == .connected }
+        try await linkUp("the link up", client)
 
         // Separate private Keychain services model the two app sandboxes. Only the enrollment service is shared.
         let other: MossPhoneKit.PhoneApp = app == .moss ? .code : .moss
@@ -544,7 +566,7 @@ class EngineFlowTests: XCTestCase {
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count
         _ = try await harness.run("restart")
-        try await eventually("the link up again", seconds: 90) { await client.connectionState() == .connected }
+        try await linkUp("the link up again", client, seconds: 90)
         conversation.draft = "After the restart"
         var again = false
         try await eventually("a send after the restart", seconds: 60) {
@@ -569,7 +591,7 @@ class EngineFlowTests: XCTestCase {
         async let c2 = client.confirmPairing(p2)
         _ = try await harness.run("confirm", ["pairingId": again2["pairingId"] as! String, "words": w2 ?? []])
         _ = try await c2
-        try await eventually("the link up for the new device") { await client.connectionState() == .connected }
+        try await linkUp("the link up for the new device", client)
         let newPhones = Set(try await harness.run("phones") as? [String] ?? []).subtracting(phonesBefore)
         XCTAssertEqual(newPhones.count, 1, "the second pairing is a new device")
         _ = try await harness.run("revoke", ["device": newPhones.first ?? ""])

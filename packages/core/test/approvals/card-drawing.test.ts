@@ -6,7 +6,7 @@
 //
 // To bring the file up to date: MOSS_UPDATE_CARDS=1 scripts/pinned-bun test test/approvals/card-drawing.test.ts (from packages/core).
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CARD_FIELD_NAMES, Card, OkCheckboxId, SealedValue, ChangeSubject, drawnFields, fieldLabel, readableInput, type ReadableValue } from "@waifucave/moss-protocol";
@@ -15,6 +15,7 @@ import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../s
 import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
+import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { connectorSignInCard } from "../../src/approvals/connector-sign-in-card";
@@ -23,7 +24,10 @@ import { noInternetCard } from "../../src/local-model/card";
 import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
-import { underWish, wantedBy, withWish } from "../../src/approvals/wanted-by";
+import { underWish, wantedBy, withWish, type Wish } from "../../src/approvals/wanted-by";
+import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
+import type { OkCardBroker } from "../../src/registry/ok-cards";
+import { openPluginRegistry } from "../../src/registry/open";
 import { confirmChange } from "../../src/settings-list/bot-tools";
 
 const FILE = join(import.meta.dir, "engine-cards.json");
@@ -37,7 +41,7 @@ interface File_ { engine: Entry[]; invented: Entry[] }
 /** A card as the file keeps it: what differs from run to run made the same. */
 function still(raw: AnyCard, n: number, kind: string): AnyCard {
   // A run's own temporary folder and date never reach the file, nor the name MOSS had before (the card that offers to bring that app's data over).
-  const card = JSON.parse(JSON.stringify(raw).replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01").replace(new RegExp("Clo" + "ver", "g"), "an earlier app")) as AnyCard;
+  const card = JSON.parse(JSON.stringify(raw).replaceAll(realpathSync(tmpdir()), "/tmp").replaceAll(tmpdir(), "/tmp").replace(/(?:\/private)?\/(?:var\/folders|tmp)\/[^"\\ ]*?(?:moss-test|lane-c-shell|cards)-[^"\\/ ]+(?:\/(?:moss-test|lane-c-shell)-[^"\\/ ]+)*/g, "/tmp/run").replace(/lane-c-shell-\w+/g, "run").replace(/\b20\d\d-\d\d-\d\d\b/g, "2026-01-01").replace(new RegExp("Clo" + "ver", "g"), "an earlier app")) as AnyCard;
   // (A test's short-hand box ids aren't ids the protocol takes: the same boxes under ids it does.)
   const children = (card.children as { id: string }[] | undefined)?.map((c, i) => (OkCheckboxId.safeParse(c.id).success ? c : { ...c, id: `pack-${i + 1}` }));
   return { ...card, ...(children === undefined ? {} : { children }), id: `card_${kind}${String(n).padStart(4, "0")}`, issuedAt: 1_000, ...(typeof card.expiresAt === "number" ? { expiresAt: 601_000 } : {}), hash: "0".repeat(64) };
@@ -64,6 +68,20 @@ export const startCard = (backend: string, name?: string, model?: AgentStartMode
   hostTools: () => ["Agent"],
   agentStart: async () => ({ kind: "card", backend, ...(name === undefined ? {} : { name }), ...(model === undefined ? {} : { model }), text: "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are." }),
 });
+
+/** What the real install door asks for a connector at this address. */
+async function okCard(value: string, wish?: Wish): Promise<MossApprovalRequest> {
+  const home = mkdtempSync(join(tmpdir(), "cards-ok-"));
+  const asked = Promise.withResolvers<MossApprovalRequest>();
+  const opened = await openPluginRegistry({ mossHome: home, os: "macos", secrets: new MemorySecretStore(), settleMs: 50, broker: {
+    get: () => undefined, request: (r, o) => { asked.resolve(r as MossApprovalRequest); o?.onCard?.("card_ok"); return new Promise(() => {}); },
+  } as OkCardBroker as never });
+  try {
+    const install = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home })["plugin.install"]!;
+    await underWish(wish, () => install({ source: { from: "wrap", kind: "mcp-url", value } }, { caller: { kind: "user", client: "app" }, role: "app" } as never));
+    return await asked.promise;
+  } finally { opened.close(); rmSync(home, { recursive: true, force: true }); }
+}
 
 /** The cards no collected test raises on a broker, each from its own builder, or (last) from the words in its source. */
 async function direct(): Promise<{ site: string; card: AnyCard }[]> {
@@ -99,7 +117,9 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }), nameOf: () => "Luna", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Environment: "Beta", Setting: "Appearance", Now: "Match the system", To: "Dark" });
   const wished = (r: MossApprovalRequest) => raised(underWish("The bot Luna", () => withWish(r as never)) as MossApprovalRequest);
   add("deletion/person.ts", wished(deletionCard({ change: "bot-delete", title: "Delete this bot?", yes: "Delete", what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.", rows: [{ label: "The bot", value: "Fern" }, { label: "Its id", value: "fern" }] }) as MossApprovalRequest));
-  add("registry/ok-cards.ts", wished({ kind: "plugin-ok", origin: "user", computers: [], effect: "other", pluginId: "notes", fields: { title: { type: "text", text: "Turn on this plugin?" }, what: { type: "list", items: ["It adds a tool: Add a note.", "It reads and keeps its own data."] }, source: { type: "text", text: "From the folder you picked" } } } as never));
+  // A connector an agent proposed, as its install raises it.
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp", { by: "The session Fix the login", why: "To read the issue you named" })));
+  add("registry/ok-cards.ts", raised(await okCard("https://mcp.linear.app/mcp")));
   const old = mkdtempSync(join(tmpdir(), "cards-old-")), fresh = mkdtempSync(join(tmpdir(), "cards-new-"));
   mkdirSync(join(old, "bots"));
   markFresh(fresh, 1);

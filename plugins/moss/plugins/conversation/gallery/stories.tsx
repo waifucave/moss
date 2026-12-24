@@ -272,6 +272,12 @@ export const stories: Story[] = [
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
   },
   {
+    id: "conversation/note-left",
+    title: "A note that didn't go",
+    notes: "The request was answered in another place while a note stood in its card: the note's words, whole, with a press to send them now and one to leave them.",
+    render: () => <View items={GREETING} leftNote={{ text: "Yes, but leave the tests alone and name the next file after this one.", onSend: () => undefined, onLeave: () => undefined }} />,
+  },
+  {
     id: "conversation/approval-away",
     height: 640,
     title: "An approval of a session whose environment can't be reached",

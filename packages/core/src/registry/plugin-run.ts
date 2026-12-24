@@ -38,6 +38,7 @@ import { resolveMossProfile } from "../profile";
 import { checkRunFiles, sha256Hex, writeRunFile, type RunFileCheck } from "../plugin-host/run-file";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 import { blocking, during } from "../loop-watch";
+import { runHelper } from "../fence/win-profile";
 import { copyFile } from "node:fs/promises";
 
 /** MOSS's bunfig for plugin processes: nothing installed at run time. */
@@ -531,10 +532,38 @@ const lockedFolders = new Set<string>();
  *  no plugin process starts in a folder anyone else may write. */
 function lockFolderToUser(folder: string): void {
   if (lockedFolders.has(folder)) return;
-  const sid = currentUserSid();
+  const { sid, argv } = lockOf(folder);
+  const r = blocking("icacls.exe (child process)", () => spawnSync(argv[0]!, argv.slice(1), { stdio: "ignore", windowsHide: true }));
+  lockedNow(folder, sid, r.status === 0);
+}
+/** The same lock made ahead of `ensurePluginRunFiles`, the engine's main thread free while icacls runs: the engine waits for it before it makes
+ *  the run files, which find the folder locked. Refuses (rejects) as they would, and for one that didn't end in time. Off Windows nothing. */
+export function lockPluginRunFolder(dir: string, o: { platform?: NodeJS.Platform; sid?: string; run?: typeof runHelper; look?: typeof lockedNow } = {}): Promise<void> {
+  const folder = join(dir, "plugin-run");
+  // A path with a space in it is `ensurePluginRunFiles`'s to refuse.
+  if ((o.platform ?? process.platform) !== "win32" || lockedFolders.has(folder) || /\s/.test(folder)) return Promise.resolve();
+  const under = locking.get(folder);
+  if (under !== undefined) return under;
+  const mine = (async () => {
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (!lstatSync(folder).isDirectory()) return; // a link, or no folder: refused there too
+    const { sid, argv } = lockOf(folder, o.sid);
+    const r = await (o.run ?? runHelper)(argv, { timeoutMs: LOCK_WAIT_MS });
+    if (r.timedOut === true) throw new Error(`plugin processes can't start: locking ${folder} to this user took longer than ${LOCK_WAIT_MS / 1000} s`);
+    (o.look ?? lockedNow)(folder, sid, r.code === 0);
+  })().finally(() => locking.delete(folder));
+  locking.set(folder, mine);
+  return mine;
+}
+const LOCK_WAIT_MS = 120_000;
+const locking = new Map<string, Promise<void>>();
+
+function lockOf(folder: string, sid: string | null = currentUserSid()): { sid: string; argv: string[] } {
   if (sid === null) throw new Error(`plugin processes can't start: no user SID to lock ${folder} to`);
-  const r = blocking("icacls.exe (child process)", () => spawnSync(`${systemDirectory()}\\icacls.exe`, [folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`], { stdio: "ignore", windowsHide: true }));
-  if (r.status !== 0) throw new Error(`plugin processes can't start: icacls refused to lock ${folder} to this user`);
+  return { sid, argv: [`${systemDirectory()}\\icacls.exe`, folder, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`] };
+}
+function lockedNow(folder: string, sid: string, ended: boolean): void {
+  if (!ended) throw new Error(`plugin processes can't start: icacls refused to lock ${folder} to this user`);
   // And look: the guard's whole Windows case is this ACL, so what icacls said is not taken for what is there. The owner must be the
   // user, Administrators or SYSTEM and nobody else allowed (the Windows sandbox's own check, fence/win-sandbox.ts).
   const problem = ownerOnlyProblem(folder, sid);
