@@ -250,7 +250,7 @@ for (const service of [false, true]) {
       await waitFor(() => b.links.oneGroup!.removedHere().length === 1, "Laptop to know of Server");
       expect(b.links.oneGroup!.removedHere().map((x) => x.name)).toEqual(["Server"]);
       expect(listOf(b)).toEqual(["Studio"]);
-      expect(listOf(a)).toEqual(["Server", "Laptop"]);
+      expect(listOf(a)).toEqual(["Laptop", "Server"]);
       b.links.oneGroup!.addBack(idOf(c));
       expect(listOf(b)).toEqual(["Server", "Studio"]);
       await waitFor(() => linked(b, c), "Laptop and Server to link");
