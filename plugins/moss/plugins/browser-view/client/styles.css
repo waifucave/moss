@@ -146,12 +146,14 @@
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
-/* 8 + 28 + 8 = 44 px, and the rule makes it 45. */
+/* 36 px, and the rule makes it 37: the owner's picture 110, and the row in Changes. */
 .cl-browser__bar {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--moss-space-xs);
-  padding: var(--moss-space-s);
+  height: 36px;
+  padding: 0 var(--moss-space-s);
 }
 
 .cl-browser__button {
@@ -206,7 +208,7 @@
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
+  height: 31px;
   margin: 0 var(--moss-space-xs);
   padding: 0 var(--moss-space-m);
   border: 1px solid var(--moss-color-hairline-raised);
