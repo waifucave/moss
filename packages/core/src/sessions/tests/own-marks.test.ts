@@ -44,7 +44,7 @@ test("a session is unread once its turn ended, and read again when the person wr
   const driver = () => ({ canFold: false, turn: async () => ({ reason: "end_turn", text: "done" }), interrupt: async () => undefined, release: async () => undefined }) as never;
   host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver());
   host.open({ id: "s_member", kind: "coding", computer: "Studio", startedBy: { kind: "session", session: "s_code" } } as never, driver());
-  const say = async (id: string, m: string) => { await host.sendUser(id, { text: "go", device: "d", clientMessageId: m, sentAt: 1 }); for (let i = 0; i < 50 && host.get(id)?.status !== "idle"; i++) await Bun.sleep(5); await host.settled(id); };
+  const say = async (id: string, m: string) => { await host.sendUser(id, { text: "go", device: "d", clientMessageId: m, sentAt: 1 }); for (let i = 0; i < 50 && host.get(id)?.status !== "idle"; i++) await Bun.sleep(5); };
   await say("s_code", "m1"); await say("s_code", "m2");
   expect([seen, host.get("s_code")?.unread]).toEqual([[true, false, true], true]);
   await say("s_member", "m3");
