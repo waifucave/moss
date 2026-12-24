@@ -1,6 +1,7 @@
 // Two paired computers on a LAN with no internet and no directory, both restarted: each keeps, beside the registry, the
 // addresses its authenticated links were seen on, and dials them at its next start. The file is a place to knock and
 // nothing more: a dial still has to prove the paired device's key.
+import { fileWritesSettled } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,7 +54,7 @@ const recorded = (home: string, device: string): string[] => readJsonFile<{ devi
 const isUp = (d: Daemon, peer: string): boolean => d.links.transport.links().some((v) => v.peer === peer && v.up);
 
 describe("the addresses a device was last reached on", () => {
-  test("a plain address is kept newest first within its bound; anything else is ignored; a device's entry can go", () => {
+  test("a plain address is kept newest first within its bound; anything else is ignored; a device's entry can go", async () => {
     const home = homeOf("book");
     const book = KnownAddresses.open(home, () => true);
     book.record("d1", "10.0.0.1:1000");
@@ -65,6 +66,7 @@ describe("the addresses a device was last reached on", () => {
     expect(book.list("d1")[0]).toBe(`10.0.0.${2 + KNOWN_PER_DEVICE}:1000`);
     for (const bad of ["https://relay.example/", "[fe80::1%2]:5", "10.0.0.1:0", "10.0.0.1:70000", "10.0.0.1", "999.1.1.1:5", "[::1:5", 42, undefined, "1".repeat(80)]) book.record("d2", bad);
     expect(book.list("d2")).toEqual([]);
+    await fileWritesSettled();
     expect(existsSync(knownAddressesFile(home))).toBe(true);
     expect(parseAddress("[fd00::5]:4000")).toBe("[fd00::5]:4000");
     // Kept for the next start, and forgotten when the device goes.
@@ -80,10 +82,11 @@ describe("the addresses a device was last reached on", () => {
     expect(book.list(`d${KNOWN_DEVICES + 2}`)).toHaveLength(1);
   });
 
-  test("a file that can't be used is no addresses, said once; an entry for a device that isn't paired is dropped at the open", () => {
+  test("a file that can't be used is no addresses, said once; an entry for a device that isn't paired is dropped at the open", async () => {
     const home = homeOf("bad");
     const file = knownAddressesFile(home);
     KnownAddresses.open(home, () => true).record("d1", "10.0.0.1:1000");
+    await fileWritesSettled();
     writeFileSync(file, "{ not json");
     const lines: string[] = [];
     expect(KnownAddresses.open(home, () => true, (l) => lines.push(l)).list("d1")).toEqual([]);
@@ -92,6 +95,7 @@ describe("the addresses a device was last reached on", () => {
     const book = KnownAddresses.open(home, (id) => id === "d1");
     expect(book.list("d1")).toEqual(["10.0.0.1:1000"]);
     expect(book.list("d2")).toEqual([]);
+    await fileWritesSettled();
     expect(recorded(home, "d2")).toEqual([]);
     writeFileSync(file, "x".repeat(70 * 1024));
     expect(KnownAddresses.open(home, () => true, () => undefined).list("d1")).toEqual([]);
