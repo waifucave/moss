@@ -70,28 +70,6 @@ class HostsTest {
         assertEquals("draft for Workstation", drafts.draft(SampleData.secondHostId, workBot.mainSession))
     }
 
-    /** One pairing brought every environment, so the phone leaves them all: asked on the environment's own card, or by the phone when none answers. */
-    @Test fun aPhoneWithAllEnvironmentsByOnePairingLeavesThemTogether() = runTest {
-        val c = FakeEngineClient(Scenario.joinedHosts)
-        val settings = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
-        settings.load()
-        assertEquals(listOf("Studio" to true, "Workstation" to true), settings.hosts.map { it.name to it.joined })
-        assertTrue(settings.leavesAll)
-        settings.leave()
-        assertFalse(settings.confirmingUnpair)
-        assertEquals("device.leave", c.hostCalls.last().first)
-        // Nothing answers: the phone asks, and forgets both.
-        c.setHostConnection("default", ConnectionState.Unreachable(null))
-        settings.load()
-        settings.leave()
-        assertTrue(settings.confirmingUnpair)
-        settings.unpair()
-        assertTrue(settings.hosts.isEmpty())
-        assertNull(settings.computer)
-        // Paired one by one, each is still forgotten by itself.
-        assertFalse(SettingsModel(FakeEngineClient(Scenario.multiHost), "1.0 (1)", PhoneApp.moss).also { it.load() }.leavesAll)
-    }
-
     @Test fun addHostDoesNotTouchExistingHostAndRemoveWorksForInactiveAndActive() = runTest {
         val c = FakeEngineClient(Scenario.idle)
         val settings = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
@@ -167,6 +145,28 @@ class HostsTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class HostsUiAndStoresTest {
+    /** One pairing brought every environment, so the phone leaves them all: asked on the environment's own card, or by the phone when none answers. */
+    @Test fun aPhoneWithAllEnvironmentsByOnePairingLeavesThemTogether() = runTest {
+        val c = FakeEngineClient(Scenario.joinedHosts)
+        val settings = SettingsModel(c, "1.0 (1)", PhoneApp.moss)
+        settings.load()
+        assertEquals(listOf("Studio" to true, "Workstation" to true), settings.hosts.map { it.name to it.joined })
+        assertTrue(settings.leavesAll)
+        settings.leave()
+        assertFalse(settings.confirmingUnpair)
+        assertEquals("device.leave", c.hostCalls.last().first)
+        // Nothing answers: the phone asks, and forgets both.
+        c.setHostConnection("default", ConnectionState.Unreachable(null))
+        settings.load()
+        settings.leave()
+        assertTrue(settings.confirmingUnpair)
+        settings.unpair()
+        assertTrue(settings.hosts.isEmpty())
+        assertNull(settings.computer)
+        // Paired one by one, each is still forgotten by itself.
+        assertFalse(SettingsModel(FakeEngineClient(Scenario.multiHost), "1.0 (1)", PhoneApp.moss).also { it.load() }.leavesAll)
+    }
+
     @Test fun recentConversationsBelongToOneAppAndHost() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         fun store(app: String, host: String) = com.waifucave.moss.phone.ui.RecentConversation(ctx, app, host, true)
