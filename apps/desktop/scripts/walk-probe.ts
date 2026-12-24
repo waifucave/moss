@@ -16,7 +16,7 @@ import type { MossClient } from "../../../scripts/acceptance/client";
 import type { FakeProvider } from "../../../scripts/acceptance/fake-anthropic";
 import { startWalkModel, type Call, type Turn, type WalkModel } from "./walk-model";
 
-interface Again { stopEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<Cdp> }
+interface Again { stopEngine(): Promise<void>; crashEngine(): Promise<void>; startEngine(): Promise<MossClient>; closeApp(quit: (p: { kill(signal?: string): boolean }) => void): Promise<boolean>; openApp(): Promise<Cdp> }
 interface Ctx { cdp: Cdp; rpc: MossClient; home: string; fake: FakeProvider; root: string; logs: string; dummyKey: string; again: Again }
 
 const OUT = process.env.PICTURES_OUT ?? join(process.cwd(), ".pictures-out");
@@ -275,7 +275,12 @@ export async function run(ctx: Ctx): Promise<void> {
   const allow = async (ms = 20_000): Promise<boolean> => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      for (const d of (await cdp.documents()).filter((x) => x.url.startsWith("moss-sealed://card/"))) for (const l of ["=Allow once", "=Approve", "=Allow", "Allow once"]) { const c = await cdp.centerOf(d.session, "button", l).catch(() => undefined); if (c !== undefined) { await cdp.click(d.session, c.x, c.y); return true; } }
+      for (const d of (await cdp.documents()).filter((x) => x.url.startsWith("moss-sealed://card/"))) for (const l of ["=Allow once", "=Approve", "=Allow", "Allow once"]) { const c = await cdp.centerOf(d.session, "button", l).catch(() => undefined); if (c !== undefined) {
+        await cdp.click(d.session, c.x, c.y);
+        // A press just after the card came doesn't count: it is pressed again while it stands.
+        await sleep(1200);
+        if ((await cdp.centerOf(d.session, "button", l).catch(() => undefined)) === undefined) return true;
+      } }
       await sleep(250);
     }
     return false;
@@ -396,7 +401,17 @@ export async function run(ctx: Ctx): Promise<void> {
   }
 
   async function several(): Promise<void> {
-    const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await sleep(2000); await openRow(cart).catch(() => undefined); await allow(40_000); await ended(cart).catch(() => undefined);
+    const cart = await start(web, "The cart shows the wrong total when I buy three of the same"); await sleep(2000); await openRow(cart).catch(() => undefined);
+    await station("while a card waits", 120_000, async () => {
+      await until("the card", 60_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith("moss-sealed://card/")) ? true : undefined));
+      await step("A card waits", async () => undefined, { quiet: true, settle: 900 });
+      await step("A command tried", async () => { await press(".cl-composer__field"); await type("/", 20); }, { settle: 600 });
+      await step("And taken back", () => key("Backspace", 8), { settle: 500 });
+      await step("The branch tried", async () => { const c = await cdp.centerOf(await tree(), ".cl-composer__under button[aria-label^='Branch:']"); if (c === undefined) throw new Error("no branch"); await cdp.click(await tree(), c.x, c.y); }, { settle: 700 });
+      say(`the box says: ${await page<string>("document.querySelector('.cl-composer__note')?.innerText ?? '(nothing)'")}`);
+      if (!(await allow(20_000))) throw new Error("the card was not answered");
+    });
+    await ended(cart).catch(() => undefined);
     const limiter = await start(api, "What does the limiter do"); await ended(limiter);
     const history = await start(mobile, "Write a long history of the shop");
     const count = await start(mobile, "Count the screens slowly");
@@ -479,7 +494,9 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("The row's menu", async () => { const c = await cdp.sessionRowCenter(await tree(), cart); if (c === undefined) throw new Error("no row"); const s = await tree(); for (const t of ["mousePressed", "mouseReleased"]) await cdp.send("Input.dispatchMouseEvent", { type: t, x: c.x, y: c.y, button: "right", clickCount: 1 }, s); }, { settle: 700 });
       say(`its rows: ${await page<string>("[...document.querySelectorAll('[role^=menuitem]')].map((e) => e.innerText.replace(/\\n/g, ' ')).join(' | ')")}`);
       const before = new Set((await cdp.documents()).map((d) => d.session));
-      await step("In a window of its own", () => press("[role^=menuitem]", "Open in its own window"), { film: 3, settle: 900 });
+      await step("Its places", () => press("[role^=menuitem]", "Open in"), { settle: 700 });
+      say(`the places: ${await page<string>("[...document.querySelectorAll('[role^=menuitem]')].map((e) => e.innerText.replace(/\\n/g, ' ')).join(' | ')")}`);
+      await step("In a window of its own", () => press("[role^=menuitem]", "own window"), { film: 3, settle: 900 });
       const second = (await cdp.documents()).filter((d) => !before.has(d.session));
       say(`the second window's pages: ${second.map((d) => d.url.slice(0, 80)).join(" | ") || "none"}`);
       for (const d of second.filter((x) => cdp.frames.get(x.session)?.type === "page")) { const s = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 72 }, d.session).catch(() => undefined); if (s !== undefined) writeFileSync(join(OUT, `${letter}${n}-second-window.jpg`), Buffer.from(s.data, "base64")); }
@@ -511,7 +528,7 @@ export async function run(ctx: Ctx): Promise<void> {
     await station("the engine restarted in the middle", 300_000, async () => {
       await openRow(count); await sleep(1200);
       await press(".cl-composer__field"); await type("A thought I had begun", 15);
-      await step("The engine stops while it works", () => ctx.again.stopEngine(), { film: 6, settle: 1200, quiet: true });
+      await step("The engine stops while it works", () => ctx.again.crashEngine(), { film: 6, settle: 1200, quiet: true });
       await step("Written and sent without an engine", async () => { await press(".cl-composer__field"); await type(" and finished", 15); await enter(); }, { film: 2, settle: 1200 });
       await step("The engine is back", async () => { rpc = await ctx.again.startEngine(); }, { film: 10, settle: 1200, quiet: true, moves: true });
       treeSession = undefined;

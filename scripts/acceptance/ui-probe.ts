@@ -27,8 +27,9 @@ if (REAL_WINDOW && (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_
 const REPO = resolve(import.meta.dir, "..", "..");
 const DESKTOP = join(REPO, "apps", "desktop");
 const root = mkdtempSync(join(tmpdir(), "clv-ui-"));
-const home = join(root, "home");
 const userHome = join(root, "user");
+/** PROBE_HOME_IN_USER=1: MOSS's home lies in the person's, as on a real computer (files sent with a message need it). */
+const home = process.env.PROBE_HOME_IN_USER === "1" ? join(userHome, ".moss-probe") : join(root, "home");
 const logs = process.env.PROBE_LOGS ?? join(root, "logs");
 const keychain = join(root, "kc", "probe.keychain-db");
 const stubBin = join(root, "bin", "moss-core-stub");
@@ -102,6 +103,8 @@ async function main(): Promise<void> {
   /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
   const again = {
     async stopEngine(): Promise<void> { try { process.kill(-daemon.pid!, "SIGTERM"); } catch { /* gone */ } if (!(await over(daemon, 20_000))) { try { process.kill(-daemon.pid!, "SIGKILL"); } catch { /* gone */ } await over(daemon, 5_000); } },
+    /** The engine gone at once, as after a crash (asked to stop, it asks the app to quit with it). */
+    async crashEngine(): Promise<void> { try { process.kill(-daemon.pid!, "SIGKILL"); } catch { /* gone */ } await over(daemon, 5_000); },
     /** The engine on the same home, and a client on it. */
     async startEngine(): Promise<MossClient> {
       daemon = startEngine();
