@@ -332,7 +332,7 @@ export interface AnyPlaceOptions {
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
   kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
   /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
-  projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
+  projects?(): { answer(call: string, params: unknown, /** The environment that asks. */ from?: string): Promise<unknown> } | undefined;
   /** The same for the coding routines this computer runs (code-routines/service.ts). */
   codeRoutines?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   here: StartPlaces;
