@@ -38,7 +38,7 @@ import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { answersWith, BotQuestionCard, optionsIn } from "./BotQuestionCard";
 import { useCardHold } from "../../../../../plugins/moss/plugins/conversation/client/card-hold";
-import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
+import { Face, faceMotion, STEADY_FPS } from "../faces/Face";
 import { bridge, dividerTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
@@ -869,14 +869,15 @@ function WrittenStep({ words }: { words: string }) {
       now.current = { words, there: words, widths: now.current.words === words ? now.current.widths : [], wide: el.offsetWidth };
     };
     const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden";
-    /** The light is drawn on the faces' own clock, and there is none while it is away. */
+    /** The light is drawn in the pictures a bot at work is drawn in (`faceMotion.steadyFps`, the same display frames), and there is none while it is away:
+     *  each picture of its own had the soft edges and the glass drawn once more. */
     const light = (): void => {
       const since = performance.now(), stands = (at: number): void => box.style.setProperty("--shine", `${(at * 100).toFixed(1)}%`);
       let slot = -1;
       const next = (t: number): void => {
         const { at, rest } = shine(t - since);
         if (at === undefined) { stands(0); timer = setTimeout(() => { frame = requestAnimationFrame(next); }, rest); return; }
-        const s = Math.ceil(t * ACTIVE_FPS / 1000);
+        const s = Math.ceil(t * STEADY_FPS / 1000);
         if (s !== slot) { slot = s; stands(at); }
         frame = requestAnimationFrame(next);
       };
