@@ -115,7 +115,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
         if (call === "session.act" && box.stepByStep === true && String(params["method"]).startsWith("agent.")) throw new OlderPlace("refused", `${c}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`);
         if (call === "session.file") box.asked.push(`${c} ${params["preview"] === true ? "preview" : params["offset"] === undefined ? "look" : "read"}`);
         if (call === "session.act") box.broken?.(call, c, params);
-        if (call === "session.delete" && box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
+        if ((call === "session.delete" || params["method"] === "session.delete") && box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
         const r = await place.ask(c, call, params);
         if (call === "session.act" && box.lost?.(String(params["method"])) === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
         return r;
@@ -223,7 +223,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     // (As the daemon answers for its own: what this computer's app would be told.)
     place.answersFor({ backends: () => starts["agent.backends"]!({}, { caller: { kind: "user", client: "app" } } as never), options: async (backend: string) => ({ backend, known: false, models: [] }) } as never);
     // (The other environment's app has none of it: what is started there from here runs on these same handlers.)
-    for (const name of ["agent.start", "agent.backends", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.sideChat", "session.branch"]) methods[name] = starts[name]! as MethodHandler;
+    for (const name of ["agent.start", "agent.backends", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.sideChat", "session.branch", "session.putFile"]) methods[name] = starts[name]! as MethodHandler;
     const begins = doored(starts as Record<string, MethodHandler>, () => there, (device) => device === "paired" || device === PHONE, undefined, undefined, { done: { ...startedThere({ there: () => there }), ...movings.done }, where: movings.where, listed: (id) => host.get(id) !== undefined }) as typeof starts;
     const call = (method: string, params: unknown) => begins[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
@@ -1561,7 +1561,7 @@ describe("what a moved session made", () => {
     w.p.b.level = "read-only";
     w.box.answer!(true);
     await waitFor(() => w.box.cards.length === 3, "asked once more");
-    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is made there from another environment. Nothing was deleted on this environment.");
+    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is changed there from another environment. Nothing was deleted on this environment.");
     w.p.b.level = "automatic";
     w.box.answer!(true);
     await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");

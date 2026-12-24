@@ -855,7 +855,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {

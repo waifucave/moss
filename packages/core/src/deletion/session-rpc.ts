@@ -5,7 +5,7 @@ import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
-import { byThePerson } from "./person";
+import { byThePerson, requirePerson } from "./person";
 import { tombstoneConversation, tombstoneSessions } from "./tombstones";
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, unjournalSessions, type SessionFileDeps } from "./session-files";
 import { agentSessionsOf, placedOf } from "./agent-sessions";
@@ -146,6 +146,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
   const M = SESSIONS_METHODS;
   return {
     [M.sessionDelete.name]: handler(M.sessionDelete, async (p, ctx) => {
+      // (Asked of the person where they pressed it, on another of their environments.)
+      if (ctx.from !== undefined) { requirePerson(ctx, "delete a session"); return { applied: true as const, ...(await deleteKeptHere(deps, p.id)) }; }
       const v = deps.host.get(p.id);
       if (!v) throw new ContractError("not_found", `no session ${p.id}`);
       const main = isMain(deps, v);

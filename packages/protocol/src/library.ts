@@ -120,7 +120,7 @@ export const LIBRARY_METHODS = {
     doc: "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
   }),
   librarySpace: defineMethod({
-    name: "library.space", ...only, chat: NOT_A_SETTING.session,
+    name: "library.space", ...only, roles: ["app", "remote"], chat: NOT_A_SETTING.session,
     params: z.object({}),
     result: z.object({
       /** The main environment, where they lie, and the space they take there. */

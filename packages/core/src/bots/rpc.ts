@@ -335,6 +335,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await there.settled(id);
       const v = reachable(id);
       const away = there.keeper(id);
+      if (ctx.from !== undefined && away !== undefined) throw new ContractError("not_found", "That session isn't here.");
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
