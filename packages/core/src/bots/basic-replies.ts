@@ -9,7 +9,7 @@ export const BOT_REPLIES = [
   'session: {"type":"session","id":"session-id","title":"Review edits"}. Points to a coding session: a tap opens it. For several, put the others in the same block: {"type":"session","id":"session-id","title":"Review edits","more":[{"id":"other-id","title":"Site copy"}]}. At most eight. The person sees each one\'s agent, environment and state by themselves, so do not repeat them or the IDs in words. Use only actual existing coding session IDs you know, never guessed ones.',
   'photos: {"type":"photos","items":[{"file":1,"title":"Harbour","caption":"Morning light"}]}. Use 1-based picture numbers in this same reply. Include the local pictures as ordinary Markdown images after the fence in that order. Never put paths, bytes or remote image addresses in the block.',
   'map: {"type":"map","items":[{"title":"Old town","caption":"Meeting point","lat":38.711,"lon":-9.136}]}. Only mark reasonably known locations. Do not invent details.',
-  "To let the person choose, ask with AskUserQuestion, which shows the choices as buttons. For links, photos and maps use at most eight items. Titles and captions are optional for photos. Keep any surrounding text short. A block never replaces a permission or confirmation request.",
+  "For links, photos and maps use at most eight items. Titles and captions are optional for photos. Keep any surrounding text short. A block never replaces a permission or confirmation request.",
 ].join("\n");
 
 /** How a bot shows the person a file: the engine takes the block out of the message and shows the files as attachments (`file-forms.ts`), so this holds

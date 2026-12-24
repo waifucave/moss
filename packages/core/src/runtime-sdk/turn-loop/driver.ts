@@ -2674,6 +2674,8 @@ export class BotSessionDriver implements SessionDriver {
   #thread: string | undefined;
   #heardOf(input: TurnInput, begins: boolean): void {
     if (input.from === "user") this.#thread = input.replyTo === undefined ? undefined : input.id;
+    // A reaction to a message in a thread is their word there: what follows from it stays with that message.
+    else if (input.from === "reaction") this.#thread = this.#d.messages?.message(this.#ctx.sessionId, input.message)?.replyTo === undefined ? undefined : input.message;
     else if (begins) this.#thread = undefined;
   }
   /** Which message one that the bot writes answers: the one it names, else the person's in their thread. */

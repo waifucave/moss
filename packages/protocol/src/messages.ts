@@ -20,9 +20,9 @@ export const MESSAGE_EMOJI_MAX = 32;
 const EMOJI = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\uFE0F?)$/v;
 export const MessageEmoji = z.string().min(1).max(MESSAGE_EMOJI_MAX).refine((e) => EMOJI.test(e), "one emoji");
 
-/** One piece of a message as it is drawn, which the person can hold and react to by itself: the nth bubble of its words from "0" (the clients cut a message
- *  into the same bubbles, plugins/moss/plugins/conversation/bubble-cases.json, and a block of links, sessions or a map counts as one), or a file sent with it
- *  by its `n`, "f1". */
+/** One piece of a message as it is drawn, which the person can hold and react to by itself: the nth piece its words are cut into, from "0" (the window's
+ *  `replyPieces`, the iPhone's `Markdown.pieces`, Android's `replyPieces`, which cut alike: plugins/moss/plugins/conversation/bubble-cases.json; every piece
+ *  counts, a block of links, sessions, a map and photos too, though photos can't be held), or a file sent with it by its `n`, "f1". */
 export const MessagePiece = z.string().regex(/^(?:0|[1-9]\d{0,2}|f[1-9]\d?)$/);
 export type MessagePiece = z.infer<typeof MessagePiece>;
 

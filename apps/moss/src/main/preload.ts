@@ -77,7 +77,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
     onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),
-    send: (bot, text, images, files, replyTo) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}), ...(replyTo !== undefined ? { replyTo } : {}) }),
+    send: (bot, text, images, files, _about, replyTo) => ipcRenderer.invoke("moss:send", { bot, text, ...(images !== undefined ? { images } : {}), ...(files !== undefined ? { files } : {}), ...(replyTo !== undefined ? { replyTo } : {}) }),
     react: (bot, message, emoji, piece, words) => ipcRenderer.invoke("moss:react", { bot, message, emoji, ...(piece !== undefined ? { piece } : {}), ...(words !== undefined ? { words } : {}) }),
     replyThread: (bot, message) => ipcRenderer.invoke("moss:reply-thread", { bot, message }),
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),

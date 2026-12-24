@@ -251,6 +251,20 @@ describe("replies", () => {
     await t.turnOver(2);
     expect(t.page().find((e) => e["text"] === text)!["replyTo"]).toEqual(there);
     expect(t.page().find((e) => e["text"] === "Your parcel is here.")!["replyTo"]).toBeUndefined();
+    // A thumb up in the thread is their word there, so what follows from it stays in it.
+    await t.tell("yes, remind me", idOf(t, text));
+    await until("the bot to have it", () => t.model.seen.length === 3);
+    await t.model.call("MessagePerson", { text: "Shall I put it in?" });
+    t.model.ends();
+    await t.turnOver(3);
+    const last = idOf(t, "Shall I put it in?");
+    await t.side.host.react(LUNA, { message: last, emoji: "\u{1F44D}", by: "person", device: "d_1" });
+    t.clock.advance(REACTION_SETTLES_MS);
+    await until("the bot to have it", () => t.model.seen.length === 4);
+    await t.model.call("MessagePerson", { text: "It is in." });
+    t.model.ends();
+    await t.turnOver(4);
+    expect(t.page().find((e) => e["text"] === "It is in.")!["replyTo"]).toMatchObject({ message: last, thread: dentist });
     // The next message is in the chat again, and so is what answers it.
     await exchange(t, "and Tuesday?", "Free.");
     expect(t.page().find((e) => e["text"] === "Free.")!["replyTo"]).toBeUndefined();

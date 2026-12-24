@@ -521,7 +521,7 @@ export interface MossBridge {
   /** Sends the person's words to a bot, with the pictures and the files they picked (`pickAttachments`' and `dropAttachments`'
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], /** The message this answers (its `id`). */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], /** The file the person looks at while writing: the new look fills it, and nothing takes it yet. */ about?: unknown, /** The message this answers (its `id`). */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The person reacts to a message, or takes the reaction back (`null`), by their own press. `message`: its `id`; `piece`: which piece of it (`MessagePiece`; left
    *  out: the first bubble); `words`: what the piece says, for the bot. The message comes again with it (`onMessage`). Absent on an older main process. */
   react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
