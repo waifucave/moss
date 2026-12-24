@@ -13,11 +13,14 @@
 #      up to about 2.5 minutes); running it to completion here puts that walk inside this step instead of under the rows. There is no
 #      documented way to stop simdiskimaged/diskimagesiod short of letting the walk finish, so finishing it is the point. A listing that
 #      does not finish in 180 s is left to the wait below, which watches those services by name.
-#   3. The wait: until the one-minute load is under its bound AND the named background services (simdiskimaged, diskimagesiod, mds,
+#   3. The wait: until the mean load of the last 30 s is under its bound AND the named background services (simdiskimaged, diskimagesiod, mds,
 #      mds_stores, mdworker, mdworker_shared, corespotlightd, mdbulkimport, Spotlight) sum to under their bound, three samples (10 s
 #      apart) running, at most the limit.
-#      The load alone is a lagging decay and an idle instant alone is a gap between bursts, so quiet needs both. When the limit runs out it
-#      says so loudly and the job goes on (the unit then fails honestly on its own checks if the machine is still starved).
+#      The system's own one-minute load is a lagging decay: after a start at 60 to 100 it is over 6 for more than two minutes on a machine that
+#      does nothing. In all nine units looked at in run 51606709080 the machine's real mean load was under 3.5 from the first minute on, and each
+#      waited 120 to 170 s more for that decay. So the load of the last 30 s is worked out of it (`recent` below): the decay taken off, the same bound
+#      kept. An idle instant alone is a gap between bursts, so it is a mean over 30 s, three times running, with the named services low too. When the
+#      limit runs out it says so loudly and the job goes on (the unit then fails honestly on its own checks if the machine is still starved).
 #
 # With MOSS_QUIET_MAX_S=0 there is no wait and no completion listing (a bounded 5 s read-only one, as before: the other jobs that run this
 # step want only the print and the Spotlight action). This script prints process NAMES and CPU only, never a command line or an environment.
@@ -52,6 +55,9 @@ bounded() {
 
 # One-minute load, as a number.
 load1() { sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}'; }
+# The mean number of runnable processes since an earlier look: the system's one-minute load is a decaying average of it (after t seconds it is
+# the old value times e^(-t/60) plus the mean since then times the rest), so two looks give the mean between them.
+recent() { awk -v was="$1" -v now="$2" -v t="$3" 'BEGIN { k = exp(-t / 60); n = (now - was * k) / (1 - k); printf "%.2f", (n < 0 ? 0 : n) }'; }
 # The five busiest processes by NAME (-c: the executable's name, never its arguments) and CPU share.
 top5() { ps -Acro pcpu,comm 2>/dev/null | sed -n '2,6p' | awk '{c=$1; $1=""; sub(/^ /,""); printf "%s %s%%; ", $0, c}'; echo; }
 # The summed %CPU of the runner's own background services the logs name — the disk-image pair that mounts and walks the simulator runtimes,
@@ -94,19 +100,29 @@ echo "mac-quiet: mounted disk images: $(mount | grep -c -i -E 'CoreSimulator|dis
 started="$(date +%s)"
 calm=0
 lastPrint=0
+# The looks of the last 30 s, oldest first: "<seconds> <one-minute load>".
+looks=()
 while :; do
-  waited=$(( $(date +%s) - started ))
+  now="$(date +%s)"
+  waited=$(( now - started ))
   l="$(load1)"
   named="$(named_cpu)"
-  # Quiet needs both halves: the one-minute load under its bound, and the named services under theirs. Three samples running.
-  if [ -n "$l" ] && awk -v l="$l" -v b="$bound" 'BEGIN{exit !(l < b)}' && awk -v n="$named" -v b="$namedBound" 'BEGIN{exit !(n <= b)}'; then calm=$((calm + 1)); else calm=0; fi
+  mean=""
+  if [ -n "$l" ]; then
+    # The oldest look is 30 s back or more; until there is one the machine's load is not known, and that is not quiet.
+    while [ "${#looks[@]}" -gt 1 ] && [ $((now - ${looks[1]%% *})) -ge 30 ]; do looks=("${looks[@]:1}"); done
+    if [ "${#looks[@]}" -gt 0 ] && [ $((now - ${looks[0]%% *})) -ge 30 ]; then mean="$(recent "${looks[0]##* }" "$l" $((now - ${looks[0]%% *})))"; fi
+    looks+=("$now $l")
+  fi
+  # Quiet needs both halves: the mean load of the last 30 s under its bound, and the named services under theirs. Three samples running.
+  if [ -n "$mean" ] && awk -v l="$mean" -v b="$bound" 'BEGIN{exit !(l < b)}' && awk -v n="$named" -v b="$namedBound" 'BEGIN{exit !(n <= b)}'; then calm=$((calm + 1)); else calm=0; fi
   [ "$calm" -ge 3 ] && break
   if [ "$waited" -ge "$max" ]; then
-    echo "mac-quiet: WARNING: still busy after ${waited} s (load $l, bound $bound; named services ${named}% CPU, bound ${namedBound}%): the job goes on anyway"
+    echo "mac-quiet: WARNING: still busy after ${waited} s (mean load of the last 30 s ${mean:-not known}, bound $bound; one-minute load ${l:-not read}; named services ${named}% CPU, bound ${namedBound}%): the job goes on anyway"
     break
   fi
-  if [ $((waited - lastPrint)) -ge 30 ]; then lastPrint="$waited"; state "waiting, ${waited} s"; fi
+  if [ $((waited - lastPrint)) -ge 30 ]; then lastPrint="$waited"; state "waiting, ${waited} s (mean load of the last 30 s ${mean:-not known yet})"; fi
   sleep 10
 done
-echo "mac-quiet: waited $(( $(date +%s) - started )) s"
+echo "mac-quiet: waited $(( $(date +%s) - started )) s (mean load of the last 30 s ${mean:-not known}, bound $bound)"
 state "at the end"
