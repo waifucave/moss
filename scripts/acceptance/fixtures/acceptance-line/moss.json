@@ -1,0 +1,22 @@
+{
+  "manifest": 1,
+  "id": "acceptance-line",
+  "name": "Acceptance line",
+  "description": "The acceptance run's plugin with one line in the window's status bar, drawn by its own layer: put in, it makes the window load anew, whatever page is open.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "status",
+        "id": "line",
+        "component": "Line"
+      }
+    ]
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  }
+}

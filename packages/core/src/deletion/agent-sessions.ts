@@ -91,15 +91,17 @@ export async function agentSessionsOf(home: string, gone: readonly { id: string;
 
 /** The sessions among these whose agent another computer runs for this one, which keeps them (`agent.open`): what that agent's runtime keeps lies
  *  there. A copy of a session that another computer keeps isn't one: it is deleted there, by the person. */
-export async function placedOf(home: string, gone: readonly { id: string; bot?: string }[], self: string): Promise<{ id: string; computer: string }[]> {
-  const out: { id: string; computer: string }[] = [];
+export async function placedOf(home: string, gone: readonly { id: string; bot?: string }[], self: string): Promise<{ id: string; computer: string; kept?: true }[]> {
+  const out: { id: string; computer: string; kept?: true }[] = [];
   for (const s of gone) {
     const log = await logOf(home, s);
     try {
       const meta = JSON.parse(await text(log.replace(/\.ndjson$/, ".meta.json"))) as { kind?: unknown; computer?: unknown; kept?: { by?: unknown } };
       if (meta.kind === "bot" || typeof meta.computer !== "string" || meta.computer.toLowerCase() === self.toLowerCase()) continue;
       const first = JSON.parse((await text(log)).split("\n", 1)[0]!) as { copiedFrom?: unknown };
+      // (A bot's agent that computer keeps goes with the bot's session here. A coding session's is asked for by itself.)
       if (first.copiedFrom === undefined || meta.kept?.by === self) out.push({ id: s.id, computer: meta.computer });
+      else if (meta.kind === "agent" && typeof meta.kept?.by === "string") out.push({ id: s.id, computer: meta.computer, kept: true });
     } catch { /* no record to say so */ }
   }
   return out;

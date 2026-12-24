@@ -225,6 +225,9 @@ export type LayerMessage =
   | { type: "window"; narrow: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
+  /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in
+   *  time, and takes the place all the same. */
+  | { type: "child-drawn"; child: string; late?: true }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
    *  nothing is asked before it closes. */
@@ -386,6 +389,8 @@ export interface LayerBridge {
   callback(id: string, args: unknown[]): void;
   /** This frame's content height. */
   reportSize(height: number): void;
+  /** Nothing in this frame waits any more for what it shows first (`useDrawing`): said once. */
+  reportDrawn?(): void;
   /** This frame holds unsaved work (`useHoldAwake`) or doesn't any more: while it does, its parent doesn't put it to
    *  sleep. `survivesQuit`: the work is on disk and comes back by itself the next time the panel opens, without the person doing anything, so the hold is nothing to ask about before a quit, a restart or a close.
    *  Only the frame's own say, never a child's; absent in a bridge that has no frames of its own. */

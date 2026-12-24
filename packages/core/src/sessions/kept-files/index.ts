@@ -78,6 +78,8 @@ export class KeptFiles {
   }
 
   isMain(): boolean { return same(this.o.main(), this.o.self()); }
+  /** The environment a file that was found lies on. */
+  on(w: Extract<Where, { file: Kept }>): string { return "on" in w ? w.on : this.o.self(); }
   /** The other environment these files are kept on; undefined: this one, or none is known. */
   keeper(): string | undefined { return this.isMain() ? undefined : this.o.main(); }
   watch(fn: () => void): () => void { this.#listeners.add(fn); return () => { this.#listeners.delete(fn); }; }
@@ -86,6 +88,12 @@ export class KeptFiles {
   take(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> { return this.#store.take(t, waitMs); }
   /** The same for a file of the person's own message: its id at once, the copy behind. One that can't be taken is opened from its path. */
   takeBehind(t: Taking): string { const id = newKeptId(); void this.#store.take(t, 0, id).catch(() => {}); return id; }
+
+  /** On the main environment: a file that was sent under `id` and that nobody ever kept. False: it is kept, was deleted, or can't be taken. */
+  async bring(id: string, t: Taking): Promise<boolean> {
+    if (!this.isMain() || (await this.#store.find(id)) !== undefined || this.#store.isGone(id) || this.#store.damaged().some((k) => k.id === id)) return false;
+    return "id" in await this.#store.take(t, 60_000, id);
+  }
 
   async where(id: string, source?: string): Promise<Where> {
     const mine = await this.#store.find(id);

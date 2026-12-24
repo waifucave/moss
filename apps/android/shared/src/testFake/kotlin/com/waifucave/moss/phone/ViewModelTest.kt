@@ -526,10 +526,10 @@ class ViewModelTest {
         m.stageFile("Site backup.zip", 60_000_000) { read = true; null }
         assertFalse(read)
         assertTrue(m.stagedFiles.isEmpty()); assertTrue(c.stagedFiles.isEmpty())
-        assertEquals("That file is too big. The limit is 50 MB.", m.errorText)
+        assertEquals("That file is too big. The limit is 52.4 MB.", m.errorText)
         // The engine refuses too when the size it was told was wrong.
         m.stageFile("tiny.bin", 10) { ByteArray((FakeEngineClient.FILE_LIMIT + 1).toInt()) }
-        assertEquals("That file is too big. The limit is 50 MB.", m.errorText)
+        assertEquals("That file is too big. The limit is 52.4 MB.", m.errorText)
     }
 
     @Test fun newBotPreselectsTheDefaultModelAndOpensTheBot() = runTest {

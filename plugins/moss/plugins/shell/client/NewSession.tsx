@@ -3,8 +3,8 @@
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
 import { modelEnds, projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
-import { AgentMark, ModelChoice, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useState } from "react";
+import { AgentMark, ModelChoice, SessionShard, useCore, useDrawing, useKept, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState } from "react";
 import { plain } from "./local";
 import { S } from "./strings";
 
@@ -67,19 +67,21 @@ export function startChoice(agent: string, options: StartOptions | undefined, re
 /** `layout`: "page" fills the window's main column under the title bar and scrolls; "panel" lays out in whatever container it is put in (a panel or a dialog about 420 to 560 px wide), assuming nothing about the window. */
 export function NewSession({ projects, onStarted, firstProject, onSkip, initialChoice, layout = "page" }: { projects?: { id: string; name: string }[]; onSkip?: () => void; initialChoice?: { model?: string; effort?: string }; firstProject?: boolean; onStarted: (session: string) => void; layout?: "page" | "panel" }) {
   const core = useCore();
-  const [project, setProject] = useState(false);
-  const [name, setName] = useState("");
+  // What the person chose and typed here is there again when the window loads anew (a plugin put in, switched on or off); leaving the page lets it go.
+  const place = `new-session.${firstProject === true ? "first" : layout}`;
+  const [project, setProject] = useKept<boolean>(`${place}.project`, false);
+  const [name, setName] = useKept<string>(`${place}.name`, "");
   const [here, setHere] = useState<string>();
   const [agents, setAgents] = useState<NewSessionAgent[] | undefined>();
-  const [agent, setAgent] = useState<string | undefined>();
-  const [folder, setFolder] = useState<{ token: string; name: string } | undefined>();
+  const [agent, setAgent] = useKept<string | undefined>(`${place}.agent`, undefined);
+  const [folder, setFolder] = useKept<{ token: string; name: string } | undefined>(`${place}.folder`, undefined);
   const [error, setError] = useState<string | undefined>();
   const [starting, setStarting] = useState(false);
   const [recent, setRecent] = useState<{ token: string; name: string }[]>([]);
   const [last, setLast] = useState<RecentChoices | undefined>();
   const [options, setOptions] = useState<Record<string, StartOptions | undefined>>({});
   // The pick belongs to the agent it was made for (`agent`): a pick of agent A is never sent to agent B.
-  const [made, setMade] = useState<{ agent: string; model?: string; effort?: string } | undefined>();
+  const [made, setMade] = useKept<{ agent: string; model?: string; effort?: string; /** The person's own pick, not the preselection. */ own?: true } | undefined>(`${place}.pick`, undefined);
   const choice: { model?: string; effort?: string } = made !== undefined && made.agent === agent ? made : {};
 
   useEffect(() => {
@@ -118,7 +120,7 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
   }, [core, agent]); // eslint-disable-line react-hooks/exhaustive-deps
   // The pick follows the agent (and what is known of it), preselected as `startChoice` says.
   useEffect(() => {
-    if (agent !== undefined && Object.hasOwn(options, agent)) setMade({ agent, ...startChoice(agent, options[agent], agent === "moss-code" && initialChoice?.model ? { backend: agent, ...initialChoice } : last) });
+    if (agent !== undefined && Object.hasOwn(options, agent)) setMade((was) => was?.own === true && was.agent === agent ? was : { agent, ...startChoice(agent, options[agent], agent === "moss-code" && initialChoice?.model ? { backend: agent, ...initialChoice } : last) });
   }, [agent, options, last, initialChoice]);
 
   const pickFolder = async () => {
@@ -145,6 +147,11 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
     }
   };
 
+  // The model stands over the folders: they come with it, or its row would push them down from under a press (what is asked after that for another agent
+  // follows the person's own press).
+  const placed = useRef(false);
+  placed.current ||= agents !== undefined && (agent === undefined || Object.hasOwn(options, agent));
+  useDrawing(!placed.current);
   // Start waits until this agent's options have answered and its pick is made.
   const ready = (!project || !!name.trim()) && agent !== undefined && folder !== undefined && !starting && made?.agent === agent;
   return (
@@ -169,9 +176,9 @@ export function NewSession({ projects, onStarted, firstProject, onSkip, initialC
               ...m, title: plain(m.name as never) || m.id,
               provider: agent === "moss-code" ? m.id.split("/")[0]! : agents?.find(a => a.id === agent)?.name ?? agent,
             }))}
-            onPick={(model, effort) => setMade({ agent, model, effort: effort ?? options[agent]?.models?.find(m => m.id === model)?.defaultEffort })} />
-          : !firstProject && agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, ...v })} />}
-        {!firstProject && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
+            onPick={(model, effort) => setMade({ agent, own: true, model, effort: effort ?? options[agent]?.models?.find(m => m.id === model)?.defaultEffort })} />
+          : !firstProject && agent !== undefined && <ModelRow agent={agents?.find((a) => a.id === agent)?.name ?? agent} options={options[agent]} value={choice} onChange={(v) => setMade({ agent, own: true, ...v })} />}
+        {!firstProject && placed.current && <FolderRow folder={folder} onPick={() => void pickFolder()} recent={recent} onRecent={setFolder} />}
         {!firstProject && <div className="cl-new-session__actions">
           {project ? <button className="cl-new-session__button cl-new-session__start" type="button" disabled={!ready} onClick={() => void start()}>Create project</button> : <StartButton disabled={!ready} onStart={() => void start()} />}
         </div>}

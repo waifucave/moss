@@ -16,7 +16,7 @@ import org.junit.Test
 /** The core's typed delivery events as the screens' marks and notes, through `Typed` (what the real client calls). */
 class DeliveryMappingTest {
     private fun item(seq: Int, kind: ItemKind) = SessionItem("s1#$seq", "s1", seq.toULong(), 1L, false, kind)
-    private fun user(seq: Int, d: Disposition?) = item(seq, ItemKind.User("hi", null, null, d))
+    private fun user(seq: Int, d: Disposition?) = item(seq, ItemKind.User("hi", null, null, d, emptyList()))
     private fun delivery(seq: Int, named: Int, state: DeliveryState, why: String? = null) =
         item(seq, ItemKind.MessageDelivery(listOf(named.toULong()), state, why))
     private fun message(i: SessionItem) = Typed.message(i, false) { null }

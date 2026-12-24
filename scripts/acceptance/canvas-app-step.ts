@@ -61,10 +61,10 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   launchDir: string;
   home: string;
   requests(): readonly { toolResult?: { images?: number } }[];
-  /** Installs the fixture plugin (`fixtures/acceptance-canvas`) and answers its OK card, over the run's client. */
-  installFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
+  /** Installs a fixture plugin (`fixtures/acceptance-canvas`, or the one named) and answers its OK card, over the run's client. */
+  installFixture(c: MossClient, cdp: Cdp, appLog: string, id?: string): Promise<void>;
   /** Removes it again (its card answered), so the bundled canvas is the start page for lane CP's rows. */
-  removeFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
+  removeFixture(c: MossClient, cdp: Cdp, appLog: string, id?: string): Promise<void>;
   /** The model a session may be started on (signed in by the run's dummy key), and the one the engine defaults to. */
   keyedModel: string;
   /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
@@ -245,11 +245,22 @@ async function startRow(s: Ctx): Promise<string> {
   await shellPage.waitFor("the shell page's agent rows", "document.querySelectorAll('.cl-new-session__agent [data-agent-mark]').length >= 9", 60_000);
   const shellNote = checkMarks(s, "the shell's new-session page", await marksIn(shellPage, ".cl-new-session__agent", "r.querySelector('input').value"));
   const before = new Set((await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.map((v) => v.id));
+  const oldDocument = await shellPage.session();
   await shellPage.click(".cl-new-session__recent-folder", "shell-work");
-  await shellPage.click(".cl-new-session__start");
+  await shellPage.waitFor("the folder chosen", "document.querySelector('.cl-new-session__folder-name')?.textContent === 'shell-work'", 10_000);
+  // A plugin with a line in the status bar is put in meanwhile: the window loads anew for it, and what was chosen is there again.
+  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  const anew = await s.x.until("the shell's page in a window that loaded anew", 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`) === undefined) return undefined;
+    const d = await anyDoc(s, ".cl-new-session__agent");
+    return d !== undefined && (await d.session()) !== oldDocument ? d : undefined;
+  }, 400);
+  await anew.waitFor("the folder chosen before the window loaded anew", "document.querySelector('.cl-new-session__folder-name')?.textContent === 'shell-work'", 10_000);
+  await anew.click(".cl-new-session__start");
   const started = await s.x.until("the session the shell's page started", 60_000, async () => (await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.find((v) => !before.has(v.id) && v.kind === "coding"), 400);
   if (!(started.root ?? "").endsWith("/shell-work")) s.x.fail(`the shell page's session is in ${started.root}, not shell-work`);
   await waitDoc(s, "the shell page's session's tab", ".cl-agent-tab", 60_000);
+  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
   // The sidebar's New session: with the canvas plugin off, the shell's own page again.
   const side = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
   await side.click(".cl-sidebar__action", "New session");

@@ -33,6 +33,8 @@ interface Tab {
   named?: string;
   raw: string;
   exited?: { code: number | null };
+  /** What the sandbox of the agent's own command said with its end: for the agent, not a word of the terminal's. */
+  note?: string;
   heard: Set<() => void>;
 }
 
@@ -83,6 +85,13 @@ export class TerminalTabs {
     if (t === undefined) return;
     t.named = named;
     delete t.exited;
+    delete t.note;
+  }
+
+  /** What the sandbox of the agent's own command says with its end (`Tab.note`). */
+  noted(id: string, note: string): void {
+    const t = this.#tabs.get(id);
+    if (t !== undefined) t.note = note;
   }
 
   /** All that is kept of a tab, as it came: for a window that joins it. */
@@ -122,7 +131,7 @@ export class TerminalTabs {
   }
 
   /** The last `lines` of a tab. `waitMs`: first waits, at most that long, for new output to come and settle, or for its end. */
-  async read(session: string, id: string, o: { lines?: number; waitMs?: number; signal?: AbortSignal } = {}): Promise<TerminalTabView & { text: string; more: boolean }> {
+  async read(session: string, id: string, o: { lines?: number; waitMs?: number; signal?: AbortSignal } = {}): Promise<TerminalTabView & { text: string; more: boolean; note?: string }> {
     const mine = () => {
       const t = this.#tabs.get(id);
       if (t === undefined || t.session !== session) throw new ContractError("not_found", "no such terminal tab beside this conversation; list them to see which there are");
@@ -133,7 +142,7 @@ export class TerminalTabs {
     if (wait > 0 && t.exited === undefined) await this.#newOutput(t, wait, o.signal);
     const all = plainOutput(mine().raw).trimEnd().split("\n");
     const lines = Math.min(Math.max(Math.trunc(o.lines ?? TAB_LINES_DEFAULT), 1), TAB_LINES_MAX);
-    return { ...this.list(session).find((x) => x.id === id)!, text: all.slice(-lines).join("\n"), more: all.length > lines };
+    return { ...this.list(session).find((x) => x.id === id)!, text: all.slice(-lines).join("\n"), more: all.length > lines, ...(t.note === undefined ? {} : { note: t.note }) };
   }
 
   #newOutput(t: Tab, ms: number, signal?: AbortSignal): Promise<void> {

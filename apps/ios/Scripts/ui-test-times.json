@@ -139,7 +139,7 @@
  "MOSSUITests/BotTopUITests/testASwipeOpensAndClosesTheSidePanel": 25,
  "MOSSUITests/BotTopUITests/testAtRestTheFirstMessageIsWhollyBelowTheName": 14,
  "MOSSUITests/BotTopUITests/testFaceTapOpensRoutinesAndReturnsToChat": 22,
- "MOSSUITests/BotTopUITests/testFilesShowNewestFirstAndOpenTheShareSheet": 16,
+ "MOSSUITests/BotTopUITests/testFilesShowNewestFirstAndOpen": 16,
  "MOSSUITests/BotTopUITests/testHoldFaceChangesTheHeaderAndDrawerWithoutRelaunch": 25,
  "MOSSUITests/BotTopUITests/testPairingWaitsForTheComputer": 10,
  "MOSSUITests/BotTopUITests/testScrollingUpShowsJumpAndReturningHidesIt": 36,

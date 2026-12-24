@@ -2127,6 +2127,53 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(starts).toEqual(["new"]);
 });
 
+/** What the window's store holds now, put back after this document is gone: a document that loads anew finds it so (one that goes away clears nothing). */
+function atReload(): () => void {
+  const held = Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, i) => sessionStorage.key(i)!).map((k) => [k, sessionStorage.getItem(k)!]));
+  return () => { sessionStorage.clear(); for (const [k, v] of Object.entries(held)) sessionStorage.setItem(k, v); };
+}
+
+test("the new session page: the folders come with the model over them, never before it; what was chosen and typed is there when the window loads anew, and gone once the page was left", async () => {
+  const { NewSession } = await import("../client/NewSession");
+  sessionStorage.clear();
+  let answer: () => void = () => undefined, held = true;
+  const options = { known: true, source: "catalog", models: [{ id: "a/one", name: "One", efforts: ["low", "high"], defaultEffort: "low" }, { id: "a/two", name: "Two" }] };
+  const core = fakeCore({
+    "agent.backends": () => ({ backends: [{ id: "moss-code", name: "MOSS", canOrchestrate: true, computers: [{ computer: "Here", installed: true }] }] }),
+    "computer.list": () => ({ computers: [{ name: "Here", link: "self" }] }),
+    "agent.recent": () => ({ backend: "moss-code", folders: 1 }),
+    "agent.options": () => (held ? new Promise((r) => { answer = () => r(options); }) : options),
+    "ui.pick": () => ({ recent: [{ token: "pick-1", name: "website" }] }),
+    "agent.start": () => ({ session: "new" }),
+  });
+  const show = () => render(<TestLayer runtime={runtimeWith({ core: () => core })}><NewSession onStarted={() => undefined} /></TestLayer>);
+  const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector<T>(q);
+  let page = show();
+  await act(() => settle(30));
+  // The folders are read, the models aren't: nothing to press yet that would move.
+  expect([$(".cl-new-session__agent") !== null, $(".cl-new-session__recent-folder")]).toEqual([true, null]);
+  await act(async () => { answer(); await settle(20); });
+  held = false;
+  expect($(".cl-new-session__recent-folder")!.textContent).toBe("website");
+  fireEvent.click($(".cl-new-session__recent-folder")!);
+  fireEvent.change($("select")!, { target: { value: "a/two" } });
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  fireEvent.change($("input[maxlength]")!, { target: { value: "Garden" } });
+  await act(() => settle(20));
+  const back = atReload();
+  page.unmount();
+  back();
+  page = show();
+  await act(() => settle(30));
+  const now = () => [$(".cl-new-session__folder-name")?.textContent, $<HTMLSelectElement>("select")?.value, $<HTMLInputElement>("input[maxlength]")?.value, $<HTMLButtonElement>(".cl-new-session__start")?.disabled];
+  expect(now()).toEqual(["website", "a/two", "Garden", false]);
+  page.unmount();
+  page = show();
+  await act(() => settle(30));
+  expect(now()).toEqual([undefined, "a/one", undefined, true]);
+  page.unmount();
+});
+
 const STORE = { id: "store", name: "Store" };
 const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, ...more });
 

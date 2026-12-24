@@ -95,6 +95,8 @@ describe("the bot relay over the link", () => {
     expect(await send("b_alpha", fromBeta)).toEqual(taken);
     expect(await send("t_alpha1", { from: "bot", bot: "alpha", session: "t_alpha2", text: "from my other thread" })).toEqual(taken);
     expect(await send("b_alpha", routine("r_alpha"))).toEqual(taken);
+    // The same as the notification the bot writes up itself.
+    expect(await send("b_alpha", { ...routine("r_alpha"), notify: true, at: 123, note: "It ran on the bot's own model." })).toEqual(taken);
     expect(await send("b_alpha", { ...fromBeta, session: "t_beta1" })).toEqual(taken);
     expect(await send("c_project", fromBeta)).toEqual(taken);
     expect(await send("c_project", fromSession("c_laptop"))).toEqual(taken);
@@ -131,7 +133,7 @@ describe("the bot relay over the link", () => {
     const note = { from: "note" as const, label: "Browser", text: "The person took over the browser tab.", by: { kind: "core" as const } };
     expect(await send("c_project", note)).toEqual(taken);
     expect(isContractError(await send("c_elsewhere", note), "refused")).toBe(true);
-    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha", "c_project", "c_project", "b_alpha", "c_project", "c_project"]);
+    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha", "b_alpha", "c_project", "c_project", "b_alpha", "c_project", "c_project"]);
     // Refused: a request naming another computer than the link's peer, and malformed inputs.
     const link = await laptop.transport.connect(studio.id);
     const ask = (params: unknown) => link.request("link.session.deliver", params).catch((e: unknown) => e);
@@ -148,6 +150,6 @@ describe("the bot relay over the link", () => {
       expect(isContractError(await ask({ id: "b_alpha", computer: "Laptop", input }), "invalid")).toBe(true);
     }
     expect(isContractError(await ask({ id: "b_alpha", input: fromBeta }), "invalid")).toBe(true);
-    expect(delivered).toHaveLength(9);
+    expect(delivered).toHaveLength(10);
   });
 });

@@ -4501,8 +4501,8 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
     // Where the app's window is really shown, its cards are its own: the engine takes their answer from there and from nowhere else, so they are pressed in it.
-    installFixture: (c, cdp, appLog) => installFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
-    removeFixture: (c, cdp, appLog) => removeFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
+    installFixture: (c, cdp, appLog, id = "acceptance-canvas") => installFixture(c, id, pressedInApp(cdp, appLog)),
+    removeFixture: (c, cdp, appLog, id = "acceptance-canvas") => removeFixture(c, id, pressedInApp(cdp, appLog)),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), ...shownWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront, MOSS_TEST_SEALED_PRESS: "1",
     }),

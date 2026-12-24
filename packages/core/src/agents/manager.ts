@@ -109,7 +109,8 @@ import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
 import { FolderPoints } from "../sessions/work/points";
 import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, noteAgentSession, noteOpener, removeAgentRecord, removeBegan, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
-import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
+import { redactDeep, AgentTranscript, thereIn, type AgentRecordFile } from "./transcript";
+import type { StartAgentThere } from "./hand-over";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
@@ -329,7 +330,8 @@ export interface AgentSessionHooks {
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
 export type AgentCaller =
-  | { kind: "project"; session: string }
+  /** `there`: its main session runs on another of the person's environments, and is this project's. */
+  | { kind: "project"; session: string; there?: { id: string; name: string } }
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
   | { kind: "user"; device: string; sentAt?: number; clientMessageId: string }
   /** A run of the person's own coding routine (`code-routines/`): the folder is the one the person chose. */
@@ -372,6 +374,8 @@ export interface AgentRequest {
   visual?: boolean;
   /** Its id, from the start's own (started-id.ts): a session here that has it is the one this start made before. */
   id?: string;
+  /** How deep in a chain of messages between sessions its task is, as the environment that asks counts it (exchange-depth.ts). */
+  depth?: number;
 }
 
 /** What one adapter ask came to: `stop` set, the start ends there with that line (a combined card's no). */
@@ -1051,15 +1055,18 @@ export class AgentManager {
     return { sessionId: made.id, transcript: new AgentTranscript(this.#o.home, made.id, undefined).treeWirePath };
   }
 
-  /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. Watched from before that turn. */
+  /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. What it said before counts too. */
   #cameUp(id: string): Promise<AgentCameUp> {
     return new Promise((resolve) => {
-      const off = this.#o.host.subscribe(id, (r) => {
+      const look = (r: unknown): void => {
         const e = r as { type: string; event?: { type?: string }; end?: { reason?: string; text?: string } };
         if (e.type === "driver" && e.event?.type === "agent_started") done({ up: true });
         else if (e.type === "turn_ended") done({ up: false, why: e.end?.text ?? "it stopped before it began", theirs: e.end?.reason !== "failed" || e.end.text?.includes(ADAPTER_DECLINED) === true });
-      });
+      };
+      const off = this.#o.host.subscribe(id, look);
       const done = (r: AgentCameUp): void => { queueMicrotask(off); resolve(r); };
+      // (One started on another environment may be up already.)
+      for (const r of this.#o.host.history(id, { limit: 200 })) look(r);
     });
   }
 
@@ -1121,7 +1128,8 @@ export class AgentManager {
     }
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.projectName !== undefined && (req.caller.kind !== "user" || !canOrchestrate(backend))) throw new ContractError("refused", "Choose an agent that accepts project tools.");
-    if (req.caller.kind === "project" && (!projectLead(lead) || backend.userStartable === false || lead.computer !== computer)) throw new ContractError("refused", "Choose a coding agent on the project environment.");
+    const leadsThere = req.caller.kind === "project" ? req.caller.there : undefined;
+    if (req.caller.kind === "project" && (backend.userStartable === false || (leadsThere === undefined && (!projectLead(lead) || lead.computer !== computer)))) throw new ContractError("refused", "Choose a coding agent on the project environment.");
     const rootPath = await this.#rootPathAsync(req.root, req.caller.kind === "bot" ? req.caller.bot : undefined);
     if (outside && (rootPath !== outside.cwd || backend.pluginId !== outside.pluginId || backend.userStartable === false)) {
       throw new ContractError("refused", "The agent or its folder changed.");
@@ -1131,7 +1139,7 @@ export class AgentManager {
 
     const id = named ?? this.newSessionId();
     const chat = req.chat === true ? { chat: true as const } : {};
-    const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
+    const project = req.projectName === undefined ? leadsThere ?? lead?.project : { id, name: req.projectName };
     // Written before its main agent starts, which reads the goal, the folders and the instructions from it.
     if (project?.id === id && this.#o.host.projects !== undefined) {
       const now = this.#o.clock.now(), { icon, ...about } = req.project ?? {};
@@ -1166,7 +1174,7 @@ export class AgentManager {
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
-      ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.caller.kind === "project" ? { startedBy: { kind: "session" as const, session: req.caller.session } } : {}),
       ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session }, reports: true as const }),
       ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
@@ -1201,8 +1209,8 @@ export class AgentManager {
     const up = req.caller.kind === "bot" ? this.#cameUp(id) : undefined;
     try {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
-      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
-      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: req.depth ?? this.#spawnDepth(req.caller.session) });
       else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
@@ -1219,6 +1227,23 @@ export class AgentManager {
 
   /** `Agent` on another computer (remote.ts): that computer opens the agent first, checking its backend and root, so a
    *  refusal reaches the bot at once; then the session opens here, as for a local agent. */
+  /** Starts a bot's agent on another environment, which keeps it (`HandOver.startAgentThere`); set once this one can ask others. */
+  startsThere(start: StartAgentThere | undefined): void { this.#agentThere = start; }
+  #agentThere: StartAgentThere | undefined;
+
+  /** An agent of a bot or a project on another environment: a session of that one, which this one follows. It gets its task with its start, and reports as
+   *  every session does. Undefined where that environment's MOSS is older: the agent is then this one's, run there (remote.ts). */
+  async #startThere(req: AgentRequest, caller: Extract<AgentCaller, { kind: "bot" | "project" }>, project: { id: string; name: string } | undefined, computer: string): Promise<StartedAgent | undefined> {
+    const id = await this.#agentThere?.(computer, {
+      backend: req.backend, root: req.root, session: caller.session, task: req.prompt, depth: this.#spawnDepth(caller.session),
+      ...(caller.kind === "bot" ? { bot: caller.bot, ...(caller.level === undefined ? {} : { level: caller.level }) } : { project: { id: project!.id, name: project!.name } }),
+      ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...(req.title === undefined ? {} : { title: req.title.slice(0, 120) }), ...(req.definition === undefined ? {} : { definition: req.definition }),
+    });
+    if (id === undefined) return undefined;
+    const bot = caller.kind === "bot" ? caller.bot : undefined;
+    return { sessionId: id, transcript: thereIn(this.#o.host.get(id)?.computer ?? computer, new AgentTranscript(this.#o.home, id, bot, undefined, { prepared: true }).treeWirePath), ...(bot === undefined ? {} : { up: this.#cameUp(id) }) };
+  }
+
   async #startRemote(req: AgentRequest, computer: string): Promise<StartedAgent> {
     const lead = req.caller.kind === "project" ? this.#o.host.get(req.caller.session) : undefined;
     if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
@@ -1232,6 +1257,7 @@ export class AgentManager {
     if (loc.area !== "home" || loc.computer !== computer) {
       throw new ContractError("refused", `an agent on ${computer} works in a folder of ${computer}'s home (home/${computer}/…)`);
     }
+    if (req.caller.kind !== "user") { const made = await this.#startThere(req, req.caller, lead?.project, computer); if (made !== undefined) return made; }
     const id = this.newSessionId();
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
