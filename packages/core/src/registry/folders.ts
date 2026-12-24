@@ -363,7 +363,15 @@ export class PluginFolders {
     const holder = this.#byFolder.get(top);
     if (holder !== undefined && this.#isDevFolder(holder)) return;
     const snap = this.#current.get(top);
-    if (snap?.okHash === treeHash) this.#o.store.saveOk(top, snap);
+    if (snap?.okHash !== treeHash || this.#putOks?.has(top) === true) return;
+    this.#putOks?.add(top);
+    this.#o.store.saveOk(top, snap);
+  }
+  /** The trees whose OK was kept in the put that runs now: a tree has one for itself and all its children, and MOSS's own has hundreds. */
+  #putOks: Set<string> | undefined;
+  #put(inputs: RegistryInput[], removed: readonly string[]): void {
+    this.#putOks = new Set();
+    try { blocking("registry: put the plugins", () => this.#o.core.putAll(inputs, removed)); } finally { this.#putOks = undefined; }
   }
 
   /** Reads every folder once: the bundled plugins, the plugins folder, and the development folders that are on. With
@@ -387,7 +395,7 @@ export class PluginFolders {
       return gone;
     });
     for (const r of reads) if (r.snapshot) this.#current.set(r.id, r.snapshot);
-    blocking("registry: put the plugins", () => this.#o.core.putAll(reads.flatMap((r) => r.inputs), removed));
+    this.#put(reads.flatMap((r) => r.inputs), removed);
     blocking("registry: scan: the expiry", () => this.#armExpiry());
     stopped();
     await during("registry: scan: the fillers read again", () => this.#fillsMoved());
@@ -641,7 +649,7 @@ export class PluginFolders {
     if (r.snapshot) this.#current.set(r.id, r.snapshot);
     const removed = was !== undefined && was !== r.id ? [was] : [];
     for (const id of removed) this.#wentAway(id);
-    blocking("registry: put the plugins", () => this.#o.core.putAll(r.inputs, [...removed, ...this.#staleChildren(r)]));
+    this.#put(r.inputs, [...removed, ...this.#staleChildren(r)]);
     // A point's `fills` line it declares may have changed: its fillers are read again (not awaited: they may be many).
     void this.#fillsMoved().catch((err: unknown) => this.#o.log?.(`plugins: reading the fillers of ${r.id}'s points again failed: ${(err as Error)?.message ?? String(err)}`));
     // The workshop rule (§5.6, the controller's ruling): a bot's in-place change that asks for more stops the plugin and
