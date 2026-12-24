@@ -72,7 +72,7 @@ const SEEN_WORDS = `(() => {
 export async function run(ctx: Ctx): Promise<void> {
   let { cdp, rpc } = ctx;
   mkdirSync(OUT, { recursive: true });
-  const SEAMS = JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", ctx.root)) as Record<string, string>;
+  const SEAMS = JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", ctx.root.replaceAll("\\", "/"))) as Record<string, string>;
   const seam = (name: string, text: string) => { const f = SEAMS[name]; if (f !== undefined) writeFileSync(f, text); else say(`no seam ${name}`); };
   const userHome = join(ctx.root, "user");
   const letter = { morning: "A", several: "B", breaks: "C" }[PART] ?? "X";
@@ -446,7 +446,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await step("Search opened", () => press(".cl-sidebar__action", "Search"), { film: 2, settle: 250, done: () => wait(".cl-search__field") });
       await step("A word said long ago", () => type("receipt", 60), { film: 4, settle: 300 });
       await step("Its first result", enter, { moves: true, film: 4, settle: 300 });
-      await step("Search with a key", () => key("k", 75, 4), { settle: 500 });
+      await step("Search with a key", () => key("k", 75, process.platform === "darwin" ? 4 : 2), { settle: 500 });
       if (await has(".cl-search__field")) { await step("Nothing found", () => type("zzqx", 40), { settle: 1500 }); await step("Search closed", escape, { settle: 400 }); }
       else finding("B search", "Command K opened nothing");
       await openRow(cart); await sleep(700);
