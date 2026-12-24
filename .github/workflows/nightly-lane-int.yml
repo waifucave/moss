@@ -12,7 +12,8 @@ name: full run of lane-int (all day, one set after another)
 # starts a schedule hours late, up to 20 in this repository.) A manual run of this workflow starts what the tip has no run of yet; with `force`, everything.
 #
 # A landing goes first: while a merge-queue group or the check of a pull request into main waits for a machine, no set starts, and the kinds of a set that have
-# not been asked for yet wait behind it. For that a set starts in two steps, ci.yml's full run and then the other kinds.
+# not been asked for yet wait behind it. For that a set starts in two steps, ci.yml's full run and then the other kinds. Those start on the full run's own
+# version, so one set proves one version: the job `the next set` puts the branch lane-int/all-day there and starts them on it.
 #
 # How a set's end starts the next: the run of this workflow that started a set goes on in its job `the next set`, which starts the set's second step, waits for its end on a small
 # Linux machine and then starts this workflow once more on lane-int/moss with `ended`. (A `workflow_run` trigger would need no waiting machine, but GitHub
@@ -88,6 +89,10 @@ jobs:
     if: ${{ !cancelled() && needs.dispatch.outputs.follow == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    # (contents: the branch lane-int/all-day, moved to the version of the set.)
+    permissions:
+      actions: write
+      contents: write
     # One waits: whoever started runs last knows of all of them.
     concurrency:
       group: full-run-lane-int-next
