@@ -288,6 +288,15 @@ describe("lane start", () => {
     expect(lane(["start", "--from", "try-31"]).code).toBe(2);
   });
 
+  test("--only macos starts the macOS job alone, for the core's test files --units names", () => {
+    fixtures({});
+    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo);
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--only", "macos", "--units", "packages/core/test/platform/keychain.darwin.test.ts"]).code).toBe(0);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("workflow run ci.yml --ref lane/x -f only=macos -f scope=all -f units=packages/core/test/platform/keychain.darwin.test.ts");
+  });
+
   test("the usage names the own run as the default, the other scopes, and that the phone apps have workflows of their own", () => {
     const r = lane([]);
     expect(r.code).toBe(2);

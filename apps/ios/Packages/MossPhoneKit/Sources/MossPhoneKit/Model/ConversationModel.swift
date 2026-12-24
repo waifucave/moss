@@ -546,7 +546,7 @@ public final class ConversationModel {
 
     /// The commands for what is typed after a `/`.
     var commandRows: [SlashCommand] { SlashCommands.found(draft, in: commands) }
-    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat) } ?? [] }
+    var commands: [SlashCommand] { box.map { SlashCommands.all(box: $0, offers: offers ?? ComposerOffers(), sideChat: isSideChat) }?.filter { !isChat || $0.name != "diff" } ?? [] }
 
     /// Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with `asking`.
     func refreshBox(asking: Bool = false) {
@@ -566,7 +566,7 @@ public final class ConversationModel {
         if hint.map({ !can.contains($0) }) ?? true || (can.contains(.compact) && !could.contains(.compact)) { nextHint() }
     }
 
-    private var canHint: [BoxHint] { BoxHint.can(box: box, commands: commands, running: isRunning) }
+    private var canHint: [BoxHint] { BoxHint.can(box: box, commands: commands, running: isRunning, chat: isChat) }
     private func nextHint() {
         hint = BoxHint.next(canHint, seen: hintsSeen)
         if let hint { hintsSeen = hintsSeen.filter { $0 != hint } + [hint] }

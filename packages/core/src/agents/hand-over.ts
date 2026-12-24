@@ -14,7 +14,7 @@ import { HandedRecord } from "./records";
 
 const upTo = (max: number) => z.string().max(max).optional();
 /** The settings that go along (`HANDED_META`): what this version doesn't know is left out. */
-const Meta = z.object({
+export const Meta = z.object({
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), label: upTo(200), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
   attachedComputer: upTo(200), level: upTo(32), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), linkedPrs: z.array(z.string().max(500)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
   archived: z.boolean().optional(), archivedWhy: upTo(300), organizedAt: z.object({ title: z.number().optional(), pinned: z.number().optional(), archived: z.number().optional(), transcript: z.number().optional(), pins: z.number().optional(), label: z.number().optional() }).optional(),
@@ -28,7 +28,7 @@ export const Heard = z.object({ label: utf16(200, 1), text: utf16(60_000, 1) });
  *  again under it (the answer was lost), it is the same session. */
 export const Begin = z.object({
   start: z.string().regex(/^[0-9a-f]{24}$/),
-  backend: z.string().min(1).max(128), root: z.string().min(1).max(4096), model: upTo(200), effort: upTo(32), title: upTo(120),
+  backend: z.string().min(1).max(128), /** None for a chat: that gets a folder of its own there. */ root: z.string().min(1).max(4096).optional(), chat: z.literal(true).optional(), model: upTo(200), effort: upTo(32), title: upTo(120),
   definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
   /** It is a project's main agent (`projects.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
   projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
@@ -40,7 +40,7 @@ type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
   host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
-  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start">;
+  manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
   startable?(backend: string): boolean;
@@ -83,7 +83,10 @@ export class HandOver {
       going = (async () => {
         const had = host.list().find((v) => host.handed(v.id)?.move === start)?.id;
         if (had !== undefined) return had;
-        const { sessionId } = await this.o.manager.start({ ...p, computer: this.o.self(), prompt: "", caller: { kind: "user", device: "", clientMessageId: "" } });
+        const { root, chat, backend, ...rest } = p, caller = { kind: "user" as const, device: "", clientMessageId: "" };
+        if (chat !== true && root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
+        const { sessionId } = chat === true ? await this.o.manager.startChat({ caller, prompt: "", ...(rest.model === undefined ? {} : { model: rest.model }), ...(rest.effort === undefined ? {} : { effort: rest.effort }), ...(rest.visual === undefined ? {} : { visual: true }) })
+          : await this.o.manager.start({ ...rest, backend, root: root!, computer: this.o.self(), prompt: "", caller });
         host.keepHere(sessionId, start);
         return sessionId;
       })().finally(() => this.#begun.delete(start));
