@@ -15,12 +15,14 @@
 import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
+import { Link } from "../../../../../plugins/moss/plugins/conversation/client/Link";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
 import { MessageMenu, Reactions, useHeld } from "./MessageMenu";
 import { ThreadMotion } from "./threadMotion";
 import { inALine, rootOf, threadOf } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
+import { knownSite, knownSites } from "./knownSites";
 import { replyPieces } from "./replyPieces";
 import { followCorners } from "./corners";
 import { followTables, wholeTable } from "./replyTables";
@@ -723,7 +725,16 @@ function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
 }
 
 /** A bot's reply in its bubbles, one for each paragraph, its components between them. */
-const PIECES = [replyPieces];
+const PIECES = [knownSites, replyPieces];
+
+/** The person's own words: the web addresses in them open, those of known sites under the site's sign and name. */
+function OwnWords({ text }: { text: string }) {
+  return <>{text.split(/(https?:\/\/[^\s<>"]*[^\s<>"'.,;:!?)\]])/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const known = knownSite(part);
+    return <Link key={i} className="bubble__link" href={part} onOpenLink={openLink}>{known !== undefined ? <><span className="site-mark" data-site={known.site} aria-hidden="true" />{known.name}</> : part}</Link>;
+  })}</>;
+}
 
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
 const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, when a stretch of messages begins here. */ begins?: string; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; /** The colour a card in a reply wears: the bot's own. */ accent?: ReplyAccent; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
@@ -743,7 +754,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
       {m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
-        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.text}{m.reaction !== undefined ? <span className="reaction" role="img" aria-label={`${props.askerName} reacted with ${m.reaction}`}>{m.reaction}</span> : null}</div> : null}
+        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.from === "user" ? <OwnWords text={m.text} /> : m.text}{m.reaction !== undefined ? <span className="reaction" role="img" aria-label={`${props.askerName} reacted with ${m.reaction}`}>{m.reaction}</span> : null}</div> : null}
       {m.edited === true ? <small className="bubble-edited">Edited</small> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       <DeliveryMark delivery={m.delivery} />

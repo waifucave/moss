@@ -48,7 +48,11 @@ struct LinkBlock: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.openURL) private var openURL
     private var line: String { caption ?? url.host ?? "" }
-    private var globe: some View { MossGlyph(.globe, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+    /// The site's own sign where everybody knows it.
+    @ViewBuilder private var globe: some View {
+        if let known = KnownSite(url) { known.mark.resizable().scaledToFit().foregroundStyle(known.ink(own: false) ?? .primary).frame(width: 22, height: 22).frame(minWidth: 26) }
+        else { MossGlyph(.globe, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+    }
     private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
     var body: some View {
         let large = size.isAccessibilitySize

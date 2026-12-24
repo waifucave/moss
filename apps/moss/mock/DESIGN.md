@@ -175,6 +175,12 @@ As on the iPad, but as high as a one-line bubble (41; the iPad's is 44): a glass
 
 A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.
 
+## Sites everybody knows (all devices, the owner's word, 2026-12-24)
+
+A bare web address of a known site shows as the site's sign and a short name in its place, both in the line: YouTube's sign and "YouTube"; for GitHub its sign and the repository's own name ("coast-walks"), with the number for an issue or a pull request ("coast-walks #42"), the owner's name for a profile. The sign is as high as the words, the name underlined as every link. YouTube's is red on a bot's grey; in the person's own bubble both wear the words' colour. A link with words of its own keeps them. The address stays the link's: under the pointer, and what is copied. A link's block (a links form) wears the sign in the globe's place. Every other address stays as it is written.
+
+New with it: web addresses in the person's own bubble open now too, on all three. The rules are twice: `knownSites.ts` and `KnownSite.swift`; another site is one line in each and a sign. Only MOSS's chats: MOSS Code's stay as they were. Android has none of it.
+
 ## Pictures and files the person sends (the owner's word, 2026-12-24)
 
 What the person attaches is always a square: a picture, or for any other file its kind's sign alone, red on pale red. Its name shows under the pointer (Mac) and is read by a screen reader.
