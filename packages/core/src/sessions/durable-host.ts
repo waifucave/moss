@@ -82,6 +82,7 @@ import {
   DELIVERY_ID_MAX, RESUMABLE_STOP_REASONS,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
+  type Compacted,
 } from "../contracts/session-host";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
@@ -89,6 +90,7 @@ import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } f
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
@@ -156,8 +158,8 @@ export const CATCH_UP_SCAN_MAX = 20_000;
  *  context window is full; `user`, the user's `session.compact`. */
 export type CompactReason = "cache" | "full" | "user";
 /** What a compaction came to. `dropped`: a cache-timed one the user's message or interrupt stopped; `skipped`: one not
- *  run, since a turn ran or something waited; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
-export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "unsupported";
+ *  run, since a turn ran or something waited; `nothing`: there was nothing to summarize yet; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
+export type CompactOutcome = "compacted" | "nothing" | "dropped" | "failed" | "skipped" | "unsupported";
 
 /** A driver that compacts its conversation on the host's word (lane A's embedded runtime). It summarizes the
  *  conversation so far, rebuilds the system prompt's harness blocks (§6.1: the MCP block and the bot's instructions
@@ -165,7 +167,7 @@ export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "u
  *  may compact on its own when the context fills; it says so with `compaction` events (`{ type: "compaction", phase:
  *  "started" | "ended", reason: "full" }`) through `TurnControl.record`. */
 export interface CompactingDriver extends SessionDriver {
-  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
 
 export function canCompact(driver: SessionDriver): driver is CompactingDriver {
@@ -2897,10 +2899,18 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && (s.compacting !== undefined || s.turnCompaction);
   }
 
+  /** Whether the session is being compacted at the person's word or by itself, or will be as its turn ends. */
+  compactingOf(id: string): "now" | "waits" | undefined {
+    return this.isCompacting(id) ? "now" : (this.#sessions.get(id)?.deferredCompact.length ?? 0) > 0 ? "waits" : undefined;
+  }
+
   /** Compacts the session (§6.3). While it is idle, the driver compacts now and what arrives meanwhile waits; a
    *  cache-timed one gives way to the user's message or interrupt (`dropped`). While a turn runs, a cache-timed one is
    *  `skipped` (the turn refreshes the cache), and a forced one runs as the turn ends, before what waits. */
   async compact(id: string, reason: CompactReason): Promise<CompactOutcome> {
+    // The person's word to a stopped agent takes it up again, as a message of theirs does.
+    const stopped = this.#sessions.get(id);
+    if (reason === "user" && stopped !== undefined && stopped.meta.handing === undefined && this.#resumable(stopped)) await this.#resume(stopped);
     const s = this.#live(id);
     const driver = s.driver;
     if (!driver || !canCompact(driver)) return "unsupported";
@@ -2987,7 +2997,10 @@ export class DurableSessionHost implements SessionHost {
     void Promise.resolve()
       .then(() => driver.compact({ reason, signal: abort.signal }))
       .then(
-        (r): CompactOutcome => (r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : "failed"),
+        (r): CompactOutcome => {
+          if (r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
+          return r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : r.nothing === true ? "nothing" : "failed";
+        },
         (err: unknown): CompactOutcome => {
           if (abort.signal.aborted) return "dropped";
           this.#warn(`session ${s.meta.id}: compacting failed: ${errorText(err)}`);
@@ -3913,6 +3926,7 @@ export class DurableSessionHost implements SessionHost {
     // more: a late call or delta after its end would read as a turn still running.
     if (s.running !== running) return;
     if (event.type === EDIT_LINES_EVENT) return this.#keepLines(s, event);
+    if (event.type === CONTEXT_EVENT) return this.#keepContext(s, event["fill"]);
     // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
     // call it was cut off in) stays closed: what the driver says of it later is dropped.
     const callId = callIdOf(event);
@@ -3945,6 +3959,12 @@ export class DurableSessionHost implements SessionHost {
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
     }
+  }
+
+  /** What fills the session's context, beside the log (`context-kept.ts`). */
+  #keepContext(s: Hosted, fill: unknown): void {
+    try { keepContext(this.#home, s.meta.id, fill, this.#clock.now()); }
+    catch (err) { this.#warn(`session ${s.meta.id}: what fills its context wasn't kept: ${errorText(err)}`); }
   }
 
   /** The lines one edit changed, beside the log (`diffs/edit-lines.ts`): what can't be kept is only not shown. */

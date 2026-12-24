@@ -633,8 +633,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
     dragClaim: async () => ({ error: "no drags in a test layer" }),
-    appView: async (mount, call, rect) => {
-      note("appView", mount, [call.session, call.callId, rect]);
+    appView: async (mount, call, rect, gone) => {
+      note("appView", mount, [call.session, call.callId, rect, ...(gone === true ? ["gone"] : [])]);
       return { state: "hidden" };
     },
     cardKey: async (mount, cardId) => { note("cardKey", mount, [cardId]); return true; },

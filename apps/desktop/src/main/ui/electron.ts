@@ -534,6 +534,8 @@ export interface IpcHooks {
   /** Where the page of an MCP tool call goes in the window (undefined: hidden), `key` naming the placement; `note` carries what
    *  the window hears of it (its height, or that no page could be shown). The state the view is in now. */
   appFrame?(windowId: number, key: string, call: { session: string; callId: string }, bounds: Rect | undefined, note: (n: AppNote) => void): "pending" | "shown" | "hidden";
+  /** Its place is no longer drawn: the page closes (a file of the library; a tool call's stays behind, for when it is scrolled back to). */
+  appGone?(key: string): void;
   /** Shows a checked menu at a point in the window; the id picked, or null. */
   menu(windowId: number, items: MenuItem[], point: { x: number; y: number }): Promise<string | null>;
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
@@ -825,6 +827,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const r = a.rect === null ? undefined : rect(a.rect);
     if (r === undefined) {
       appSeq.delete(key);
+      if (a.gone === true && madePageOf(callId) !== undefined && hooks.appGone !== undefined) { hooks.appGone(key); return { state: "hidden" }; }
       return { state: hooks.appFrame(s.windowId, key, call, undefined, note) };
     }
     const place = runtime.placeOf(s.frame);

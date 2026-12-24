@@ -106,7 +106,7 @@ export class TakeOver {
     return [...new Set(rules)].flatMap((rule) => {
       const held = personReadRules({ user: [rule], userHome: this.o.userHome, sdkHome: this.o.sdkHome, ...(this.o.os === undefined ? {} : { os: this.o.os }) });
       // What a system says of all read rules at once (outside macOS: a plugin's own programs aren't held to them) is as true of one written under
-      // Data & privacy: only what it says of this rule counts here.
+      // Private files: only what it says of this rule counts here.
       if (held.held.length !== 1 || held.unmapped.length > 0 || held.partial.some((p) => p.why !== "plugins-unfenced")) { not.push({ kind: "deny", what: shown(rule), why: "MOSS can't hold it whole on this system." }); return []; }
       return [this.#thing(agent, { kind: "rule", name: `Never read ${shown(rule.slice(5, -1), 180)}`, ...(now.has(rule) ? { here: true as const } : {}) }, rule, async () => { await this.o.denyRead(rule); return {}; })];
     });

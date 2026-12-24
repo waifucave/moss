@@ -1107,6 +1107,7 @@ async function ready(): Promise<void> {
     },
     // An MCP Apps page's view: the engine reads the page and answers its messages (`mcpApp.*`, the window's own door).
     appFrame: (windowId, key, call, bounds, note) => webViews.placeApp(windowId, key, call, bounds, note),
+    appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
   startCensus(runtime);
   // Asked for (`MOSS_IPC_STATS=1`, or an `ipc-stats` file in the home): every five seconds, in this log, what crossed and what each process cost (counts, no payloads).

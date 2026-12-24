@@ -181,6 +181,7 @@ import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
+import { CONTEXT_CARD_STEP, contextCardStep } from "./context-card-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
@@ -7263,6 +7264,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
     // MOSS Code's Settings window: Escape, a press beside it, a text not kept yet, its search, a narrow window.
     [CODE_SETTINGS_STEP, () => codeSettingsStep(ctx)],
+    // Its context card: the numbers, the size and Compact session.
+    [CONTEXT_CARD_STEP, () => contextCardStep(ctx)],
     // A chat: its own folder, a message written anew, one delete for both versions.
     [CHAT_STEP, () => chatStep(ctx)],
   ] as const;
