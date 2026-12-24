@@ -4,6 +4,8 @@
 //   scripts/ci/lane reds                                                   prints it (reading only)
 //   bun scripts/ci/reds.ts --repo owner/name [--summary <file>] [--fail]   the same; also as a run's summary, and exits 1 when anything is red
 //                                                                          (.github/workflows/nightly-lane-int.yml, each time it starts the runs)
+//   bun scripts/ci/reds.ts --repo owner/name --unasked [--summary <file>]  of the kinds main's gate does not ask for alone, for the summary of a landing
+//                                                                          (ci.yml `already-tested`): it holds nothing up, and nobody lands without seeing it
 //
 // "Finished": a cancelled run is none, as in full-run.ts. "Since": the same row of the same job in the kind's earlier finished runs, newest first, until
 // one passed it, with the changes that came in between: one of them made it red. A run in which the job or the row did not run says nothing either way; at most RUNS_BACK runs are looked at.
@@ -75,7 +77,7 @@ const isSum = (j: Job): boolean => j.failed.length > 0 && j.failed.every((s) => 
 const GREEN = "success", SILENT = ["skipped", "neutral", null];
 
 /** The last finished run of every kind, and what is red in it. */
-export function readReds(d: Doors, repo: string): Kind[] {
+export function readReds(d: Doors, repo: string, targets: readonly Target[] = TARGETS): Kind[] {
   const ask = (args: string[]): string => {
     for (let i = 1; ; i++) {
       try { return d.gh(args); } catch (e) { if (i === 3) throw e; d.sleep(i * 5_000); } // (GitHub answers some job lists with HTTP 502, once in a while)
@@ -114,7 +116,7 @@ export function readReds(d: Doors, repo: string): Kind[] {
     return b;
   };
 
-  return TARGETS.map((t): Kind => {
+  return targets.map((t): Kind => {
     const mine = runs.filter((r) => isRunOf(t, r)), run = mine[0], name = nameOf(t);
     if (run === undefined) return { name, reds: [] };
     if (run.conclusion === GREEN) return { name, run, reds: [] };
@@ -179,6 +181,16 @@ export function asText(kinds: readonly Kind[]): string {
   return `${out.join("\n")}\n`;
 }
 
+/** The kinds the gate of main does not ask for: every one but ci.yml's full run. */
+export const UNASKED: readonly Target[] = TARGETS.filter((t) => t.inputs?.only !== "all");
+/** For a landing's summary: each of those kinds, the commit its last finished run was on, and what was red. */
+export function asLanding(kinds: readonly Kind[]): string {
+  const red = kinds.filter((k) => k.reds.length > 0);
+  return [`### Not asked by main's gate: the last finished run of each on ${BRANCH}`, "", `${red.length === 0 ? "None of them was red." : `${red.length} of ${kinds.length} were red: ${red.map((k) => k.name).join(", ")}.`} This holds nothing up.`, "",
+    ...kinds.flatMap((k) => (k.run === undefined ? [`- ${k.name}: no finished run found`]
+      : [`- ${k.reds.length > 0 ? "**RED**" : "green"} [${k.name}](${k.run.html_url}) at ${sha(k.run.head_sha)}, ${day(k.run.created_at)} UTC`, ...k.reds.map((r) => `  - ${code(r.job)} ${code(r.row)}: ${code(r.why)}`)])), ""].join("\n");
+}
+
 /** A log's words as code: nothing in them is markup, a link or a mention. */
 const code = (s: string): string => `\`${s.replaceAll("`", "'")}\``;
 export function asSummary(kinds: readonly Kind[]): string {
@@ -202,8 +214,10 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (n: string): string => { const i = argv.indexOf(n); return i === -1 ? "" : (argv[i + 1] ?? ""); };
   const gh = (args: string[]): string => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 28, timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] });
-  const kinds = readReds({ gh, sleep: (ms) => Bun.sleepSync(ms) }, flag("--repo") || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim());
+  const unasked = argv.includes("--unasked");
+  const kinds = readReds({ gh, sleep: (ms) => Bun.sleepSync(ms) }, flag("--repo") || gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim(), unasked ? UNASKED : TARGETS);
   process.stdout.write(asText(kinds));
-  if (flag("--summary") !== "") appendFileSync(flag("--summary"), asSummary(kinds));
+  if (flag("--summary") !== "") appendFileSync(flag("--summary"), unasked ? asLanding(kinds) : asSummary(kinds));
+  if (unasked && process.env["GITHUB_ACTIONS"] === "true") console.log(`::notice title=not asked by main's gate::${kinds.filter((k) => k.reds.length > 0).map((k) => `${k.name} RED at ${sha(k.run!.head_sha)}`).join("; ") || "none of these kinds was red in its last finished run"}`);
   process.exit(argv.includes("--fail") && kinds.some((k) => k.reds.length > 0) ? 1 : 0);
 }

@@ -6,7 +6,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1, in the standard-user job's suite part (scripts/ci/windows-fence/standard-user.ps1).
 // Lines start `[bk]` (never `[e2e]`: the interactive pass counts `[e2e] … -> ok` lines as commands that ran). It writes dummy files
 // (`PROBE_SECRET=dummy-bkN`) in folders of its own at the account's home and removes them after.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, win32 } from "node:path";
@@ -19,8 +19,11 @@ import { NO_PERSON_READ_RULES, personReadRulesFromRules, type PersonReadRules } 
 import { personReadRules, type PersonReadRules as SharedRules } from "../../src/fence/person-reads";
 import { setSharedPersonReads, windowsGrantsSettled } from "../../src/fence/win-fenced";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("bots-read-rules");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-bk");
 // The user's home the rules are spelled against: a folder name with a space and parentheses, inside the real home.

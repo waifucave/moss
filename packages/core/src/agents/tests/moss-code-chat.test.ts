@@ -101,6 +101,8 @@ const start = async (w: World, prompt: string): Promise<{ id: string; folder: st
   return { id, folder: chatFolderOf(w.mossHome, id) };
 };
 const say = async (w: World, id: string, text: string): Promise<void> => {
+  // (At rest before its last turn's end is on the drive: that end would be counted as this message's.)
+  await (w.host as unknown as DurableSessionHost).settled(id);
   const before = ends(w, id);
   await w.host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
   await waitFor(() => ends(w, id) === before + 1, "the turn");

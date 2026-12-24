@@ -26,16 +26,16 @@ export type SrtWinArch = "x64" | "arm64";
 /**
  * The pinned launcher digests, one per architecture. Shape is load-bearing: lane M's build check parses this exact
  * constant (`parsePins` in `scripts/release/srt-win.ts`), so keep it a frozen object literal with `x64` and `arm64`.
- * Both are CI digests of the patched static-CRT build with patches 0001-0007 and 0009-0013 (per-principal records, Addendum 13;
+ * Both are CI digests of the patched static-CRT build with patches 0001-0007 and 0009-0014 (per-principal records, Addendum 13;
  * session 0's named objects; the network-open principal; the delete-child deny on a denied target's parent alone; a cwd seclogon refused on a local drive is cwd_unusable, not a mapped drive;
- * no placeholder folders in the person's profile; a DELETE deny on the folders above a denied target; a launch checked against its own account's loopback mode; a held file replaced at its path takes the deny of its path), re-measured on 2026-12-04 (patch 0013, run 47414034505) by the windows-fence workflow (`scripts/ci/windows-fence/build-launcher.ps1`): x64 on
+ * no placeholder folders in the person's profile; a DELETE deny on the folders above a denied target; a launch checked against its own account's loopback mode; a held file replaced at its path takes the deny of its path; a stdin kept open reaches the command), re-measured on 2026-12-24 (patch 0014, run 51621202461) by the windows-fence workflow (`scripts/ci/windows-fence/build-launcher.ps1`): x64 on
  * windows-latest (Server 2025 26100), arm64 built natively on GitHub's `windows-11-arm` (Rust 1.98.1
  * aarch64-pc-windows-msvc). /BREPRO makes a build repeatable only on one toolchain: a release must ship the launcher
  * built on the toolchain that measured its pin (an arm64 launcher cross-built on x64 will not match this pin).
  */
 export const SRT_WIN_PINS = Object.freeze({
-  x64: "9d3e4ab1b12967d1b0a18da16992414f33165005e714d694cb187c5d470f5cfe",
-  arm64: "aa9d481f7ec9b522c5d053c42d2cf4eaa0a438fdd6f997a0a4c214421eae7f14",
+  x64: "837b3375cd1d665cf84c8e2ff2cab848b47fe7c7084ad3d189570e86a375307c",
+  arm64: "a6a47e937fda18e29fb047a8380bbcada988cf513b453d17228af58a18939038",
 });
 
 /** The running process's launcher architecture. Windows on ARM reports `arm64`; everything else `x64`. */

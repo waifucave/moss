@@ -1,8 +1,9 @@
 // One account design, with movement and attention local to the session.
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ActivityState } from "@waifucave/moss-protocol";
 import { endOfSession } from "../../session-words";
 import type { SessionView } from "../../views";
+import { onOneClock, paceOf } from "./one-clock";
 import { botLiveSVG, botSVG, makeBot, SHAPES, type MakeOptions, type Mood } from "./shard-bots";
 
 export * from "./shard-bots";
@@ -264,6 +265,10 @@ export function SessionShard({ mood = "idle", attention, size = 16, label, title
         : botLiveSVG(bot, { id: `shard${animationId}`, size, mood, piece: "currentColor", ...(svgTitle !== undefined ? { title: svgTitle } : {}) }),
     [animationId, bot, size, mood, still, svgTitle],
   );
+
+  // At rest it breathes with all the others of the page, in as few pictures as it takes.
+  const pace = still ? undefined : paceOf(bot, mood, size, globalThis.devicePixelRatio);
+  useLayoutEffect(() => (pace === undefined || hostRef.current === null ? undefined : onOneClock(hostRef.current, pace)), [svg, pace]);
 
   // A mark's gap is cut out of the shard (4.5 px round the mark's middle), so on a ground one sees through nothing is painted round it.
   const cut = attention === undefined ? undefined : "radial-gradient(circle at calc(100% - 5px) calc(100% - 5px), transparent 4px, #000 5px)";

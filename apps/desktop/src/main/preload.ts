@@ -4,6 +4,7 @@
 // to the frame it came from, so the bridge carries no authority of its own beyond the mount token in the URL.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { LayerBridge, LayerMessage } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import { HELD_CHANNEL, tellHeld } from "./held-press";
 import { cardPageScheme } from "./sealed-scheme";
 
 const where = location.protocol;
@@ -18,6 +19,8 @@ window.addEventListener("pointerdown", (event) => {
   if (!event.isTrusted) return;
   ipcRenderer.send("moss:press-seen");
 }, { capture: true });
+// How long it is held, for the window's shell.
+tellHeld(window, (held) => ipcRenderer.send(HELD_CHANNEL, held));
 
 // A held key binding's down and repeats (plugin-keys.ts `hold`): main doesn't handle them in `before-input-event` (Chromium
 // would then drop the key's release), so in EVERY frame the key-down that main says is the held binding's is kept from the
