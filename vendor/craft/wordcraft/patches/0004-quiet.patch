@@ -449,7 +449,7 @@ new file mode 100644
 index 0000000..2f1ac47
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1031 @@
+@@ -0,0 +1,1063 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -459,7 +459,8 @@ index 0000000..2f1ac47
 +
 +use craft::keymap::CommandRef;
 +use craft::ui::buttons::IconButton;
-+use craft::ui::contract::{BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::contract::overlay::Anchor;
++use craft::ui::contract::{Bind, BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
 +use craft::ui::display::Divider;
 +use craft::ui::menu::{Menu, MenuItem};
 +use craft::ui::style::GlyphRole;
@@ -482,6 +483,8 @@ index 0000000..2f1ac47
 +    /// The document the panel was last set up for.
 +    static DOCUMENT: Cell<Option<u64>> = const { Cell::new(None) };
 +    static STARTED: Cell<bool> = const { Cell::new(false) };
++    /// The button of a tab's card whose small menu is open (or none, beside one), and where it was pressed.
++    static ASKED: RefCell<Option<(egui::Pos2, Option<CommandRef>)>> = const { RefCell::new(None) };
 +    /// Where the bar and the cards lay in the last frame.
 +    static OVER: RefCell<Vec<Rect>> = const { RefCell::new(Vec::new()) };
 +    /// The person has chosen a size for this document.
@@ -1049,6 +1052,7 @@ index 0000000..2f1ac47
 +        app.ui.tab = crate::DEFAULT_TAB.into();
 +    }
 +    let mut close = false;
++    let mut buttons = Vec::new();
 +    let card = parts::card(ui, places, Side::OverBar, 920.0, "tab", look, |ui| {
 +        let (head, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
 +        let name = tabs.iter().find(|(t, _)| *t == app.ui.tab).map_or_else(String::new, |(_, l)| l.clone());
@@ -1067,12 +1071,40 @@ index 0000000..2f1ac47
 +        let x = Rect::from_center_size(pos2(head.max.x - 11.0, head.center().y), vec2(26.0, 26.0));
 +        close = mark(ui, x, "tab_close", "close", tl!("Close"), false, p).clicked();
 +        ui.add_space(6.0);
-+        crate::ribbon::quiet_row(app, ui);
++        buttons = crate::ribbon::quiet_row(app, ui);
 +    });
 +    over(card);
++    #[cfg(test)]
++    for (r, _, command) in &buttons {
++        seen(&format!("tab:{}", command.id.as_str()), *r);
++    }
++    button_menu(app, ui, card, &buttons);
 +    seen("tab_card", card);
 +    if close {
 +        TAB.set(false);
++        ASKED.set(None);
++    }
++}
++
++/// A secondary click on a button of a tab's card: its command goes into the bar, or out of it.
++fn button_menu(app: &WordApp, ui: &mut Ui, card: Rect, buttons: &[(Rect, usize, CommandRef)]) {
++    let up = ui.input(|i| if i.pointer.button_released(egui::PointerButton::Secondary) { i.pointer.interact_pos() } else { None });
++    // A click in a menu that lies over the card is that menu's.
++    if let Some(at) = up.filter(|at| card.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l == ui.layer_id())) {
++        let button = buttons.iter().filter(|(r, ..)| r.contains(at)).max_by_key(|(_, depth, _)| *depth);
++        ASKED.set(Some((at, button.map(|(.., command)| command.clone()))));
++    }
++    let Some((at, command)) = ASKED.with_borrow(Clone::clone) else { return };
++    let mut open = true;
++    let opener = ui.interact(card, ui.scope_id().with("tab_menu"), Sense::hover());
++    let qat: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
++    let _ = Menu::new(tl!("Tools in the bar").to_string())
++        .opened_by(&opener, Trigger::Manual)
++        .anchor(Anchor::Point(at))
++        .open(Bind::bound(&mut open))
++        .show(ui, |ui, _| crate::ribbon::bar_rows(ui, command.as_ref(), &qat));
++    if !open {
++        ASKED.set(None);
 +    }
 +}
 +
@@ -1486,11 +1518,12 @@ new file mode 100644
 index 0000000..b07b4be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,240 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
 +use egui::{Rect, vec2};
++use egui_kittest::kittest::Queryable;
 +use serde_json::json;
 +
 +use crate::WordApp;
@@ -1689,6 +1722,14 @@ index 0000000..b07b4be
 +    let card = p.at("tab_card").expect("the card isn't open");
 +    let edge = egui::pos2(card.center().x, card.max.y - 3.0);
 +    assert!(!p.page_menu_at(edge), "the page's menu opens over the card");
++    // On a button it offers the button for the bar, and that puts it there.
++    let button = p.at("tab:review.readAloud").expect("the card has no Read Aloud").center();
++    assert!(!p.page_menu_at(button));
++    p.h.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Add to the bar").click();
++    p.frames(5);
++    assert!(p.app().session.ribbon.qat().contains(&"review.readAloud"), "the button isn't in the bar");
++    assert!(p.at("review.readAloud").is_some());
++    assert!(p.h.query_by_label("Add to the bar").is_none(), "the menu stays open");
 +    p.press("tab_close");
 +    assert!(p.at("tab_card").is_none());
 +    assert!(p.page_menu_at(edge), "the page's menu doesn't open on the page");
@@ -1719,7 +1760,7 @@ index 0000000..b07b4be
 +    assert!(p.at("view.marks").is_none(), "it stays in the bar");
 +}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
-index 6bbbf26..8ac739a 100644
+index 6bbbf26..b3fe8b8 100644
 --- a/crates/ui-egui/src/ribbon.rs
 +++ b/crates/ui-egui/src/ribbon.rs
 @@ -37,8 +37,9 @@ mod view;
@@ -1752,18 +1793,15 @@ index 6bbbf26..8ac739a 100644
 +    names
 +}
 +
-+/// MOSS: the shown tab's groups in one row, for the card they are in ([`crate::quiet`]).
-+pub(crate) fn quiet_row(app: &mut WordApp, ui: &mut Ui) {
++/// MOSS: the shown tab's groups in one row, for the card they are in ([`crate::quiet`]). Gives where each button with a
++/// command is and how deep it lies.
++pub(crate) fn quiet_row(app: &mut WordApp, ui: &mut Ui) -> Vec<(egui::Rect, usize, CommandRef)> {
 +    let none: [RibbonTab<String>; 0] = [];
 +    let custom = app.session.ribbon.tabs().iter().find(|t| t.name == app.ui.tab).cloned();
 +    let look = RibbonLook::new(36, 17).arrow(10).row(24).tabs(3).body(craft::menu::ribbon::RibbonBody::Plain);
-+    // The menu's body captures these, never `app`, which the row's body borrows.
-+    let qat: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
-+    let _ = Ribbon::new(tl!("Ribbon").to_string(), &none, Bind::given(app.ui.tab.clone()))
-+        .context_menu(&mut |ui, request, _| bar_rows(ui, request.command.as_ref(), &qat))
-+        .look(look)
-+        .launcher_icon(IconId::new("launcher"))
-+        .show(ui, |row, key| {
++    let out = Ribbon::new(tl!("Ribbon").to_string(), &none, Bind::given(app.ui.tab.clone())).look(look).launcher_icon(IconId::new("launcher")).show(
++        ui,
++        |row, key| {
 +            if let Some(tab) = custom.as_ref().filter(|t| t.custom) {
 +                return custom_groups(row, app, &tab.groups);
 +            }
@@ -1771,7 +1809,10 @@ index 6bbbf26..8ac739a 100644
 +            if let Some(tab) = &custom {
 +                custom_groups(row, app, &tab.groups);
 +            }
-+        });
++        },
++    );
++    let Some(record) = out.controls else { return Vec::new() };
++    record.elements.iter().filter(|e| e.part.is_none()).filter_map(|e| Some((e.rect, e.depth, e.command.clone()?))).collect()
 +}
 +
  /// The groups of the built-in tab `tab`.
