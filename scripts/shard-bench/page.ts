@@ -1,9 +1,9 @@
 // The bench's page: MOSS Code's bar over a conversation, with marks in it drawn in one way (?way=…&marks=4&blur=1&fps=30).
 import { botLiveSVG, botSVG, makeBot } from "../../packages/plugin-sdk/src/ui/shards/shard-bots";
 const q = new URLSearchParams(location.search);
-const way = q.get("way") ?? "was", marks = Number(q.get("marks") ?? 4), blur = q.get("blur") !== "0", fps = Number(q.get("fps") ?? 30), seed = q.get("seed") ?? "session-5", size = Number(q.get("size") ?? 16);
+const way = q.get("way") ?? "was", marks = Number(q.get("marks") ?? 4), glass = q.get("blur") ?? "1", blur = glass === "1", fps = Number(q.get("fps") ?? 30), seed = q.get("seed") ?? "session-5", size = Number(q.get("size") ?? 16);
 const bot = makeBot(seed) as any;
-document.body.innerHTML = `<div id="bar" style="${blur ? "backdrop-filter:blur(20px) saturate(1)" : ""}">${Array.from({ length: Math.max(4, marks) }, (_, i) => `<span class="tab"><span class="m" data-i="${i}"></span>Session ${i}</span>`).join("")}</div><main>${Array.from({ length: 80 }, (_, i) => `<p>Line ${i} of a conversation that lies under the bar and is long enough to fill it.</p>`).join("")}</main>`;
+document.body.innerHTML = `${glass === "2" ? `<div style="position:absolute;inset:0 0 auto;height:44px;z-index:1;pointer-events:none;background:rgb(255 255 255/86%);backdrop-filter:blur(20px) saturate(1)"></div>` : ""}<div id="bar" style="${blur ? "backdrop-filter:blur(20px) saturate(1)" : glass === "2" ? "background:none" : ""}">${Array.from({ length: Math.max(4, marks) }, (_, i) => `<span class="tab"><span class="m" data-i="${i}"></span>Session ${i}</span>`).join("")}</div><main>${Array.from({ length: 80 }, (_, i) => `<p>Line ${i} of a conversation that lies under the bar and is long enough to fill it.</p>`).join("")}</main>`;
 document.querySelector("main")!.scrollTop = 400;
 const VB = Number(bot.viewBox.split(" ")[2]), k = size / VB, SVG = "http://www.w3.org/2000/svg";
 /** The middle of each piece's box, in the mark's own units (what `transform-box: fill-box` turns about). */
