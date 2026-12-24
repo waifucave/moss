@@ -18,6 +18,15 @@ export const MADE_PAGE = `<!doctype html><title>Shop</title><body style="font:20
 })();
 </script></body>`;
 
+/** What the library's page shows, for a press that finds nothing: the window's size, the file beside the list, and each file listed with its place. */
+async function listed(ctx: ExampleCtx): Promise<string> {
+  const js = `(() => { const l = document.querySelector('.cl-library'); if (!l) return ''; const at = (e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(','); };
+    return 'window ' + innerWidth + 'x' + innerHeight + '; the page at ' + at(l) + '; beside: ' + (document.querySelector('.cl-library__beside')?.getAttribute('aria-label') ?? 'nothing') + '; listed: ' + [...document.querySelectorAll('[data-item]')].slice(0, 12).map((e) => e.getAttribute('data-item') + ' at ' + at(e)).join(' | '); })()`;
+  await shot(ctx, "library-press");
+  const said = (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, js).catch(() => "")))).filter((x) => typeof x === "string" && x !== "");
+  return said.length === 0 ? `the library's page isn't there: ${await dumpFrames(ctx.cdp)}` : said.join(" || ");
+}
+
 /** Pressed once it stands still: at the same place in two looks (a list that has just changed its width moves everything in it). */
 async function press(ctx: ExampleCtx, what: string, selector: string, text?: string): Promise<{ x: number; y: number }> {
   let last: { x: number; y: number } | undefined;
@@ -30,7 +39,7 @@ async function press(ctx: ExampleCtx, what: string, selector: string, text?: str
       return still ? { session: d.session, c } : undefined;
     }
     return undefined;
-  }, () => dumpFrames(ctx.cdp));
+  }, () => listed(ctx));
   await ctx.cdp.click(at.session, at.c.x, at.c.y);
   return at.c;
 }
