@@ -1262,7 +1262,7 @@ button.cl-session__row[aria-current="true"] {
   margin: 0;
   padding-top: 20px;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-library__end {
