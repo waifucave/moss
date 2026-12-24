@@ -328,8 +328,10 @@ struct ComposerView: View {
         var body: some View {
             ScrollView {
                 CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
-                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { new in
-                        withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new }
+                    .onGeometryChange(for: CGSize.self, of: { $0.size }) { new in
+                        // Before it has its width its words stand in a narrow, very high column: that is no height of the card.
+                        guard new.width > 200 else { return }
+                        withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new.height }
                     }
                     .cardContent()
             }
