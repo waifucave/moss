@@ -418,7 +418,8 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
 
     // A chat of Beta's, opened here before: what was said goes on here in a copy, and what that lacks stands over the box.
     await openChat(kept);
-    check("beta_off_the_chat_says_what_a_copy_lacks", await until("the line over the box", 60_000, () => says("Beta is off. A copy here has what was said, without the files: they are on Beta and stay there.")).then(() => true, () => false));
+    check("beta_off_the_chat_says_what_a_copy_lacks", await until("the line over the box", 60_000, () => says("Beta is off. A copy here has what was said, without the files: they are on Beta and stay there.")).then(() => true, () => false), await movePage());
+    await until("the button that makes the copy", 30_000, async () => (await movePage()).includes("Go on here with a copy"));
     await press("Go on here with a copy", ".cl-move__here .cl-move__button");
     const copy = await until("the copy on Alpha", 60_000, async () => (await chatsOn(alpha)).find((c) => c.computer === "Alpha" && c.id !== moved)?.id);
     check("a_copy_begins_with_an_empty_folder", existsSync(chatFolder(alpha, copy)) && readdirSync(chatFolder(alpha, copy)).length === 0);
