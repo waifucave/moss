@@ -670,12 +670,13 @@ pub enum Disposition {
 }
 
 /// How messages already shown stand now (`message_delivery`'s `state`): `Taken` by the model, `Waiting` for the next
-/// turn again, or `NotDelivered` (its `why` says why).
+/// turn again, `NotDelivered` (its `why` says why), or `TakenBack` by the person, who has its words again: no message.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeliveryState {
     Taken,
     Waiting,
     NotDelivered,
+    TakenBack,
 }
 
 /// The longest list of messages one `message_delivery` or `turn_started` names (the protocol's).
@@ -879,6 +880,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             let state = match raw_str(v, "state") {
                 Some("taken") => DeliveryState::Taken,
                 Some("waiting") => DeliveryState::Waiting,
+                Some("not_delivered") if boolean(v, "takenBack") == Some(true) => DeliveryState::TakenBack,
                 Some("not_delivered") => DeliveryState::NotDelivered,
                 _ => return other_item(v, kind_name, session, seq),
             };

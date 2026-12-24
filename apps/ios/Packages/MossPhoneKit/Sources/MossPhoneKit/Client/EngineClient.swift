@@ -60,6 +60,13 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
+    func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
+    func messageBox(session: String) async throws -> MessageBox
+    /// `session.takeBack`, `session.sendWaiting`, `session.compact`, `session.sideChat`: the words taken back, or the side chat's id.
+    @discardableResult
+    func act(session: String, _ act: BoxAct) async throws -> String?
     /// `session.interrupt`: Stop.
     func stop(session: String) async throws
 
@@ -229,6 +236,10 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
+    func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
+    @discardableResult
+    func act(session: String, _ act: BoxAct) async throws -> String? { throw MessageBoxNotOffered() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
     func botOrder() async throws -> BotOrder? { nil }

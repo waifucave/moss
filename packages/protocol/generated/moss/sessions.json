@@ -734,6 +734,11 @@
                   "type": "string",
                   "maxLength": 200
                 },
+                "chat": {
+                  "type": "object",
+                  "properties": {},
+                  "additionalProperties": false
+                },
                 "level": {
                   "type": "string",
                   "maxLength": 32
@@ -1542,6 +1547,11 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "chat": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": false
               },
               "level": {
                 "type": "string",
@@ -4364,7 +4374,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -4391,6 +4402,10 @@
           },
           "compacts": {
             "type": "boolean"
+          },
+          "sideChats": {
+            "type": "boolean",
+            "const": true
           },
           "folders": {
             "maxItems": 20,
@@ -4786,7 +4801,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -4831,7 +4847,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6476,7 +6493,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -8641,7 +8659,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -10415,6 +10434,10 @@
               "attachedComputer": {
                 "type": "string",
                 "maxLength": 200
+              },
+              "chat": {
+                "type": "object",
+                "properties": {}
               },
               "level": {
                 "type": "string",
