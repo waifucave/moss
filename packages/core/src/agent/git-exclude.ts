@@ -3,6 +3,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { gitProgram } from "../platform/git-program";
 
 /** The pattern appended to the global excludes (claude's own, with MOSS's project dir). */
 export const LOCAL_SETTINGS_EXCLUDE = "**/.moss/settings.local.json";
@@ -10,7 +11,7 @@ export const LOCAL_SETTINGS_EXCLUDE = "**/.moss/settings.local.json";
 /** `git -C <dir> <args>`, inheriting the process env (HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL). */
 function git(dir: string, args: string[]): { code: number; stdout: string } {
   try {
-    const p = Bun.spawnSync(["git", "-C", dir, ...args], { stdout: "pipe", stderr: "ignore", env: process.env });
+    const p = Bun.spawnSync([gitProgram(), "-C", dir, ...args], { stdout: "pipe", stderr: "ignore", env: process.env });
     return { code: p.exitCode ?? 1, stdout: p.stdout.toString() };
   } catch {
     return { code: 1, stdout: "" };
