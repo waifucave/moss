@@ -14,7 +14,7 @@ export const PHONE_LACKS = {
   forGood: { why: "What is deleted for good is deleted at a computer, on the card that says what goes.", calls: "session.delete bot.delete" },
   program: { why: "It is what a plugin wrote for whoever mends it, read at a computer.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "The phones have no page for it yet.", calls: "library.preview bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
+  later: { why: "The phones have no page for it yet.", calls: "library.preview bot.edit bot.remove bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.file bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

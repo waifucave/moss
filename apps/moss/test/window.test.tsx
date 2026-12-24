@@ -41,6 +41,7 @@ let stopped: string[] = [];
 let sent: { bot: string; text: string }[] = [];
 let placed: { bot: string; pinned: boolean; index?: number }[] = [];
 let opened: string[] = [];
+let handTo: ((bot: string, items: import("../src/shared/view").Attached[], why?: string) => void) | undefined;
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
 let pendingBot: { bot: string } | undefined;
@@ -51,7 +52,7 @@ let heightTo: ((cardId: string, height: number) => void)[] = [];
 function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBridge {
   const none = () => () => {};
   return {
-    retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
+    retryEngine: async () => {}, view: async () => v, onHanded: (fn) => { handTo = fn; return () => {}; }, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
@@ -890,6 +891,21 @@ describe("the composer and dropped things", () => {
     answer = { ok: true };
     await act(async () => { fireEvent.click(r.container.querySelector("button.send")!); });
     expect(r.container.querySelector("[data-attached-file]")).toBeNull();
+    r.unmount();
+  });
+
+  test("what main brings for a bot opens that bot and lies in its message box, unsent; what couldn't be brought is said", async () => {
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }, { id: "kite", name: "Kite", mood: "idle", unread: false }] }), { bot: "juniper", hasMore: false, messages: [] });
+    sent = [];
+    const open = () => r.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row");
+    expect(open()).toBe("juniper");
+    await act(async () => { handTo!("kite", [{ id: "f1", name: "report.pdf", kind: "file" }]); });
+    await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); });
+    expect(open()).toBe("kite");
+    expect(r.container.querySelector("[data-attached-file] .staged__remove")?.getAttribute("aria-label")).toBe("Remove report.pdf");
+    expect(sent).toEqual([]);
+    await act(async () => { handTo!("kite", [], "“plan.md” can’t be attached now."); });
+    expect(r.container.querySelector(".composer__why")?.textContent).toBe("“plan.md” can’t be attached now.");
     r.unmount();
   });
 

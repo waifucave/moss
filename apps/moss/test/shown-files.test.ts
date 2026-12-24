@@ -1,0 +1,47 @@
+// The files MOSS's window shows, as main has them (main/shown-files.ts): which file is meant, and what the system is given when one is dragged out.
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { DragsOut, fileNameOf, type FileName } from "../src/main/shown-files";
+
+const dir = mkdtempSync(join(tmpdir(), "moss-shown-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+writeFileSync(join(dir, "Packing list.md"), "Tickets");
+const list = { bot: "luna", name: "Packing list.md", kind: "file", path: "notes/Packing list.md" }, sent = { bot: "luna", name: "a.pdf", kind: "file", seq: 7, n: 1 };
+const drags = (over: Partial<ConstructorParameters<typeof DragsOut<string>>[0]> = {}) =>
+  new DragsOut<string>({ place: async (_b: string, f: FileName) => ("path" in f ? join(dir, basename(f.path)) : undefined), icon: async () => "icon", copies: true, temp: () => dir, ...over });
+
+test("a file is meant by its place in a reply or by its path in the bot's folder; anything else is none", () => {
+  expect(fileNameOf(list)).toEqual({ bot: "luna", name: "Packing list.md", file: { path: "notes/Packing list.md" } });
+  expect(fileNameOf(sent)).toEqual({ bot: "luna", name: "a.pdf", file: { seq: 7, n: 1 } });
+  for (const none of [undefined, {}, { bot: "luna", name: "x" }, { ...sent, n: 0 }, { ...sent, seq: 1.5 }, { ...list, path: "" }]) expect(fileNameOf(none)).toBeUndefined();
+});
+
+test("dragged out of a Mac's window it is a copy under its own name; the file itself stays, and the copies go when MOSS quits", async () => {
+  const d = drags();
+  expect(d.start(list)).toBeUndefined();
+  expect(await d.ready(list)).toBe(true);
+  const out = d.start(list)!;
+  expect([basename(out.file), out.icon, out.file === join(dir, "Packing list.md")]).toEqual(["Packing list.md", "icon", false]);
+  expect(readFileSync(out.file, "utf8")).toBe("Tickets");
+  // The next press leaves a copy that was dragged where it is: whoever took it may still be reading.
+  await d.ready(list);
+  expect(existsSync(out.file)).toBe(true);
+  d.end();
+  expect(readdirSync(dir)).toEqual(["Packing list.md"]);
+});
+
+test("where the system only copies, it is given the file itself", async () => {
+  const d = drags({ copies: false });
+  await d.ready(list);
+  expect(d.start(list)).toEqual({ file: join(dir, "Packing list.md"), icon: "icon" });
+});
+
+test("one that isn't here, or another than the one pressed, isn't handed to the system", async () => {
+  const d = drags({ copies: false });
+  expect(await d.ready(sent)).toBe(false);
+  expect(d.start(sent)).toBeUndefined();
+  await d.ready(list);
+  expect(d.start(sent)).toBeUndefined();
+});

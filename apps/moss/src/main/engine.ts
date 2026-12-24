@@ -27,6 +27,7 @@ import type { TabEvent, TabLite } from "./take-over";
 import { asName, type OpenedReplyFile } from "../shared/view";
 import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
+import type { FileName } from "./shown-files";
 import type {
   Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
@@ -1963,6 +1964,19 @@ export class MossEngine {
     } catch {
       return { ok: false };
     }
+  }
+
+  /** Where a file the window shows is on this disk (`bot.file`); `near`: only when no other environment has to be asked for it. */
+  async placeOf(bot: string, file: FileName, near = false): Promise<{ path?: string; why?: string }> {
+    // (One on another environment is got from there first.)
+    const r = await this.act<{ path?: string; why?: string }>("bot.file", { bot, file, action: near ? "near" : "place" }, "Getting a file", near ? 5_000 : 30 * 60_000);
+    return r.ok ? r.value : { why: r.why };
+  }
+
+  /** Opens a file the window shows in its usual app, or shows it in its folder. */
+  async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean }> {
+    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000);
+    return { ok: r.ok && r.value.why === undefined };
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */
