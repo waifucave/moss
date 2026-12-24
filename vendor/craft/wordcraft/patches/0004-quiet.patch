@@ -432,7 +432,7 @@ new file mode 100644
 index 0000000..2f1ac47
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,987 @@
+@@ -0,0 +1,1011 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -783,8 +783,32 @@ index 0000000..2f1ac47
 +/// The commands the person has put in the bar: what the editor calls the Quick Access Toolbar, without what the strip over
 +/// the page and the bar itself have.
 +fn own_tools(app: &WordApp) -> Vec<String> {
-+    let there = |id: &str| wordcraft_engine::ribbon::DEFAULT_QAT.contains(&id) || BAR.iter().any(|(t, _)| t.command().is_some_and(|c| c.0 == id));
-+    app.session.ribbon.qat().into_iter().filter(|id| !there(id)).map(str::to_string).collect()
++    app.session.ribbon.qat().into_iter().filter(|id| !in_place(id)).map(str::to_string).collect()
++}
++
++/// Whether the strip over the page or the bar itself has the command `id`.
++fn in_place(id: &str) -> bool {
++    wordcraft_engine::ribbon::DEFAULT_QAT.contains(&id) || BAR.iter().any(|(t, _)| t.command().is_some_and(|c| c.0 == id))
++}
++
++/// What the list under More offers for the bar, and whether it is there: the likely commands, then the person's others. A
++/// new document and opening one are the panel's own, in the name's menu.
++pub(crate) fn tools_offered(app: &WordApp) -> Vec<(String, bool)> {
++    let own = own_tools(app);
++    let likely = crate::chrome::QAT_MENU.iter().filter(|id| !matches!(**id, "file.new" | "file.open") && !in_place(id)).map(|id| (*id).to_string());
++    let mut all: Vec<String> = likely.collect();
++    all.extend(own.iter().filter(|id| !all.contains(id)).cloned().collect::<Vec<_>>());
++    all.into_iter().map(|id| (own.contains(&id), id)).map(|(on, id)| (id, on)).collect()
++}
++
++fn tools_menu(app: &WordApp, ui: &mut Ui) {
++    for (id, on) in tools_offered(app) {
++        let Some(spec) = app.session.registry.get(&id) else { continue };
++        let change = json!({(if on { "qatRemove" } else { "qatAdd" }): id});
++        let _ = MenuItem::command(CommandRef::with_params("tools.customizeRibbon", change)).label(tl!(spec.label).to_string()).check(on).show(ui);
++    }
++    line(ui);
++    let _ = MenuItem::heading(tl!("Any button in the cards: a secondary click adds it").to_string()).show(ui);
 +}
 +
 +/// How soon a command of the person's own gives way in a narrow panel: after the bar's own less used ones.
@@ -978,7 +1002,7 @@ index 0000000..2f1ac47
 +        }
 +    }
 +    line(ui);
-+    item(ui, tl!("Choose tools for the bar…"), "ui.dialog", json!({"name": "customizeQuickAccess"}));
++    let _ = Menu::submenu_row(ui, tl!("Tools in the bar").to_string(), |ui, _| tools_menu(app, ui));
 +    item(ui, tl!("Search commands…"), "ui.dialog", json!({"name": "commands"}));
 +    item(ui, tl!("Word Count…"), "ui.dialog", json!({"name": "wordCount"}));
 +    item(ui, tl!("Language…"), "ui.dialog", json!({"name": "language"}));
@@ -1425,7 +1449,7 @@ new file mode 100644
 index 0000000..b07b4be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,206 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1614,7 +1638,13 @@ index 0000000..b07b4be
 +    assert!(p.at("view.marks").is_none());
 +    // What the strip over the page has is not in the bar a second time.
 +    assert!(p.at("file.save").is_none() && p.at("edit.undo").is_none());
++    let offered = |p: &mut Panel| crate::quiet::tools_offered(p.app());
++    assert!(offered(&mut p).contains(&("review.spelling".to_string(), false)));
++    for id in ["file.new", "file.open", "file.save", "edit.undo", "view.marks"] {
++        assert!(offered(&mut p).iter().all(|(o, _)| o != id), "{id} is offered for the bar");
++    }
 +    p.app().run("tools.customizeRibbon", json!({"qatAdd": "view.marks"})).unwrap();
++    assert!(offered(&mut p).contains(&("view.marks".to_string(), true)));
 +    p.frames(5);
 +    let (own, more) = (p.at("view.marks").expect("it is not in the bar"), p.at("more").unwrap());
 +    assert!(own.max.x <= more.min.x && (own.center().y - more.center().y).abs() < 1.0, "{own:?} is not beside {more:?}");
@@ -1686,10 +1716,10 @@ index 6bbbf26..8ac739a 100644
  // PLAN: the tab functions (`home`, `insert`, ..., `equation_tab::show`, `custom_groups`) still take `(app, ui)` at the
  // base; their owners (ribbon-w9, w15-w19) port them to `(row, app)`, which is what is called here. `RibbonRow` has no
 diff --git a/crates/ui-egui/src/ribbon/context_menu.rs b/crates/ui-egui/src/ribbon/context_menu.rs
-index 2dc5a28..f40b951 100644
+index 2dc5a28..4483e75 100644
 --- a/crates/ui-egui/src/ribbon/context_menu.rs
 +++ b/crates/ui-egui/src/ribbon/context_menu.rs
-@@ -31,6 +31,18 @@ pub(crate) fn rows(ui: &mut Ui, req: &RibbonMenuRequest, qat: &[String], qat_sho
+@@ -31,6 +31,20 @@ pub(crate) fn rows(ui: &mut Ui, req: &RibbonMenuRequest, qat: &[String], qat_sho
      customize_rows(ui, qat_shown);
  }
  
@@ -1702,7 +1732,9 @@ index 2dc5a28..f40b951 100644
 +            row(ui, tl!("Add to the bar"), "tools.customizeRibbon", json!({"qatAdd": id}));
 +        }
 +    }
-+    row(ui, tl!("Choose tools for the bar…"), "ui.dialog", json!({"name": "customizeQuickAccess"}));
++    if command.is_none() {
++        MenuItem::heading(tl!("A secondary click on a button adds it to the bar").to_string()).show(ui);
++    }
 +}
 +
  /// The rows of a command's context menu from the app's state: the title bar's Quick Access Toolbar uses it.

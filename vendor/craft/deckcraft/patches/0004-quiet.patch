@@ -442,7 +442,7 @@ new file mode 100644
 index 0000000..85360e3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,899 @@
+@@ -0,0 +1,901 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -888,7 +888,9 @@ index 0000000..85360e3
 +    ui.separator();
 +    ui.menu_button("Tools in the bar", |ui| {
 +        let first = qat::defaults();
-+        for c in qat::common().into_iter().filter(|c| !first.iter().any(|f| f.id == c.id)) {
++        // A new presentation and opening one are the panel's own, in the name's menu.
++        let panels = ["file.new", "app.openDialog"];
++        for c in qat::common().into_iter().filter(|c| !panels.contains(&c.id.as_str()) && !first.iter().any(|f| f.id == c.id)) {
 +            let mut on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
 +            if ui.checkbox(&mut on, &c.label).changed() {
 +                let _ = qat::command(app, &json!({(if on { "add" } else { "remove" }): c.id}));
