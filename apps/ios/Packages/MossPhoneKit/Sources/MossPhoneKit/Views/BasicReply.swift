@@ -65,41 +65,6 @@ enum BasicPart {
     }
 }
 
-/// An option of a bot's choice: a rounded rectangle on the choice's own ground, a grey a little off it, its words in the bubble's
-/// text colour. Under the finger it is a clear step greyer; the one the person took stays so, with a check.
-struct ChoiceStyle: ButtonStyle {
-    /// The ground is a bot's bubble; the options stand this far inside it.
-    static let inset: CGFloat = 6
-    /// A choice in a reply is always this wide; longer words take another line.
-    static let width: CGFloat = 260
-    /// The corner of each option, and of the card's Next and Done.
-    static let radius: CGFloat = 12
-    static let fill = 0.08, taken = 0.18
-    var chosen = false
-    /// Drawn as if a finger were on it (a picture's first option).
-    var held = false
-    /// The key that picks it, shown at its end.
-    var key: String?
-    func makeBody(configuration: Configuration) -> some View { Option(chosen: chosen, pressed: held || configuration.isPressed, key: key, label: configuration.label) }
-
-    private struct Option<Label: View>: View {
-        let chosen: Bool, pressed: Bool, key: String?, label: Label
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous), ink = Color(uiColor: .label)
-            HStack(spacing: 10) {
-                label.font(.body).multilineTextAlignment(.leading).foregroundStyle(ink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if chosen { MossGlyph(.check, size: 18).foregroundStyle(ink).accessibilityHidden(true) }
-                if let key { KeyCap(ink: Theme.subtle, word: key) }
-            }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .frame(minHeight: 44)
-            .background(ink.opacity(pressed || chosen ? ChoiceStyle.taken : ChoiceStyle.fill), in: shape)
-            .contentShape(shape)
-        }
-    }
-}
-
 struct BasicReplyView: View {
     // Hierarchical secondary inside a button would dim the bot tint as well.
     static var detailColor: Color { Color(uiColor: .label).opacity(0.74) }
@@ -107,44 +72,18 @@ struct BasicReplyView: View {
     let part: BasicPart
     let context: ReplyInterfaceContext
     let files: [ChatReplyFile]
-    /// What the person said next: the option they took stays marked.
-    var replied: String? = nil
     let openFile: ((ChatReplyFile) -> Void)?
     @Environment(\.botControls) private var bot
     @Environment(\.openURL) private var openURL
-    @State private var waiting = false
-    @State private var failed = false
-
-    #if DEBUG
-    private static let holdsFirst = ProcessInfo.processInfo.arguments.contains("basic-options-held")
-    #else
-    private static let holdsFirst = false
-    #endif
     private var accent: String? { CardPalette.customPin(bot?.bot.face?.color) ?? context.accent }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             switch part {
             case .choices(let labels):
-                let taken = labels.firstIndex { $0 == replied }
-                VStack(spacing: ChoiceStyle.inset) {
-                    ForEach(labels.indices, id: \.self) { i in
-                        Button {
-                            waiting = true
-                            Task {
-                                let accepted = await context.send(labels[i])
-                                waiting = false
-                                failed = !accepted
-                            }
-                        } label: { Text(verbatim: labels[i]).fixedSize(horizontal: false, vertical: true) }
-                        .buttonStyle(ChoiceStyle(chosen: i == taken, held: i == 0 && Self.holdsFirst))
-                        .disabled(context.running || !context.canPress || waiting)
-                        .contentShape(.hoverEffect, .rect(cornerRadius: ChoiceStyle.radius)).hoverEffect(.highlight)
-                        .accessibilityAddTraits(i == taken ? .isSelected : [])
-                    }
-                }
-                .frame(width: ChoiceStyle.width - 2 * ChoiceStyle.inset)
-                .modifier(ReplyBubble(style: .bubbles, wide: false, horizontal: ChoiceStyle.inset, vertical: ChoiceStyle.inset, rim: true))
+                // From before questions had a card of their own: its words.
+                VStack(alignment: .leading, spacing: 4) { ForEach(labels.indices, id: \.self) { Text(verbatim: "• " + labels[$0]).font(.body) } }
+                    .modifier(ReplyBubble(style: .bubbles, wide: false))
             case .links(let rows):
                 BlockColumn {
                     ForEach(rows.indices, id: \.self) { i in
@@ -158,7 +97,6 @@ struct BasicReplyView: View {
             case .map(let rows):
                 BasicPlaces(rows: rows, accent: accent)
             }
-            if failed { Text("That didn’t work. Try again.").font(.footnote).foregroundStyle(BasicReplyView.detailColor) }
         }.tint(CardPalette.reply(accent, .text))
     }
 }

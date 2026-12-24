@@ -50,12 +50,10 @@ enum BasicReplySamples {
                 "I'd take the one at 9:35: you arrive before lunch."])
         case "basic-words-all":
             return said("Can you show all the moss-bot stuff you have", [
-                "Here are the five forms I can use. I've shown the three I can demo right now.",
-                "**1. Choices.** Tap a button and it sends those exact words.",
-                part(#"{"type":"choices","items":["Morning","Afternoon","Evening"]}"#),
-                "**2. Links.** Tap to open a real public web page.",
+                "Here are the four forms I can use. I've shown the two I can demo right now.",
+                "**1. Links.** Tap to open a real public web page.",
                 part(#"{"type":"links","items":[{"title":"Serious Eats","caption":"Recipes and kitchen science","url":"https://www.seriouseats.com/"},{"title":"BBC Good Food","caption":"Everyday recipes","url":"https://www.bbcgoodfood.com/"}]}"#),
-                "**3. Map.** Pins for places I know.",
+                "**2. Map.** Pins for places I know.",
                 part(#"{"type":"map","items":[{"title":"Mercato Centrale","caption":"Florence","lat":43.7765,"lon":11.2532},{"title":"Borough Market","caption":"London","lat":51.5055,"lon":-0.091}]}"#),
                 "Photos and a coding session are the other two: I need a picture or a session to show them."])
         // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.

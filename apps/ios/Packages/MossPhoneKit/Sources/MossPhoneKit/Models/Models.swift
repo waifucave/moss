@@ -91,6 +91,13 @@ public struct AskedQuestion: Hashable, Sendable {
         public var text: String
         public var options: [String]
         public init(header: String? = nil, text: String, options: [String]) { self.header = header; self.text = text; self.options = options }
+        /// The options an answer names; none when it is the person's own words.
+        func picks(in answer: String?) -> [String] {
+            guard let answer else { return [] }
+            if options.contains(answer) { return [answer] }
+            let parts = answer.components(separatedBy: ", ")
+            return parts.allSatisfy(options.contains) ? parts : []
+        }
     }
     public var callId: String
     /// Every question of the call (up to four).

@@ -194,6 +194,7 @@ To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `
 |---|---|---|
 | The card | a bot's bubble without a rim, 340 wide, 16 in from its edges, 10 over the words | the same, 16 and 12 |
 | An option | from where the question's words begin to where they end; 36 high, 6 apart, corner 12 continuous, words 14 in; the text's colour at 8 % on light, 15 % on dark | 38 high, corner 13 |
+| An option's explanation | not shown, its name alone | the same |
 | Two questions | two cards, 4 apart; the answers go once both have one | the same |
 | A press | answers; the pick is in the bot's colour (a little darker on light, lighter on dark) with a check, the others grey, none can be pressed any more | the same |
 | Several may be picked | a press marks, "Done" at the right ends it | the same |

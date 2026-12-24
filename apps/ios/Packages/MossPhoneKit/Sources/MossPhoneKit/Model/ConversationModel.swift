@@ -472,6 +472,13 @@ public final class ConversationModel {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
         showAll()
+        // What is written while a bot's question waits is its answer. Pictures, files and a quote can't go in one: they are a message.
+        if kind == .bot, let asked = question, staged.isEmpty, stagedFiles.isEmpty, reply == nil {
+            let taken = draft
+            guard await answerQuestion(QuestionRun.answers(to: asked, words: body), to: asked) else { return false }
+            if draft == taken { draft = "" } else if draft.hasPrefix(taken) { draft.removeFirst(taken.count) }
+            return true
+        }
         let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body

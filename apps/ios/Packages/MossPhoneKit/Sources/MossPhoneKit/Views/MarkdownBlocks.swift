@@ -193,6 +193,8 @@ enum MarkdownSegment {
 enum ReplyPiece {
     case words([MarkdownBlock])
     case part(BasicPart)
+    /// Quoted words: over the bubble that goes on from them, small and grey.
+    case quote(AttributedString)
 }
 
 extension Markdown {
@@ -256,6 +258,11 @@ extension Markdown {
             }
             // An item's own words after its code: they lead the next bubble, without the room for a number.
             if run.isEmpty, b.listDepth == 1, b.quoteDepth == 0, b.marker == nil, b.style == .paragraph { b.listDepth = 0 }
+            if b.quoteDepth > 0, b.style == .paragraph, b.listDepth == 0 {
+                flush()
+                if case .quote(let words)? = out.last { out[out.count - 1] = .quote(words + AttributedString(" ") + b.text) } else { out.append(.quote(b.text)) }
+                continue
+            }
             let kind = kind(b)
             if let before, joins(before, kind) {} else { flush() }
             run.append(b)

@@ -197,7 +197,6 @@
 .ask__option:enabled:hover { background: color-mix(in srgb, var(--bot-text) calc(var(--row) + 4%), transparent); }
 .ask__option:enabled:active { background: color-mix(in srgb, var(--bot-text) calc(var(--row) + 10%), transparent); }
 .ask__option > span { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.ask__option small { color: var(--muted); font-size: 13px; }
 .ask__option code { margin-top: 4px; max-height: 96px; overflow: auto; white-space: pre; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ask__option > .key-cap { flex: none; color: var(--muted); }
 .ask__option [data-moss-icon] { flex: none; }

@@ -1082,6 +1082,24 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         answeredQuestions.insert(question.callId)
         questionsAnswered.append((session, answers))
+        // A bot's goes on in its conversation: the question as it was asked, the person's answer, and what the bot says to it.
+        guard let bot = botList.first(where: { $0.mainSession == session }) else { return }
+        let given = QuestionAnswer.shown(asked: question.questions.map(\.text), given: answers.map { .init(question: $0.key, answer: $0.value) }, skipped: false)
+        var said = ChatMessage(id: question.callId + "-answer", role: .user, text: QuestionAnswer.words(given), at: clock(), answersQuestion: question.callId)
+        said.answers = given; said.answersQuestionText = question.text
+        let asked = ChatMessage(id: question.callId, role: .note, text: "", at: clock(), question: AskedQuestion(callId: question.callId, parts: question.questions.map { .init(header: $0.header, text: $0.text, options: $0.options.map(\.label)) }, state: .answered))
+        for m in [asked, said] { conversations[session, default: []].append(m); emit(.message(subject: session, m)) }
+        emit(.questionChanged(subject: session))
+        statusLines[session] = "\(bot.name) is thinking"
+        emit(.statusLine(subject: session, line: statusLines[session]!))
+        Task {
+            try? await Task.sleep(for: .seconds(2.5))
+            let reply = ChatMessage(id: question.callId + "-reply", role: .bot, text: "Got it, I'll take care of it now.", at: clock())
+            conversations[session, default: []].append(reply)
+            statusLines[session] = nil
+            emit(.statusLine(subject: session, line: nil))
+            emit(.message(subject: session, reply))
+        }
     }
     /// The second question takes the first one's place, and the stream says so.
     public func switchQuestion(_ session: String) {

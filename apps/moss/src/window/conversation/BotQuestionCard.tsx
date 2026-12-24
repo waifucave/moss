@@ -103,7 +103,6 @@ export function BotQuestionCard({ question, name, answer }: {
                 <button type="button" key={o.label} className="ask__option" disabled={over || sent} onMouseDown={stay} {...(q.multiSelect ? { role: "checkbox", "aria-checked": on } : { "aria-pressed": on })} onClick={() => press(i, o.label)}>
                   <span>
                     <bdi>{o.label}</bdi>
-                    {o.description !== undefined && <small><bdi>{o.description}</bdi></small>}
                     {o.preview !== undefined && <code dir="auto">{o.preview}</code>}
                   </span>
                   {on ? <MossIcon name="check" size={18} /> : keys && mineTurn && n < 9 ? <KeyCap>{`${MAC ? "⌥" : "Alt "}${n + 1}`}</KeyCap> : null}

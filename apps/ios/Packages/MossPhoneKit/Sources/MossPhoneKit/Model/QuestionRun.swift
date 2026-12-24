@@ -29,8 +29,36 @@ final class QuestionRun {
 
     /// Counts the asks to write the own words, which the view follows with the cursor.
     private(set) var writes = 0
+    /// A bot's question stands as a card for each of its questions (`BotQuestionView`): a press answers one, and all go once each has its own.
+    @ObservationIgnored var cards = false
+    private(set) var ended: Set<Int> = []
+    /// The first question without an answer: the keys are its.
+    var turn: Int? { sending ? nil : question.questions.indices.first { !ended.contains($0) } }
+    func press(_ i: Int, in p: Int) {
+        guard !sending else { return }
+        if question.questions[p].multiSelect { ended.remove(p); draft.toggle(i, in: p); return }
+        if !draft.isPicked(i, in: p) { draft.toggle(i, in: p) }
+        end(p)
+    }
+    func end(_ p: Int) {
+        guard !sending, draft.isAnswered(p) else { return }
+        ended.insert(p)
+        guard ended.count == all, let answers = draft.answers else { return }
+        send { [question, onSubmit] in await onSubmit(question, answers) }
+    }
+    /// The answers when the person wrote something in the message box instead: their words for every question they had not answered yet.
+    static func answers(to q: AskQuestion, words: String) -> [String: String] {
+        let run = open?.question.callId == q.callId ? open : nil
+        return Dictionary(q.questions.indices.map { (q.questions[$0].text, run?.ended.contains($0) == true ? run!.draft.answer(for: $0) : words) }, uniquingKeysWith: { a, b in a == b ? a : a + "; " + b })
+    }
+
     /// Option with a number: that option, or, with the number after the last one, the own words. False where there is none.
     @discardableResult func pick(number: Int) -> Bool {
+        if cards {
+            guard let p = turn, question.questions[p].options.indices.contains(number - 1) else { return false }
+            press(number - 1, in: p)
+            return true
+        }
         let n = question.questions[at].options.count
         guard !sending, (1...n + 1).contains(number) else { return false }
         if number <= n { mark(number - 1) } else { writes += 1 }
@@ -60,6 +88,7 @@ final class QuestionRun {
 
     /// This question answered: on to the next one still open, or, with none left, all of them sent.
     func goOn() {
+        if cards { if let turn { end(turn) }; return }
         guard !sending, draft.isAnswered(at) else { return }
         if let open = (1..<max(all, 1)).map({ (at + $0) % all }).first(where: { !draft.isAnswered($0) }) { return turn(to: open) }
         guard let answers = draft.answers else { return }

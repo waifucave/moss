@@ -740,7 +740,7 @@ struct MessageRow: View, Equatable {
     private var pieces: [ReplyPiece]? {
         guard visual != nil, message.role == .bot, !message.markdownOnly, case let message = message.withWholeTable else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.text))
-        return pieces.count > 1 || message.coming || message.cameAt != nil || pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
+        return pieces.count > 1 || message.coming || message.cameAt != nil || pieces.contains { if case .words = $0 { return false }; return true } ? pieces : nil
     }
 
     /// The words in their bubbles and each component between them, on the conversation's own ground from the bubbles' left edge.
@@ -757,7 +757,8 @@ struct MessageRow: View, Equatable {
                             place: stands(i, of: pieces.count + (filesStand ? 1 : 0)), key: ChatRoom.piece(message.rowID, i), room: room) {
                     switch pieces[i] {
                     case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, replied: replied, openFile: onOpenReplyFile)
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile)
+                    case .quote(let words): SaidQuote(words)
                     }
                 }
             }
@@ -893,7 +894,7 @@ struct MessageRow: View, Equatable {
                     Text(answered[id] ?? message.answersQuestionText ?? "Answer to a question")
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
-                if let quote = parts.quote { QuoteStrip(text: quote) }
+                if let quote = parts.quote { SaidQuote(quote) }
                 userWords(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
