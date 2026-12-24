@@ -7,6 +7,31 @@
       "plan"
     ]
   },
+  "savedSessions": {
+    "home": ".claude",
+    "folders": [
+      "projects"
+    ],
+    "place": "by-folder",
+    "file": "^{id}\\.jsonl$",
+    "beside": [
+      "{id}/subagents",
+      "{id}/tool-results"
+    ],
+    "signedIn": {
+      "program": "claude",
+      "args": [
+        "auth",
+        "status"
+      ],
+      "identity": {
+        "versionArgs": [
+          "--version"
+        ],
+        "versionPattern": "^\\d+\\.\\d+\\.\\d+ \\(Claude Code\\)"
+      }
+    }
+  },
   "quirks": {
     "capabilities": {
       "snakeCaseDuplicates": false,

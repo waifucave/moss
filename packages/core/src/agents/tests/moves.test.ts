@@ -14,6 +14,8 @@ import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
 import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { MoveHalves } from "../move-halves";
+import { readQuirksFile } from "../plugin-backends";
+import { SavedSessions } from "../saved-sessions";
 import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { OlderPlace } from "../older-place";
@@ -65,6 +67,10 @@ const put = (dir: string, files: Record<string, string>) => { for (const [f, t] 
 
 type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unknown>) => void;
 
+/** Codex's conversations in this environment's made-up home, as its plugin says where they lie. */
+const CODEX = readQuirksFile(join(import.meta.dir, "../../../../../plugins/moss/plugins/agent-codex"), "quirks.json").savedSessions!;
+const codexIn = (w: World) => new SavedSessions({ decl: CODEX, name: "Codex", env: () => ({ HOME: w.userHome, USERPROFILE: w.userHome }), quietMs: 40 });
+
 /** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
 /** A paired phone, by an id as a device has one. */
 const PHONE = "phonepaired00000000";
@@ -85,7 +91,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: string) => boolean) | undefined; /** The other one's MOSS doesn't start by the one door yet, only step by step (`OTHER_WAYS.start`). */ stepByStep?: boolean; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: string) => boolean) | undefined; /** The other one's MOSS doesn't start by the one door yet, only step by step (`OTHER_WAYS.start`). */ stepByStep?: boolean; /** The other one isn't one of the person's environments any more. */ out?: boolean; unsent?: boolean; noChats?: boolean; /** Sessions of an agent that keeps its memory in its own program. */ stuck?: Set<string>; /** Sessions of an agent that keeps its conversations itself, as Codex does. */ others?: Set<string>; /** That agent, by the environment it isn't on, or isn't signed in on. */ noAgent?: string[]; signedOut?: string[]; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -176,7 +182,12 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "ios", ...(from === "app" ? {} : { device: PHONE }) } } as never); } catch (err) { return toMethodError(err).message; }
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
-    const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over });
+    const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over, saved: (agent) => {
+      if (agent !== "fake" || box.others === undefined) return undefined;
+      const saved = codexIn(w);
+      saved.signedIn = async () => box.signedOut?.includes(w.computer) !== true;
+      return { saved, installed: async () => box.noAgent?.includes(w.computer) !== true };
+    } });
     const place: AnyPlace = new AnyPlace({
       kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? PHONES_RECORD : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), beginAgent: (raw) => over.beginAgent(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
@@ -191,12 +202,12 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       ask: async (computer, call, params) => {
         box.broken?.(call, computer, params);
         const r = await place.ask(computer, call, params);
-        if (call === "move.plan" && box.noChats === true) for (const k of ["chat", "project"]) delete (r as Record<string, unknown>)[k];
+        if (call === "move.plan" && box.noChats === true) for (const k of ["chat", "project", "agent"]) delete (r as Record<string, unknown>)[k];
         // Done there, and the answer never comes: the link broke.
         if (box.lost?.(call) === true) { p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", `${computer} can't be reached now.`); }
         return r as never;
       },
-      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
+      agent: (id) => { const m = w.manager.movable(id); return m && { movable: box.stuck?.has(id) !== true, ...(box.others?.has(id) ? { saved: "fake" } : {}), name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
     });
     let moves = makeMoves();
     /** As the engine starts again: what a move keeps in memory is gone. */
@@ -1741,7 +1752,130 @@ describe("a move that fails", () => {
     w.host.taskStarted(id, "t1", { kind: "command", title: "Server" });
     expect(() => w.moves.start(id, "Laptop", false)).toThrow("Something still runs in this session.");
     const other = new SessionMoves({ host: w.host, self: () => "Studio", record: w.p.a.manager, fork: async (s) => s, ask: async () => { throw new Error("not asked"); }, switchTo: async () => {}, agent: () => ({ movable: false, name: "Codex" }) });
-    expect(() => other.start(id, "Laptop", true)).toThrow("Only sessions of MOSS's own agent can be moved yet: Codex keeps its memory");
+    expect(() => other.start(id, "Laptop", true)).toThrow("Sessions of Codex can't be moved yet: MOSS doesn't know how it keeps its conversations.");
+  });
+});
+
+describe("a session of an agent that keeps its conversations itself", () => {
+  const rel = (sid: string) => `.codex/sessions/2026/12/24/rollout-2026-12-24T10-00-00-${sid}.jsonl`;
+  const sidOf = (home: World, id: string) => readAgentRecord(home.mossHome, id)!.agentSessionId!;
+  const line = (sid: string, more = "") => `${JSON.stringify({ type: "session_meta", payload: { id: sid } })}\n${more}`;
+  async function begun(w: W, more = ""): Promise<{ id: string; sid: string }> {
+    const { sessionId: id } = await w.p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Studio", root: "home/Studio/project1", prompt: "Go" });
+    await idle(w, id, 1);
+    (w.box.others ??= new Set()).add(id);
+    const sid = sidOf(w.p.a, id);
+    put(w.p.a.userHome, { [rel(sid)]: line(sid, more), ".codex/auth.json": "sign-in", ".codex/config.toml": "mine" });
+    return { id, sid };
+  }
+  const go = async (w: W, id: string, moves = w.moves) => { moves.go(id, []); return settled(w, id, moves, "done", "failed", "waiting"); };
+
+  test("its agent is asked, its conversation goes where that agent keeps them there, and it goes on on it; here it stays too", async () => {
+    const w = world({ a: [[{ say: "Done." }], [{ say: ANSWER }]] });
+    const { id, sid } = await begun(w);
+    w.moves.start(id, "Laptop", true);
+    const ready = await settled(w, id, "ready", "failed");
+    expect(ready).toMatchObject({ state: "ready", agent: "answered", note: "The legs are done." });
+    expect("left" in ready).toBe(false);
+    expect(await go(w, id)).toEqual({ state: "done", computer: "Laptop", root: "home/Laptop/MOSS/project1" });
+    expect(everything(join(w.p.b.userHome, ".codex")).map((f) => `.codex/${f}`)).toEqual([rel(sid)]);
+    expect(readFileSync(join(w.p.b.userHome, rel(sid)), "utf8")).toBe(line(sid));
+    expect(readFileSync(join(w.p.a.userHome, rel(sid)), "utf8")).toBe(line(sid));
+    expect(everything(w.memory.get(w.p.b)!.projects)).toEqual([]);
+    await idle(w, id, 3, w.there.host);
+    expect(w.p.b.report("session")[0]).toMatchObject({ sessionId: sid, cwd: join(w.p.b.userHome, "MOSS", "project1") });
+    expect([readFileSync(join(w.p.b.userHome, "MOSS/project1/a.txt"), "utf8"), String(w.p.b.report("prompt")[0]!["text"]).includes("The legs are done.")]).toEqual(["changed\n", true]);
+    oneKeeper(w, id, "Laptop");
+  });
+
+  test("an agent that isn't there, isn't signed in there, or a MOSS too old for it is said before its agent is asked; nothing moves", async () => {
+    const w = world();
+    const { id } = await begun(w);
+    const why = async () => { w.moves.start(id, "Laptop", true); const s = await settled(w, id, "failed", "ready"); return s.state === "failed" ? s.why : s.state; };
+    w.box.noAgent = ["Laptop"];
+    expect(await why()).toBe("fake isn't on Laptop. Set it up there first. The session wasn't moved; it is still on Studio.");
+    w.box.noAgent = [];
+    w.box.signedOut = ["Laptop"];
+    expect(await why()).toContain("fake isn't signed in on Laptop. Sign in there first.");
+    w.box.noChats = true;
+    expect(await why()).toContain("MOSS on Laptop is too old to take a session of fake.");
+    expect(w.host.history(id).filter((r) => r.type === "turn_ended").length).toBe(1);
+    expect([everything(join(w.p.b.userHome, "MOSS")), everything(join(w.p.b.userHome, ".codex"))]).toEqual([[], []]);
+    // One that says so here as well and works all the same has a key of the person's own: its word there is no reason either.
+    w.box.noChats = false;
+    w.box.signedOut = ["Laptop", "Studio"];
+    w.moves.start(id, "Laptop", false);
+    expect((await settled(w, id, "ready", "failed")).state).toBe("ready");
+  });
+
+  test("one that is open outside MOSS isn't moved, whenever that shows, and nothing is left there", async () => {
+    const w = world();
+    const { id, sid } = await begun(w);
+    const more = () => put(w.p.a.userHome, { [rel(sid)]: `${readFileSync(join(w.p.a.userHome, rel(sid)), "utf8")}more\n` });
+    const open = "outside MOSS just now, so it seems to be open there too. Close it there, then move it. The session wasn't moved; it is still on Studio.";
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    more();
+    expect(await go(w, id)).toMatchObject({ state: "failed", why: expect.stringContaining(open) });
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    w.box.broken = (call) => { if (call === "move.place") { w.box.broken = undefined; more(); } };
+    expect(await go(w, id)).toMatchObject({ state: "failed", why: expect.stringContaining(open) });
+    expect([everything(join(w.p.b.userHome, "MOSS")), everything(join(w.p.b.userHome, ".codex"))]).toEqual([[], []]);
+    oneKeeper(w, id, "Studio");
+    // What the person says to it in MOSS meanwhile is no such thing.
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    await say(w, id, "One more.");
+    await idle(w, id, 2);
+    more();
+    expect((await go(w, id)).state).toBe("done");
+  });
+
+  test("pictures the agent keeps apart are said before the press", async () => {
+    const w = world();
+    const { id } = await begun(w, `${JSON.stringify({ type: "response_item", payload: {}, images: [{ digest: "ab" }] })}\n`);
+    w.moves.start(id, "Laptop", false);
+    expect(await settled(w, id, "ready", "failed")).toMatchObject({ state: "ready", left: ["fake keeps the pictures of this conversation apart from it, so its agent won't see the earlier ones on Laptop."] });
+  });
+
+  test("moved back, it goes on on what came, and the older copy is kept beside it", async () => {
+    const w = world();
+    const { id, sid } = await begun(w);
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    expect((await go(w, id)).state).toBe("done");
+    await idle(w, id, 2, w.there.host);
+    put(w.p.b.userHome, { [rel(sid)]: line(sid, "said there\n") });
+    w.there.moves.start(id, "Studio", false);
+    await settled(w, id, w.there.moves, "ready", "failed");
+    expect((await go(w, id, w.there.moves)).state).toBe("done");
+    const here = everything(join(w.p.a.userHome, ".codex/sessions")).map((f) => f.split("/").at(-1)!);
+    expect(here.map((f) => f.replace(/\d+$/, "#"))).toEqual([`rollout-2026-12-24T10-00-00-${sid}.jsonl`, `rollout-2026-12-24T10-00-00-${sid}.jsonl.superseded-#`]);
+    expect(here.map((f) => readFileSync(join(w.p.a.userHome, ".codex/sessions/2026/12/24", f), "utf8"))).toEqual([line(sid, "said there\n"), line(sid)]);
+    expect(readFileSync(join(w.p.b.userHome, rel(sid)), "utf8")).toBe(line(sid, "said there\n"));
+    oneKeeper(w, id, "Studio");
+  });
+
+  test("a conversation that isn't in the agent's own folder any more isn't moved, and that is said before its agent is asked", async () => {
+    const w = world();
+    const { id, sid } = await begun(w);
+    rmSync(join(w.p.a.userHome, rel(sid)));
+    w.moves.start(id, "Laptop", true);
+    expect(await settled(w, id, "failed", "ready")).toMatchObject({ state: "failed", why: expect.stringContaining("fake's record of this session isn't on Studio any more.") });
+    expect(w.host.history(id).filter((r) => r.type === "turn_ended").length).toBe(1);
+  });
+
+  test("the other one can't be heard: a copy to go on with begins as the agent's own copy of the conversation", async () => {
+    const w = world({}, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    const { id, sid } = await begun(w);
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    w.box.lost = (call) => call === "move.take";
+    expect((await go(w, id)).state).toBe("waiting");
+    const as = await w.moves.copy(id);
+    const its = readAgentRecord(w.p.a.mossHome, as)!;
+    expect([its.fork, its.agentSessionId]).toEqual([{ from: sid }, undefined]);
   });
 });
 
@@ -1981,6 +2115,22 @@ describe("a project goes to another environment", () => {
   }
   const go = async (w: W, lead: string, take: string[] = []) => { w.moves.go(lead, take); return settled(w, lead, "done", "failed", "waiting"); };
   const reports = (h: DurableSessionHost, lead: string) => h.history(lead).flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [r.input.agent] : []));
+
+  test("a session of an agent that isn't there stays, and why is said; one whose agent is there goes with its conversation", async () => {
+    const w = world({}, { ownIds: true });
+    const { lead, members: [codex] } = await project(w, "project1") as { lead: string; members: [string] };
+    const sid = readAgentRecord(w.p.a.mossHome, codex)!.agentSessionId!, rel = `.codex/sessions/2026/12/24/rollout-2026-12-24T10-00-00-${sid}.jsonl`;
+    put(w.p.a.userHome, { [rel]: "{}\n" });
+    w.box.others = new Set([codex]);
+    w.box.noAgent = ["Laptop"];
+    expect((await ready(w, lead)).project).toMatchObject({ sessions: 0, stays: [{ session: codex, why: "program", agent: "fake, which isn't on Laptop" }] });
+    w.moves.stop(lead);
+    w.box.noAgent = [];
+    expect((await ready(w, lead)).project).toMatchObject({ sessions: 1, stays: [] });
+    expect((await go(w, lead)).state).toBe("done");
+    expect(readFileSync(join(w.p.b.userHome, rel), "utf8")).toBe("{}\n");
+    oneKeeper(w, codex, "Laptop");
+  });
 
   test("its sessions go together: one copy of a folder they share, nobody starts a turn, and the project is there from then on", async () => {
     const w = world({ a: says("One.", "Two.", "Three.", "Four.", "Five.", "Six."), b: says("There.", "Again.", "More.", "Yes.") }, { ownIds: true });
