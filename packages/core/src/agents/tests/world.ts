@@ -77,6 +77,8 @@ export interface WorldOptions {
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** `Suggest`. */
+  suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   quirks?: AgentQuirks;
@@ -253,6 +255,7 @@ export class World {
       ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+      ...(o.suggest ? { suggest: o.suggest } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,
