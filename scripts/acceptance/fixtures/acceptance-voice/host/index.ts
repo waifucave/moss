@@ -62,6 +62,8 @@ export const TALK_HEARD = "Say hello to the talk";
 /** What it says it cost. */
 export const TALK_COST = 0.12;
 const TALK_ASK_BYTES = 38_400;
+/** An answer's half seconds: long enough for a picture in light and one in dark. */
+const TALK_PIECES = 16;
 
 interface StandIn { out: ReadableStreamDefaultController<Uint8Array>; heard: number; asked: number; said: Map<string, string>; timers: Set<ReturnType<typeof setTimeout>> }
 const standIns = new Map<string, StandIn>();
@@ -75,7 +77,7 @@ function put(t: StandIn, kind: 0 | 1, body: Uint8Array): void {
 }
 const say = (t: StandIn, event: Record<string, unknown>): void => put(t, 0, new TextEncoder().encode(JSON.stringify(event)));
 
-/** The `moss.voice.conversations` entry's `talk`: it writes down the same words whatever it hears, and speaks an answer as three seconds of the tone. No key, no network. */
+/** The `moss.voice.conversations` entry's `talk`: it writes down the same words whatever it hears, and speaks an answer as eight seconds of the tone. No key, no network. */
 export const talk = {
   async open(args: { talk: string }): Promise<ReadableStream<Uint8Array>> {
     return new ReadableStream<Uint8Array>({
@@ -106,8 +108,8 @@ export const talk = {
     t.said.set(args.answer, words);
     if (args.text !== undefined) say(t, { type: "words", who: "voice", text: words });
     if (args.end === true) {
-      for (let p = 0; p < 6; p++) put(t, 1, tone(p * LONG.seconds * SAMPLE_RATE, LONG.seconds));
-      t.timers.add(setTimeout(() => say(t, { type: "answered", id: args.answer, how: "heard", heard: words, unheard: "" }), 6 * LONG.seconds * 1_000));
+      for (let p = 0; p < TALK_PIECES; p++) put(t, 1, tone(p * LONG.seconds * SAMPLE_RATE, LONG.seconds));
+      t.timers.add(setTimeout(() => say(t, { type: "answered", id: args.answer, how: "heard", heard: words, unheard: "" }), TALK_PIECES * LONG.seconds * 1_000));
     }
     return { on: true };
   },

@@ -1134,11 +1134,12 @@
 
 /* The wave stands 36 from the microphone, as Stop does on its other side. */
 .cl-composer__wave {
-  display: contents;
+  display: inline-flex;
+  flex: none;
 }
 
-.cl-composer__wave:not([data-alone]) + * {
-  margin-left: 4px;
+.cl-composer__wave:not([data-alone]) {
+  margin-right: 4px;
 }
 
 /* The messages that wait for the turn's end: one quiet line each, over the box. */

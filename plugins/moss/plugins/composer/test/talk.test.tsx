@@ -85,6 +85,19 @@ test("moved here, it says from where until there are words; refused, what it say
   expect([screen.getByText("Relay retries"), screen.getByText("This session runs on Laptop.")]).toHaveLength(2);
 });
 
+test("while a talk is open the line stands right over the box: no messages to write next between them", () => {
+  const next = { messages: ["Add a test"], onPick: () => undefined };
+  const box = (talk?: ComposerTalkNow) => render(<Composer botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} next={next} {...(talk !== undefined ? { talk } : {})} />);
+  box();
+  expect(screen.getByText("Add a test")).toBeDefined();
+  cleanup();
+  box({ since: 0, phase: "listening" });
+  expect(screen.queryByText("Add a test")).toBeNull();
+  cleanup();
+  box({ since: 0, phase: "over", costUsd: 0.12 });
+  expect(screen.getByText("Add a test")).toBeDefined();
+});
+
 test("the wave stands beside the microphone, and alone while a talk has it", () => {
   setup();
   expect([screen.getByText("Wave"), screen.getByText("Dictate")]).toHaveLength(2);

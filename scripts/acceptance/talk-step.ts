@@ -81,7 +81,13 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     switchTo(true);
     await until("the wave in the box once talks are switched on", 30_000, () => find(WAVE));
     if ((await line()).length > 0) fail("a line stands over the box before a talk is open");
-    done.push("the wave came with the switch");
+    // Beside the microphone as in the look reference: the middles 36 apart.
+    const apart = await until("the wave 36 from the microphone", 10_000, async () => {
+      const [w, m] = [await find(WAVE), await find(".cl-composer .cl-voice-talk__button")];
+      return w !== undefined && m !== undefined && Math.abs(m.x - w.x - 36) <= 1 ? m.x - w.x : undefined;
+    }, async () => `${(await find(".cl-composer .cl-voice-talk__button"))?.x} less ${(await find(WAVE))?.x}`);
+    await picture(ctx, "talk-button");
+    done.push(`the wave came with the switch, ${Math.round(apart)} from the microphone`);
 
     await press(WAVE);
     await says("Listening");

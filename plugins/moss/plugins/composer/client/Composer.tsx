@@ -710,7 +710,7 @@ export function Composer(props: ComposerProps) {
       {planNote && <PlanNoteLine {...planNote} />}
       {talk && <Talk {...talk} />}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
-      {next && (
+      {next && !talks && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>
           {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
         </div>

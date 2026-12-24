@@ -90,7 +90,7 @@ describe("a talk's host half", () => {
   test("nobody set up, one picked that is gone, no microphone, nothing that plays: it ends with a sentence, and the engine is told", async () => {
     const cases: [Parameters<typeof world>[0], string, ((w: ReturnType<typeof world>) => void)?][] = [
       [{ notReady: { "moss/fish-audio": "add your Fish Audio key in Settings first" } }, "Fish Audio: add your Fish Audio key in Settings first."],
-      [{ chosen: "moss/gone#x#y" }, "What you picked to talk through isn't installed or is turned off. Settings, Voice has the others."],
+      [{ chosen: "moss/gone#x#y" }, "What you picked to talk through isn't installed or is turned off."],
       [{}, "MOSS may not use the microphone.", (w) => w.host.failed("talk_1", "MOSS may not use the microphone.")],
       [{ noSound: true }, "Nothing here can play its voice right now. Try again in a moment."],
     ];

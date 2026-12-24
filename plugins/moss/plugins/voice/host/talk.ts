@@ -127,7 +127,7 @@ export class TalkHost {
 
   async #holder(all: Holder[], chosen: string | undefined): Promise<Holder> {
     const mine = chosen === undefined ? undefined : all.find((h) => h.id === chosen);
-    if (chosen !== undefined && mine === undefined) throw new Error("What you picked to talk through isn't installed or is turned off. Settings, Voice has the others.");
+    if (chosen !== undefined && mine === undefined) throw new Error("What you picked to talk through isn't installed or is turned off.");
     let why: string | undefined;
     for (const h of mine !== undefined ? [mine] : all.filter((x) => x.model.words === "agent")) {
       const not = await this.#whyNot(h);
