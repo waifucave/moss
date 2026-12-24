@@ -224,7 +224,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
   const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number) => void>();
-  const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "strip", title: c.title })) });
+  const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "conversation", title: c.title })) });
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
     view: async () => withCards(engine.view()), onView: (fn) => { views.add(fn); return () => views.delete(fn); }, showing: () => {}, pendingShow: async () => undefined, onShow: none,

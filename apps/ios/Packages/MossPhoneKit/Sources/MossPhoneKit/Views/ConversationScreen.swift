@@ -54,7 +54,7 @@ public struct ConversationScreen: View {
     @State private var userScrolling = false
     @State private var leftInitialPosition = false
     private var followsEnd: Bool {
-        atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
+        atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil))
     }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
@@ -130,6 +130,9 @@ public struct ConversationScreen: View {
         return cards.privateEntries.prompts.filter { $0.bot == topBot.id }
     }
 
+    /// The permission card in the message box: one at a time, the oldest first.
+    private var asking: Card? { waitingCards.min { $0.issuedAt < $1.issuedAt } }
+
     private var waitingCards: [Card] {
         cards.cards.filter { c in
             switch model.source {
@@ -152,7 +155,7 @@ public struct ConversationScreen: View {
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
           // arrived after the scroll view took its first position would sit below the fold, heading first.
           Group {
-            if model.initialLoadFailed && waitingCards.isEmpty && privateRequests.isEmpty {
+            if model.initialLoadFailed && privateRequests.isEmpty {
                 DaybreakConnecting(failed: true, retry: { await model.load(); await cards.load() })
             } else if !(model.loaded && cards.loaded) {
                 DaybreakConnecting(loading: "Opening the conversation", retry: { await model.load(); await cards.load() })
@@ -184,13 +187,6 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }).equatable()
                     }
-                    let pending = waitingCards
-                    ForEach(pending) { card in
-                        CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
-                            .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
-                            .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
-                            .id(card.id)
-                    }
                     // A question whose message isn't among the loaded ones stands at the end.
                     if let q = chatQuestion, !model.messages.contains(where: { $0.question?.callId == q.callId }) {
                         HStack { answering(q); Spacer(minLength: 0) }
@@ -211,7 +207,7 @@ public struct ConversationScreen: View {
                                     .accessibilityAddTraits(.updatesFrequently)
                                     .accessibilityIdentifier("bot-turn-dots")
                             } else {
-                                TurnBubble(tool: pending.isEmpty && !model.reconnecting ? model.activeTool : nil)
+                                TurnBubble(tool: waitingCards.isEmpty && !model.reconnecting ? model.activeTool : nil)
                                     .accessibilityElement(children: .ignore)
                                     .accessibilityLabel(model.turnLine ?? "\(speaker) is \(botMood.rawValue)")
                                     .accessibilityAddTraits(.updatesFrequently)
@@ -220,7 +216,7 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
+                        .padding(.top, ChatRhythm.extra(after: model.messages.last?.role, before: .bot))
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -301,7 +297,6 @@ public struct ConversationScreen: View {
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
             .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .alignment)
-            .cardViewport(cards, covered: composerCovering)
             .task(id: model.loaded && cards.loaded ? scrollTarget : nil) {
                 guard model.loaded, cards.loaded, let target = scrollTarget else { return }
                 while !Task.isCancelled, model.hasEarlier, !model.messages.contains(where: { $0.id == target }) {
@@ -364,20 +359,6 @@ public struct ConversationScreen: View {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
-            // A small card (`AccessCard`) that comes in at the end stands wholly over the message field: its answers are never behind it.
-            .onChange(of: waitingCards.last.flatMap { $0.about == nil ? nil : $0.id }, initial: true) { _, small in
-                if small != nil, atEnd, !startsAtTop, scrollTarget == nil { showWhole("end", proxy, nil) }
-            }
-            // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
-            // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
-            // read down to its end, which is what the model counts.
-            .onChange(of: cards.opened) { old, new in
-                guard let id = new.first(where: { $0.value.count > (old[$0.key]?.count ?? 0) })?.key else { return }
-                Task { @MainActor in
-                    await FrameClock.presented()
-                    proxy.scrollTo(id, anchor: .top)
-                }
-            }
             .overlay {
                 if model.openThread != nil {
                     let thread = model.thread
@@ -417,14 +398,14 @@ public struct ConversationScreen: View {
                             if model.gone {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
-                            } else if model.kind != .bot, let q = model.question {
+                            } else if model.kind != .bot, asking == nil, let q = model.question {
                                 CodeQuestionView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                                                  onSkip: { drawn in await model.skipQuestion(drawn) })
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
                                 ComposerView(model: model, placeholder: model.openThread != nil ? "Reply" : topBot.map { "Message " + $0.name } ?? model.placeholder,
-                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) })
+                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) }, asking: asking, cards: cards)
                                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
                         }

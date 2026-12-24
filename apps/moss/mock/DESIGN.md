@@ -283,3 +283,13 @@ An agent's end ("Codex finished", "crashed", "needs sign-in"), its messages whil
 
 To build: the card must come from the start itself, whether or not the bot writes one (today only a bot's own session block draws it); the engine's messages stop reaching the chat at their source (`messageOf`, `CoreBinding.item`; in the mockup the windows leave them out: `isShown`, `ChatMessage.forBot`), and count for no unread mark and no notification; "Codex wasn't started: …" is still shown, not decided; their tests.
 
+## Permission cards (all devices, the owner's word, 2026-12-24)
+
+Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. The same width, sides and corners (23) as the box, 16 inside; one ground: the box's glass on the iPad and the iPhone, the page's plain card ground on the Mac (`--surface`). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
+
+The sentence of what is asked ("Pip wants to send the moved invitation.") is in the messages' size and the full text colour, not a small grey line; behind the bell too. A bot's command doesn't hold it up and never expires, so its card names no time.
+
+Questions stay in the chat. In MOSS Code on the iPhone and the iPad (the same screen) a session's card does this too, and stands before a question. Not changed: MOSS Code on the Mac, the small panel in the menu bar, and the card that compares a new device.
+
+To build: on the Mac the card is the engine's sealed page, whose press check reads what lies round it (`press.ts`): the box has no filter and a solid ground while it is one, and only the frame's height moves; the card's page says its own title in the box (in the mockup it asks where it stands). One page a card: behind the bell and in the box at once needs two, or the bell opens the chat. Moving between bots with a card waiting grows the box again. While a card that holds nobody up waits, nothing can be written to that bot until it is answered: told to the owner. Tests that look for a card in the chat.
+

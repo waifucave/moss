@@ -72,6 +72,11 @@ struct ComposerView: View {
     let placeholder: String
     /// The bot's colour; a coding session has none.
     var accent: String? = nil
+    /// A permission card that waits: the box becomes it, and is the message box again once it is answered.
+    var asking: Card? = nil
+    var cards: CardsModel? = nil
+    /// The keys were up when the card came: they come back with the field.
+    @State private var backToKeys = false
 
     private enum Page { case rows, plugins }
 
@@ -217,11 +222,16 @@ struct ComposerView: View {
         // The 3× pill is 138 px high with 72 px margins. Open, its 300 px
         // height comes from 18 + 22 + 12 + 44 + 4 pt, growing with the field.
         let resting: CGFloat = 46
-        return fieldBody
+        return Group {
+            if let asking, let cards {
+                PermissionBox(card: asking, cards: cards, accent: accent, covered: showPhotos || showFiles || showCamera || shown != nil)
+                    .id(asking.id).transition(.opacity)
+            } else { fieldBody.transition(.opacity) }
+        }
         .padding(.vertical, (textSize.isAccessibilitySize || spoken) && !tall ? 6 : 0)
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
-               maxHeight: tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
+               maxHeight: asking != nil || tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
@@ -231,6 +241,10 @@ struct ComposerView: View {
         .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : spoken ? ComposerMetrics.spokenRadius : grows ? 23 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
+        .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.35), value: asking?.id)
+        .onChange(of: asking?.id) { old, new in
+            if old == nil { backToKeys = keyboardUp } else if new == nil, backToKeys { backToKeys = false; focused = true }
+        }
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
         .background {
             if twoRow {
@@ -300,6 +314,28 @@ struct ComposerView: View {
                             computerName: model.computerName, note: model.permissionNote, onDone: { showPermissionSheet = false })
         }
         .sheet(isPresented: $showConfirmMock) { AutomaticConfirmation(onConfirm: { showConfirmMock = false }, onCancel: { showConfirmMock = false }) }
+    }
+
+    /// A permission card in the message box: the box grows to what the card needs, up to a part of the page, past which it scrolls inside. It is
+    /// a surface of its own for the card's "was it read".
+    private struct PermissionBox: View {
+        let card: Card, cards: CardsModel, accent: String?, covered: Bool
+        @State private var height: CGFloat = 46
+        @Environment(\.pageBounds) private var bounds
+        @Environment(\.accessibilityReduceMotion) private var still
+        var body: some View {
+            ScrollView {
+                CardView(card: card, in: cards, accent: accent).inTheBox().padding(16)
+                    .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { new in
+                        withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.35)) { height = new }
+                    }
+                    .cardContent()
+            }
+            .cardViewport(cards, covered: covered)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(height, (bounds.isEmpty ? 700 : bounds.height) * 0.62))
+            .clipShape(.rect(cornerRadius: 23, style: .continuous))
+        }
     }
 
     private var fieldBody: some View {

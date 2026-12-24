@@ -1100,3 +1100,10 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .file-tile { display: grid; place-items: center; box-sizing: border-box; background: linear-gradient(var(--file-bg), var(--file-bg)), var(--surface); color: var(--file-text); }
 .sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .sent-files .reply-files__img { box-sizing: border-box; width: 120px; height: 120px; object-fit: cover; }
+
+/* A permission card in the message box: the box grows into it and wears a solid ground, for words that ask for a yes are read on nothing else. */
+.conversation[data-floating] .composer__box[data-asking] { display: block; min-height: 46px; padding: 0; overflow: hidden; background: var(--surface); backdrop-filter: none; }
+.box-card { padding: 16px; }
+.box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
+.box-card .card__said { padding: 12px 0 0; }
+@media (prefers-reduced-motion: reduce) { .box-card iframe { transition: none; } }

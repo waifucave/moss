@@ -551,7 +551,7 @@ public enum SampleData {
 
     public static let cards: [Card] = [
         Card(id: "card_0a1b2c3d", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "routine",
-             issuedAt: ago(150), expiresAt: now + 450_000, hash: String(repeating: "a", count: 64),
+             issuedAt: ago(150), expiresAt: .max, hash: String(repeating: "a", count: 64),
              fields: [
                 "title": .text("Run a command?"),
                 "what": .text("Alpha wants to clear the old build folder."),

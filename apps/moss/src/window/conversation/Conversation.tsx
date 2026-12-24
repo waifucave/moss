@@ -448,6 +448,8 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   useEffect(followTables, []);
   useEffect(() => (scroller.current === null || props.compact ? undefined : followCorners(scroller.current)), [props.compact]);
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
+  /** The permission card in the message box: one at a time, the oldest first. */
+  const waitingCard = props.cards.find((c) => c !== comparison);
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (
     <main className="conversation" hidden={props.away} style={props.compact ? undefined : { ...conversationChrome(), /* The bubbles and the message box share their edges, as on the iPad. */ "--cl-transcript-inset": "0px", ...(accent !== undefined && accent !== "ink" ? { "--user-bg": bubbleFill(accent) ?? appearance.color, "--user-text": "#FFFFFF" } : {}) } as CSSProperties} data-floating={props.compact ? undefined : ""} data-col="conversation" aria-label={`${props.bot.name}'s conversation`} {...(props.compact ? {} : right.on)}>
@@ -475,7 +477,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
         <OpenThread.Provider value={openThread}><Before take={take}>{timeline}</Before></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
-        {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
+        {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
         <div />
       </div>
@@ -487,7 +489,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, e)}
         onReply={(by) => { const { message } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
-      <Composer small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? inThread.at(-1)!.id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer {...(waitingCard !== undefined && !props.compact ? { card: waitingCard } : {})} small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? inThread.at(-1)!.id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
     </main>
   );
@@ -976,11 +978,25 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { /** A permission card that waits: the box becomes it, and is the message box again once it is answered. */ card?: CardRow; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; onAnswered?: () => void; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
   const field = useRef<HTMLTextAreaElement>(null);
+  /** How high the box stands: what a card in it grows from, and what the box goes back from. */
+  const boxHigh = useRef(46), asked = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const box = props.dock.current?.querySelector<HTMLElement>(".composer__box"), was = asked.current;
+    asked.current = props.card?.id;
+    if (!box) return;
+    if (was !== undefined && props.card === undefined) {
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) box.animate([{ height: `${boxHigh.current}px` }, { height: `${box.offsetHeight}px` }], { duration: 350, easing: "cubic-bezier(0.2, 0, 0, 1)" });
+      field.current?.focus({ preventScroll: true });
+    }
+    const watch = new ResizeObserver(() => { boxHigh.current = box.offsetHeight; });
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [props.card?.id]);
   // The draft is kept per bot in main (the same store the menu-bar panel uses): it outlives a reload of this
   // window's document, and switching bots puts that bot's own draft in the box, never another's words.
   useEffect(() => {
@@ -1144,7 +1160,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
           ))}
         </div>
       ) : null}
-      <UltraThinMaterial surface="composer" className="composer__box">
+      <UltraThinMaterial surface="composer" className="composer__box" {...(props.card !== undefined ? { "data-asking": "" } : {})}>
+        {props.card !== undefined ? <CardFrame key={props.card.id} card={props.card} boxed height={Math.max(14, boxHigh.current - 32)} room={Math.round(window.innerHeight * 0.62)} /> : <>
         {!props.compact && (images.length > 0 || files.length > 0) ? (
           <div className="staged" role="list" aria-label="Attached">
             {images.map((i) => <Staged key={i.id} item={i} onRemove={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }} />)}
@@ -1189,6 +1206,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
           {props.compact ? <MossIcon name="arrow-up" size={16} /> : <ReturnSign size={22} />}
         </button>
         )}
+        </>}
       </UltraThinMaterial>
     </div>
   );

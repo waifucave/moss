@@ -33,6 +33,9 @@ public struct CardView: View {
     /// It stands under a line that says its title (`NotificationsSheet`): no title, and no ground of its own.
     private var under = false
     func underItsTitle() -> Self { var copy = self; copy.under = true; return copy }
+    /// It stands in the message box (`PermissionBox`), whose ground it wears.
+    private var boxed = false
+    func inTheBox() -> Self { var copy = self; copy.boxed = true; return copy }
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
     @Environment(\.nowMs) private var nowOverride
@@ -69,7 +72,7 @@ public struct CardView: View {
                     .task(id: card.id) { await wantIcon() }
             } else { whole }
         }
-        .modifier(CardGround(bare: under))
+        .modifier(CardGround(bare: under || boxed))
         // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).
         .accessibilityElement(children: .contain)
     }
@@ -84,7 +87,7 @@ public struct CardView: View {
                         .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                 }
                 ForEach(card.lines, id: \.self) { name in
-                    if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.subheadline).foregroundStyle(Theme.subtle) }
+                    if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.body).foregroundStyle(Color.primary) }
                 }
             }
             ForEach(card.bodyFields, id: \.self) { name in
