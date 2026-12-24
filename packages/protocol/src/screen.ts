@@ -104,7 +104,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { AnyPluginId, ComputerName, Ok } from "./common";
+import { AnyPluginId, ComputerName, Ok, ViewerRelayed, Whose } from "./common";
 import { LinkPath } from "./devices";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -274,9 +274,9 @@ export type ScreenEndReason = z.infer<typeof ScreenEndReason>;
 export const SCREEN_LINK_METHODS = {
   screenDisplays: defineMethod({
     name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({}),
-    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional(), /** What can't be done from elsewhere while no one is at this computer, one plain sentence each. */ away: ScreenAway.optional() }),
-    doc: "This computer's displays another of the person's devices may watch.",
+    params: z.object({ ...Whose }),
+    result: z.object({ /** Whose they are. One whose MOSS is older doesn't say it, and knows no `computer`: then they are its own. */ computer: utf16(128).optional(), displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional(), /** The computer's own kind, from the engine's platform; a computer that doesn't say is read as a Mac. */ os: ScreenOs.optional(), /** What can't be done from elsewhere while no one is at this computer, one plain sentence each. */ away: ScreenAway.optional() }),
+    doc: "The displays of this environment, or of another one (`computer`), that another of the person's devices may watch.",
   }),
   screenWatch: defineMethod({
     /** Starts watching a display from the calling device, whose id the core takes from the authenticated link (never from
@@ -288,6 +288,7 @@ export const SCREEN_LINK_METHODS = {
       preview: z.literal(true).optional(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+      ...Whose, ...ViewerRelayed,
     }),
     result: z.object({
       stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
@@ -301,7 +302,7 @@ export const SCREEN_LINK_METHODS = {
   }),
   screenStop: defineMethod({
     name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,
-    params: z.object({ stream: utf16(128, 1) }), result: Ok,
+    params: z.object({ stream: utf16(128, 1), ...Whose }), result: Ok,
     doc: "Ends the calling device's own screen session.",
   }),
 } as const;

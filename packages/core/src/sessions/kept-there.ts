@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
@@ -29,6 +29,8 @@ export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z
   once: z.string().regex(/^[0-9a-f]{24}$/).optional(),
   /** What the engine starts for a session whose agent asked (`MethodContext.by`, `.named`). */
   startedBy: z.object({ session: SessionId, atMost: z.enum(LEVELS) }).optional(), named: z.object({ title: z.string().max(400).optional() }).optional(),
+  /** The person's message: its device, when it was sent, and what a talk says of it (`MethodContext.sent`). */
+  sent: DEVICES_METHODS.peerSessionDeliver.params.pick({ device: true, sentAt: true, spoken: true }).optional(),
 });
 export type KeptAct = z.infer<typeof KeptAct>;
 
@@ -60,6 +62,11 @@ export interface KeptThereOptions {
   log?(line: string): void;
 }
 
+/** The sessions an agent runs in. */
+const AGENTS: ReadonlySet<string | undefined> = new Set(["coding", "agent"]);
+
+const listed = (v: SessionView): boolean => AGENTS.has(v.kind) && (v.kind === "agent") === (v.bot !== undefined);
+
 /** Waits until a session another environment keeps is listed here; false when it isn't in that time. */
 export function listedHere(host: Pick<DurableSessionHost, "get" | "watch">, id: string, ms = LIST_WAIT_MS): Promise<boolean> {
   if (host.get(id) !== undefined) return Promise.resolve(true);
@@ -86,8 +93,8 @@ export class KeptThere {
   /** The other environment that keeps and runs this session; undefined for one kept here. */
   keeper(id: string): string | undefined { return this.o.host.runsElsewhere(id) ? this.o.host.get(id)?.computer : undefined; }
 
-  /** The same for a coding session alone, whose acts are done where it is kept; undefined too where no environment can be asked. */
-  acts(id: string): string | undefined { return this.asks && this.o.host.get(id)?.kind === "coding" ? this.keeper(id) : undefined; }
+  /** The same for a coding session and a bot's agent alone, whose acts are done where it is kept; undefined too where no environment can be asked. */
+  acts(id: string): string | undefined { return this.asks && AGENTS.has(this.o.host.get(id)?.kind) ? this.keeper(id) : undefined; }
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
@@ -144,11 +151,13 @@ export class KeptThere {
   send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
 
   /** A picture kept beside the session there; its place there. */
-  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> { return (await this.ask(computer, "picture.put", p) as { path: string }).path; }
+  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> {
+    return (await this.carry(computer, SESSIONS_METHODS.sessionStageImage.name, p, () => this.ask(computer, "picture.put", p), "session") as { path: string }).path;
+  }
 
   /** A file that lies here, taken to the session there; its place there. */
   file(computer: string, id: string, file: { path: string; name: string }): Promise<string> {
-    return putThere((p: PutFile) => this.ask(computer, "file.put", p) as Promise<{ upload: string; path?: string }>, id, file);
+    return putThere((p: PutFile) => this.carry(computer, SESSIONS_METHODS.sessionPutFile.name, p, () => this.ask(computer, "file.put", p), "session") as Promise<{ upload: string; path?: string }>, id, file);
   }
 
   /** What `computer` says of a file the session's conversation names. */
@@ -158,7 +167,7 @@ export class KeptThere {
   made(computer: string, q: Record<string, unknown>): Promise<unknown> { return this.ask(computer, "session.made", q); }
 
   /** A session `computer` keeps, deleted there; the person was asked here (deletion/session-rpc.ts). */
-  async delete(computer: string, id: string): Promise<void> { await this.ask(computer, "session.delete", { id }); }
+  async delete(computer: string, id: string): Promise<void> { await this.carry(computer, SESSIONS_METHODS.sessionDelete.name, { id }, () => this.ask(computer, "session.delete", { id }), "session"); }
 }
 
 /** What another environment tells of a list it is asked for: that it changed, as the event a window here reads it again by. */
@@ -187,7 +196,7 @@ const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d ===
 
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by, once, startedBy, named } = KeptAct.parse(raw);
+  const { method, params, phone, by, once, startedBy, named, sent } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -198,10 +207,10 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     as = { kind: "user", client: by.client, device: by.device };
   }
   // (A project is its main session.)
-  const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
+  const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key!] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (!AGENTS.has(o.host.get(id)?.kind) || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
@@ -211,7 +220,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   try {
     return await doneOnce(o.host).run(once, async () => run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }),
     }));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
@@ -241,9 +250,8 @@ export const Offered = z.object({
 /** Changes of the same moment go in one call. */
 const OFFER_SOON_MS = 300;
 
-/** The list: every coding session this environment keeps is listed on the person's others under it, older ones and archived ones too, and
- *  what they keep is listed here. The conversation isn't in it: that comes when the session is first opened. A bot's agents' sessions stay
- *  where their bot is. */
+/** The list: every coding session and every bot's agent this environment keeps is listed on the person's others under it, older ones and archived
+ *  ones too, and what they keep is listed here. The conversation isn't in it: that comes when the session is first opened. */
 export class SessionLists {
   readonly #said = new Map<string, string>();
   readonly #due = new Set<string>();
@@ -274,7 +282,7 @@ export class SessionLists {
     });
   }
 
-  #mine(v: SessionView): boolean { return v.kind === "coding" && v.bot === undefined && this.o.host.keptHere(v.id); }
+  #mine(v: SessionView): boolean { return listed(v) && this.o.host.keptHere(v.id); }
 
   /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. */
   up(computer: string): Promise<void> {
@@ -303,7 +311,7 @@ export class SessionLists {
   hear(computer: string, raw: unknown): { ok: true } {
     const { sessions, all } = Offered.parse(raw);
     for (const { view, meta } of sessions) {
-      if (view.kind !== "coding" || view.bot !== undefined || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
+      if (!listed(view) || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
       this.o.host.listAs(view, meta as HandedMeta, computer);
     }
     if (all !== undefined) this.o.host.listNoMore(computer, new Set(all));

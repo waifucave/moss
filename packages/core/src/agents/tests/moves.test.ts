@@ -115,7 +115,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
         if (call === "session.act" && box.stepByStep === true && String(params["method"]).startsWith("agent.")) throw new OlderPlace("refused", `${c}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`);
         if (call === "session.file") box.asked.push(`${c} ${params["preview"] === true ? "preview" : params["offset"] === undefined ? "look" : "read"}`);
         if (call === "session.act") box.broken?.(call, c, params);
-        if (call === "session.delete" && box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
+        if ((call === "session.delete" || params["method"] === "session.delete") && box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
         const r = await place.ask(c, call, params);
         if (call === "session.act" && box.lost?.(String(params["method"])) === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
         return r;
@@ -177,7 +177,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const halves = new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? PHONES_RECORD : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), self: () => ({ name: w.computer, level: w.level }), record: (id) => (id === PHONE ? PHONES_RECORD : undefined) }, raw, peer), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), beginAgent: (raw) => over.beginAgent(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: halves,
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -223,7 +223,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     // (As the daemon answers for its own: what this computer's app would be told.)
     place.answersFor({ backends: () => starts["agent.backends"]!({}, { caller: { kind: "user", client: "app" } } as never), options: async (backend: string) => ({ backend, known: false, models: [] }) } as never);
     // (The other environment's app has none of it: what is started there from here runs on these same handlers.)
-    for (const name of ["agent.start", "agent.backends", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.sideChat", "session.branch"]) methods[name] = starts[name]! as MethodHandler;
+    for (const name of ["agent.start", "agent.backends", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy", "session.sideChat", "session.branch", "session.putFile"]) methods[name] = starts[name]! as MethodHandler;
     const begins = doored(starts as Record<string, MethodHandler>, () => there, (device) => device === "paired" || device === PHONE, undefined, undefined, { done: { ...startedThere({ there: () => there }), ...movings.done }, where: movings.where, listed: (id) => host.get(id) !== undefined }) as typeof starts;
     const call = (method: string, params: unknown) => begins[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
@@ -685,7 +685,7 @@ describe("a session moved", () => {
       await idle(w, id, 2, w.there.host);
       await following(w, id);
       const act = (method: string, params: Record<string, unknown>) => w.place.ask("Laptop", "session.act", { method, params }).then(() => "done", (e: Error) => e.message);
-      expect(await act("session.send", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
+      expect(await act("session.attach", { id })).toBe("Laptop's MOSS is older, so this can't be done on it from here. Update MOSS there.");
       expect(await act("session.interrupt", { id: "agent_nobody" })).toBe("That session isn't here.");
       // Studio keeps none of it now: asked by Laptop, it does nothing.
       expect(await w.there.place.ask("Studio", "session.act", { method: "session.interrupt", params: { id } }).then(() => "done", (e: Error) => e.message)).toBe("That session isn't here.");
@@ -1561,7 +1561,7 @@ describe("what a moved session made", () => {
     w.p.b.level = "read-only";
     w.box.answer!(true);
     await waitFor(() => w.box.cards.length === 3, "asked once more");
-    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is made there from another environment. Nothing was deleted on this environment.");
+    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is changed there from another environment. Nothing was deleted on this environment.");
     w.p.b.level = "automatic";
     w.box.answer!(true);
     await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");
@@ -1803,6 +1803,15 @@ describe("every coding session on every environment", () => {
     // Named here: it is named there, and the other way round.
     await w.press("session.organize", { id, edit: { title: "The chair" } });
     await waitFor(() => w.there.host.get(id)?.title === "The chair", "named there too");
+  });
+
+  test("a bot's agent is listed on the other too, under where it runs and as its bot's, and read there once it is opened", async () => {
+    const w = world({ a: [[{ say: "Looked." }]] });
+    await link(w);
+    const { sessionId: id } = await w.p.a.delegate();
+    await waitFor(() => w.there.host.get(id)?.status === "idle", "Laptop lists it");
+    expect(w.there.host.get(id)).toMatchObject({ kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", title: "Fix the tests", listed: true });
+    expect(words(await w.there.press("session.history", { id, limit: 50 }))).toContain("Looked.");
   });
 
   test("opened, its conversation comes, and what is said there follows; one never opened is sent nothing", async () => {

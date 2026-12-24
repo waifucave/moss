@@ -816,6 +816,7 @@ public actor CoreEngineClient: EngineClient {
         }
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
+        FetchedFiles.clear()
 
         // Another entry stands in the same store: only this environment's record goes.
         let shared = idx.slots.contains { $0.prefix == removed.prefix }
@@ -1193,6 +1194,7 @@ public actor CoreEngineClient: EngineClient {
         // Nothing of that computer stays in this app's own settings either (the pinned bots were its bots).
         DefaultsPinStore.clear()
         DefaultsBarStore.clearAll()   // the tab bar named that computer's sessions
+        FetchedFiles.clear()
         clearActiveState()
         pairings = [:]
     }
@@ -1208,11 +1210,12 @@ public actor CoreEngineClient: EngineClient {
         app == .moss ? activity.mapValues(\.state) : [:]
     }
 
-    public func routines(bot: String) async throws -> [PhoneRoutine] {
+    public func routines(bot: String) async throws -> RoutineListing {
         let c = try await link()
-        let list = try await c.routines(bot: bot)
+        var list = try await c.routines(bot: bot)
         guard conn === c else { throw RoutineListUnavailable() }
-        return list.filter { $0.bot == bot }
+        list.routines.removeAll { $0.bot != bot }
+        return list
     }
 
     public func bots() async throws -> [Bot] {
@@ -1713,8 +1716,21 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
-        try await notOfferedMapped("session.replyFile") { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
+        try await fileWords { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
     }
+    public func attachedFile(session: String, seq: Int64, file: String) async throws -> Data {
+        try await fileWords { try await link().attachedFile(session: session, seq: UInt64(clamping: seq), file: file) }
+    }
+    /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
+    private func fileWords(_ body: () async throws -> Data) async throws -> Data {
+        do { return try await notOfferedMapped("session.replyFile", body) }
+        catch LinkError.rpc(let code, let words, let data) {
+            if words.isEmpty || code == -32602 { throw LinkError.rpc(code: code, words: words, dataJSON: data) }
+            throw EnvironmentRefused(words: words)
+        }
+    }
+
+    public func keptFiles(_ ids: [String]) async throws -> [KeptFile] { try await link().libraryFiles(ids) }
 
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {

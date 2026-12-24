@@ -28,7 +28,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, OverStateContext, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useDrawing, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -803,6 +803,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A panel that no longer fits goes with its tabs: its filler went away, or this kind of session has no place for it.
   const fits = (id: string) => (id === "session" ? filled.has(id) : filled.has(id) && (kind === undefined || belongsIn({ id }, kind)));
   const closing = kind && settled && answers.every(Boolean) ? [...(column ? ["session"] : []), ...T.kindsOpen(model)].filter((id) => !fits(id) && !(id === "side-chat" && besideAgent === undefined)) : [];
+  // A window that loads again waits for the page and the bar's buttons: which session it is, and what each panel answers.
+  useDrawing(shown === undefined || (kind !== undefined && !(settled && answers.every(Boolean))));
   useEffect(() => {
     if (closing.length > 0) {
       setNote((p) => ({ n: p.n + 1, why: "filler" }));

@@ -12,6 +12,7 @@ import { catalogPointDecl } from "../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../src/auth/secret-store";
 import { Drivers } from "../../src/bots/tests/fixtures";
 import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
+import type { AgentBackend } from "../../src/contracts/agent-backend";
 import { startDaemon, type RunningDaemon } from "../../src/daemon";
 import { MemoryNetwork } from "../../src/links/memory-wire";
 import type { ScreenHelperStart } from "../../src/screen/helper";
@@ -65,7 +66,11 @@ export interface JoinedOptions {
   /** The built `moss-link`, each engine's own on loopback with no relay and no lookup; left out, an in-memory link. */
   linkBinary?: string;
   /** The watched computer's screen helper. */
-  helper: ScreenHelperStart;
+  helper?: ScreenHelperStart;
+  /** The plugins both have. */
+  plugins?: ConstructorParameters<typeof FakePluginRegistry>[0]["plugins"];
+  /** The coding agents an engine has; none left out. */
+  backends?: (name: string) => AgentBackend[];
 }
 
 export interface JoinedEngine { daemon: RunningDaemon; app: AppConn; home: string }
@@ -87,8 +92,8 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
       parts: {
         userHome: user,
         node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
-        bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-        agents: false,
+        bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: structuredClone(o.plugins ?? []) }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
+        agents: { defaultModel: () => "winter-test/calls", backends: () => o.backends?.(name) ?? [] },
         // The watching engine runs from source and has no helper of its own, as a computer without one.
         ...(helper === undefined ? {} : { screen: { helper } }),
       },

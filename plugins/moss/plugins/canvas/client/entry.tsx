@@ -7,12 +7,12 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useCodeRoutines, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useDrawing, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
-import { NewSessionPage } from "./NewSessionPage";
+import { NewSessionPage, type StartChosen } from "./NewSessionPage";
 import { ProjectDialog } from "./ProjectDialog";
 import { projectSource } from "./project-source";
 import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
@@ -73,6 +73,7 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
   // Where the person dragged blocks: read once, written at each drag's end.
   const [places, setPlaces] = useState<Record<string, Point>>({});
   const [placesRead, setPlacesRead] = useState(false);
+  useDrawing(!graph.loaded || !placesRead);
   useEffect(() => {
     let live = true;
     void Promise.resolve(apiRef.current.settings?.get?.("places")).then((raw) => live && setPlaces((was) => ({ ...decodePlaces(raw), ...was })), () => undefined).then(() => { if (live) setPlacesRead(true); });
@@ -178,6 +179,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   coreRef.current = core;
   const send = useUserSend();
   const [kept, setKept] = useKept<string>("new.draft", "");
+  const [chosen, setChosen] = useKept<StartChosen | undefined>("new.chosen", undefined);
   // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
   const empty = useRef(kept === "");
   const { compose } = props;
@@ -204,6 +206,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(about !== undefined ? { library: true } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
+      {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });

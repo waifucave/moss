@@ -88,6 +88,9 @@ const frameKey = (f: Pick<FrameRef, "processId" | "routingId">) => `${f.processI
 /** The window's own spots that offer `when.bot` (and a bot's own plugin's panel for its tab): the `moss` shell says which bot's tab shows (`forBot`). */
 const BOT_FROM_SHELL = new Set(["sidebar", "bar", "bot.side", "panel"]);
 
+/** How long a window keeps showing the old document while the new one draws. */
+export const DRAWN_WITHIN_MS = 5_000;
+
 interface Mount {
   id: string;
   kind: "root" | "frame" | "inline" | "web";
@@ -118,6 +121,8 @@ interface Mount {
   held?: true;
   /** A part of a layer installed after it was served waits to be placed: the document is kept meanwhile (`keepsDocument`). */
   layersWait?: true;
+  /** A window's document loading again, whose root keeps the old one on the screen until this one has drawn (`awaitDrawn`): the wait's own mark. */
+  drawing?: object;
   /** Its hold is one whose work comes back by itself (`useHoldAwake(held, { survivesQuit: true })`): it keeps the frame awake
    *  but is nothing to ask about before a quit, a restart or a close. */
   heldSurvivesQuit?: true;
@@ -705,6 +710,7 @@ export class UiRuntime {
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
+    this.awaitDrawn(m, parentDoc);
   }
 
   private retryAfterGuard(m: Mount, ms: number, why: string): void {
@@ -750,6 +756,33 @@ export class UiRuntime {
     this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
     this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
+    this.awaitDrawn(doc, parentDoc);
+  }
+
+  /** A window's root keeps the old document on the screen until the new one says it has drawn (`reportDrawn`), or until DRAWN_WITHIN_MS is over: then
+   *  the new one takes the place as it is, and the log says so. Loaded again before it had drawn (two plugins one after the other), the first wait goes
+   *  on: the window changes once, and no later than the first load would have had it. */
+  private awaitDrawn(m: Mount, parentDoc: Mount): void {
+    if (parentDoc.kind !== "root" || m.drawing !== undefined) return;
+    const wait = {};
+    m.drawing = wait;
+    const over = () => {
+      if (this.mounts.get(m.id) !== m || m.drawing !== wait) return;
+      delete m.drawing;
+      this.log(`layers: ${m.id} loaded again, but hasn't drawn all it shows after ${DRAWN_WITHIN_MS / 1_000} s: it takes the window all the same`);
+      this.post(parentDoc.id, { type: "child-drawn", child: m.id, late: true });
+    };
+    if (this.opts.later !== undefined) this.opts.later(over, DRAWN_WITHIN_MS);
+    else { const t = setTimeout(over, DRAWN_WITHIN_MS); t.unref?.(); }
+  }
+
+  /** A frame's document has drawn all it shows first. Told on only while its window's root waits for it. */
+  reportDrawn(frame: FrameRef): void {
+    const m = this.requireDoc(frame);
+    if (m.drawing === undefined || m.parent === undefined) return;
+    delete m.drawing;
+    const parentDoc = this.docOf(this.mounts.get(m.parent)!);
+    if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-drawn", child: m.id });
   }
 
   /** A document asks what it is: the root of its window, or the frame its token was issued for. */
