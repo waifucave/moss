@@ -55,4 +55,31 @@ describe.skipIf(!windows)("the plugin host's link on Windows", () => {
       p.kill();
     }
   }, 40_000);
+
+  test("a host that isn't there says so; one that starts and connects while the engine is busy gets its link", async () => {
+    const none = spawnHostProcess({ cmd: [join(tmpdir(), "absent-host.exe")], env: {} });
+    const closed = new Promise<void>((res) => { none.peer.onClose(() => res()); });
+    await expect(none.begun).rejects.toThrow();
+    await closed;
+    // It connects and speaks as soon as it runs, and says when it has.
+    const said = join(mkdtempSync(join(tmpdir(), "moss-hostlink-")), "said");
+    const hostScript = `
+      const s = await Bun.connect({ unix: process.env.MOSS_HOST_LINK, socket: { data() {}, close() { process.exit(0); } } });
+      s.write(JSON.stringify({ jsonrpc: "2.0", method: "hello", params: { from: "the host" } }) + "\\n");
+      require("fs").writeFileSync(${JSON.stringify(said)}, "");
+    `;
+    const p = spawnHostProcess({ cmd: [process.execPath, "-e", hostScript], env: process.env as Record<string, string> });
+    try {
+      expect(p.pid).toBeUndefined();
+      const told = new Promise<unknown>((res) => p.peer.handle("hello", (params) => { res(params); return undefined; }));
+      // Busy from here until the host has spoken (what starts it is up since the one above): its start and its connection are heard together.
+      for (const end = Date.now() + 15_000; Date.now() < end && !existsSync(said);) Bun.sleepSync(20);
+      expect([existsSync(said), p.pid]).toEqual([true, undefined]);
+      expect(await Promise.race([told, Bun.sleep(8000).then(() => "(no link)")])).toEqual({ from: "the host" });
+      await p.begun;
+      expect(p.pid).toBeGreaterThan(0);
+    } finally {
+      p.kill();
+    }
+  }, 40_000);
 });

@@ -56,7 +56,7 @@ afterAll(() => {
   for (const p of processes) p.kill();
 });
 
-function realHost(o: { logs?: string[][]; sessionsWatch?: (listener: (v: unknown) => void) => () => void } = {}) {
+function realHost(o: { begins?: () => Promise<void>; logs?: string[][]; sessionsWatch?: (listener: (v: unknown) => void) => () => void } = {}) {
   const folder = plugin();
   const records = new Map<string, HostedRecord>([["tarot", { id: "tarot", source: "local", folder, entry: "host/index.js", dataFolder: join(folder, "data"), self: { namespace: "tarot", version: "1.2.3" } }]]);
   const links = new Map<string, RpcPeer>();
@@ -71,7 +71,8 @@ function realHost(o: { logs?: string[][]; sessionsWatch?: (listener: (v: unknown
         processes.push(p);
         links.set(process, (peer = p.peer));
       }
-      return peer;
+      const at = peer;
+      return o.begins === undefined ? at : o.begins().then(() => at);
     },
     log: (id, lines) => o.logs?.push([id, ...lines]),
   });
@@ -105,6 +106,19 @@ describe("a real plugin-host process", () => {
     expect(values).toEqual([0, 1, 2]);
     const e = (await host.invoke({ pluginId: "tarot", handler: "nope", args: null, caller: USER }).catch((x: unknown) => x)) as ContractError;
     expect(e.code).toBe("not_installed");
+  }, 30_000);
+
+  test("while its process is still starting, a call waits for it and is answered once it runs; one that can't start fails the call, saying why", async () => {
+    const starts = Promise.withResolvers<void>();
+    const host = realHost({ begins: () => starts.promise });
+    const hello = () => host.invoke({ pluginId: "tarot", handler: "hello", args: { name: "fool" }, caller: USER }) as Promise<{ hi: string; started: number }>;
+    const calls = [hello(), hello()];
+    expect(await Promise.race([calls[0], Bun.sleep(300).then(() => "still waiting")])).toBe("still waiting");
+    expect(host.status("tarot").state).toBe("starting");
+    starts.resolve();
+    expect((await Promise.all(calls)).map((c) => [c.hi, c.started])).toEqual([["fool", 1], ["fool", 1]]);
+    const none = realHost({ begins: () => Promise.reject(new Error("the plugin's program isn't there")) });
+    await expect(none.invoke({ pluginId: "tarot", handler: "hello", args: {}, caller: USER })).rejects.toThrow("the plugin's program isn't there");
   }, 30_000);
 
   test("a watch a plugin opens at its start, while the engine's side is still coming up, is asked for again until it is, and then heard", async () => {
