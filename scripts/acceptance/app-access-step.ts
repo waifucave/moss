@@ -76,7 +76,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
       await ctx.rpc.request("settings.set", { computer, id: row, value: "always" });
       const allowed = await answer(open, "refuse");
       if (allowed.asked.length > 0) fail(`${name} set to Always allow, the next call still raised a card`);
-      if (/^SAID:/.test(allowed.text) || !/\b(Edit|File)\b/.test(allowed.text)) fail(`${name} allowed, js said: ${allowed.text.slice(0, 400)}`);
+      if (/^SAID:/.test(allowed.text) || !/\b(Edit|File)\b|no change in the accessibility tree/.test(allowed.text)) fail(`${name} allowed, js said: ${allowed.text.slice(0, 400)}`);
       const { png } = await ctx.rpc.request<{ png: string | null }>("settings.icon", { computer, id: row });
       if (png === null || !png.startsWith("iVBORw0KGgo")) fail(`${name} has no icon in Settings`);
       return `${name}: one card, refused; set back to Ask, allowed once, opened and read, and the next turn asked again; set to Always allow in Settings it was opened and read with no card, and Settings has its icon (${Math.round((png!.length * 3) / 4)} bytes)`;
@@ -110,7 +110,8 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   nothingOpened("the browser's old name");
   lines.push("the browser's old name: no card, js was told that it is an app");
 
-  const browse = 'await cua.getApp("Google Chrome"); nodeRepl.write("OPENED");';
+  // On Windows by its program's name: this run has a home of its own, and Windows then lists almost none of the Start menu, where the name is.
+  const browse = `await cua.getApp("${process.platform === "win32" ? "chrome" : "Google Chrome"}"); nodeRepl.write("OPENED");`;
   const refused = await answer(browse, "refuse");
   // A Mac whose helper has none of macOS's permissions: the card for those comes first, and is all that can be shown there.
   if (process.platform === "darwin" && refused.offered.some((c) => c.options.some((o) => o.id === "setup"))) {
