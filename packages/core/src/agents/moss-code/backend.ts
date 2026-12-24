@@ -161,7 +161,7 @@ export interface MossCodeDeps {
     now(): LocalModelPresence | undefined;
     /** With no way to the model's provider now: whether the local model answers this message or it waits (`local-model/offline.ts`). */
     withoutInternet(model: string, o: { session: string; asks: boolean }): Promise<"local" | "wait" | undefined>;
-    /** The last messages of the session, for a runtime of the local model that just started. */
+    /** The last messages of the session, for the prompt of a runtime of the local model that starts. */
     earlier(sessionId: string): string | undefined;
     /** The whole conversation as MOSS keeps it, for the session's own model when it first answers one the local model began. */
     kept?(sessionId: string): string | undefined;
@@ -365,7 +365,6 @@ export class MossCodeBackend implements AgentBackend {
     /** The transcript of the person's own model, which its next runtime resumes. */
     let ownId = spec.reattach?.agentSessionId;
     let full = false;
-    let fresh = on === "local";
     /** The session's own model has just begun one that the local model answered until now. */
     let begun = false;
     /** The default was refused and another may be by now: the next turn starts on what the default is then. */
@@ -397,7 +396,6 @@ export class MossCodeBackend implements AgentBackend {
       current = next;
       on = to;
       full = false;
-      fresh = to === "local";
       if (to === "own") {
         begun ||= ownId === undefined;
         ownId = next.agentSessionId;
@@ -466,9 +464,7 @@ export class MossCodeBackend implements AgentBackend {
         return end;
       }
       if (away) for (const fn of listeners) fn({ type: "notice", warning: LOCAL_MODEL_NOTE, text: localModelNoteText(own.now()!.name) });
-      const earlier = fresh ? own.earlier(spec.sessionId) : undefined;
-      fresh = false;
-      const end = await current.prompt(earlier === undefined ? input : { ...input, text: `${earlier}\n${input.text}` });
+      const end = await current.prompt(input);
       full = (end.contextTokens ?? 0) > RENEW_AT_TOKENS;
       // Only what was asked of the session's own model is told to it later: what was written to the local model itself stays here.
       if (away && end.stopReason === "end_turn") kept.add({ asked: input.text, answered: end.text });
@@ -791,6 +787,8 @@ export class MossCodeBackend implements AgentBackend {
         return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
       }],
     }];
+    let earlier: string | undefined;
+    try { earlier = small ? deps.local?.earlier(spec.shellSession) : undefined; } catch { /* a session that has no conversation yet */ }
     // The local model's context is small: a long result reaches it cut (`local-model/profile.ts`).
     const fitted: HookCallbackMatcher[] = small ? [{ timeout: 600, hooks: [async (input) => {
       const text = fittedResult((input as { tool_response?: unknown }).tool_response);
@@ -826,7 +824,7 @@ export class MossCodeBackend implements AgentBackend {
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
       ...(small ? {
         toolSearchEnabled: false, toolDescriptions: { ...SMALL_TOOL_WORDS }, autoMemory: { enabled: false },
-        systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true }),
+        systemPrompt: smallPrompt({ name: "MOSS", userHome: homedir(), cwd: spec.root, os: denyOs, coding: true, ...(earlier === undefined ? {} : { earlier }) }),
       } : script
         ? { execTool: true, toolSearchEnabled: false }
         : { toolSearchEnabled: true, hostToolSearch: GLOSSARY.name }),
