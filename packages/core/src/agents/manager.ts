@@ -1360,8 +1360,8 @@ export class AgentManager {
   handedRecord(id: string): HandedRecord | undefined {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") return undefined;
-    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId } = read.record;
-    return { backend, startedAt, ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
+    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId, projectMember, rootWas } = read.record;
+    return { backend, startedAt, ...(projectMember === undefined ? {} : { projectMember }), ...(rootWas === undefined ? {} : { rootWas }), ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
   }
 
   /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then

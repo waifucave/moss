@@ -298,7 +298,7 @@ export interface SessionMeta {
   owes?: true;
   /** Which computer keeps a session that was handed over (agents/moves.ts), by the move that brought it there. Its log says where
    *  it began, never who keeps it now, so this decides here whether the session is a copy. `heard`: its agent waits to be told. */
-  kept?: { by: string; move: string; heard?: { label: string; text: string; later?: true }; /** This environment's own, which the others list (`toList`): its conversation goes only where it was opened. */ own?: true; /** A copy without its conversation, as its environment lists it (`listAs`). */ listed?: { status: SessionStatus; at: number; needsYou: SessionView["needsYou"] } };
+  kept?: { by: string; move: string; heard?: { label: string; text: string; later?: true; rests?: true }; /** This environment's own, which the others list (`toList`): its conversation goes only where it was opened. */ own?: true; /** A copy without its conversation, as its environment lists it (`listAs`). */ listed?: { status: SessionStatus; at: number; needsYou: SessionView["needsYou"] } };
   /** Where it was before and where what went along lies now, oldest first (`named-files.ts`). */
   moved?: Moved[];
   /** It is being handed to another computer, which hasn't said yet that it has it: nothing runs or is written here meanwhile.
@@ -312,7 +312,7 @@ export interface SessionMeta {
 export const PINS_MAX = 50;
 const PIN_TEXT = 160;
 
-export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
+export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
 export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
@@ -1741,6 +1741,15 @@ export class DurableSessionHost implements SessionHost {
     await this.#stopHere(s, reason);
   }
 
+  /** A resting session's agent ends because the session goes to another computer: nobody is told that it stopped. Answers the notes that
+   *  waited for its next turn, which are the mover's to bring on. */
+  async letGo(id: string): Promise<DeliveredInput[]> {
+    const s = this.#must(id);
+    const notes = s.pending.flatMap((q) => (q.input.from === "user" ? [] : [structuredClone(q.input) as DeliveredInput]));
+    await this.#stopHere(s, "stopped", false, true);
+    return notes;
+  }
+
   /** Whether the session is a synced copy of one another computer runs: not a bot's main conversation (the lease decides
    *  where that one runs), its log came from another computer, its meta names that computer, and no driver runs it here.
    *  (An agent this computer's bot placed on another computer is this computer's own session, run here through a remote
@@ -1761,8 +1770,8 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && this.#elsewhere(s);
   }
 
-  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. */
-  async #stopHere(s: Hosted, reason: string, deleting = false): Promise<void> {
+  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. `moving`: see `letGo`. */
+  async #stopHere(s: Hosted, reason: string, deleting = false, moving = false): Promise<void> {
     if (isEnded(s.view.status) || s.stopping) return;
     const id = s.meta.id;
     s.stopping = true;
@@ -1790,10 +1799,14 @@ export class DurableSessionHost implements SessionHost {
       s.queue = [];
       s.pending = [];
       s.owed.clear();
+    } else if (moving) {
+      // (Its notes go with the move, so none is said not to have been delivered; all else is.)
+      s.pending = s.pending.filter((q) => q.input.from === "user");
+      this.#dropWaiting(s, `${s.meta.title ?? id} was moved to another environment`);
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (reportsTurns(s.meta) && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
+    if (reportsTurns(s.meta) && !deleting && !moving && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -2754,6 +2767,8 @@ export class DurableSessionHost implements SessionHost {
     else if (!isEnded(hosted.view.status) && hosted.meta.kept !== undefined && hosted.meta.ended !== undefined) this.#writeMeta(hosted, { ended: undefined });
     if (isEnded(hosted.view.status) && this.graph.has(hosted.meta.id)) this.graph.ended(hosted.meta.id);
     this.#emitView(hosted);
+    // A project's main session works on over there: what its sessions here owe it can go.
+    if (hosted.meta.project?.id === hosted.meta.id && !isEnded(hosted.view.status)) for (const m of this.#sessions.values()) if (m.owed.size > 0 && m.meta.project?.id === hosted.meta.id) this.#settleOwed(m);
   }
 
   // -- a session handed to another computer (agents/moves.ts) ------------------------------------------------------------
@@ -2894,6 +2909,8 @@ export class DurableSessionHost implements SessionHost {
     if (handing === undefined) throw new ContractError("conflict", `session ${id} isn't being handed over`);
     this.#writeMeta(s, { ...withMoved(s.meta, handing.moved), handing: undefined, kept: { by: handing.to, move: handing.move }, computer: handing.to, root });
     s.copy = true;
+    s.stopping = false;
+    delete s.stopReason;
     this.#emitView(s);
   }
 
@@ -2903,11 +2920,11 @@ export class DurableSessionHost implements SessionHost {
 
   /** A session handed over to this computer: its records first, as a copy, and only when all are here is it this computer's.
    *  Stopped, as it was let go: what its agent hears, or a message, starts it on its saved conversation. */
-  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard?: { label: string; text: string; later?: true } }): Promise<void> {
+  async arrive(view: SessionView, meta: HandedMeta, records: SessionRecord[], o: { from: string; move: string; root: string; heard?: { label: string; text: string; later?: true; rests?: true } }): Promise<void> {
     if (this.#computer === undefined) throw new ContractError("refused", "This environment has no name yet.");
     const was = this.#sessions.get(view.id);
     if (was !== undefined && !was.copy) throw new ContractError("refused", `This session is on ${this.#computer} already.`);
-    if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined || view.project !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
+    if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
     try {
       for (let at = 0; at < records.length; at += ARRIVE_PAGE) {
         this.ingest(view, records.slice(at, at + ARRIVE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
@@ -2920,14 +2937,27 @@ export class DurableSessionHost implements SessionHost {
         ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, handing: undefined, earlier: undefined,
         kept: { by: this.#computer, move: o.move, ...(o.heard === undefined ? {} : { heard: o.heard }) }, computer: this.#computer, root: o.root, ended: { status: "stopped", at, reason: "stopped" },
       }, "stopped");
+      // A project is where its main session is.
+      const about = s.meta.project?.id === view.id ? this.projects.get(view.id) : undefined;
+      if (about !== undefined) this.#aboutProject(() => this.projects.put(view.id, { ...about, computer: this.#computer!, root: o.root, updatedAt: at }));
       s.copy = false;
       delete s.foreignTurn;
       this.#emitView(s);
+      if (reportsTurns(s.meta)) this.#oweFromLog(s);
     } catch (err) {
       const s = this.#sessions.get(view.id);
       if (was === undefined && s?.meta.arriving !== undefined) { this.forget(view.id); this.#removeFiles(s.meta); }
       throw err;
     }
+  }
+
+  /** What a session's log says it still owes: this computer's to deliver from now on. */
+  #oweFromLog(s: Hosted): void {
+    const replay = new Replay(), log = this.#logOf(s);
+    for (let from = 0; from < log.length; from += RESTATE_PAGE) for (const r of log.read(from, from + RESTATE_PAGE)) replay.apply(r);
+    s.owed.clear();
+    for (const [id, owed] of replay.owed) s.owed.set(id, owed);
+    this.#settleOwed(s);
   }
 
   /** Its agent has been told. */
@@ -2954,6 +2984,8 @@ export class DurableSessionHost implements SessionHost {
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
+    // A copy of a project's main session leads nothing, and isn't its own member.
+    if (rest.project?.id === id) delete rest.project;
     if (rest.chat !== undefined) rest.chat = o.version === undefined ? {} : { version: o.version };
     const same = o.version === undefined ? {} : { ...(s.meta.title === undefined ? {} : { title: s.meta.title, titleBy: s.meta.titleBy }), ...(s.meta.pinned === true ? { pinned: true } : {}), ...(s.meta.label === undefined ? {} : { label: s.meta.label }) };
     if (o.side === true) Object.assign(rest, { sideOf: id, level: "read-only", branchOf: undefined });
