@@ -18,11 +18,11 @@ import { envelopeMac, envelopeMacMatches, type Envelope } from "../../registry/s
 import { CORE_VERSION } from "../../version";
 import type { McpToolDef } from "../../computers/mcp";
 
-const FILE = "kept-listings.json", TAG = "moss/plugin-mcp/kept-listings/1", FORMAT = 2;
+const FILE = "kept-listings.json", TAG = "moss/plugin-mcp/kept-listings/1", FORMAT = 3;
 /** A larger file is not read: the bundled plugins' listings are some hundred kilobytes. */
 const MAX_BYTES = 16 * 1024 * 1024;
 
-export interface KeptListing { tools: McpToolDef[]; instructions?: string; resources?: true }
+export interface KeptListing { tools: McpToolDef[]; instructions?: string; resources?: true; /** It said that it asks the person itself, app by app. */ asks?: { modules: boolean } }
 interface Held { plugin: string; key: string; listing: KeptListing }
 
 /** Whether a server runs the plugin's own files: its host half, or a program of its folder (`${plugin}/…`, itself or as what a `bun` runs). */
