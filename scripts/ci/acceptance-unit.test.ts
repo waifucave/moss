@@ -215,24 +215,18 @@ describe("the acceptance unit's verdict", () => {
     }
   });
 
-  test("a block of over 5 s is the machine's only where the record shows it: ready to run, no processor, and others had filled them all", () => {
-    const log = (unnamed: number, more: string, also = "") => [
-      `[loop] the witness of a block of ${unnamed.toFixed(1)} s with ${unnamed.toFixed(1)} s unnamed: it lost 3.4 s${more}`, ...(also === "" ? [] : [also]),
-      `[loop] the longest block in this run: ${unnamed.toFixed(1)} s (0.7 s CPU), no named step; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: none`,
-    ].join("\n");
+  test("where the system says what the main thread did, the verdict says it too, and a hold over 5 s fails all the same", () => {
+    const log = (more: string) => `[loop] the witness of a block of 5.9 s with 5.6 s unnamed: it lost 3.4 s${more}\n[loop] the longest block in this run: 5.9 s (0.7 s CPU), no named step; the most a block had with no named step: 5.6 s; the longest named step: none`;
     const saw = (ready: number, had: number, busy: number, own: number) => `; the main thread was ready to run for ${ready.toFixed(1)} s of it and had a processor for ${had.toFixed(1)} s; the processors were ${busy}% busy, ${own}% of that this process`;
-    const blocks = (text: string) => engineBlocks([{ file: "daemon-1.log", text }]);
-    const full = blocks(log(5.9, saw(5.8, 0.5, 99, 4)));
-    expect(full.problems).toEqual([]);
-    expect(full.lines.some((l) => l.includes("a block of 5.9 s with 5.9 s unnamed was the machine's, not the engine's") && l.includes("was ready without a processor 5.3 s"))).toBe(true);
-    expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs: [{ file: "daemon-1.log", text: log(5.9, saw(5.8, 0.5, 99, 4)) }] }).ok).toBe(true);
-    // It waited for something, it worked, a processor was free, the engine filled the machine itself, more than 5 s are still its own, or nothing is known.
-    for (const more of [saw(0.9, 0.5, 99, 4), saw(5.9, 5.8, 99, 4), saw(5.8, 0.5, 60, 4), saw(5.8, 0.5, 99, 80), ""]) expect([more, blocks(log(5.9, more)).problems.length]).toEqual([more, 1]);
-    expect(blocks(log(14, saw(8, 0.5, 99, 4))).problems).toHaveLength(1);
-    expect(blocks(log(5.9, saw(0.9, 0.5, 99, 4))).problems[0]).toContain("waited for something in the engine 5.0 s");
-    // Another long block beside it is judged by its own record, and one with no record counts whole.
-    expect(blocks(log(7, saw(6.9, 0.2, 99, 4), "[loop] the witness of a block of 5.4 s with 5.4 s unnamed: it lost 0.0 s")).problems[0]).toContain("held 5.4 s with no named step");
-    expect(blocks(log(7, saw(6.9, 0.2, 99, 4)).replace("no named step: 7.0 s", "no named step: 9.0 s")).problems[0]).toContain("held 9.0 s with no named step");
+    for (const [more, words] of [
+      [saw(5.8, 0.5, 99, 4), "the machine was full, the main thread was ready without a processor: ready without one 5.3 s, waited 0.1 s, worked 0.5 s of 5.9 s (the processors 99% busy, 4% of that this engine); the witness lost 3.4 s"],
+      [saw(5.8, 0.5, 99, 80), "; the main thread was ready without a processor: "], [saw(0.9, 0.5, 40, 4), "; the main thread waited for something in the engine: "], [saw(5.9, 5.8, 40, 90), "; the main thread worked: "],
+    ] as const) {
+      const logs = [{ file: "daemon-1.log", text: log(more) }];
+      expect(engineBlocks(logs).problems).toHaveLength(1);
+      expect(engineBlocks(logs).problems[0]).toContain(words);
+      expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs }).ok).toBe(false);
+    }
   });
 
   test("a named step over the ceiling fails; one under it and an unnamed 5 s pass", () => {

@@ -6,7 +6,8 @@
 //     one that waits, or works, was held by the engine. macOS and Linux say it; elsewhere it stays unknown.
 //   - How busy all processors are, and how much of that is this process: a machine the engine itself has filled is the engine's doing.
 // Its lateness alone can't settle a block: it sleeps between two wakes, so on a full machine it is late for a part of the time only.
-// The unit's verdict reads it (scripts/ci/acceptance-unit.ts); a person's engine never has one.
+// It only says which: the unit's verdict (scripts/ci/acceptance-unit.ts) prints it beside the held time and is changed by none of it. A
+// person's engine never has one.
 import { readFileSync } from "node:fs";
 
 const EVERY_MS = 100;
