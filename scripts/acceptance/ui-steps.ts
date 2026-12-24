@@ -539,9 +539,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     }
     const moved = () => ctx.appLog().split("\n").filter((l) => l.includes("window: moved by its title area"));
     const was = moved().length;
-    // Pressed on MOSS's mark, which is part of the row and no control: a fixed point in the row can be under one of its
-    // buttons (the Bots/Code pair sits there in the open sidebar's first row; try 14k's packaged run pressed it at 160,20).
-    const at = (await cdp.evaluate(side.session, `(() => { const mark = document.querySelector('.cl-sidebar__top .cl-sidebar__brand'); if (!mark) return { x: 160, y: 20 }; const b = mark.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`)) as { x: number; y: number };
+    // Pressed in the row's own free room, before the switch between chats and coding at its end: a fixed point can be under one of its buttons.
+    const at = (await cdp.evaluate(side.session, `(() => {
+      const row = document.querySelector('.cl-sidebar__top'), end = row.querySelector('.cl-sidebar__switch').getBoundingClientRect(), b = row.getBoundingClientRect();
+      const from = Math.max(b.left, ...[...row.children].map((e) => e.getBoundingClientRect().right).filter((x) => x <= end.left));
+      return { x: Math.round((from + end.left) / 2), y: Math.round(b.top + b.height / 2), room: Math.round(end.left - from) };
+    })()`)) as { x: number; y: number; room: number };
+    if (at.room < 24) fail(`the sidebar's title row leaves ${at.room} px to take hold of the window by`);
     const press = (type: string, x: number, y: number, buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, side.session);
     await press("mouseMoved", at.x, at.y, 0);
     await press("mousePressed", at.x, at.y, 1);

@@ -107,6 +107,9 @@ export interface SidebarSession {
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
+  /** A chat (`SessionView.chat`); `elsewhere`: the environment it runs on, when it isn't this one. */
+  chat?: true;
+  elsewhere?: string;
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
@@ -157,6 +160,13 @@ export interface SidebarProps {
     list(backend: string): void;
     open(token: string): void;
   };
+  /** Which side the window is on, and the switch at the top; none: no switch, everything in one list. */
+  side?: "chat" | "code";
+  onSide?: (side: "chat" | "code") => void;
+  /** The other side has something that waits for the person. */
+  sideWaits?: "chat" | "code";
+  /** The chats' side: the chats that aren't pinned, the newest first, in place of the folders. */
+  chats?: readonly SidebarSession[];
   /** `sidebar.app` buttons. */
   apps?: SidebarApp[];
   /** Draws an app button's own badge: its `sidebar.app` entry's component (§5.4: a UI spot's entry carries one), in

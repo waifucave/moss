@@ -56,37 +56,46 @@
   color: var(--moss-color-text);
 }
 
-/* Bots or code: two halves on a track. */
+/* Chats or code: two halves on a track, at the top row's end. */
 .cl-sidebar__switch {
   display: flex;
   flex: none;
-  gap: 2px;
-  height: 30px;
-  padding: 2px;
   box-sizing: border-box;
+  height: 28px;
+  margin-left: auto;
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
 }
 
 .cl-sidebar__switch-option {
   display: inline-flex;
-  flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 26px;
-  padding: 0 var(--moss-space-s);
+  width: 35px;
+  padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text-muted);
   cursor: pointer;
 }
 
-.cl-sidebar__switch-option[aria-checked="true"] {
-  background: var(--moss-color-selected);
+.cl-sidebar__switch-option:hover {
   color: var(--moss-color-text);
+}
+
+.cl-sidebar__switch-option[aria-pressed="true"] {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  color: var(--moss-color-text);
+}
+
+/* The other side has something that waits for the person: a dot at the icon's corner. */
+.cl-sidebar__switch-option[data-waits] {
+  background: radial-gradient(circle at 26px 8px, var(--moss-color-attention) 2.5px, transparent 3px);
+}
+
+.cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
+  color: var(--moss-color-text-muted);
 }
 
 .cl-sidebar__actions {

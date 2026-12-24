@@ -14,6 +14,7 @@ import { MethodError, toMethodError } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
 import type { AgentManager } from "./manager";
+import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
@@ -173,6 +174,18 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   /** The other computer that was asked to move a session. */
   const movedBy = new Map<string, string>();
   const A = AGENTS_METHODS;
+  /** A chat (`agents/chat.ts`): MOSS's own agent, on the environment it is started on. */
+  const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }> }): Promise<{ session: string }> => {
+    if (p.backend !== MOSS_CODE_ID) throw new ContractError("refused", "Chats are with MOSS's own agent.", { about: "agent" });
+    if (p.root !== undefined || p.projectName !== undefined || p.worktree !== undefined || p.definition !== undefined) throw new ContractError("invalid", "A chat has a folder of its own.", { about: "folder" });
+    if (p.computer !== o.computer) throw new ContractError("refused", "A chat runs on the environment it is started on.", { about: "environment" });
+    const r = await o.manager.startChat({
+      caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() }, prompt: p.prompt ?? "",
+      ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
+      ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true } : {}),
+    }).catch((err: unknown) => { throw aboutStart(err) ?? err; });
+    return { session: r.sessionId };
+  };
   const methods: Record<string, AgentMethod> = {
     [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", () => ({ recent: o.startOptions?.recent().roots.map((r) => r.root) ?? [] })),
     [A.agentRepositories.name]: asked(A.agentRepositories, "agent.repositories"),
@@ -255,6 +268,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
       }
       if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+      if (p.chat === true) return startChat(p, { caller: ctx.caller });
+      const { root } = p;
+      if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
       const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
       if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
       if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
@@ -267,16 +283,16 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
       const remember = (): void => {
         try {
-          if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root: p.root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+          if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
         } catch { /* the start went ahead; the memory is a convenience */ }
       };
       // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
-      const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root: p.root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
+      const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
       const started = o.startThere?.();
       // On another of the person's computers: that one starts and keeps it, and works on when this one is off.
       if (elsewhere(p.computer) && p.projectName === undefined && started !== undefined && o.sendThere !== undefined) {
         const id = await started(p.computer, {
-          backend: p.backend, root: tree?.root ?? p.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+          backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
           ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
         }).catch(async (err: unknown) => {
           // Only a no that was heard: without one it may have started there, in that worktree.
@@ -295,7 +311,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       }
       const r = await o.manager.start({
         caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
-        backend: p.backend, computer: p.computer, root: tree?.root ?? p.root, prompt,
+        backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
         ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim() }),
         ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
         ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),

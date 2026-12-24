@@ -212,6 +212,11 @@ export const PUT_FILES_MAX = 8;
 /** The branches of a session's work the engine keeps with it. */
 export const SESSION_WORK_BRANCHES_MAX = 10;
 
+/** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
+ *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
+export const SessionChat = z.object({});
+export type SessionChat = z.infer<typeof SessionChat>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -247,6 +252,8 @@ export const SessionView = z.object({
    *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
    *  still parses, and the session starts on its own computer and says so. */
   attachedComputer: utf16(200).optional(),
+  /** It is a chat. Absent: a session in a folder of the person's. */
+  chat: SessionChat.optional(),
   /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value

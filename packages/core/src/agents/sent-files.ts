@@ -1,12 +1,13 @@
 // A file of the person's message to a coding session (`session.putFile`), placed where its agent can open it, on the computer
 // the agent runs on: `<MOSS home>-received/<session>/sent-<random>/<name>`, beside MOSS's home (which no agent may read) and
 // never in the project, as a phone's files are (`bots/staged-files.ts`, whose names and refusals these are). It comes in
-// pieces, is written without an execute bit, and is not opened or run by MOSS. Files older than a month go when another comes.
+// pieces, is written without an execute bit, and is not opened or run by MOSS. Files older than a month go when another comes. A chat's
+// go into its own folder (`sentRootOf`) and stay there.
 import { randomBytes } from "node:crypto";
 import { lstat, mkdir, open, readdir, realpath, rm, type FileHandle } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { PUT_FILE_CHUNK_BYTES, PUT_FILE_MAX_BYTES } from "@waifucave/moss-protocol";
-import { cleanFileName, receivedRootOf, refusedKind } from "../bots/staged-files";
+import { chatsRootOf, cleanFileName, refusedKind, sentRootOf } from "../bots/staged-files";
 import { ContractError } from "../contracts/common";
 
 /** A file that lies here, sent to a session on another computer (`file.put`), a piece at a time; answers its place there. */
@@ -71,14 +72,14 @@ export class SentFiles {
     const name = cleanFileName(asked);
     const why = refusedKind(name, first.subarray(0, 16));
     if (why !== undefined) throw refuse(why);
-    const root = receivedRootOf(this.o.mossHome);
+    const root = sentRootOf(this.o.mossHome, session);
     const base = join(root, session);
     await mkdir(base, { recursive: true, mode: 0o700 });
     const real = await realpath(base);
     const inHome = relative(await realpath(this.o.userHome), real);
     // The folder must be where it was made (no link in its place), in the home the tree names.
     if (inHome === "" || inHome.startsWith("..") || (await lstat(base)).isSymbolicLink() || (await lstat(root)).isSymbolicLink()) throw refuse("This environment has no place for a message's files.");
-    await this.#old(real, now);
+    if (root !== chatsRootOf(this.o.mossHome)) await this.#old(real, now);
     const id = randomBytes(12).toString("hex");
     const folder = join(real, `sent-${id}`);
     await mkdir(folder, { mode: 0o700 });
