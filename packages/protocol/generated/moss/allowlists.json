@@ -911,6 +911,7 @@
       "events.unsubscribe",
       "library.files",
       "library.list",
+      "library.preview",
       "library.read",
       "library.remove",
       "library.space",

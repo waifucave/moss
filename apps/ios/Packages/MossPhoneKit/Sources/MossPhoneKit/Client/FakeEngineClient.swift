@@ -1299,6 +1299,8 @@ public actor FakeEngineClient: EngineClient {
     private var said: Int64?
     public func setSizes(_ size: Int64?) { said = size }
     public private(set) var pieces: [(at: FileAt, offset: Int64)] = []
+    public private(set) var previewsAsked: [String] = []
+    public func libraryPreview(_ id: String) async throws -> Data? { try await maybeFail(); previewsAsked.append(id); return libraryBytes[id] }
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
         pieces.append((at, offset))

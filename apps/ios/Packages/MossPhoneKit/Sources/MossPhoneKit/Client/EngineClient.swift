@@ -113,6 +113,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    /// A small picture of a file of the library (`library.preview`); nil: it has none.
+    func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.

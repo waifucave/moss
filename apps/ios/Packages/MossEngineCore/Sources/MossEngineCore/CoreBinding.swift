@@ -449,6 +449,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             }, next: page.next, asking: page.asking)
         }
     }
+    private struct SmallPicture: Decodable { let picture: String? }
+    func libraryPreview(_ id: String) async throws -> Data? {
+        let params = String(decoding: try JSONEncoder().encode(["id": id]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "library.preview", paramsJson: params) }
+        return try JSONDecoder().decode(SmallPicture.self, from: Data(json.utf8)).picture.flatMap { Data(base64Encoded: $0) }
+    }
     func librarySpace() async throws -> MossPhoneKit.LibrarySpace {
         try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
     }

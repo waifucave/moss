@@ -340,6 +340,18 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
     }
 
+    /// The same with a card higher than the room it has: it stands from its heading, and its answers come by scrolling on in it.
+    func testATallCardStandsFromItsTopWhenTheConversationOpensToWriteIn() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "tallCardChat", "-open", "alpha", "-focus", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])
+        let allow = app.buttons["Allow"].firstMatch, title = app.staticTexts["Run this command?"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertGreaterThanOrEqual(title.frame.minY, topBarFrame(app).maxY - 1.5, "its heading is under the top bar")
+        XCTAssertTrue(title.isHittable, "nothing lies over its heading")
+        scroll(app, up: true, until: { allow.isHittable })
+        XCTAssertTrue(allow.isHittable); XCTAssertTrue(allow.isEnabled)
+    }
+
     /// Reading further up: the keyboard takes nobody to the end. (In a chat no card waits in: a card has the field's place.)
     func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
         let app = launch(["-screen", "conversation", "-open", "ember"])
