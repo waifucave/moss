@@ -5,16 +5,16 @@ import { ContractError } from "../../contracts/common";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
-  c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" },
+  c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" }, t_there: { kind: "side-thread", computer: "Laptop" },
 };
 const host = { get: (id: string) => SESSIONS[id], runsElsewhere: (id: string) => SESSIONS[id]?.computer === "Laptop" } as unknown as KeptThereOptions["host"];
 const sent: unknown[] = [];
 const part = (ask?: KeptThereOptions["ask"]) => new KeptThere({ host, send: async (...m) => { sent.push(m); return { seq: 3 }; }, ...(ask === undefined ? {} : { ask }) });
 const why = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => e.message);
 
-test("a session kept here is nobody else's; one kept there is that environment's, and only a coding session's acts are done there", () => {
+test("a session kept here is nobody else's; one kept there is that environment's, and what is done with it is done there, a bot's agent as a coding session", () => {
   const p = part(async () => ({}));
-  expect(["c_here", "c_there", "a_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
+  expect(["c_here", "c_there", "a_there", "t_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
 });
 
 test("where no environment can be asked only a message goes there", async () => {

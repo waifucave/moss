@@ -1182,7 +1182,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
         const placed: PlacedDeps = {
           self: () => runner.self, up: isUp,
-          forget: async (o) => { if (agents?.peers === undefined) throw new ContractError("computer_offline", "no link yet"); return agents.peers.forgetThere(o); },
+          forget: async (o) => { if (o.kept === true) { await elsewhere.delete(o.computer, o.id); return true; } if (agents?.peers === undefined) throw new ContractError("computer_offline", "no link yet"); return agents.peers.forgetThere(o); },
         };
         let placedAgain: ReturnType<typeof setTimeout> | undefined;
         const settlePlaced = (computer?: string): void => {
@@ -1478,7 +1478,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
+          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1490,6 +1490,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const off = p.mount();
       startThere = arriving.startThere((computer, params) => p.ask(computer, params["projectName"] === undefined ? "session.begin" : "projects.begin", params));
       followed = (made, computer) => arriving.followed(made, computer);
+      manager.startsThere(arriving.startAgentThere((computer, params) => p.ask(computer, "agent.begin", params)));
+      closers.push(() => manager.startsThere(undefined));
       besides = new Besides({
         host: side!.host, manager, self, backend: (id) => backends().find((b) => b.id === id), fork: (from, at) => forkSaved(input.mossHome, from, at), chatFolder: (...of) => manager.chatBeside(...of), folder: (root) => manager.startRoot(root),
         worktree: { make: (root, start) => p.ask(self(), "worktree.make", { root, ...(start === undefined ? {} : { start }) }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
