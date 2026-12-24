@@ -34,16 +34,24 @@ export interface FakeBrowser extends BrowserApi {
 const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
   a.kind === "bot" ? b.kind === "bot" && a.bot === b.bot : a.kind === "session" ? b.kind === "session" && a.session === b.session : a.kind === "plugin" ? b.kind === "plugin" && a.plugin === b.plugin : b.kind === "user";
 
+/** Why the app would hold a call of the panel's back, or undefined. The tests set the app's own rule here (test/press-rule.ts): one press of the
+ *  person's lets one acting call through. The gallery, where nobody presses, has none. */
+export const appRule: { refuses?: (call: string, args: unknown[], shown: (tab: string) => boolean) => string | undefined } = {};
+
 export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } = {}): FakeBrowser {
   const shows = opts.shows ?? true;
   let tabs = [...initial];
   let next = 1;
+  /** The tab the panel put in its view last: its own until it takes it out, though another panel has the live view meanwhile. */
+  let bound = initial.find((t) => t.place === "shown")?.id;
   const calls: Call[] = [];
   const watchers = new Set<(change: BrowserChange) => void>();
   const failures = new Map<string, string>();
   const history: FakeBrowser["history"] = {};
 
   const record = (method: string, args: unknown[], failKey = method) => {
+    const held = method === "watch" ? undefined : appRule.refuses?.(`browser.${method}`, args, (id) => bound === id);
+    if (held !== undefined) throw new Error(held);
     calls.push({ method, args });
     const message = failures.get(failKey);
     if (message !== undefined) {
@@ -90,6 +98,7 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
       record("open", [o]);
       const tab = tabView(`t${next++}`, { owner: o.owner, url: o.url ?? "about:blank", place: o.show ? "shown" : "headless", ...(o.show ? { viewport: o.show.viewport } : {}) });
       tabs = [...tabs, tab];
+      if (o.show) bound = tab.id;
       return tab;
     },
     async close(id) {
@@ -103,11 +112,13 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
     },
     async show(id, view, viewport: Viewport) {
       record("show", [id, view, viewport]);
+      bound = id;
       const tab = find(id);
       return put(shows ? { ...tab, place: "shown", viewport } : tab);
     },
     async hide(id) {
       record("hide", [id]);
+      if (bound === id) bound = undefined;
       return put({ ...find(id), place: "headless", viewport: { width: 1280, height: 800 } });
     },
     async giveBack(id) {
