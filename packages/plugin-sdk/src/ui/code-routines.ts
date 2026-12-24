@@ -5,8 +5,8 @@ import { useLiveList } from "./live-list";
 export type { CodeRoutineOpened, CodeRoutineView, RoutineRunView };
 
 /** The person's coding routines on every environment, live; undefined until the first answer. */
-export function useCodeRoutines(looking = false): readonly CodeRoutineView[] | undefined {
-  return useLiveList<CodeRoutineView>("coderoutines.list", "routines", "code_routines_changed", looking);
+export function useCodeRoutines(): readonly CodeRoutineView[] | undefined {
+  return useLiveList<CodeRoutineView>("coderoutines.list", "routines", "code_routines_changed");
 }
 
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;

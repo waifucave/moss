@@ -5,10 +5,11 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
-import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useProjects, type ProjectOpened, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
+import { TellAll } from "./TellAll";
 
 const useAbout = (session: SessionView): ProjectView | undefined => useProjects()?.find((p) => p.id === session.project?.id);
 
@@ -28,12 +29,20 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
   const [error, setError] = useState("");
   const dots = useRef<HTMLButtonElement>(null);
   const of = session.project!, name = about?.name ?? of.name;
-  if (of.id !== session.id) return (
-    <button type="button" className="cl-project-back" aria-label={S.backTo(name)} title={S.backTo(name)} onClick={() => open(of.id)}>
-      <MossIcon name="arrow-left" size={14} /><ProjectMark id={of.id} icon={about?.icon} colour={about?.colour} size={16} /><span>{name}</span>
-    </button>
-  );
   const failed = (e: unknown) => { setError(e instanceof Error ? e.message : S.projectNotDone); setBusy(false); };
+  if (of.id !== session.id) {
+    const out = () => { setError(""); void core?.call("projects.moveSession", { session: session.id, project: null }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(r.refused.why); }, failed); };
+    return (
+      <span className="cl-project-lead">
+        <button type="button" className="cl-project-back" aria-label={S.backTo(name)} title={S.backTo(name)} onClick={() => open(of.id)}>
+          <MossIcon name="arrow-left" size={14} /><ProjectMark id={of.id} icon={about?.icon} colour={about?.colour} size={16} /><span>{name}</span>
+        </button>
+        {core && <button ref={dots} type="button" className="cl-project__icon" aria-label={S.projectMenu(session.title ?? name)} title={S.projectMenu(session.title ?? name)} aria-haspopup="menu" aria-expanded={shown} onClick={() => setShown(!shown)}><MossIcon name="more" size={16} /></button>}
+        {shown && <Under opener={dots}><ChoiceMenu label={S.projectMenu(session.title ?? name)} side="start" place="below" sections={[{ items: [{ id: "out", label: S.takeOut, icon: <MossIcon name="go-out" size={16} />, action: true, onPick: out }] }]} opener={dots} onClose={() => setShown(false)} /></Under>}
+        {error !== "" && <span className="cl-project__note" role="status">{error}</span>}
+      </span>
+    );
+  }
   const pin = () => { setError(""); void core?.call("projects.edit", { id: of.id, patch: { pinned: !about?.pinned } }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(r.refused.why); }, failed); };
   const finish = () => {
     if (!core || busy) return;
@@ -96,10 +105,16 @@ function FinishProject({ name, busy, error, from, onFinish, onClose }: { name: s
 }
 
 /** At the bar's end, for a main conversation: a word to every session of it, and its settings. */
-export function ProjectTools({ onTellAll, onEdit }: { onTellAll(): void; onEdit(): void }) {
+export function ProjectTools({ session, onEdit, telling }: { session: SessionView; onEdit(): void; /** The window open at first, with what came of it (the gallery's pictures). */ telling?: ProjectToldAll | true }) {
+  const about = useAbout(session);
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  // (Its button is there first: the window goes in the box that one stands in.)
+  useLayoutEffect(() => { if (telling !== undefined) setOpen(true); }, [telling]);
   return (
     <span className="cl-project-tools">
-      <button type="button" className="cl-project__icon" aria-label={S.tellAll} title={S.tellAll} onClick={onTellAll}><MossIcon name="announcement" size={16} /></button>
+      {open && <TellAll project={session.id} name={about?.name ?? session.project!.name} from={button.current} aside={(session.needsYou?.cards ?? 0) + (session.needsYou?.questions ?? 0) > 0} onClose={() => setOpen(false)} {...(typeof telling === "object" ? { said: telling } : {})} />}
+      <button ref={button} type="button" className="cl-project__icon" aria-label={S.tellAll} title={S.tellAll} aria-haspopup="dialog" onClick={() => setOpen(true)}><MossIcon name="announcement" size={16} /></button>
       <button type="button" className="cl-project__icon" aria-label={S.projectSettings} title={S.projectSettings} onClick={onEdit}><MossIcon name="gear" size={16} /></button>
     </span>
   );

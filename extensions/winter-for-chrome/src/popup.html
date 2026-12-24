@@ -1,49 +1,46 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Winter for Chrome</title>
+  <title>OpenSky for Chrome</title>
+  <link rel="stylesheet" href="look.css">
   <style>
-    body { margin: 0; padding: 14px 16px; width: 280px; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; color: #1d2330; background: #fff; }
-    h1 { margin: 0 0 6px; font-size: 14px; }
-    p { margin: 0 0 6px; }
-    #backend { color: #5b6476; font-size: 12px; }
-    #waiting, #driving { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(127, 127, 127, 0.25); }
-    button { font: inherit; padding: 4px 12px; }
-    #opensky { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(127, 127, 127, 0.25); }
-    #opensky label { display: block; margin: 3px 0; }
-    #permissions { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(127, 127, 127, 0.25); }
-    #permissions label { display: block; margin: 3px 0; }
-    #permissions label.needed { font-weight: 600; color: #b3541e; }
-    .small { font-size: 12px; color: #5b6476; }
-    body[data-state="connected"] h1::before { content: "● "; color: #2f9e5b; }
-    body:not([data-state="connected"]) h1::before { content: "● "; color: #d9822b; }
-    @media (prefers-color-scheme: dark) { body { background: #1e2129; color: #e7eaf0; } #backend { color: #9aa3b5; } }
+    body { width: 300px; padding: 14px 16px 16px; font-size: 13px; }
+    header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-weight: 600; }
+    header img { width: 20px; height: 20px; }
+    #title { font-weight: 600; margin-bottom: 2px; }
+    #title::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: var(--quiet); }
+    body[data-state="connected"] #title::before { background: var(--good); }
+    body[data-state="unverified"] #title::before, body[data-state="mismatch"] #title::before { background: var(--mind); }
+    body[data-state="off"] #title::before { display: none; }
+    section, .buttons { margin-top: 12px; }
+    section { padding-top: 12px; border-top: 1px solid var(--line); }
+    label { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; }
+    label.needed { font-weight: 600; color: var(--mind); }
   </style>
 </head>
 <body data-state="connecting">
-  <h1>Winter for Chrome</h1>
-  <p id="status">Connecting to Winter…</p>
-  <p id="backend"></p>
-  <div id="permissions">
-    <p class="small">Allow Winter to also:</p>
+  <header><img src="icons/48.png" alt=""><span>OpenSky for Chrome</span></header>
+  <p id="title"></p>
+  <p id="line" class="quiet"></p>
+  <div id="ask" class="buttons" hidden><button id="allow" class="go" type="button">Allow</button></div>
+  <section id="waiting" hidden>
+    <p><strong>An agent is waiting for you on this tab.</strong> Finish what it asked, then press Done.</p>
+    <div class="buttons"><button id="done" class="go" type="button">Done</button><button id="stop" type="button">Stop waiting</button></div>
+  </section>
+  <section id="driving" hidden>
+    <p id="driving-line"></p>
+    <div class="buttons"><button id="stop-all" type="button">Stop</button></div>
+  </section>
+  <section id="permissions" hidden>
+    <p class="quiet">The other app that uses this extension may also:</p>
     <label><input type="checkbox" data-permission="history"> find pages in your history</label>
     <label><input type="checkbox" data-permission="bookmarks"> find pages in your bookmarks</label>
     <label><input type="checkbox" data-permission="downloads"> save files a page makes</label>
-  </div>
-  <div id="opensky">
-    <label><input type="checkbox" id="opensky-allowed"> Let opensky use this browser too</label>
-    <p class="small" id="opensky-status">Off — opensky can't use this browser.</p>
-    <p class="small">It works only in tabs it opens itself (signed in wherever you are signed in), never in yours or Winter's, and can't see your history, bookmarks or downloads list.</p>
-  </div>
-  <div id="waiting" hidden>
-    <p><strong>Winter is waiting for you on this tab.</strong> Finish what it asked, then press Done.</p>
-    <button id="done" type="button">Done</button> <button id="stop" type="button">Stop waiting</button>
-  </div>
-  <div id="driving" hidden>
-    <p id="driving-line">Winter is also working in this browser.</p>
-    <button id="stop-all" type="button">Stop Winter</button>
-  </div>
+  </section>
+  <section id="on" hidden>
+    <label><input type="checkbox" id="allowed" checked> Allow agents in MOSS</label>
+  </section>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -39,6 +39,18 @@ describe("the session column", () => {
     expect([onCopyPr.mock.calls, onOpenPr.mock.calls]).toEqual([[["pr152"]], [["pr152"], ["pr152"]]]);
   });
 
+  test("a pull request that isn't from the session's own branch says who linked it, and comes off the list; after four, the rest are asked for", () => {
+    const onUnlinkPr = mock((_id: string) => undefined);
+    render(<SessionView {...SESSION} changes={{ ...SESSION.changes!, onUnlinkPr }} />);
+    const chips = () => screen.getAllByRole("button", { name: /^Linked by MOSS: / }).map((e) => e.getAttribute("aria-label"));
+    expect(chips()).toEqual(["Linked by MOSS: A name with a space opens"]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Show more" }).at(-1)!);
+    expect(chips()).toEqual(["Linked by MOSS: A name with a space opens", "Linked by MOSS: The guide says how to pair a phone"]);
+    fireEvent.click(screen.getByRole("button", { name: "Linked by MOSS: The guide says how to pair a phone" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take off this list" }));
+    expect([onUnlinkPr.mock.calls, screen.queryByRole("menu")]).toEqual([[["pr7"]], null]);
+  });
+
   test("outputs are named in MOSS's own kinds", () => {
     render(<SessionView {...SESSION} />);
     expect(screen.getAllByText("Page").length).toBe(2);

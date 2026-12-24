@@ -1,4 +1,4 @@
-// Winter for Chrome 1.2.0 — WAKE TRIGGERS' watches, with NO debugger (feature `watch`).
+// OpenSky for Chrome 1.2.0 — WAKE TRIGGERS' watches, with NO debugger (feature `watch`).
 //
 // Winter can wait for the user to do something in a tab — click a button, submit a form, change a field, or for a text
 // or a title to show — and wake its session when they do. While it waits, Winter for Chrome holds no debugger on the

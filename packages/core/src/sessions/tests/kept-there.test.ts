@@ -1,7 +1,7 @@
 // Which of the person's environments keeps a session, and what they do with it there (`KeptThere`): every door of theirs asks this one part.
 import { expect, test } from "bun:test";
 import { ContractError } from "../../contracts/common";
-import { actHere, KeptThere, type KeptThereOptions } from "../kept-there";
+import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
   c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" },
@@ -55,4 +55,26 @@ test("a phone's call carried here is the phone's own where this environment know
   // What a phone can't press at all it can't press through another environment, known or not.
   expect(await why(act("session.resend", { device: phone, client: "ios" }))).toBe("This is done on a computer.");
   expect(callers).toHaveLength(1);
+});
+
+test("an environment still starting as it is told what is kept here is told all of it once it says what it keeps itself, and each once", async () => {
+  type Lists = ConstructorParameters<typeof SessionLists>[0];
+  const heard: Record<string, string[]> = { Studio: [], Laptop: [] };
+  let ready = false;
+  const side = (self: string, other: string, ids: string[], to: () => SessionLists): SessionLists => new SessionLists({
+    host: {
+      list: () => ids.map((id) => ({ id, kind: "coding", computer: self })), get: (id: string) => ({ id, kind: "coding", computer: self }), keptHere: () => true, watch: () => () => {},
+      toList: (id: string) => ({ view: { id, kind: "coding", computer: self, status: "idle", startedAt: 1, updatedAt: 1 }, meta: {} }), listAs: (v: { id: string }) => { heard[self]!.push(v.id); }, listNoMore: () => [],
+    } as unknown as Lists["host"],
+    up: () => [other],
+    offer: async (_c, p) => { if (other === "Laptop" && !ready) throw new ContractError("busy", "Laptop is still starting; try again in a moment"); return to().hear(self, p); },
+  });
+  const studio: SessionLists = side("Studio", "Laptop", ["agent_onstudio01"], () => laptop), laptop: SessionLists = side("Laptop", "Studio", ["agent_onlaptop01"], () => studio);
+  await studio.up("Laptop");
+  expect(heard).toEqual({ Studio: [], Laptop: [] });
+  ready = true;
+  await laptop.up("Studio");
+  await Bun.sleep(10);
+  expect(heard).toEqual({ Studio: ["agent_onlaptop01"], Laptop: ["agent_onstudio01"] });
+  studio.close(); laptop.close();
 });

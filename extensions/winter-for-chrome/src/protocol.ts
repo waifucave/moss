@@ -1,4 +1,4 @@
-// Winter for Chrome — the protocol numbers and message shapes it shares with Winter. The written contract is
+// OpenSky for Chrome — the protocol numbers and message shapes it shares with Winter. The written contract is
 // apple/ComputerUse/WinterBrowserHost/PROTOCOL.md; the two numbers live in three places (here, the daemon's
 // computer-use/browser/extension/protocol.ts and the host's HostProtocol.swift) and a repo test keeps them equal.
 

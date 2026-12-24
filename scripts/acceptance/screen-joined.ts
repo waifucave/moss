@@ -460,6 +460,25 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await pressWords("Run now", "[role^=menuitem]", "Run now");
     check("run_now_pressed_here_runs_it_on_beta", await until("its run on Beta", 60_000, async () => (await beta.app.request<{ runs: { outcome: string }[] }>("coderoutines.get", { computer: "Beta", id: tide.id })).runs.some((x) => x.outcome === "done")).then(() => true, () => false));
 
+    // A project whose main agent is on Beta, with a session of Beta's put into it from here: its card here says how it stands, a press opens its
+    // main conversation, and the person's words typed here reach its session there.
+    const { project } = await beta.app.request<{ project: string }>("projects.create", { name: "The harbour", goal: "Draw the harbour", backend: "moss-code", model: "anthropic/claude-opus-5-5", computer: "Beta", root: "home/Beta/work/app" }, 60_000);
+    const member = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "ACCEPTANCE-TAG-HARBOURWORK" }, 60_000)).session;
+    await until("both listed on Alpha", 60_000, async () => { for (const id of [project, member]) await alpha.app.request("session.get", { id }); return true; });
+    await alpha.app.request("projects.moveSession", { session: member, project });
+    check("put_into_a_project_from_here_it_is_in_it_on_beta", (await beta.app.request<{ session: { project?: { id: string } } }>("session.get", { id: member })).session.project?.id === project);
+    await pressWords("Projects in the side bar", ".cl-sidebar__action", "Projects");
+    const harbour = `[...document.querySelectorAll(".cv-projects__card")].some((n) => n.textContent.includes("The harbour") && n.textContent.includes("1 session") && n.textContent.includes("Beta"))`;
+    check("a_project_on_beta_says_here_how_it_stands", await until("the project's card", 60_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, harbour).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("projects_say", J(await alpha.app.request("projects.list", {})).slice(0, 1500)); return false; }));
+    await pressWords("the project's card", ".cv-projects__open", "The harbour");
+    await press("Tell every session", ".cl-project-tools button");
+    const words = await until("the box for the words", 20_000, () => docWith(".cl-tell__text"));
+    await press("the box for the words", ".cl-tell__text");
+    await cdp.send("Input.insertText", { text: "ACCEPTANCE-TAG-ALLOFYOU" }, words);
+    await pressWords("Send", ".cl-tell button", "Send");
+    const toMember = async (): Promise<boolean> => (await beta.app.request<{ events: { from?: string; text?: string }[] }>("session.history", { id: member, limit: 100 })).events.some((x) => x.text?.includes("ACCEPTANCE-TAG-ALLOFYOU") === true);
+    check("words_to_every_session_typed_here_reach_it_on_beta", await until("the words on Beta", 60_000, toMember).then(() => true, () => false));
+
     // Beta away: the card stays, and says so before anyone presses.
     // (The routine's run is a session of its own, which joins the list about now and moves its rows: the press is on this one once its row is the current one.)
     await until("the session shown again", 60_000, async () => {

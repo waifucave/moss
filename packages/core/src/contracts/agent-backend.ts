@@ -258,8 +258,9 @@ export const AGENT_COMMANDS_MAX = 400;
 export interface AgentSession {
   readonly agentSessionId: string;
   state(): AgentSessionState;
-  /** `byUser`: the person's own message in this session, not an agent's or a bot's. */
-  prompt(input: { text: string; images?: { mimeType: string; data: string }[]; byUser?: boolean }): Promise<AgentTurnEnd>;
+  /** `byUser`: the person's own message in this session, not an agent's or a bot's; `late`: only for what the agent began on its own after
+   *  its last turn. */
+  prompt(input: { text: string; images?: { mimeType: string; data: string }[]; byUser?: boolean; late?: boolean }): Promise<AgentTurnEnd>;
   /** ACP's `session/cancel`: waits up to 5 seconds for the turn to end `cancelled`. */
   cancel(): Promise<void>;
   setConfig(option: "model" | "effort", value: string): Promise<void>;

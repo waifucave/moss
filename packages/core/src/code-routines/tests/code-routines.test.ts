@@ -35,12 +35,12 @@ async function world(script: unknown[][] = [[{ say: "Read the pages. The prices 
     /** What the door keeps of the other one's lists, over a restart too. */
     let kept: unknown, throughDoor: typeof methods;
     const place: AnyPlace = new AnyPlace({
-      kept: { offered: (from: string, raw: unknown) => lists.hear(from, raw), act: (raw: unknown) => actHere({ host, method: (name) => methods[name], self: () => ({ name: w.computer, level: "ask" }) }, raw, peer) } as never, projects: () => projects, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
+      kept: { offered: (from: string, raw: unknown) => lists.hear(from, raw), act: (raw: unknown) => actHere({ host, method: (name) => methods[name], self: () => ({ name: w.computer, level: "ask" }) }, raw, peer) } as never, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r: string) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome }) } as never),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r: string) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => "ask" },
     });
-    const projects = new Projects({ home: w.mossHome, self: () => w.computer, host, now: () => Date.now(), ask: (c, call, params) => place.ask(c, call, params) });
+    const projects = new Projects({ home: w.mossHome, self: () => w.computer, host, now: () => Date.now() });
     const engine = async () => {
       const made = new CodeRoutines({
         home: w.mossHome, self: () => w.computer, clock: w.clock, host, manager: w.manager, level: () => "ask", watchFiles: false,
